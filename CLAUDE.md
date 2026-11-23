@@ -10,6 +10,8 @@ pnpm workspace monorepo. Packages reference each other's TypeScript sources dire
 
 The SQLite layer lives in `packages/core/src/db` (better-sqlite3 + Drizzle). After editing `schema.ts`, run `pnpm --filter @caw/core db:generate --name <change>` and commit the generated files in `packages/core/migrations` (excluded from Biome; never edit them by hand). Tests must use `openMemoryDatabase()` or a temp `dataDir`.
 
+LLM calls go through `packages/core/src/llm` (`streamLlm`, `listModels`). Keep AI SDK types inside that directory; its public API uses the package's own types. Tests must not hit the network: pass a mock `fetch` (see `src/llm/test-helpers.ts` for SSE fixtures).
+
 Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
 
 ## Verification

@@ -1,0 +1,369 @@
+import type { FetchFunction } from "./types.ts";
+
+export type SseEvent = { event?: string; data: unknown };
+
+export function sseChunks(events: SseEvent[]): string[] {
+	return events.map(
+		({ event, data }) =>
+			`${event === undefined ? "" : `event: ${event}\n`}data: ${
+				typeof data === "string" ? data : JSON.stringify(data)
+			}\n\n`,
+	);
+}
+
+export type MockResponse =
+	| { kind: "stream"; chunks: string[]; status?: number; error?: Error }
+	| {
+			kind: "body";
+			status: number;
+			body: string;
+			headers?: Record<string, string>;
+	  }
+	| { kind: "network-error"; error: Error };
+
+export type RecordedCall = {
+	url: string;
+	body: string | undefined;
+	headers: Record<string, string>;
+};
+
+// A fetch that replays canned responses in order and records each request.
+export function mockFetch(responses: MockResponse[]): {
+	fetch: FetchFunction;
+	calls: RecordedCall[];
+} {
+	const calls: RecordedCall[] = [];
+	const fetch: FetchFunction = async (input, init) => {
+		const url =
+			typeof input === "string"
+				? input
+				: input instanceof URL
+					? input.href
+					: input.url;
+		calls.push({
+			url,
+			body: typeof init?.body === "string" ? init.body : undefined,
+			headers: Object.fromEntries(new Headers(init?.headers).entries()),
+		});
+		const response = responses.shift();
+		if (response === undefined) throw new Error(`Unexpected request: ${url}`);
+		switch (response.kind) {
+			case "network-error":
+				throw response.error;
+			case "body":
+				return new Response(response.body, {
+					status: response.status,
+					headers: {
+						"content-type": "application/json",
+						...response.headers,
+					},
+				});
+			case "stream": {
+				const encoder = new TextEncoder();
+				const chunks = [...response.chunks];
+				const error = response.error;
+				const body = new ReadableStream<Uint8Array>({
+					pull(controller) {
+						const chunk = chunks.shift();
+						if (chunk !== undefined) {
+							controller.enqueue(encoder.encode(chunk));
+						} else if (error !== undefined) {
+							controller.error(error);
+						} else {
+							controller.close();
+						}
+					},
+				});
+				return new Response(body, {
+					status: response.status ?? 200,
+					headers: { "content-type": "text/event-stream" },
+				});
+			}
+		}
+	};
+	return { fetch, calls };
+}
+
+export const anthropicThinkingStream: SseEvent[] = [
+	{
+		event: "message_start",
+		data: {
+			type: "message_start",
+			message: {
+				id: "msg_01",
+				type: "message",
+				role: "assistant",
+				model: "claude-test",
+				content: [],
+				stop_reason: null,
+				stop_sequence: null,
+				usage: { input_tokens: 12, output_tokens: 1 },
+			},
+		},
+	},
+	{
+		event: "content_block_start",
+		data: {
+			type: "content_block_start",
+			index: 0,
+			content_block: { type: "thinking", thinking: "", signature: "" },
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 0,
+			delta: { type: "thinking_delta", thinking: "Let me " },
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 0,
+			delta: { type: "thinking_delta", thinking: "think." },
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 0,
+			delta: { type: "signature_delta", signature: "sig-abc" },
+		},
+	},
+	{
+		event: "content_block_stop",
+		data: { type: "content_block_stop", index: 0 },
+	},
+	{
+		event: "content_block_start",
+		data: {
+			type: "content_block_start",
+			index: 1,
+			content_block: { type: "text", text: "" },
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 1,
+			delta: { type: "text_delta", text: "Hello" },
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 1,
+			delta: { type: "text_delta", text: " world" },
+		},
+	},
+	{
+		event: "content_block_stop",
+		data: { type: "content_block_stop", index: 1 },
+	},
+	{
+		event: "message_delta",
+		data: {
+			type: "message_delta",
+			delta: { stop_reason: "end_turn", stop_sequence: null },
+			usage: { output_tokens: 20 },
+		},
+	},
+	{ event: "message_stop", data: { type: "message_stop" } },
+];
+
+export const anthropicTextStream: SseEvent[] = [
+	anthropicThinkingStream[0],
+	...anthropicThinkingStream.slice(6),
+].filter((event): event is SseEvent => event !== undefined);
+
+export const openaiResponsesStream: SseEvent[] = [
+	{
+		event: "response.created",
+		data: {
+			type: "response.created",
+			sequence_number: 0,
+			response: { id: "resp_1", created_at: 1700000000, model: "gpt-test" },
+		},
+	},
+	{
+		event: "response.output_item.added",
+		data: {
+			type: "response.output_item.added",
+			sequence_number: 1,
+			output_index: 0,
+			item: { type: "reasoning", id: "rs_1", summary: [] },
+		},
+	},
+	{
+		event: "response.reasoning_summary_part.added",
+		data: {
+			type: "response.reasoning_summary_part.added",
+			sequence_number: 2,
+			item_id: "rs_1",
+			output_index: 0,
+			summary_index: 0,
+			part: { type: "summary_text", text: "" },
+		},
+	},
+	{
+		event: "response.reasoning_summary_text.delta",
+		data: {
+			type: "response.reasoning_summary_text.delta",
+			sequence_number: 3,
+			item_id: "rs_1",
+			output_index: 0,
+			summary_index: 0,
+			delta: "Thinking about it",
+		},
+	},
+	{
+		event: "response.reasoning_summary_part.done",
+		data: {
+			type: "response.reasoning_summary_part.done",
+			sequence_number: 4,
+			item_id: "rs_1",
+			output_index: 0,
+			summary_index: 0,
+			part: { type: "summary_text", text: "Thinking about it" },
+		},
+	},
+	{
+		event: "response.output_item.done",
+		data: {
+			type: "response.output_item.done",
+			sequence_number: 5,
+			output_index: 0,
+			item: {
+				type: "reasoning",
+				id: "rs_1",
+				encrypted_content: null,
+				summary: [{ type: "summary_text", text: "Thinking about it" }],
+			},
+		},
+	},
+	{
+		event: "response.output_item.added",
+		data: {
+			type: "response.output_item.added",
+			sequence_number: 6,
+			output_index: 1,
+			item: {
+				type: "message",
+				id: "msg_1",
+				status: "in_progress",
+				role: "assistant",
+				content: [],
+			},
+		},
+	},
+	{
+		event: "response.output_text.delta",
+		data: {
+			type: "response.output_text.delta",
+			sequence_number: 7,
+			item_id: "msg_1",
+			output_index: 1,
+			content_index: 0,
+			delta: "Hi",
+		},
+	},
+	{
+		event: "response.output_text.delta",
+		data: {
+			type: "response.output_text.delta",
+			sequence_number: 8,
+			item_id: "msg_1",
+			output_index: 1,
+			content_index: 0,
+			delta: " there",
+		},
+	},
+	{
+		event: "response.output_item.done",
+		data: {
+			type: "response.output_item.done",
+			sequence_number: 9,
+			output_index: 1,
+			item: {
+				type: "message",
+				id: "msg_1",
+				status: "completed",
+				role: "assistant",
+				content: [{ type: "output_text", text: "Hi there", annotations: [] }],
+			},
+		},
+	},
+	{
+		event: "response.completed",
+		data: {
+			type: "response.completed",
+			sequence_number: 10,
+			response: {
+				id: "resp_1",
+				created_at: 1700000000,
+				model: "gpt-test",
+				status: "completed",
+				incomplete_details: null,
+				usage: {
+					input_tokens: 30,
+					input_tokens_details: { cached_tokens: 5 },
+					output_tokens: 40,
+					output_tokens_details: { reasoning_tokens: 25 },
+					total_tokens: 70,
+				},
+			},
+		},
+	},
+];
+
+export const openaiCompatibleStream: SseEvent[] = [
+	{
+		data: {
+			id: "chatcmpl-1",
+			object: "chat.completion.chunk",
+			created: 1700000000,
+			model: "local-model",
+			choices: [
+				{
+					index: 0,
+					delta: { role: "assistant", content: "" },
+					finish_reason: null,
+				},
+			],
+		},
+	},
+	{
+		data: {
+			id: "chatcmpl-1",
+			object: "chat.completion.chunk",
+			created: 1700000000,
+			model: "local-model",
+			choices: [{ index: 0, delta: { content: "Hey" }, finish_reason: null }],
+		},
+	},
+	{
+		data: {
+			id: "chatcmpl-1",
+			object: "chat.completion.chunk",
+			created: 1700000000,
+			model: "local-model",
+			choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+		},
+	},
+	{
+		data: {
+			id: "chatcmpl-1",
+			object: "chat.completion.chunk",
+			created: 1700000000,
+			model: "local-model",
+			choices: [],
+			usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+		},
+	},
+	{ data: "[DONE]" },
+];
