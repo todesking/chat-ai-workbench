@@ -1,0 +1,238 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createConversation } from "./conversations.ts";
+import { type Db, openMemoryDatabase } from "./database.ts";
+import { createGeneration } from "./generations.ts";
+import type { MessageRole } from "./json.ts";
+import {
+	addMessage,
+	findLatestLeaf,
+	getMessage,
+	getPathToRoot,
+	listMessages,
+	listSiblings,
+	updateStreamingMessage,
+} from "./messages.ts";
+
+let db: Db;
+let conversationId: string;
+
+beforeEach(() => {
+	db = openMemoryDatabase();
+	conversationId = createConversation(db, { now: 1 }).id;
+});
+
+afterEach(() => {
+	db.$client.close();
+});
+
+function add(parentId: string | null, now: number, role: MessageRole = "user") {
+	return addMessage(db, {
+		conversationId,
+		parentId,
+		role,
+		content: [{ type: "text", text: `at ${now}` }],
+		now,
+	});
+}
+
+describe("addMessage / getMessage / listMessages", () => {
+	it("stores content parts and lists messages in creation order", () => {
+		const root = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: [
+				{ type: "text", text: "hi" },
+				{
+					type: "file",
+					blobHash: "a".repeat(64),
+					mediaType: "image/png",
+					filename: "x.png",
+				},
+			],
+			now: 10,
+		});
+		const reply = addMessage(db, {
+			conversationId,
+			parentId: root.id,
+			role: "assistant",
+			content: [
+				{
+					type: "reasoning",
+					text: "thinking",
+					providerMetadata: { anthropic: { signature: "sig" } },
+				},
+				{ type: "text", text: "hello" },
+			],
+			status: "streaming",
+			now: 20,
+		});
+		expect(root.status).toBe("complete");
+		expect(getMessage(db, reply.id)).toEqual(reply);
+		expect(listMessages(db, conversationId)).toEqual([root, reply]);
+		expect(getMessage(db, "missing")).toBeUndefined();
+	});
+
+	it("rejects invalid content and foreign references", () => {
+		expect(() =>
+			addMessage(db, {
+				conversationId,
+				parentId: null,
+				role: "user",
+				// @ts-expect-error unknown part type
+				content: [{ type: "image", url: "x" }],
+			}),
+		).toThrow();
+
+		const other = createConversation(db).id;
+		const foreign = addMessage(db, {
+			conversationId: other,
+			parentId: null,
+			role: "user",
+			content: [],
+		});
+		expect(() => add(foreign.id, 5)).toThrow(
+			expect.objectContaining({ code: "invalid_reference" }),
+		);
+		expect(() =>
+			addMessage(db, {
+				conversationId: "missing",
+				parentId: null,
+				role: "user",
+				content: [],
+			}),
+		).toThrow(expect.objectContaining({ code: "not_found" }));
+	});
+
+	it("links an assistant message to its generation", () => {
+		const root = add(null, 10);
+		const generation = createGeneration(db, {
+			conversationId,
+			purpose: "reply",
+			settings: { provider: "p", model: "m" },
+			providerSnapshot: { type: "openai" },
+			inputMessageIds: [root.id],
+			now: 15,
+		});
+		const reply = addMessage(db, {
+			conversationId,
+			parentId: root.id,
+			role: "assistant",
+			content: [],
+			status: "streaming",
+			generationId: generation.id,
+			now: 20,
+		});
+		expect(reply.generationId).toBe(generation.id);
+	});
+});
+
+describe("updateStreamingMessage", () => {
+	it("updates content and status while streaming, then refuses changes", () => {
+		const root = add(null, 10);
+		const reply = addMessage(db, {
+			conversationId,
+			parentId: root.id,
+			role: "assistant",
+			content: [],
+			status: "streaming",
+			now: 20,
+		});
+		const partial = updateStreamingMessage(db, reply.id, {
+			content: [{ type: "text", text: "par" }],
+		});
+		expect(partial.content).toEqual([{ type: "text", text: "par" }]);
+		expect(partial.status).toBe("streaming");
+
+		const done = updateStreamingMessage(db, reply.id, {
+			content: [{ type: "text", text: "partial" }],
+			status: "complete",
+		});
+		expect(done.status).toBe("complete");
+
+		expect(() =>
+			updateStreamingMessage(db, reply.id, {
+				content: [{ type: "text", text: "rewritten" }],
+			}),
+		).toThrow(expect.objectContaining({ code: "immutable" }));
+		expect(() =>
+			updateStreamingMessage(db, reply.id, { status: "streaming" }),
+		).toThrow(expect.objectContaining({ code: "immutable" }));
+		expect(getMessage(db, reply.id)?.content).toEqual([
+			{ type: "text", text: "partial" },
+		]);
+	});
+
+	it("refuses messages created as complete and unknown ids", () => {
+		const root = add(null, 10);
+		expect(() => updateStreamingMessage(db, root.id, { content: [] })).toThrow(
+			expect.objectContaining({ code: "immutable" }),
+		);
+		expect(() => updateStreamingMessage(db, "missing", {})).toThrow(
+			expect.objectContaining({ code: "not_found" }),
+		);
+	});
+});
+
+describe("tree operations", () => {
+	// root(10)
+	// ├── a(20) ── a1(30)
+	// │         └─ a2(60) ── a2x(70)
+	// └── b(40) ── b1(50)
+	function buildTree() {
+		const root = add(null, 10);
+		const a = add(root.id, 20, "assistant");
+		const a1 = add(a.id, 30);
+		const b = add(root.id, 40, "assistant");
+		const b1 = add(b.id, 50);
+		const a2 = add(a.id, 60);
+		const a2x = add(a2.id, 70, "assistant");
+		return { root, a, a1, b, b1, a2, a2x };
+	}
+
+	it("returns the path from the root to a leaf", () => {
+		const t = buildTree();
+		expect(getPathToRoot(db, t.a2x.id).map((m) => m.id)).toEqual([
+			t.root.id,
+			t.a.id,
+			t.a2.id,
+			t.a2x.id,
+		]);
+		expect(getPathToRoot(db, t.root.id).map((m) => m.id)).toEqual([t.root.id]);
+		expect(getPathToRoot(db, "missing")).toEqual([]);
+	});
+
+	it("lists siblings oldest first, including roots", () => {
+		const t = buildTree();
+		expect(listSiblings(db, t.a2.id).map((m) => m.id)).toEqual([
+			t.a1.id,
+			t.a2.id,
+		]);
+		expect(listSiblings(db, t.b.id).map((m) => m.id)).toEqual([t.a.id, t.b.id]);
+		const otherRoot = add(null, 80);
+		expect(listSiblings(db, t.root.id).map((m) => m.id)).toEqual([
+			t.root.id,
+			otherRoot.id,
+		]);
+		const otherConversation = createConversation(db).id;
+		addMessage(db, {
+			conversationId: otherConversation,
+			parentId: null,
+			role: "user",
+			content: [],
+		});
+		expect(listSiblings(db, t.root.id)).toHaveLength(2);
+		expect(listSiblings(db, "missing")).toEqual([]);
+	});
+
+	it("finds the newest leaf under a node", () => {
+		const t = buildTree();
+		expect(findLatestLeaf(db, t.root.id)?.id).toBe(t.a2x.id);
+		expect(findLatestLeaf(db, t.a.id)?.id).toBe(t.a2x.id);
+		expect(findLatestLeaf(db, t.b.id)?.id).toBe(t.b1.id);
+		expect(findLatestLeaf(db, t.a1.id)?.id).toBe(t.a1.id);
+		const b2 = add(t.b.id, 90);
+		expect(findLatestLeaf(db, t.root.id)?.id).toBe(b2.id);
+		expect(findLatestLeaf(db, "missing")).toBeUndefined();
+	});
+});

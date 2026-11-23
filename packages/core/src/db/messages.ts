@@ -1,0 +1,222 @@
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { uuidv7 } from "../uuid.ts";
+import type { Db } from "./database.ts";
+import { RepositoryError } from "./errors.ts";
+import {
+	type MessageContent,
+	MessageContentSchema,
+	type MessageRole,
+	type MessageStatus,
+} from "./json.ts";
+import {
+	conversations,
+	generations,
+	type Message,
+	messages,
+} from "./schema.ts";
+
+export type AddMessageInput = {
+	conversationId: string;
+	parentId: string | null;
+	role: MessageRole;
+	content: MessageContent;
+	status?: MessageStatus;
+	generationId?: string | null;
+	now?: number;
+};
+
+export function addMessage(db: Db, input: AddMessageInput): Message {
+	const now = input.now ?? Date.now();
+	const content = MessageContentSchema.parse(input.content);
+	return db.transaction((tx) => {
+		const conversation = tx
+			.select({ id: conversations.id })
+			.from(conversations)
+			.where(eq(conversations.id, input.conversationId))
+			.get();
+		if (conversation === undefined) {
+			throw new RepositoryError(
+				"not_found",
+				`conversation ${input.conversationId} not found`,
+			);
+		}
+		if (input.parentId !== null) {
+			const parent = tx
+				.select({ id: messages.id })
+				.from(messages)
+				.where(
+					and(
+						eq(messages.id, input.parentId),
+						eq(messages.conversationId, input.conversationId),
+					),
+				)
+				.get();
+			if (parent === undefined) {
+				throw new RepositoryError(
+					"invalid_reference",
+					`parent ${input.parentId} does not belong to conversation ${input.conversationId}`,
+				);
+			}
+		}
+		if (input.generationId != null) {
+			const generation = tx
+				.select({ id: generations.id })
+				.from(generations)
+				.where(
+					and(
+						eq(generations.id, input.generationId),
+						eq(generations.conversationId, input.conversationId),
+					),
+				)
+				.get();
+			if (generation === undefined) {
+				throw new RepositoryError(
+					"invalid_reference",
+					`generation ${input.generationId} does not belong to conversation ${input.conversationId}`,
+				);
+			}
+		}
+		const message = tx
+			.insert(messages)
+			.values({
+				id: uuidv7(now),
+				conversationId: input.conversationId,
+				parentId: input.parentId,
+				role: input.role,
+				content,
+				status: input.status ?? "complete",
+				generationId: input.generationId ?? null,
+				createdAt: now,
+			})
+			.returning()
+			.get();
+		tx.update(conversations)
+			.set({ updatedAt: now })
+			.where(eq(conversations.id, input.conversationId))
+			.run();
+		return message;
+	});
+}
+
+export function getMessage(db: Db, id: string): Message | undefined {
+	return db.select().from(messages).where(eq(messages.id, id)).get();
+}
+
+export function listMessages(db: Db, conversationId: string): Message[] {
+	return db
+		.select()
+		.from(messages)
+		.where(eq(messages.conversationId, conversationId))
+		.orderBy(asc(messages.createdAt), asc(messages.id))
+		.all();
+}
+
+export type UpdateStreamingMessageInput = {
+	content?: MessageContent;
+	status?: MessageStatus;
+};
+
+// Only messages still in `streaming` status can change; finished messages
+// are immutable.
+export function updateStreamingMessage(
+	db: Db,
+	id: string,
+	input: UpdateStreamingMessageInput,
+): Message {
+	const values: Partial<typeof messages.$inferInsert> = {};
+	if (input.content !== undefined) {
+		values.content = MessageContentSchema.parse(input.content);
+	}
+	if (input.status !== undefined) values.status = input.status;
+	return db.transaction((tx) => {
+		const current = tx.select().from(messages).where(eq(messages.id, id)).get();
+		if (current === undefined) {
+			throw new RepositoryError("not_found", `message ${id} not found`);
+		}
+		if (current.status !== "streaming") {
+			throw new RepositoryError(
+				"immutable",
+				`message ${id} is ${current.status} and can no longer change`,
+			);
+		}
+		if (Object.keys(values).length === 0) return current;
+		const updated = tx
+			.update(messages)
+			.set(values)
+			.where(and(eq(messages.id, id), eq(messages.status, "streaming")))
+			.returning()
+			.get();
+		if (updated === undefined) {
+			throw new RepositoryError("immutable", `message ${id} changed status`);
+		}
+		return updated;
+	});
+}
+
+function selectByIdsInOrder(db: Db, ids: string[]): Message[] {
+	if (ids.length === 0) return [];
+	const rows = db
+		.select()
+		.from(messages)
+		.where(inArray(messages.id, ids))
+		.all();
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	return ids.flatMap((id) => {
+		const row = byId.get(id);
+		return row === undefined ? [] : [row];
+	});
+}
+
+// Returns the path from the root to `leafId` (root first), or an empty array
+// if the message does not exist.
+export function getPathToRoot(db: Db, leafId: string): Message[] {
+	const ids = db
+		.all<{ id: string }>(sql`
+			WITH RECURSIVE path(id, parent_id, depth) AS (
+				SELECT id, parent_id, 0 FROM messages WHERE id = ${leafId}
+				UNION ALL
+				SELECT m.id, m.parent_id, p.depth + 1
+				FROM messages m JOIN path p ON m.id = p.parent_id
+			)
+			SELECT id FROM path ORDER BY depth DESC
+		`)
+		.map((row) => row.id);
+	return selectByIdsInOrder(db, ids);
+}
+
+// Siblings share the parent (roots share the conversation); the result
+// includes the message itself, oldest first.
+export function listSiblings(db: Db, messageId: string): Message[] {
+	const message = getMessage(db, messageId);
+	if (message === undefined) return [];
+	return db
+		.select()
+		.from(messages)
+		.where(
+			and(
+				eq(messages.conversationId, message.conversationId),
+				message.parentId === null
+					? isNull(messages.parentId)
+					: eq(messages.parentId, message.parentId),
+			),
+		)
+		.orderBy(asc(messages.createdAt), asc(messages.id))
+		.all();
+}
+
+// The most recently created leaf in the subtree rooted at `messageId`
+// (the message itself if it has no children).
+export function findLatestLeaf(db: Db, messageId: string): Message | undefined {
+	const row = db.get<{ id: string } | undefined>(sql`
+		WITH RECURSIVE subtree(id) AS (
+			SELECT id FROM messages WHERE id = ${messageId}
+			UNION ALL
+			SELECT m.id FROM messages m JOIN subtree s ON m.parent_id = s.id
+		)
+		SELECT m.id FROM messages m JOIN subtree s ON m.id = s.id
+		WHERE NOT EXISTS (SELECT 1 FROM messages c WHERE c.parent_id = m.id)
+		ORDER BY m.created_at DESC, m.id DESC
+		LIMIT 1
+	`);
+	return row === undefined ? undefined : getMessage(db, row.id);
+}
