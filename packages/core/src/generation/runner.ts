@@ -52,6 +52,11 @@ import {
 	toEventIterator,
 } from "./events.ts";
 import { INTERRUPTED_ERROR_CODE } from "./recovery.ts";
+import {
+	normalizeTitle,
+	TITLE_REQUEST,
+	titleGenerationSettings,
+} from "./title.ts";
 
 export type GenerationConfigSource = Pick<
 	ConfigStore,
@@ -148,6 +153,7 @@ export class GenerationRunner {
 	readonly #buffers = new Map<string, GenerationEventBuffer>();
 	readonly #retentionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	readonly #loadFile: LoadFile;
+	readonly #titleConversations = new Set<string>();
 
 	constructor(options: GenerationRunnerOptions) {
 		this.#db = options.db;
@@ -554,9 +560,62 @@ export class GenerationRunner {
 		});
 		// Empty messages (e.g. aborted before any output) are rejected by
 		// some providers.
-		return path
+		const input: LlmMessage[] = path
 			.filter((m) => m.content.length > 0)
 			.map((m) => ({ role: m.role, content: m.content }));
+		if (generation.purpose === "title") {
+			input.push({
+				role: "user",
+				content: [{ type: "text", text: TITLE_REQUEST }],
+			});
+		}
+		return input;
+	}
+
+	// Starts a title generation after the first successful reply of an
+	// untitled conversation. Failures here never affect the reply.
+	#maybeStartTitleGeneration(reply: Generation, assistantMessageId: string) {
+		const { conversationId } = reply;
+		if (this.#titleConversations.has(conversationId)) return;
+		try {
+			const conversation = getConversation(this.#db, conversationId);
+			if (conversation === undefined || conversation.title !== null) return;
+			const config = this.#config.getConfig();
+			const settings = titleGenerationSettings(reply.settings, config);
+			const now = this.#now();
+			const generation = createGeneration(this.#db, {
+				conversationId,
+				purpose: "title",
+				settings,
+				providerSnapshot: providerSnapshot(config, settings.provider),
+				inputMessageIds: getPathToRoot(this.#db, assistantMessageId).map(
+					(m) => m.id,
+				),
+				now,
+			});
+			this.#titleConversations.add(conversationId);
+			this.#start(generation, null).done.finally(() => {
+				this.#titleConversations.delete(conversationId);
+			});
+		} catch (error) {
+			this.#logger.warn(
+				`Failed to start title generation for conversation ${conversationId}: ${errorMessage(error)}`,
+			);
+		}
+	}
+
+	#saveTitle(conversationId: string, parts: StreamedPart[]): void {
+		const title = normalizeTitle(
+			parts
+				.filter((part) => part.type === "text")
+				.map((part) => part.text)
+				.join(""),
+		);
+		if (title === null) return;
+		const conversation = getConversation(this.#db, conversationId);
+		// The user may have named the conversation in the meantime.
+		if (conversation?.title !== null) return;
+		updateConversation(this.#db, conversationId, { title });
 	}
 
 	#finalize(job: Job, outcome: Outcome): void {
@@ -588,6 +647,9 @@ export class GenerationRunner {
 						responseChunks: raw.responseChunks,
 					});
 				}
+				if (generation.purpose === "title" && outcome.status === "complete") {
+					this.#saveTitle(generation.conversationId, job.parts);
+				}
 			});
 		} catch (error) {
 			this.#logger.warn(
@@ -603,6 +665,9 @@ export class GenerationRunner {
 					usage: job.usage,
 					content: finalContent,
 				});
+				if (generation.purpose === "reply" && messageId !== null) {
+					this.#maybeStartTitleGeneration(generation, messageId);
+				}
 				break;
 			case "aborted":
 				job.buffer.push({ type: "aborted", content: finalContent });
