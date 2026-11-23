@@ -93,7 +93,12 @@ function assertWritable(value: JsonValue, path: string[]): void {
 	}
 }
 
-function diff(from: JsonValue, to: JsonValue, path: string[]): JsonValue {
+function diff(
+	from: JsonValue,
+	to: JsonValue,
+	path: string[],
+	full: boolean,
+): JsonValue {
 	if (!isObject(from) || !isObject(to)) {
 		if (isObject(to)) assertWritable(to, path);
 		return cloneJson(to);
@@ -105,21 +110,36 @@ function diff(from: JsonValue, to: JsonValue, path: string[]): JsonValue {
 	for (const [key, value] of definedEntries(to)) {
 		const memberPath = [...path, key];
 		const current = Object.hasOwn(from, key) ? from[key] : undefined;
-		if (current !== undefined && jsonEquals(current, value)) continue;
+		if (
+			current !== undefined &&
+			jsonEquals(current, value) &&
+			(!full || value === null)
+		) {
+			continue;
+		}
 		if (current === undefined) {
 			assertWritable(value, memberPath);
 			patch.set(key, cloneJson(value));
 		} else {
 			if (value === null) assertWritable(value, memberPath);
-			patch.set(key, diff(current, value, memberPath));
+			patch.set(key, diff(current, value, memberPath, full));
 		}
 	}
 	return Object.fromEntries(patch);
 }
 
+export type CreateMergePatchOptions = {
+	// Also write members that are unchanged, so the patch carries all of `to`.
+	includeUnchanged?: boolean;
+};
+
 // Builds a patch such that applyMergePatch(from, patch) equals `to`. Arrays
 // are replaced whole. Throws MergePatchError when `to` needs a null object
 // member that `from` does not already have, which RFC 7386 cannot express.
-export function createMergePatch(from: JsonValue, to: JsonValue): JsonValue {
-	return diff(from, to, []);
+export function createMergePatch(
+	from: JsonValue,
+	to: JsonValue,
+	options: CreateMergePatchOptions = {},
+): JsonValue {
+	return diff(from, to, [], options.includeUnchanged ?? false);
 }

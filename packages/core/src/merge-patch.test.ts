@@ -105,6 +105,18 @@ describe("createMergePatch", () => {
 	it.each(pairs)("round-trips: %s", (_name, from, to) => {
 		const patch = createMergePatch(from, to);
 		expect(applyMergePatch(from, patch)).toEqual(to);
+		const full = createMergePatch(from, to, { includeUnchanged: true });
+		expect(applyMergePatch(from, full)).toEqual(to);
+	});
+
+	it("writes unchanged members with includeUnchanged", () => {
+		expect(
+			createMergePatch(
+				{ a: 1, b: { c: 1, d: 2 }, e: null, f: [1] },
+				{ a: 1, b: { c: 2, d: 2 }, e: null, g: true },
+				{ includeUnchanged: true },
+			),
+		).toEqual({ a: 1, b: { c: 2, d: 2 }, f: null, g: true });
 	});
 
 	it("produces minimal patches", () => {
