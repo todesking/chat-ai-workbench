@@ -1,0 +1,764 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Config } from "../config/schema.ts";
+import { createConversation, getConversation } from "../db/conversations.ts";
+import { type Db, openMemoryDatabase } from "../db/database.ts";
+import { RepositoryError } from "../db/errors.ts";
+import { getGeneration, getGenerationRaw } from "../db/generations.ts";
+import { getMessage, listMessages } from "../db/messages.ts";
+import { generations } from "../db/schema.ts";
+import { GenerationRequestError, parseGenerationError } from "./errors.ts";
+import type { GenerationEvent } from "./events.ts";
+import {
+	type GenerationConfigSource,
+	GenerationRunner,
+	type PostMessagesInput,
+} from "./runner.ts";
+import { type MockLlm, mockLlm, settle } from "./test-helpers.ts";
+
+const config: Config = {
+	providers: {
+		mock: { type: "openai-compatible", baseURL: "http://llm.test/v1" },
+		other: { type: "anthropic" },
+	},
+	presets: [
+		{
+			id: "preset-1",
+			name: "Default",
+			settings: { provider: "mock", model: "model-1", system: "Be brief" },
+		},
+	],
+	defaultPresetId: "preset-1",
+};
+
+const configSource: GenerationConfigSource = {
+	getConfig: () => structuredClone(config),
+	resolveApiKey: async () => "test-key",
+};
+
+let db: Db;
+let llm: MockLlm;
+let runner: GenerationRunner;
+let clock: number;
+let conversationId: string;
+
+function text(value: string) {
+	return [{ type: "text" as const, text: value }];
+}
+
+function post(input: Omit<PostMessagesInput, "conversationId">) {
+	return runner.postMessages({ conversationId, ...input });
+}
+
+async function collect(
+	iterator: AsyncIterable<GenerationEvent>,
+): Promise<GenerationEvent[]> {
+	const events: GenerationEvent[] = [];
+	for await (const event of iterator) events.push(event);
+	return events;
+}
+
+function generationCount(): number {
+	return db.select().from(generations).all().length;
+}
+
+// Sends a user message and lets the reply complete with `reply`.
+async function exchange(
+	parentId: string | null | undefined,
+	userText: string,
+	reply: string,
+) {
+	const result = post({
+		parentId,
+		message: { role: "user", content: text(userText) },
+		generate: {},
+	});
+	const stream = await llm.next();
+	stream.text(reply);
+	stream.finish();
+	await runner.idle();
+	const [user, assistant] = result.messages;
+	if (user === undefined || assistant === undefined || !result.generation) {
+		throw new Error("unexpected result");
+	}
+	return { user, assistant, generationId: result.generation.id };
+}
+
+beforeEach(() => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	db = openMemoryDatabase();
+	llm = mockLlm();
+	clock = 1000;
+	runner = new GenerationRunner({
+		db,
+		config: configSource,
+		streamLlm: llm.streamLlm,
+		now: () => ++clock,
+		logger: { warn: () => {} },
+	});
+	// Titled so that no title generation starts unless a test wants one.
+	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
+});
+
+afterEach(async () => {
+	await runner.close();
+	db.$client.close();
+	vi.useRealTimers();
+});
+
+describe("postMessages", () => {
+	it("sends a user message and starts a reply", async () => {
+		const result = post({
+			message: { role: "user", content: text("Hello") },
+			generate: { settings: { params: { temperature: 0.5 } } },
+		});
+		const [user, assistant] = result.messages;
+		expect(result.messages).toHaveLength(2);
+		expect(user).toMatchObject({
+			role: "user",
+			parentId: null,
+			status: "complete",
+			content: text("Hello"),
+		});
+		expect(assistant).toMatchObject({
+			role: "assistant",
+			parentId: user?.id,
+			status: "streaming",
+			content: [],
+		});
+		expect(result.generation).toEqual({
+			id: assistant?.generationId,
+			assistantMessageId: assistant?.id,
+		});
+		const generation = getGeneration(db, result.generation?.id ?? "");
+		expect(generation).toMatchObject({
+			conversationId,
+			purpose: "reply",
+			status: "running",
+			presetId: "preset-1",
+			provider: "mock",
+			modelId: "model-1",
+			settings: {
+				provider: "mock",
+				model: "model-1",
+				presetId: "preset-1",
+				system: "Be brief",
+				params: { temperature: 0.5 },
+			},
+			providerSnapshot: {
+				type: "openai-compatible",
+				baseURL: "http://llm.test/v1",
+			},
+			inputMessageIds: [user?.id],
+		});
+		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
+			assistant?.id,
+		);
+
+		const stream = await llm.next();
+		expect(stream.request.provider).toEqual({
+			type: "openai-compatible",
+			baseURL: "http://llm.test/v1",
+			apiKey: "test-key",
+		});
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("Hello") },
+		]);
+		expect(stream.request.settings).toEqual(generation?.settings);
+
+		stream.text("Hi", " there");
+		stream.finish("stop", { inputTokens: 3, outputTokens: 4 });
+		await runner.wait(result.generation?.id ?? "");
+
+		expect(getMessage(db, assistant?.id ?? "")).toMatchObject({
+			status: "complete",
+			content: text("Hi there"),
+		});
+		const finished = getGeneration(db, result.generation?.id ?? "");
+		expect(finished).toMatchObject({
+			status: "complete",
+			finishReason: "stop",
+			usage: { inputTokens: 3, outputTokens: 4 },
+			error: null,
+			attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+		});
+		expect(finished?.finishedAt).toBeGreaterThan(finished?.startedAt ?? 0);
+		const raw = getGenerationRaw(db, result.generation?.id ?? "");
+		expect(raw?.requestBody).toBe('{"mock":true}');
+		expect(raw?.responseChunks).toHaveLength(
+			stream.rawData.responseChunks.length,
+		);
+	});
+
+	it("continues from the active leaf when parentId is omitted", async () => {
+		const first = await exchange(undefined, "One", "Reply one");
+		const result = post({
+			message: { role: "user", content: text("Two") },
+			generate: {},
+		});
+		const [user, assistant] = result.messages;
+		expect(user?.parentId).toBe(first.assistant.id);
+		expect(
+			getGeneration(db, result.generation?.id ?? "")?.inputMessageIds,
+		).toEqual([first.user.id, first.assistant.id, user?.id]);
+		const stream = await llm.next();
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("One") },
+			{ role: "assistant", content: text("Reply one") },
+			{ role: "user", content: text("Two") },
+		]);
+		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
+			assistant?.id,
+		);
+	});
+
+	it("edits a user message by adding a sibling", async () => {
+		const first = await exchange(null, "Original", "Reply");
+		const result = post({
+			parentId: first.user.parentId,
+			message: { role: "user", content: text("Edited") },
+			generate: {},
+		});
+		const [user, assistant] = result.messages;
+		expect(user).toMatchObject({ parentId: null, content: text("Edited") });
+		expect(assistant?.parentId).toBe(user?.id);
+		expect(getMessage(db, first.user.id)?.content).toEqual(text("Original"));
+		expect(getMessage(db, first.assistant.id)?.status).toBe("complete");
+		expect(
+			getGeneration(db, result.generation?.id ?? "")?.inputMessageIds,
+		).toEqual([user?.id]);
+		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
+			assistant?.id,
+		);
+		expect(listMessages(db, conversationId)).toHaveLength(4);
+	});
+
+	it("regenerates under the parent user message without adding a message", async () => {
+		const first = await exchange(null, "Question", "Answer");
+		const result = post({
+			parentId: first.user.id,
+			generate: { settings: { model: "model-2" } },
+		});
+		expect(result.messages).toHaveLength(1);
+		const [assistant] = result.messages;
+		expect(assistant).toMatchObject({
+			role: "assistant",
+			parentId: first.user.id,
+			status: "streaming",
+		});
+		const generation = getGeneration(db, result.generation?.id ?? "");
+		expect(generation?.inputMessageIds).toEqual([first.user.id]);
+		// Inherited from the sibling's ancestor chain: the default preset, with
+		// the requested change applied.
+		expect(generation?.settings).toMatchObject({
+			model: "model-2",
+			system: "Be brief",
+		});
+		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
+			assistant?.id,
+		);
+		expect(listMessages(db, conversationId)).toHaveLength(3);
+	});
+
+	it("inherits the settings of the nearest ancestor generation", async () => {
+		const first = post({
+			message: { role: "user", content: text("A") },
+			generate: { settings: { system: "Custom" } },
+		});
+		const stream = await llm.next();
+		stream.text("B");
+		stream.finish();
+		await runner.idle();
+		const result = post({
+			parentId: first.generation?.assistantMessageId,
+			message: { role: "user", content: text("C") },
+			generate: {},
+		});
+		expect(
+			getGeneration(db, result.generation?.id ?? "")?.settings.system,
+		).toBe("Custom");
+	});
+
+	it("adds an assistant message by hand without generating", () => {
+		const user = post({
+			parentId: null,
+			message: { role: "user", content: text("Q") },
+		}).messages[0];
+		const result = post({
+			parentId: user?.id,
+			message: { role: "assistant", content: text("Written by hand") },
+		});
+		expect(result.generation).toBeUndefined();
+		expect(result.messages).toEqual([
+			expect.objectContaining({
+				role: "assistant",
+				parentId: user?.id,
+				status: "complete",
+				generationId: null,
+				content: text("Written by hand"),
+			}),
+		]);
+		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
+			result.messages[0]?.id,
+		);
+		expect(generationCount()).toBe(0);
+		expect(llm.streams).toHaveLength(0);
+	});
+
+	it("adds a user message only", () => {
+		const result = post({ message: { role: "user", content: text("Note") } });
+		expect(result.generation).toBeUndefined();
+		expect(result.messages).toEqual([
+			expect.objectContaining({
+				role: "user",
+				parentId: null,
+				status: "complete",
+			}),
+		]);
+		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
+			result.messages[0]?.id,
+		);
+		expect(generationCount()).toBe(0);
+	});
+
+	describe("generation position", () => {
+		function expectPositionError(fn: () => unknown) {
+			expect(fn).toThrow(
+				expect.objectContaining({
+					name: "GenerationRequestError",
+					code: "invalid_generation_position",
+				}),
+			);
+		}
+
+		it("rejects generating after an added assistant message", async () => {
+			const first = await exchange(null, "Q", "A");
+			const before = listMessages(db, conversationId).length;
+			expectPositionError(() =>
+				post({
+					parentId: first.user.id,
+					message: { role: "assistant", content: text("Prefill") },
+					generate: {},
+				}),
+			);
+			// The transaction is rolled back.
+			expect(listMessages(db, conversationId)).toHaveLength(before);
+			expect(getConversation(db, conversationId)?.activeLeafId).toBe(
+				first.assistant.id,
+			);
+		});
+
+		it("rejects regenerating under an assistant message", async () => {
+			const first = await exchange(null, "Q", "A");
+			expectPositionError(() =>
+				post({ parentId: first.assistant.id, generate: {} }),
+			);
+			expect(generationCount()).toBe(1);
+		});
+
+		it("rejects generating at the root without a message", () => {
+			expectPositionError(() => post({ generate: {} }));
+			expectPositionError(() => post({ parentId: null, generate: {} }));
+			expect(generationCount()).toBe(0);
+		});
+	});
+
+	it("rejects invalid requests", () => {
+		expect(() => post({})).toThrow(
+			expect.objectContaining({ code: "empty_request" }),
+		);
+		expect(() =>
+			runner.postMessages({
+				conversationId: "missing",
+				message: { role: "user", content: text("x") },
+			}),
+		).toThrow(expect.objectContaining({ code: "not_found" }));
+		expect(() => post({ parentId: "missing", generate: {} })).toThrow(
+			RepositoryError,
+		);
+		expect(() =>
+			post({
+				message: { role: "user", content: text("x") },
+				generate: { settings: { provider: "unknown" } },
+			}),
+		).toThrow(GenerationRequestError);
+		expect(() =>
+			post({
+				message: { role: "user", content: text("x") },
+				generate: { settings: { model: 1 } },
+			}),
+		).toThrow(expect.objectContaining({ code: "invalid_settings" }));
+		expect(listMessages(db, conversationId)).toHaveLength(0);
+		expect(generationCount()).toBe(0);
+	});
+});
+
+describe("events", () => {
+	it("numbers events and replays from a given seq", async () => {
+		const result = post({
+			message: { role: "user", content: text("Hi") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		const all = collect(runner.events(id));
+		const stream = await llm.next();
+		stream.emit({ type: "retrying", attempt: 1, delayMs: 1000, reason: "429" });
+		stream.text("a", "b");
+		await settle();
+		const resumed = collect(runner.events(id, { after: 3 }));
+		stream.finish("length");
+		await runner.wait(id);
+
+		const events = await all;
+		expect(events.map((e) => [e.seq, e.type])).toEqual([
+			[1, "started"],
+			[2, "retrying"],
+			[3, "part-start"],
+			[4, "delta"],
+			[5, "delta"],
+			[6, "part-end"],
+			[7, "usage"],
+			[8, "finished"],
+		]);
+		expect(events[0]).toMatchObject({
+			type: "started",
+			generationId: id,
+			conversationId,
+			purpose: "reply",
+			messageId: result.generation?.assistantMessageId,
+		});
+		expect(events[1]).toMatchObject({ attempt: 1, delayMs: 1000 });
+		expect(events[2]).toMatchObject({ index: 0, partType: "text" });
+		expect(events[3]).toMatchObject({ index: 0, text: "a" });
+		expect(events[7]).toMatchObject({
+			finishReason: "length",
+			usage: { inputTokens: 1, outputTokens: 2 },
+			content: text("ab"),
+		});
+		expect((await resumed).map((e) => e.seq)).toEqual([4, 5, 6, 7, 8]);
+	});
+
+	it("serves finished generations from the buffer, then from the database", async () => {
+		const { generationId, assistant } = await exchange(null, "Q", "Answer");
+		const replay = await collect(runner.events(generationId));
+		expect(replay.map((e) => e.type)).toEqual([
+			"started",
+			"part-start",
+			"delta",
+			"part-end",
+			"usage",
+			"finished",
+		]);
+		expect(await collect(runner.events(generationId, { after: 6 }))).toEqual(
+			[],
+		);
+
+		vi.advanceTimersByTime(60_000);
+		const snapshot = await collect(runner.events(generationId, { after: 3 }));
+		expect(snapshot).toEqual([
+			{
+				seq: 0,
+				type: "finished",
+				finishReason: "stop",
+				usage: { inputTokens: 1, outputTokens: 2 },
+				content: text("Answer"),
+			},
+		]);
+		expect(getMessage(db, assistant.id)?.content).toEqual(text("Answer"));
+	});
+
+	it("describes stored errors and aborts in the snapshot event", async () => {
+		const result = post({
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		const stream = await llm.next();
+		stream.fail({
+			code: "invalid_request",
+			message: "Bad request",
+			status: 400,
+			details: { error: "bad" },
+			retryable: false,
+		});
+		await runner.wait(id);
+		vi.advanceTimersByTime(60_000);
+		expect(await collect(runner.events(id))).toEqual([
+			{
+				seq: 0,
+				type: "error",
+				error: {
+					code: "invalid_request",
+					message: "Bad request",
+					status: 400,
+					details: { error: "bad" },
+				},
+				content: [],
+			},
+		]);
+	});
+
+	it("throws not_found for unknown generations", () => {
+		expect(() => runner.events("missing")).toThrow(
+			expect.objectContaining({ code: "not_found" }),
+		);
+	});
+});
+
+describe("execution", () => {
+	it("saves partial content and raw data about once a second", async () => {
+		const result = post({
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		const messageId = result.generation?.assistantMessageId ?? "";
+		const stream = await llm.next();
+		stream.emit(
+			{ type: "part-start", index: 0, partType: "reasoning" },
+			{ type: "delta", index: 0, text: "thinking" },
+			{
+				type: "part-end",
+				index: 0,
+				providerMetadata: { anthropic: { signature: "sig" } },
+			},
+			{ type: "part-start", index: 1, partType: "text" },
+			{ type: "delta", index: 1, text: "Par" },
+		);
+		await settle();
+		expect(getMessage(db, messageId)?.content).toEqual([]);
+		expect(getGenerationRaw(db, id)).toBeUndefined();
+
+		vi.advanceTimersByTime(1000);
+		expect(getMessage(db, messageId)).toMatchObject({
+			status: "streaming",
+			content: [
+				{
+					type: "reasoning",
+					text: "thinking",
+					providerMetadata: { anthropic: { signature: "sig" } },
+				},
+				{ type: "text", text: "Par" },
+			],
+		});
+		expect(getGenerationRaw(db, id)?.responseChunks).toHaveLength(5);
+
+		stream.emit({ type: "delta", index: 1, text: "tial" });
+		await settle();
+		vi.advanceTimersByTime(1000);
+		expect(getMessage(db, messageId)?.content[1]).toEqual({
+			type: "text",
+			text: "Partial",
+		});
+		expect(getGenerationRaw(db, id)?.responseChunks).toHaveLength(6);
+		stream.finish();
+		await runner.wait(id);
+	});
+
+	it("aborts a generation and keeps the partial content", async () => {
+		const result = post({
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		const events = collect(runner.events(id));
+		const stream = await llm.next();
+		stream.emit(
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Half" },
+		);
+		await settle();
+		expect(runner.isRunning(id)).toBe(true);
+		expect(runner.abort(id)).toBe(true);
+		await runner.wait(id);
+
+		expect(stream.request.signal?.aborted).toBe(true);
+		expect(runner.isRunning(id)).toBe(false);
+		expect(runner.abort(id)).toBe(false);
+		expect(
+			getMessage(db, result.generation?.assistantMessageId ?? ""),
+		).toMatchObject({ status: "aborted", content: text("Half") });
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "aborted",
+			error: null,
+			finishReason: null,
+		});
+		expect(getGeneration(db, id)?.finishedAt).not.toBeNull();
+		expect((await events).at(-1)).toEqual({
+			seq: 4,
+			type: "aborted",
+			content: text("Half"),
+		});
+	});
+
+	it("aborts before the request starts", async () => {
+		let release: (() => void) | undefined;
+		const slow = new GenerationRunner({
+			db,
+			config: {
+				getConfig: configSource.getConfig,
+				resolveApiKey: () =>
+					new Promise((resolve) => {
+						release = () => resolve("key");
+					}),
+			},
+			streamLlm: llm.streamLlm,
+			logger: { warn: () => {} },
+		});
+		const result = slow.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		await settle();
+		expect(slow.abort(id)).toBe(true);
+		release?.();
+		await slow.wait(id);
+		expect(llm.streams).toHaveLength(0);
+		expect(getGeneration(db, id)?.status).toBe("aborted");
+		await slow.close();
+	});
+
+	it("records errors from the provider", async () => {
+		const result = post({
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		const stream = await llm.next();
+		stream.rawData.attempts = [
+			{ startedAt: 0, finishedAt: 1, status: 429, error: "rate limited" },
+			{ startedAt: 2, finishedAt: 3, status: 200 },
+		];
+		stream.text("Some");
+		stream.fail({
+			code: "stream_error",
+			message: "Connection lost",
+			details: { type: "overloaded" },
+			retryable: false,
+		});
+		const events = collect(runner.events(id));
+		await runner.wait(id);
+
+		expect(
+			getMessage(db, result.generation?.assistantMessageId ?? ""),
+		).toMatchObject({ status: "error", content: text("Some") });
+		const generation = getGeneration(db, id);
+		expect(generation?.status).toBe("error");
+		expect(generation?.attempts).toHaveLength(2);
+		expect(parseGenerationError(generation?.error ?? null)).toEqual({
+			code: "stream_error",
+			message: "Connection lost",
+			details: { type: "overloaded" },
+		});
+		expect(getGenerationRaw(db, id)?.responseChunks.length).toBeGreaterThan(0);
+		expect((await events).at(-1)).toMatchObject({
+			type: "error",
+			error: { code: "stream_error", message: "Connection lost" },
+			content: text("Some"),
+		});
+	});
+
+	it("fails when the API key cannot be resolved", async () => {
+		const failing = new GenerationRunner({
+			db,
+			config: {
+				getConfig: configSource.getConfig,
+				resolveApiKey: async () => {
+					throw new Error("command failed");
+				},
+			},
+			streamLlm: llm.streamLlm,
+			logger: { warn: () => {} },
+		});
+		const result = failing.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		await failing.wait(id);
+		expect(llm.streams).toHaveLength(0);
+		expect(getGeneration(db, id)?.status).toBe("error");
+		expect(parseGenerationError(getGeneration(db, id)?.error ?? null)).toEqual({
+			code: "invalid_config",
+			message: "command failed",
+		});
+		expect(
+			getMessage(db, result.generation?.assistantMessageId ?? "")?.status,
+		).toBe("error");
+		await failing.close();
+	});
+
+	it("treats a stream that ends without finishing as an error", async () => {
+		const result = post({
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const id = result.generation?.id ?? "";
+		const stream = await llm.next();
+		stream.text("cut");
+		stream.close();
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.status).toBe("error");
+		expect(
+			parseGenerationError(getGeneration(db, id)?.error ?? null)?.code,
+		).toBe("stream_error");
+	});
+
+	it("runs generations in parallel", async () => {
+		const otherId = createConversation(db, { title: "Other", now: 2 }).id;
+		const a = post({
+			message: { role: "user", content: text("A") },
+			generate: {},
+		});
+		const b = runner.postMessages({
+			conversationId: otherId,
+			message: { role: "user", content: text("B") },
+			generate: {},
+		});
+		const streamA = await llm.next();
+		const streamB = await llm.next();
+		const idA = a.generation?.id ?? "";
+		const idB = b.generation?.id ?? "";
+		const eventsA = collect(runner.events(idA));
+		const eventsB = collect(runner.events(idB));
+		streamA.emit({ type: "part-start", index: 0, partType: "text" });
+		streamB.text("from B");
+		streamA.emit({ type: "delta", index: 0, text: "from A" });
+		streamB.finish();
+		await runner.wait(idB);
+		expect(runner.isRunning(idA)).toBe(true);
+		expect(getGeneration(db, idB)?.status).toBe("complete");
+		expect(getGeneration(db, idA)?.status).toBe("running");
+		streamA.emit({ type: "part-end", index: 0 });
+		streamA.finish();
+		await runner.idle();
+
+		expect(
+			getMessage(db, a.generation?.assistantMessageId ?? "")?.content,
+		).toEqual(text("from A"));
+		expect(
+			getMessage(db, b.generation?.assistantMessageId ?? "")?.content,
+		).toEqual(text("from B"));
+		expect((await eventsA).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+		expect((await eventsB).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+		expect((await eventsA).at(-1)).toMatchObject({ content: text("from A") });
+	});
+});
+
+describe("close", () => {
+	it("aborts running generations", async () => {
+		const result = post({
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		await llm.next();
+		await runner.close();
+		expect(getGeneration(db, result.generation?.id ?? "")?.status).toBe(
+			"aborted",
+		);
+	});
+});

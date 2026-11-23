@@ -1,0 +1,145 @@
+import type { GenerationUsage } from "../db/json.ts";
+import type {
+	LlmError,
+	LlmEvent,
+	LlmRawData,
+	LlmRequest,
+	LlmStream,
+} from "../llm/types.ts";
+import type { StreamLlmFunction } from "./runner.ts";
+
+// A hand-driven LlmStream: tests push events and the runner consumes them.
+// Aborting the request signal ends it with `error {code: "aborted"}`, like
+// the real adapter.
+export class MockLlmStream implements LlmStream {
+	readonly request: LlmRequest;
+	rawData: LlmRawData = {
+		requestBody: '{"mock":true}',
+		responseChunks: [],
+		attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+	};
+	readonly #queue: LlmEvent[] = [];
+	#closed = false;
+	#wake: (() => void) | undefined;
+	#nextIndex = 0;
+
+	constructor(request: LlmRequest) {
+		this.request = request;
+		const onAbort = () =>
+			this.fail({
+				code: "aborted",
+				message: "Generation aborted",
+				retryable: false,
+			});
+		if (request.signal?.aborted) onAbort();
+		else request.signal?.addEventListener("abort", onAbort, { once: true });
+	}
+
+	get closed(): boolean {
+		return this.#closed;
+	}
+
+	emit(...events: LlmEvent[]): void {
+		if (this.#closed) return;
+		for (const event of events) {
+			this.#queue.push(event);
+			this.rawData.responseChunks.push({
+				t: this.rawData.responseChunks.length,
+				data: JSON.stringify(event),
+			});
+		}
+		this.#notify();
+	}
+
+	// Emits a complete text part made of the given deltas.
+	text(...deltas: string[]): void {
+		const index = this.#nextIndex++;
+		this.emit(
+			{ type: "part-start", index, partType: "text" },
+			...deltas.map((text): LlmEvent => ({ type: "delta", index, text })),
+			{ type: "part-end", index },
+		);
+	}
+
+	finish(
+		finishReason = "stop",
+		usage: GenerationUsage = { inputTokens: 1, outputTokens: 2 },
+	): void {
+		this.emit({ type: "usage", usage }, { type: "finish", finishReason });
+		this.close();
+	}
+
+	fail(error: LlmError): void {
+		this.emit({ type: "error", ...error });
+		this.close();
+	}
+
+	close(): void {
+		this.#closed = true;
+		this.#notify();
+	}
+
+	raw(): LlmRawData {
+		return structuredClone(this.rawData);
+	}
+
+	#notify(): void {
+		const wake = this.#wake;
+		this.#wake = undefined;
+		wake?.();
+	}
+
+	async *[Symbol.asyncIterator](): AsyncGenerator<LlmEvent> {
+		while (true) {
+			const event = this.#queue.shift();
+			if (event !== undefined) {
+				yield event;
+				continue;
+			}
+			if (this.#closed) return;
+			await new Promise<void>((resolve) => {
+				this.#wake = resolve;
+			});
+		}
+	}
+}
+
+export async function settle(rounds = 5): Promise<void> {
+	for (let i = 0; i < rounds; i++) {
+		await new Promise<void>((resolve) => setImmediate(resolve));
+	}
+}
+
+export type MockLlm = {
+	streamLlm: StreamLlmFunction;
+	streams: MockLlmStream[];
+	// The next stream the runner opens (waits for it).
+	next(): Promise<MockLlmStream>;
+};
+
+// `respond` runs on each new stream, e.g. to answer title generations
+// automatically.
+export function mockLlm(respond?: (stream: MockLlmStream) => void): MockLlm {
+	const streams: MockLlmStream[] = [];
+	let taken = 0;
+	return {
+		streams,
+		streamLlm: (request) => {
+			const stream = new MockLlmStream(request);
+			streams.push(stream);
+			respond?.(stream);
+			return stream;
+		},
+		async next() {
+			for (let i = 0; i < 100; i++) {
+				const stream = streams[taken];
+				if (stream !== undefined) {
+					taken++;
+					return stream;
+				}
+				await new Promise<void>((resolve) => setImmediate(resolve));
+			}
+			throw new Error("The runner did not open a stream");
+		},
+	};
+}
