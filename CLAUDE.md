@@ -8,6 +8,8 @@ pnpm workspace monorepo. Packages reference each other's TypeScript sources dire
 - `packages/server` (`@caw/server`): Hono HTTP API. Exports `app` and `AppType` (for the Hono RPC client). `src/main.ts` starts the Node server (default port 8787, override with `PORT`).
 - `packages/web` (`@caw/web`): Vite + React SPA. The dev server proxies `/api` to `http://localhost:8787`. Calls the API through `hc<AppType>` with a type-only import from `@caw/server`.
 
+The SQLite layer lives in `packages/core/src/db` (better-sqlite3 + Drizzle). After editing `schema.ts`, run `pnpm --filter @caw/core db:generate --name <change>` and commit the generated files in `packages/core/migrations` (excluded from Biome; never edit them by hand). Tests must use `openMemoryDatabase()` or a temp `dataDir`.
+
 Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
 
 ## Verification
