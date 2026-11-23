@@ -1,0 +1,127 @@
+import { existsSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+import {
+	ConfigStore,
+	consoleLogger,
+	GenerationRunner,
+	type GenerationRunnerOptions,
+	type Logger,
+	openDatabase,
+	recoverInterruptedGenerations,
+	serverPort,
+} from "@caw/core";
+import { serve } from "@hono/node-server";
+import { createApp } from "./app.ts";
+import { VITE_DEV_ORIGINS } from "./protection.ts";
+
+export const HOSTNAME = "127.0.0.1";
+
+export const DEFAULT_WEB_ROOT = fileURLToPath(
+	new URL("../../web/dist", import.meta.url),
+);
+
+export type StartServerOptions = {
+	dataDir?: string;
+	// Takes precedence over config.json's server.port (default 8787).
+	port?: number;
+	// Allow the Vite dev server's origin.
+	dev?: boolean;
+	webRoot?: string | null;
+	env?: Record<string, string | undefined>;
+	logger?: Logger;
+	runner?: Pick<GenerationRunnerOptions, "streamLlm" | "adapterOptions">;
+};
+
+export type RunningServer = {
+	port: number;
+	url: string;
+	dataDir: string;
+	close(): Promise<void>;
+};
+
+// Loads the config, migrates the database, recovers interrupted generations
+// and listens on 127.0.0.1.
+export async function startServer(
+	options: StartServerOptions = {},
+): Promise<RunningServer> {
+	const logger = options.logger ?? consoleLogger;
+	const config = ConfigStore.open({
+		dataDir: options.dataDir,
+		env: options.env,
+		logger,
+	});
+	const loadError = config.getLoadError();
+	if (loadError !== null) logger.warn(loadError.message);
+	let database: ReturnType<typeof openDatabase>;
+	try {
+		database = openDatabase({ dataDir: config.paths.dataDir });
+	} catch (error) {
+		config.close();
+		throw error;
+	}
+	const { db } = database;
+	recoverInterruptedGenerations(db);
+	const runner = new GenerationRunner({
+		db,
+		config,
+		logger,
+		...options.runner,
+	});
+	let listeningPort = options.port ?? serverPort(config.getConfig());
+	let webRoot =
+		options.webRoot === null
+			? undefined
+			: (options.webRoot ?? DEFAULT_WEB_ROOT);
+	if (webRoot !== undefined && !existsSync(webRoot)) {
+		logger.warn(
+			`Web app not found at ${webRoot} (run \`pnpm --filter @caw/web build\`); serving the API only`,
+		);
+		webRoot = undefined;
+	}
+	const app = createApp({
+		db,
+		config,
+		runner,
+		logger,
+		port: () => listeningPort,
+		extraOrigins: options.dev ? VITE_DEV_ORIGINS : [],
+		...(webRoot === undefined ? {} : { webRoot }),
+	});
+	const release = () => {
+		database.close();
+		config.close();
+	};
+	let server: ReturnType<typeof serve>;
+	try {
+		server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
+			const s = serve(
+				{ fetch: app.fetch, port: listeningPort, hostname: HOSTNAME },
+				() => resolve(s),
+			);
+			s.once("error", reject);
+		});
+	} catch (error) {
+		await runner.close();
+		release();
+		throw error;
+	}
+	const address = server.address();
+	if (address !== null && typeof address === "object") {
+		listeningPort = (address satisfies AddressInfo).port;
+	}
+	return {
+		port: listeningPort,
+		url: `http://${HOSTNAME}:${listeningPort}`,
+		dataDir: config.paths.dataDir,
+		async close() {
+			// Aborting the generations ends their event streams.
+			await runner.close();
+			await new Promise<void>((resolve) => {
+				server.close(() => resolve());
+				if ("closeAllConnections" in server) server.closeAllConnections();
+			});
+			release();
+		},
+	};
+}

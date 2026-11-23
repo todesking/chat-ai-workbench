@@ -6,6 +6,7 @@ import {
 	createGeneration,
 	getGeneration,
 	getGenerationRaw,
+	getGenerations,
 	saveGenerationRaw,
 	updateGeneration,
 } from "./generations.ts";
@@ -83,6 +84,14 @@ describe("generations", () => {
 		expect(
 			updateGeneration(db, "missing", { status: "aborted" }),
 		).toBeUndefined();
+	});
+
+	it("gets several generations by id, skipping unknown ones", () => {
+		const a = create();
+		const b = create();
+		const found = getGenerations(db, [b.id, "missing", a.id, b.id]);
+		expect(found.map((g) => g.id).sort()).toEqual([a.id, b.id].sort());
+		expect(getGenerations(db, [])).toEqual([]);
 	});
 
 	it("rejects references to unknown conversations", () => {

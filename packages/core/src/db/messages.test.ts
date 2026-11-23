@@ -7,6 +7,7 @@ import {
 	addMessage,
 	findLatestLeaf,
 	getMessage,
+	getMessageByGenerationId,
 	getPathToRoot,
 	listMessages,
 	listSiblings,
@@ -124,6 +125,31 @@ describe("addMessage / getMessage / listMessages", () => {
 			now: 20,
 		});
 		expect(reply.generationId).toBe(generation.id);
+	});
+});
+
+describe("getMessageByGenerationId", () => {
+	it("finds the message written by a generation", () => {
+		const user = add(null, 10);
+		const generation = createGeneration(db, {
+			conversationId,
+			purpose: "reply",
+			settings: { provider: "p", model: "m" },
+			providerSnapshot: { type: "openai" },
+			inputMessageIds: [user.id],
+			now: 11,
+		});
+		const reply = addMessage(db, {
+			conversationId,
+			parentId: user.id,
+			role: "assistant",
+			content: [],
+			status: "streaming",
+			generationId: generation.id,
+			now: 12,
+		});
+		expect(getMessageByGenerationId(db, generation.id)?.id).toBe(reply.id);
+		expect(getMessageByGenerationId(db, "missing")).toBeUndefined();
 	});
 });
 

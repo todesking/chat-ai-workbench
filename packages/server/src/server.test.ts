@@ -1,0 +1,163 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	addMessage,
+	createConversation,
+	createGeneration,
+	openDatabase,
+} from "@caw/core";
+import { mockLlm } from "@caw/core/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GenerationSchema } from "./schemas.ts";
+import { type RunningServer, startServer } from "./server.ts";
+import { expectError, expectJson } from "./test-helpers.ts";
+
+let dataDir: string;
+let server: RunningServer | undefined;
+const warnings: string[] = [];
+const logger = { warn: (message: string) => warnings.push(message) };
+
+beforeEach(() => {
+	dataDir = mkdtempSync(join(tmpdir(), "caw-server-"));
+	warnings.length = 0;
+});
+
+afterEach(async () => {
+	await server?.close();
+	server = undefined;
+	rmSync(dataDir, { recursive: true, force: true });
+});
+
+function start(options: Parameters<typeof startServer>[0] = {}) {
+	return startServer({
+		dataDir,
+		port: 0,
+		webRoot: null,
+		env: {},
+		logger,
+		runner: { streamLlm: mockLlm().streamLlm },
+		...options,
+	});
+}
+
+async function freePort(): Promise<number> {
+	const probe = createServer();
+	await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+	const address = probe.address();
+	await new Promise<void>((resolve) => probe.close(() => resolve()));
+	if (address === null || typeof address === "string") throw new Error();
+	return address.port;
+}
+
+describe("startServer", () => {
+	it("listens on 127.0.0.1 and serves the API", async () => {
+		server = await start();
+		expect(server.url).toBe(`http://127.0.0.1:${server.port}`);
+		expect(server.dataDir).toBe(dataDir);
+		const res = await fetch(`${server.url}/api/health`);
+		expect(await res.json()).toEqual({ status: "ok" });
+
+		const created = await fetch(`${server.url}/api/conversations`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ title: "persisted" }),
+		});
+		expect(created.status).toBe(201);
+		await server.close();
+		server = undefined;
+
+		// The data survives a restart.
+		server = await start();
+		const list = await fetch(`${server.url}/api/conversations`);
+		expect(await list.json()).toMatchObject({
+			items: [{ title: "persisted" }],
+		});
+	});
+
+	it("rejects requests with a foreign Host", async () => {
+		server = await start();
+		const port = server.port;
+		const status = (host: string) =>
+			new Promise<number | undefined>((resolve, reject) => {
+				const req = request(
+					{ host: "127.0.0.1", port, path: "/api/health", headers: { host } },
+					(res) => {
+						res.resume();
+						resolve(res.statusCode);
+					},
+				);
+				req.on("error", reject);
+				req.end();
+			});
+		expect(await status(`evil.example:${port}`)).toBe(403);
+		expect(await status(`localhost:${port}`)).toBe(200);
+	});
+
+	it("uses the port from config.json unless --port is given", async () => {
+		const port = await freePort();
+		server = await start({ port: undefined });
+		await server.close();
+		server = undefined;
+		writeFileSync(
+			join(dataDir, "config.json"),
+			JSON.stringify({ server: { port }, providers: {}, presets: [] }),
+		);
+		server = await start({ port: undefined });
+		expect(server.port).toBe(port);
+		await server.close();
+		server = undefined;
+
+		server = await start({ port: 0 });
+		expect(server.port).not.toBe(port);
+	});
+
+	it("marks generations interrupted by a previous shutdown as errors", async () => {
+		const database = openDatabase({ dataDir });
+		const conversationId = createConversation(database.db).id;
+		const user = addMessage(database.db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: [{ type: "text", text: "hi" }],
+		});
+		const generation = createGeneration(database.db, {
+			conversationId,
+			purpose: "reply",
+			settings: { provider: "p", model: "m" },
+			providerSnapshot: { type: "openai" },
+			inputMessageIds: [user.id],
+		});
+		addMessage(database.db, {
+			conversationId,
+			parentId: user.id,
+			role: "assistant",
+			content: [{ type: "text", text: "partial" }],
+			status: "streaming",
+			generationId: generation.id,
+		});
+		database.close();
+
+		server = await start();
+		const recovered = await expectJson(
+			fetch(`${server.url}/api/generations/${generation.id}`),
+			200,
+			GenerationSchema,
+		);
+		expect(recovered.status).toBe("error");
+		expect(recovered.error?.code).toBe("interrupted");
+	});
+
+	it("fails when the port is taken and releases resources", async () => {
+		server = await start();
+		await expect(start({ port: server.port })).rejects.toThrow(/EADDRINUSE/);
+	});
+
+	it("serves the API only when the web app is not built", async () => {
+		server = await start({ webRoot: join(dataDir, "missing-dist") });
+		expect(warnings.join("\n")).toContain("Web app not found");
+		await expectError(fetch(`${server.url}/`), 404, "not_found");
+	});
+});

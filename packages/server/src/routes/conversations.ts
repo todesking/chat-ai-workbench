@@ -1,0 +1,299 @@
+import {
+	createConversation,
+	getConversation,
+	listConversations,
+	listMessages,
+	resolveEffectiveSettings,
+	restoreConversation,
+	softDeleteConversation,
+	updateConversation,
+} from "@caw/core";
+import { createRoute, z } from "@hono/zod-openapi";
+import { notFound } from "../errors.ts";
+import {
+	type AppDeps,
+	conflictResponse,
+	createRouter,
+	errorResponses,
+} from "../router.ts";
+import {
+	ConversationDetailSchema,
+	ConversationPageSchema,
+	ConversationSchema,
+	CreateConversationBodySchema,
+	EffectiveSettingsSchema,
+	IdParamSchema,
+	PostMessagesBodySchema,
+	PostMessagesResultSchema,
+	UpdateConversationBodySchema,
+} from "../schemas.ts";
+import {
+	conversationSummaryView,
+	conversationView,
+	messageViews,
+} from "../views.ts";
+
+const tags = ["conversations"];
+
+const listRoute = createRoute({
+	method: "get",
+	path: "/conversations",
+	tags,
+	summary: "List conversations (newest activity first)",
+	request: {
+		query: z.object({
+			cursor: z.string().min(1).optional(),
+			limit: z.coerce.number().int().min(1).max(200).optional(),
+			includeDeleted: z
+				.enum(["true", "false"])
+				.optional()
+				.transform((v) => v === "true"),
+		}),
+	},
+	responses: {
+		200: {
+			description: "A page of conversations",
+			content: { "application/json": { schema: ConversationPageSchema } },
+		},
+		...errorResponses,
+	},
+});
+
+const createConversationRoute = createRoute({
+	method: "post",
+	path: "/conversations",
+	tags,
+	summary: "Create a conversation",
+	request: {
+		body: {
+			content: {
+				"application/json": { schema: CreateConversationBodySchema },
+			},
+		},
+	},
+	responses: {
+		201: {
+			description: "The created conversation",
+			content: { "application/json": { schema: ConversationSchema } },
+		},
+		...errorResponses,
+	},
+});
+
+const getRoute = createRoute({
+	method: "get",
+	path: "/conversations/{id}",
+	tags,
+	summary: "Get a conversation with all of its messages",
+	description:
+		"Messages are a flat list with parentId; clients build the tree themselves.",
+	request: { params: IdParamSchema },
+	responses: {
+		200: {
+			description: "The conversation and its messages",
+			content: { "application/json": { schema: ConversationDetailSchema } },
+		},
+		...errorResponses,
+	},
+});
+
+const updateRoute = createRoute({
+	method: "patch",
+	path: "/conversations/{id}",
+	tags,
+	summary: "Update the title, default settings or active leaf",
+	request: {
+		params: IdParamSchema,
+		body: {
+			content: {
+				"application/json": { schema: UpdateConversationBodySchema },
+			},
+			required: true,
+		},
+	},
+	responses: {
+		200: {
+			description: "The updated conversation",
+			content: { "application/json": { schema: ConversationSchema } },
+		},
+		...errorResponses,
+	},
+});
+
+const deleteRoute = createRoute({
+	method: "delete",
+	path: "/conversations/{id}",
+	tags,
+	summary: "Soft-delete a conversation",
+	request: { params: IdParamSchema },
+	responses: {
+		200: {
+			description: "The deleted conversation",
+			content: { "application/json": { schema: ConversationSchema } },
+		},
+		...errorResponses,
+	},
+});
+
+const restoreRoute = createRoute({
+	method: "post",
+	path: "/conversations/{id}/restore",
+	tags,
+	summary: "Restore a soft-deleted conversation",
+	request: { params: IdParamSchema },
+	responses: {
+		200: {
+			description: "The restored conversation",
+			content: { "application/json": { schema: ConversationSchema } },
+		},
+		...errorResponses,
+	},
+});
+
+const postMessagesRoute = createRoute({
+	method: "post",
+	path: "/conversations/{id}/messages",
+	tags,
+	summary: "Add a node and/or generate a reply",
+	description:
+		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. A generation must follow a user message.",
+	request: {
+		params: IdParamSchema,
+		body: {
+			content: { "application/json": { schema: PostMessagesBodySchema } },
+			required: true,
+		},
+	},
+	responses: {
+		201: {
+			description:
+				"The created messages (including the streaming assistant message) and the started generation",
+			content: { "application/json": { schema: PostMessagesResultSchema } },
+		},
+		...errorResponses,
+		...conflictResponse,
+	},
+});
+
+const effectiveSettingsRoute = createRoute({
+	method: "get",
+	path: "/conversations/{id}/effective-settings",
+	tags,
+	summary: "The resolved settings for the next generation at a position",
+	request: {
+		params: IdParamSchema,
+		query: z.object({
+			parentId: z.string().optional().openapi({
+				description:
+					"The node the generation would follow. Omitted: the active leaf; empty: the root position",
+			}),
+		}),
+	},
+	responses: {
+		200: {
+			description: "The effective settings and where they come from",
+			content: { "application/json": { schema: EffectiveSettingsSchema } },
+		},
+		...errorResponses,
+		...conflictResponse,
+	},
+});
+
+function requireConversation<T>(value: T | undefined, id: string): T {
+	if (value === undefined) throw notFound(`conversation ${id} not found`);
+	return value;
+}
+
+export function conversationRoutes(deps: AppDeps) {
+	const { db, config, runner } = deps;
+	return createRouter()
+		.openapi(listRoute, (c) => {
+			const { cursor, limit, includeDeleted } = c.req.valid("query");
+			const page = listConversations(db, { cursor, limit, includeDeleted });
+			return c.json(
+				{
+					items: page.items.map(conversationSummaryView),
+					nextCursor: page.nextCursor ?? null,
+				},
+				200,
+			);
+		})
+		.openapi(createConversationRoute, (c) => {
+			const body = c.req.valid("json");
+			const conversation = createConversation(db, {
+				title: body.title,
+				defaultSettings: body.defaultSettings,
+			});
+			return c.json(conversationView(conversation), 201);
+		})
+		.openapi(getRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const conversation = requireConversation(getConversation(db, id), id);
+			return c.json(
+				{
+					...conversationView(conversation),
+					messages: messageViews(db, listMessages(db, id)),
+				},
+				200,
+			);
+		})
+		.openapi(updateRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const conversation = requireConversation(
+				updateConversation(db, id, c.req.valid("json")),
+				id,
+			);
+			return c.json(conversationView(conversation), 200);
+		})
+		.openapi(deleteRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const conversation = requireConversation(
+				softDeleteConversation(db, id),
+				id,
+			);
+			return c.json(conversationView(conversation), 200);
+		})
+		.openapi(restoreRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const conversation = requireConversation(restoreConversation(db, id), id);
+			return c.json(conversationView(conversation), 200);
+		})
+		.openapi(postMessagesRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const body = c.req.valid("json");
+			const result = runner.postMessages({
+				conversationId: id,
+				...(body.parentId === undefined ? {} : { parentId: body.parentId }),
+				...(body.message === undefined ? {} : { message: body.message }),
+				...(body.generate === undefined ? {} : { generate: body.generate }),
+			});
+			return c.json(
+				{
+					messages: messageViews(db, result.messages),
+					...(result.generation === undefined
+						? {}
+						: { generation: result.generation }),
+				},
+				201,
+			);
+		})
+		.openapi(effectiveSettingsRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const { parentId } = c.req.valid("query");
+			const conversation = requireConversation(getConversation(db, id), id);
+			const position =
+				parentId === undefined
+					? conversation.activeLeafId
+					: parentId === ""
+						? null
+						: parentId;
+			return c.json(
+				resolveEffectiveSettings(
+					{ db, config: config.getConfig() },
+					id,
+					position,
+				),
+				200,
+			);
+		});
+}

@@ -16,22 +16,32 @@ pnpm dev
 
 `pnpm dev` starts the API server (`http://localhost:8787`) and the Vite dev server in parallel. Open the URL printed by Vite (usually `http://localhost:5173`); requests to `/api` are proxied to the API server.
 
+To run the built app from a single server:
+
+```sh
+pnpm --filter @caw/web build
+pnpm start                      # http://127.0.0.1:8787
+pnpm start --data-dir ./tmp-data --port 9000
+```
+
+`pnpm start` serves `packages/web/dist` (any path outside `/api` falls back to `index.html`) together with the API. Options: `--data-dir <dir>` and `--port <port>` (default: `server.port` in `config.json`, then 8787). On startup the server loads the configuration, applies database migrations and marks generations interrupted by a previous shutdown as errors. Stop it with Ctrl-C; running generations are aborted and saved.
+
 Run a single package:
 
 ```sh
-pnpm --filter @caw/server dev    # API server with node --watch
+pnpm --filter @caw/server dev    # API server with node --watch (accepts the Vite dev origin)
 pnpm --filter @caw/server start  # API server without watch
 pnpm --filter @caw/web dev       # web UI only
 pnpm --filter @caw/web build     # production build into packages/web/dist
 ```
 
-The server port can be changed with the `PORT` environment variable (the web dev proxy expects 8787).
+The web dev proxy expects the API server on port 8787.
 
 ## Data directory
 
 Data lives in a single directory, resolved in this order:
 
-1. the `dataDir` option (e.g. a `--data-dir` flag)
+1. the server's `--data-dir` option
 2. `CAW_DATA_DIR`
 3. `$XDG_DATA_HOME/chat-ai-workbench`
 4. `~/.local/share/chat-ai-workbench`
@@ -70,6 +80,31 @@ The adapter records the request body actually sent, the response body as receive
 - On startup, `recoverInterruptedGenerations` marks messages left `streaming` and generations left `running` as errors (code `interrupted`), keeping partial content.
 - After the first successful reply in an untitled conversation, a `purpose: title` generation runs with the reply's provider, model and params, a fixed title instruction and a small `maxOutputTokens` (`providerOptions` and `extraBody` are dropped), or with the preset named by `titleGeneration.presetId`. Its input is the path up to the reply plus a short request for the title; the result is written to the conversation's title unless one was set meanwhile.
 
+## HTTP API
+
+The server (`packages/server`) exposes the API under `/api`; routes are defined with `@hono/zod-openapi` and the OpenAPI document is served at `GET /api/openapi.json`. The web app uses the same routes through the Hono RPC client (`AppType`).
+
+| Method and path                                           | Purpose                                                                                                                                                          |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/conversations`                                  | List conversations by latest activity (`limit`, `cursor`, `includeDeleted=true`)                                                                                 |
+| `POST /api/conversations`                                 | Create a conversation (`title`, `defaultSettings`)                                                                                                               |
+| `GET /api/conversations/:id`                              | Metadata and all messages as a flat list with `parentId`; assistant messages carry a `generation` summary (provider, model, status, usage, finish reason, error) |
+| `PATCH /api/conversations/:id`                            | Change `title`, `defaultSettings` or `activeLeafId` (must be a message of the conversation)                                                                      |
+| `DELETE /api/conversations/:id`                           | Soft-delete                                                                                                                                                      |
+| `POST /api/conversations/:id/restore`                     | Undo a soft delete                                                                                                                                               |
+| `POST /api/conversations/:id/messages`                    | Add a node and/or generate (see Generations)                                                                                                                     |
+| `GET /api/conversations/:id/effective-settings?parentId=` | Settings the next generation at that position starts from (omitted: active leaf; empty: root)                                                                    |
+| `GET /api/generations/:id`                                | Generation snapshot: settings, provider snapshot, input message ids, attempts, usage, error                                                                      |
+| `GET /api/generations/:id/raw`                            | Request body and raw response chunks                                                                                                                             |
+| `GET /api/generations/:id/events`                         | Progress as Server-Sent Events                                                                                                                                   |
+| `POST /api/generations/:id/abort`                         | Abort; returns once the partial output is saved as `aborted`                                                                                                     |
+
+Timestamps are Unix milliseconds. Every error response has the form `{ "error": { "code", "message", "details"? } }`: `validation_error` (400, with the Zod issues in `details`), `not_found` (404), `invalid_reference`, `invalid_generation_position`, `invalid_settings` (400), `settings_not_configured`, `provider_not_found` (409) and so on. Provider failures happen inside the background generation; they are reported as the `error` event and in the generation's `error` field, in the same `{ code, message, status?, details? }` shape with the provider's error body in `details`.
+
+SSE events carry `id: <seq>`, `event: <type>` and the event as JSON in `data`. Reconnecting with `Last-Event-ID` resends only later events. The stream ends after the terminal event (`finished`, `error` or `aborted`), so clients should close their `EventSource` then instead of letting it reconnect.
+
+The server listens on `127.0.0.1` only. Requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` are rejected (DNS rebinding), and so are requests with an `Origin` other than the app's own (`http://127.0.0.1:<port>`, `http://localhost:<port>`) or, with `--dev`, the Vite dev server (`http://localhost:5173`, `http://127.0.0.1:5173`). Requests without `Origin` (curl, scripts) are allowed.
+
 ## Database
 
 The schema is defined with Drizzle in `packages/core/src/db/schema.ts`, and the SQL migrations generated by drizzle-kit are committed under `packages/core/migrations`. After changing the schema, generate a new migration (do not edit existing ones):
@@ -85,6 +120,7 @@ Pending migrations are applied when the database is opened. If an existing datab
 | Command          | Description                      |
 | ---------------- | -------------------------------- |
 | `pnpm dev`       | Start server and web in parallel |
+| `pnpm start`     | Serve the built web app and API  |
 | `pnpm lint`      | Lint and format check with Biome |
 | `pnpm format`    | Format all files with Biome      |
 | `pnpm typecheck` | Type-check every package         |

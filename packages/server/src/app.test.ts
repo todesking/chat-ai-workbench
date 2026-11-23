@@ -1,10 +1,219 @@
-import { describe, expect, it } from "vitest";
-import { app } from "./app.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as z from "zod";
+import { VITE_DEV_ORIGINS } from "./protection.ts";
+import {
+	createTestContext,
+	expectError,
+	expectJson,
+	TEST_PORT,
+	type TestContext,
+} from "./test-helpers.ts";
+
+let t: TestContext;
+
+beforeEach(() => {
+	t = createTestContext();
+});
+
+afterEach(async () => {
+	await t.close();
+});
 
 describe("GET /api/health", () => {
 	it("returns ok", async () => {
-		const res = await app.request("/api/health");
+		const res = await t.request("/api/health");
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ status: "ok" });
+	});
+});
+
+describe("GET /api/openapi.json", () => {
+	it("publishes the OpenAPI document for every route", async () => {
+		const doc = await expectJson(
+			t.request("/api/openapi.json"),
+			200,
+			z.object({
+				openapi: z.string(),
+				info: z.object({ title: z.string() }),
+				paths: z.record(z.string(), z.record(z.string(), z.unknown())),
+				components: z.object({ schemas: z.record(z.string(), z.unknown()) }),
+			}),
+		);
+		expect(doc.openapi).toBe("3.0.0");
+		const operations = Object.entries(doc.paths).flatMap(([path, methods]) =>
+			Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`),
+		);
+		expect(operations.sort()).toEqual(
+			[
+				"GET /api/conversations",
+				"POST /api/conversations",
+				"GET /api/conversations/{id}",
+				"PATCH /api/conversations/{id}",
+				"DELETE /api/conversations/{id}",
+				"POST /api/conversations/{id}/restore",
+				"POST /api/conversations/{id}/messages",
+				"GET /api/conversations/{id}/effective-settings",
+				"GET /api/generations/{id}",
+				"GET /api/generations/{id}/raw",
+				"GET /api/generations/{id}/events",
+				"POST /api/generations/{id}/abort",
+			].sort(),
+		);
+		expect(Object.keys(doc.components.schemas)).toEqual(
+			expect.arrayContaining([
+				"Error",
+				"Conversation",
+				"Message",
+				"Generation",
+				"PostMessagesBody",
+			]),
+		);
+	});
+});
+
+describe("unknown routes", () => {
+	it("returns a JSON 404 under /api", async () => {
+		await expectError(t.request("/api/nope"), 404, "not_found");
+		await expectError(t.request("/nope"), 404, "not_found");
+	});
+});
+
+describe("Host and Origin checks", () => {
+	it("accepts localhost and 127.0.0.1 on the listening port", async () => {
+		for (const host of [`localhost:${TEST_PORT}`, `127.0.0.1:${TEST_PORT}`]) {
+			const res = await t.request("/api/conversations", { headers: { host } });
+			expect(res.status).toBe(200);
+		}
+	});
+
+	it("rejects other Host headers", async () => {
+		for (const host of [
+			"evil.example:8787",
+			"localhost",
+			"localhost:1234",
+			`attacker.localhost:${TEST_PORT}`,
+			`[::1]:${TEST_PORT}`,
+		]) {
+			const error = await expectError(
+				t.request("/api/conversations", { headers: { host } }),
+				403,
+				"forbidden_host",
+			);
+			expect(error.message).toContain(host.toLowerCase());
+		}
+	});
+
+	it("allows requests without Origin (CLI clients)", async () => {
+		const res = await t.json("POST", "/api/conversations", { title: "cli" });
+		expect(res.status).toBe(201);
+	});
+
+	it("allows the app's own origin", async () => {
+		for (const origin of [
+			`http://localhost:${TEST_PORT}`,
+			`http://127.0.0.1:${TEST_PORT}`,
+		]) {
+			const res = await t.request("/api/conversations", {
+				method: "POST",
+				headers: { origin },
+			});
+			expect(res.status).toBe(201);
+		}
+	});
+
+	it("rejects other origins before doing anything", async () => {
+		for (const origin of [
+			"https://evil.example",
+			"null",
+			`http://localhost:${TEST_PORT + 1}`,
+			`https://localhost:${TEST_PORT}`,
+			VITE_DEV_ORIGINS[0],
+		]) {
+			await expectError(
+				t.request("/api/conversations", {
+					method: "POST",
+					headers: { origin },
+				}),
+				403,
+				"forbidden_origin",
+			);
+		}
+		const list = await t.request("/api/conversations");
+		expect(await list.json()).toMatchObject({ items: [] });
+	});
+
+	it("allows extra origins such as the Vite dev server when configured", async () => {
+		await t.close();
+		t = createTestContext({ app: { extraOrigins: VITE_DEV_ORIGINS } });
+		for (const origin of VITE_DEV_ORIGINS) {
+			const res = await t.request("/api/conversations", {
+				headers: { origin },
+			});
+			expect(res.status).toBe(200);
+		}
+		await expectError(
+			t.request("/api/conversations", {
+				headers: { origin: "http://localhost:5174" },
+			}),
+			403,
+			"forbidden_origin",
+		);
+	});
+
+	it("checks the port lazily", async () => {
+		await t.close();
+		let port = 0;
+		t = createTestContext({ app: { port: () => port } });
+		port = 4321;
+		const res = await t.request("/api/health", {
+			headers: { host: "localhost:4321" },
+		});
+		expect(res.status).toBe(200);
+	});
+});
+
+describe("web app", () => {
+	let webRoot: string;
+
+	beforeEach(async () => {
+		webRoot = mkdtempSync(join(tmpdir(), "caw-web-"));
+		mkdirSync(join(webRoot, "assets"));
+		writeFileSync(
+			join(webRoot, "index.html"),
+			"<!doctype html><title>app</title>",
+		);
+		writeFileSync(join(webRoot, "assets", "app.js"), "console.log(1);");
+		await t.close();
+		t = createTestContext({ app: { webRoot } });
+	});
+
+	afterEach(() => {
+		rmSync(webRoot, { recursive: true, force: true });
+	});
+
+	it("serves static files and falls back to index.html outside /api", async () => {
+		const asset = await t.request("/assets/app.js");
+		expect(asset.status).toBe(200);
+		expect(await asset.text()).toBe("console.log(1);");
+
+		for (const path of ["/", "/c/some-conversation", "/settings/providers"]) {
+			const res = await t.request(path);
+			expect(res.status).toBe(200);
+			expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+			expect(await res.text()).toContain("<title>app</title>");
+		}
+	});
+
+	it("keeps JSON 404s under /api and protects static files too", async () => {
+		await expectError(t.request("/api/nope"), 404, "not_found");
+		await expectError(t.request("/api"), 404, "not_found");
+		await expectError(
+			t.request("/", { headers: { host: "evil.example" } }),
+			403,
+			"forbidden_host",
+		);
 	});
 });

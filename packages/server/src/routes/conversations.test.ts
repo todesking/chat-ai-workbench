@@ -1,0 +1,466 @@
+import { addMessage, createConversation } from "@caw/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	ConversationDetailSchema,
+	ConversationPageSchema,
+	ConversationSchema,
+	EffectiveSettingsSchema,
+	PostMessagesResultSchema,
+} from "../schemas.ts";
+import {
+	createTestContext,
+	expectError,
+	expectJson,
+	type TestContext,
+} from "../test-helpers.ts";
+
+let t: TestContext;
+
+beforeEach(() => {
+	t = createTestContext();
+});
+
+afterEach(async () => {
+	await t.close();
+});
+
+function text(value: string) {
+	return [{ type: "text" as const, text: value }];
+}
+
+const ids = (items: { id: string }[]) => items.map((item) => item.id);
+
+describe("GET /api/conversations", () => {
+	it("pages through conversations by activity and hides deleted ones", async () => {
+		const [c1, c2, c3] = [1, 2, 3].map(
+			(now) => createConversation(t.db, { title: `c${now}`, now }).id,
+		);
+		await t.json("DELETE", `/api/conversations/${c2}`);
+
+		const page1 = await expectJson(
+			t.request("/api/conversations?limit=1"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(page1.items).toEqual([
+			{ id: c3, title: "c3", createdAt: 3, updatedAt: 3, deletedAt: null },
+		]);
+		expect(page1.nextCursor).toEqual(expect.any(String));
+
+		const page2 = await expectJson(
+			t.request(`/api/conversations?limit=1&cursor=${page1.nextCursor}`),
+			200,
+			ConversationPageSchema,
+		);
+		expect(ids(page2.items)).toEqual([c1]);
+		expect(page2.nextCursor).toBeNull();
+
+		const all = await expectJson(
+			t.request("/api/conversations?includeDeleted=true"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(ids(all.items)).toEqual([c3, c2, c1]);
+		expect(all.items[1]?.deletedAt).toEqual(expect.any(Number));
+	});
+
+	it("rejects invalid query parameters and cursors", async () => {
+		const error = await expectError(
+			t.request("/api/conversations?limit=0"),
+			400,
+			"validation_error",
+		);
+		expect(error.details?.target).toBe("query");
+		expect(error.details?.issues?.[0]?.path).toEqual(["limit"]);
+
+		await expectError(
+			t.request("/api/conversations?includeDeleted=yes"),
+			400,
+			"validation_error",
+		);
+		await expectError(
+			t.request("/api/conversations?cursor=garbage"),
+			400,
+			"invalid_cursor",
+		);
+	});
+});
+
+describe("POST /api/conversations", () => {
+	it("creates a conversation with or without a body", async () => {
+		const empty = await expectJson(
+			t.json("POST", "/api/conversations"),
+			201,
+			ConversationSchema,
+		);
+		expect(empty).toMatchObject({
+			title: null,
+			activeLeafId: null,
+			defaultSettings: null,
+			deletedAt: null,
+		});
+
+		const created = await expectJson(
+			t.json("POST", "/api/conversations", {
+				title: "Hello",
+				defaultSettings: { provider: "mock", model: "m2" },
+			}),
+			201,
+			ConversationSchema,
+		);
+		expect(created).toMatchObject({
+			title: "Hello",
+			defaultSettings: { provider: "mock", model: "m2" },
+		});
+		const fetched = await expectJson(
+			t.request(`/api/conversations/${created.id}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(fetched.title).toBe("Hello");
+	});
+
+	it("rejects invalid bodies with the unified error format", async () => {
+		const res = await t.json("POST", "/api/conversations", {
+			defaultSettings: { provider: "" },
+		});
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({
+			error: {
+				code: "validation_error",
+				message: expect.any(String),
+				details: { target: "json", issues: expect.any(Array) },
+			},
+		});
+
+		await expectError(
+			t.json("POST", "/api/conversations", { titel: "typo" }),
+			400,
+			"validation_error",
+		);
+		await expectError(
+			t.request("/api/conversations", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: "{",
+			}),
+			400,
+			"bad_request",
+		);
+		await expectError(
+			t.request("/api/conversations", {
+				method: "POST",
+				headers: { "content-type": "text/plain" },
+				body: "hello",
+			}),
+			415,
+			"unsupported_media_type",
+		);
+	});
+});
+
+describe("GET /api/conversations/:id", () => {
+	it("returns metadata and a flat message list with generation summaries", async () => {
+		const { id } = await expectJson(
+			t.json("POST", "/api/conversations"),
+			201,
+			ConversationSchema,
+		);
+		await expectJson(
+			t.json("POST", `/api/conversations/${id}/messages`, {
+				message: { role: "user", content: text("hi") },
+				generate: {},
+			}),
+			201,
+			PostMessagesResultSchema,
+		);
+		const stream = await t.nextStream();
+		stream.text("hello");
+		stream.finish("stop", { inputTokens: 3, outputTokens: 4 });
+		await t.runner.idle();
+
+		const body = await expectJson(
+			t.request(`/api/conversations/${id}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(body.id).toBe(id);
+		expect(body.title).toBe("Generated title");
+		expect(body.messages).toHaveLength(2);
+		const user = body.messages.find((m) => m.role === "user");
+		const assistant = body.messages.find((m) => m.role === "assistant");
+		expect(user).toMatchObject({
+			conversationId: id,
+			role: "user",
+			parentId: null,
+			content: text("hi"),
+			status: "complete",
+			generationId: null,
+			generation: null,
+		});
+		expect(assistant).toMatchObject({
+			role: "assistant",
+			parentId: user?.id,
+			content: text("hello"),
+			status: "complete",
+			generation: {
+				id: assistant?.generationId,
+				provider: "mock",
+				model: "model-1",
+				status: "complete",
+				usage: { inputTokens: 3, outputTokens: 4 },
+				finishReason: "stop",
+				error: null,
+			},
+		});
+		expect(body.activeLeafId).toBe(assistant?.id);
+	});
+
+	it("includes the provider error of failed generations", async () => {
+		const id = createConversation(t.db, { title: "t" }).id;
+		await t.json("POST", `/api/conversations/${id}/messages`, {
+			message: { role: "user", content: text("hi") },
+			generate: {},
+		});
+		const stream = await t.nextStream();
+		stream.fail({
+			code: "rate_limited",
+			message: "Too many requests",
+			status: 429,
+			details: { error: { type: "rate_limit" } },
+			retryable: false,
+		});
+		await t.runner.idle();
+		const body = await expectJson(
+			t.request(`/api/conversations/${id}`),
+			200,
+			ConversationDetailSchema,
+		);
+		const assistant = body.messages.find((m) => m.role === "assistant");
+		expect(assistant?.status).toBe("error");
+		expect(assistant?.generation?.error).toEqual({
+			code: "rate_limited",
+			message: "Too many requests",
+			status: 429,
+			details: { error: { type: "rate_limit" } },
+		});
+	});
+
+	it("returns 404 for unknown conversations", async () => {
+		const res = await t.request("/api/conversations/missing");
+		expect(res.status).toBe(404);
+		expect(await res.json()).toEqual({
+			error: { code: "not_found", message: "conversation missing not found" },
+		});
+	});
+});
+
+describe("PATCH /api/conversations/:id", () => {
+	it("updates the title, default settings and active leaf", async () => {
+		const id = createConversation(t.db).id;
+		const message = addMessage(t.db, {
+			conversationId: id,
+			parentId: null,
+			role: "user",
+			content: text("hi"),
+		});
+		const updated = await expectJson(
+			t.json("PATCH", `/api/conversations/${id}`, {
+				title: "Renamed",
+				defaultSettings: { provider: "mock", model: "m3" },
+				activeLeafId: message.id,
+			}),
+			200,
+			ConversationSchema,
+		);
+		expect(updated).toMatchObject({
+			title: "Renamed",
+			defaultSettings: { provider: "mock", model: "m3" },
+			activeLeafId: message.id,
+		});
+
+		const cleared = await expectJson(
+			t.json("PATCH", `/api/conversations/${id}`, {
+				title: null,
+				defaultSettings: null,
+			}),
+			200,
+			ConversationSchema,
+		);
+		expect(cleared).toMatchObject({
+			title: null,
+			defaultSettings: null,
+			activeLeafId: message.id,
+		});
+	});
+
+	it("rejects an active leaf that is not a message of the conversation", async () => {
+		const id = createConversation(t.db).id;
+		const other = createConversation(t.db).id;
+		const foreign = addMessage(t.db, {
+			conversationId: other,
+			parentId: null,
+			role: "user",
+			content: text("hi"),
+		});
+		await expectError(
+			t.json("PATCH", `/api/conversations/${id}`, { activeLeafId: foreign.id }),
+			400,
+			"invalid_reference",
+		);
+		await expectError(
+			t.json("PATCH", `/api/conversations/${id}`, { activeLeafId: "missing" }),
+			400,
+			"invalid_reference",
+		);
+	});
+
+	it("validates the body and returns 404 for unknown conversations", async () => {
+		const id = createConversation(t.db).id;
+		await expectError(
+			t.json("PATCH", `/api/conversations/${id}`, { title: 42 }),
+			400,
+			"validation_error",
+		);
+		await expectError(
+			t.json("PATCH", "/api/conversations/missing", { title: "x" }),
+			404,
+			"not_found",
+		);
+	});
+});
+
+describe("DELETE /api/conversations/:id and restore", () => {
+	it("soft-deletes and restores", async () => {
+		const id = createConversation(t.db).id;
+		const deleted = await expectJson(
+			t.json("DELETE", `/api/conversations/${id}`),
+			200,
+			ConversationSchema,
+		);
+		expect(deleted.deletedAt).toEqual(expect.any(Number));
+		const list = await expectJson(
+			t.request("/api/conversations"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(list.items).toEqual([]);
+		// Deleted conversations stay readable (for the trash view).
+		await expectJson(
+			t.request(`/api/conversations/${id}`),
+			200,
+			ConversationDetailSchema,
+		);
+
+		const restored = await expectJson(
+			t.json("POST", `/api/conversations/${id}/restore`),
+			200,
+			ConversationSchema,
+		);
+		expect(restored.deletedAt).toBeNull();
+		const after = await expectJson(
+			t.request("/api/conversations"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(ids(after.items)).toEqual([id]);
+	});
+
+	it("returns 404 for unknown conversations", async () => {
+		await expectError(
+			t.json("DELETE", "/api/conversations/missing"),
+			404,
+			"not_found",
+		);
+		await expectError(
+			t.json("POST", "/api/conversations/missing/restore"),
+			404,
+			"not_found",
+		);
+	});
+});
+
+describe("GET /api/conversations/:id/effective-settings", () => {
+	it("resolves settings at the active leaf, a given parent and the root", async () => {
+		const id = createConversation(t.db, { title: "t" }).id;
+		const url = `/api/conversations/${id}/effective-settings`;
+		const initial = await expectJson(
+			t.request(url),
+			200,
+			EffectiveSettingsSchema,
+		);
+		expect(initial).toEqual({
+			settings: {
+				provider: "mock",
+				model: "model-1",
+				system: "Be brief",
+				presetId: "preset-1",
+			},
+			source: { type: "preset", presetId: "preset-1" },
+		});
+
+		const posted = await expectJson(
+			t.json("POST", `/api/conversations/${id}/messages`, {
+				message: { role: "user", content: text("hi") },
+				generate: { settings: { model: "model-2" } },
+			}),
+			201,
+			PostMessagesResultSchema,
+		);
+		const stream = await t.nextStream();
+		stream.text("ok");
+		stream.finish();
+		await t.runner.idle();
+		const [user, assistant] = posted.messages;
+
+		const atLeaf = await expectJson(
+			t.request(url),
+			200,
+			EffectiveSettingsSchema,
+		);
+		expect(atLeaf.settings.model).toBe("model-2");
+		expect(atLeaf.source).toEqual({
+			type: "generation",
+			generationId: posted.generation?.id,
+			messageId: assistant?.id,
+		});
+
+		const atUser = await expectJson(
+			t.request(`${url}?parentId=${user?.id}`),
+			200,
+			EffectiveSettingsSchema,
+		);
+		expect(atUser.source.type).toBe("preset");
+
+		const atRoot = await expectJson(
+			t.request(`${url}?parentId=`),
+			200,
+			EffectiveSettingsSchema,
+		);
+		expect(atRoot.source.type).toBe("preset");
+	});
+
+	it("reports unknown conversations, foreign parents and missing settings", async () => {
+		await expectError(
+			t.request("/api/conversations/missing/effective-settings"),
+			404,
+			"not_found",
+		);
+		const id = createConversation(t.db).id;
+		await expectError(
+			t.request(`/api/conversations/${id}/effective-settings?parentId=missing`),
+			400,
+			"invalid_reference",
+		);
+
+		await t.close();
+		const { defaultPresetId: _, ...config } = t.config;
+		t = createTestContext({ config });
+		const bare = createConversation(t.db).id;
+		await expectError(
+			t.request(`/api/conversations/${bare}/effective-settings`),
+			409,
+			"settings_not_configured",
+		);
+	});
+});

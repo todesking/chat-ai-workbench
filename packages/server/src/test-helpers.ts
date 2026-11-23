@@ -1,0 +1,185 @@
+import {
+	type Config,
+	type Db,
+	type GenerationConfigSource,
+	GenerationRunner,
+	openMemoryDatabase,
+	TITLE_REQUEST,
+} from "@caw/core";
+import { type MockLlm, type MockLlmStream, mockLlm } from "@caw/core/testing";
+import { expect } from "vitest";
+import * as z from "zod";
+import { type CreateAppOptions, createApp } from "./app.ts";
+
+export const TEST_PORT = 8787;
+export const TEST_HOST = `localhost:${TEST_PORT}`;
+
+export function testConfig(): Config {
+	return {
+		providers: {
+			mock: { type: "openai-compatible", baseURL: "http://llm.test/v1" },
+		},
+		presets: [
+			{
+				id: "preset-1",
+				name: "Default",
+				settings: { provider: "mock", model: "model-1", system: "Be brief" },
+			},
+		],
+		defaultPresetId: "preset-1",
+	};
+}
+
+function isTitleStream(stream: MockLlmStream): boolean {
+	const last = stream.request.messages.at(-1)?.content.at(-1);
+	return last?.type === "text" && last.text === TITLE_REQUEST;
+}
+
+export type TestContext = {
+	db: Db;
+	llm: MockLlm;
+	// The next reply stream; title generations are answered automatically.
+	nextStream(): Promise<MockLlmStream>;
+	runner: GenerationRunner;
+	config: Config;
+	app: ReturnType<typeof createApp>;
+	request(path: string, init?: RequestInit): Promise<Response>;
+	json(method: string, path: string, body?: unknown): Promise<Response>;
+	close(): Promise<void>;
+};
+
+export function createTestContext(
+	options: {
+		config?: Config;
+		eventRetentionMs?: number;
+		app?: Partial<CreateAppOptions>;
+	} = {},
+): TestContext {
+	const db = openMemoryDatabase();
+	const config = options.config ?? testConfig();
+	const source: GenerationConfigSource = {
+		getConfig: () => structuredClone(config),
+		resolveApiKey: async () => "test-key",
+	};
+	const llm = mockLlm((stream) => {
+		if (isTitleStream(stream)) {
+			stream.text("Generated title");
+			stream.finish();
+		}
+	});
+	const runner = new GenerationRunner({
+		db,
+		config: source,
+		streamLlm: llm.streamLlm,
+		logger: { warn: () => {} },
+		...(options.eventRetentionMs === undefined
+			? {}
+			: { eventRetentionMs: options.eventRetentionMs }),
+	});
+	const app = createApp({
+		db,
+		config: source,
+		runner,
+		port: TEST_PORT,
+		logger: { warn: () => {} },
+		...options.app,
+	});
+	const request = (path: string, init: RequestInit = {}) => {
+		const headers = new Headers(init.headers);
+		if (!headers.has("host")) headers.set("host", TEST_HOST);
+		return Promise.resolve(app.request(path, { ...init, headers }));
+	};
+	return {
+		db,
+		llm,
+		async nextStream() {
+			while (true) {
+				const stream = await llm.next();
+				if (!isTitleStream(stream)) return stream;
+			}
+		},
+		runner,
+		config,
+		app,
+		request,
+		json: (method, path, body) =>
+			request(path, {
+				method,
+				...(body === undefined
+					? {}
+					: {
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify(body),
+						}),
+			}),
+		async close() {
+			await runner.close();
+			db.$client.close();
+		},
+	};
+}
+
+export type SseEvent = { id?: string; event?: string; data: string };
+
+export function parseSse(text: string): SseEvent[] {
+	const events: SseEvent[] = [];
+	for (const block of text.split(/\n\n+/)) {
+		if (block.trim() === "") continue;
+		const event: SseEvent = { data: "" };
+		const data: string[] = [];
+		for (const line of block.split("\n")) {
+			const colon = line.indexOf(":");
+			if (colon === 0) continue;
+			const field = colon === -1 ? line : line.slice(0, colon);
+			const value = colon === -1 ? "" : line.slice(colon + 1).replace(/^ /, "");
+			if (field === "id") event.id = value;
+			else if (field === "event") event.event = value;
+			else if (field === "data") data.push(value);
+		}
+		event.data = data.join("\n");
+		events.push(event);
+	}
+	return events;
+}
+
+// Reads a JSON response, checking the status and validating it against the
+// API schema (so tests also check that responses match the OpenAPI spec).
+export async function expectJson<S extends z.ZodType>(
+	response: Response | Promise<Response>,
+	status: number,
+	schema: S,
+): Promise<z.output<S>> {
+	const res = await response;
+	const body: unknown = await res.json();
+	expect({ status: res.status, body }).toMatchObject({ status });
+	return schema.parse(body);
+}
+
+const IssueSchema = z.object({
+	path: z.array(z.union([z.string(), z.number()])),
+	code: z.string().optional(),
+	message: z.string(),
+});
+
+export const TestErrorSchema = z.strictObject({
+	error: z.strictObject({
+		code: z.string(),
+		message: z.string(),
+		details: z
+			.looseObject({
+				target: z.string().optional(),
+				issues: z.array(IssueSchema).optional(),
+			})
+			.optional(),
+	}),
+});
+
+export async function expectError(
+	response: Response | Promise<Response>,
+	status: number,
+	code: string,
+): Promise<z.output<typeof TestErrorSchema>["error"]> {
+	const { error } = await expectJson(response, status, TestErrorSchema);
+	expect(error.code).toBe(code);
+	return error;
+}

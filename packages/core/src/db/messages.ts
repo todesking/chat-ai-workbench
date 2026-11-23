@@ -102,6 +102,18 @@ export function getMessage(db: Db, id: string): Message | undefined {
 	return db.select().from(messages).where(eq(messages.id, id)).get();
 }
 
+// The message written by a generation (none for title generations).
+export function getMessageByGenerationId(
+	db: Db,
+	generationId: string,
+): Message | undefined {
+	return db
+		.select()
+		.from(messages)
+		.where(eq(messages.generationId, generationId))
+		.get();
+}
+
 export function listMessages(db: Db, conversationId: string): Message[] {
 	return db
 		.select()

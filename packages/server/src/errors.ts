@@ -1,0 +1,127 @@
+import {
+	GenerationRequestError,
+	type JsonValue,
+	type Logger,
+	RepositoryError,
+	SettingsError,
+} from "@caw/core";
+import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ZodError } from "zod";
+
+export type ErrorBody = {
+	error: { code: string; message: string; details?: JsonValue };
+};
+
+export class ApiError extends Error {
+	override name = "ApiError";
+	readonly status: ContentfulStatusCode;
+	readonly code: string;
+	readonly details: JsonValue | undefined;
+
+	constructor(
+		status: ContentfulStatusCode,
+		code: string,
+		message: string,
+		details?: JsonValue,
+	) {
+		super(message);
+		this.status = status;
+		this.code = code;
+		this.details = details;
+	}
+
+	toBody(): ErrorBody {
+		return {
+			error: {
+				code: this.code,
+				message: this.message,
+				...(this.details === undefined ? {} : { details: this.details }),
+			},
+		};
+	}
+}
+
+export function notFound(message: string): ApiError {
+	return new ApiError(404, "not_found", message);
+}
+
+export function zodIssues(error: ZodError): JsonValue {
+	return error.issues.map((issue) => ({
+		path: issue.path.map((p) => (typeof p === "symbol" ? String(p) : p)),
+		code: issue.code,
+		message: issue.message,
+	}));
+}
+
+export function validationError(error: ZodError, target?: string): ApiError {
+	const first = error.issues[0];
+	const where =
+		first === undefined || first.path.length === 0
+			? ""
+			: `${first.path.map(String).join(".")}: `;
+	return new ApiError(
+		400,
+		"validation_error",
+		`Invalid request${target === undefined ? "" : ` ${target}`}: ${where}${first?.message ?? "validation failed"}`,
+		{
+			...(target === undefined ? {} : { target }),
+			issues: zodIssues(error),
+		},
+	);
+}
+
+const HTTP_EXCEPTION_CODES: Partial<Record<number, string>> = {
+	400: "bad_request",
+	404: "not_found",
+	405: "method_not_allowed",
+	413: "payload_too_large",
+	415: "unsupported_media_type",
+};
+
+export function toApiError(error: unknown, logger: Logger): ApiError {
+	if (error instanceof ApiError) return error;
+	if (error instanceof HTTPException) {
+		const status = error.status;
+		return new ApiError(
+			status,
+			HTTP_EXCEPTION_CODES[status] ?? "http_error",
+			error.message,
+		);
+	}
+	if (error instanceof ZodError) return validationError(error);
+	if (error instanceof RepositoryError) {
+		switch (error.code) {
+			case "not_found":
+				return new ApiError(404, "not_found", error.message);
+			case "invalid_cursor":
+			case "invalid_reference":
+				return new ApiError(400, error.code, error.message);
+			case "immutable":
+				return new ApiError(409, error.code, error.message);
+		}
+	}
+	if (error instanceof GenerationRequestError) {
+		return new ApiError(
+			error.code === "provider_not_found" ? 409 : 400,
+			error.code,
+			error.message,
+		);
+	}
+	if (error instanceof SettingsError) {
+		return error.code === "invalid_settings"
+			? new ApiError(400, error.code, error.message, {
+					issues: error.issues ?? [],
+				})
+			: new ApiError(409, error.code, error.message);
+	}
+	logger.warn(
+		`Unhandled error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+	);
+	return new ApiError(500, "internal_error", "Internal server error");
+}
+
+export function errorResponse(c: Context, error: ApiError): Response {
+	return c.json(error.toBody(), error.status);
+}

@@ -5,14 +5,14 @@
 pnpm workspace monorepo. Packages reference each other's TypeScript sources directly (each `package.json` `exports` points at `./src/index.ts`); there is no build step between packages.
 
 - `packages/core` (`@caw/core`): domain logic, independent of HTTP. `@caw/core/settings` is a Node-independent subpath (Zod schemas, JSON Merge Patch and preset helpers shared with the web package); keep it free of `node:` imports.
-- `packages/server` (`@caw/server`): Hono HTTP API. Exports `app` and `AppType` (for the Hono RPC client). `src/main.ts` starts the Node server (default port 8787, override with `PORT`).
+- `packages/server` (`@caw/server`): Hono HTTP API with routes defined by `@hono/zod-openapi` (`src/routes`, schemas in `src/schemas.ts`). Exports `createApp` / `createApiApp`, `startServer` and `AppType` (for the Hono RPC client). `src/main.ts` starts the Node server on 127.0.0.1 (`--data-dir`, `--port`; default port from `config.json`, then 8787). Route tests use `createTestContext()` in `src/test-helpers.ts` (in-memory DB, mocked adapter, `app.request`). Schemas imported from `@caw/core` lack `.openapi()` at runtime (zod copies methods at creation), so only call it on schemas built in the server package.
 - `packages/web` (`@caw/web`): Vite + React SPA. The dev server proxies `/api` to `http://localhost:8787`. Calls the API through `hc<AppType>` with a type-only import from `@caw/server`.
 
 The SQLite layer lives in `packages/core/src/db` (better-sqlite3 + Drizzle). After editing `schema.ts`, run `pnpm --filter @caw/core db:generate --name <change>` and commit the generated files in `packages/core/migrations` (excluded from Biome; never edit them by hand). Tests must use `openMemoryDatabase()` or a temp `dataDir`.
 
 LLM calls go through `packages/core/src/llm` (`streamLlm`, `listModels`). Keep AI SDK types inside that directory; its public API uses the package's own types. Tests must not hit the network: pass a mock `fetch` (see `src/llm/test-helpers.ts` for SSE fixtures).
 
-Generation jobs and event delivery live in `packages/core/src/generation` (`GenerationRunner`). Tests drive it with the hand-controlled adapter in `src/generation/test-helpers.ts` (`mockLlm`) and fake timers for the flush interval and event retention.
+Generation jobs and event delivery live in `packages/core/src/generation` (`GenerationRunner`). Tests drive it with the hand-controlled adapter in `src/generation/test-helpers.ts` (`mockLlm`, also exported as `@caw/core/testing`) and fake timers for the flush interval and event retention.
 
 Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
 
