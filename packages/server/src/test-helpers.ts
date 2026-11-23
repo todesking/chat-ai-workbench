@@ -157,7 +157,7 @@ export async function expectJson<S extends z.ZodType>(
 
 const IssueSchema = z.object({
 	path: z.array(z.union([z.string(), z.number()])),
-	code: z.string(),
+	code: z.string().optional(),
 	message: z.string(),
 });
 

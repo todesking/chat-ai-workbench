@@ -13,6 +13,11 @@ import {
 } from "@caw/core";
 import { z } from "@hono/zod-openapi";
 
+// zod copies prototype methods onto instances, so schemas created in
+// @caw/core before zod was extended lack `.openapi()`. Naming the recursive
+// JSON schema makes the generator emit a $ref instead of recursing forever.
+z.ZodType.prototype.openapi.call(JsonValueSchema, "JsonValue");
+
 export const ErrorSchema = z
 	.object({
 		error: z.object({
@@ -147,8 +152,6 @@ export const EffectiveSettingsSchema = z
 	})
 	.openapi("EffectiveSettings");
 
-// Schemas from @caw/core may be created before zod is extended, so only
-// schemas built here get `.openapi()` metadata.
 export const MergePatchSchema = z.json().openapi("MergePatch", {
 	description: "A JSON Merge Patch (RFC 7386) applied to the settings",
 });

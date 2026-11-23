@@ -53,11 +53,10 @@ const eventsRoute = createRoute({
 	request: {
 		params: IdParamSchema,
 		headers: z.object({
-			"last-event-id": z
-				.string()
-				.regex(/^\d+$/)
-				.optional()
-				.openapi({ param: { name: "Last-Event-ID", in: "header" } }),
+			"last-event-id": z.string().regex(/^\d+$/).optional().openapi({
+				description:
+					"Resume after this event id (sent automatically by EventSource)",
+			}),
 		}),
 	},
 	responses: {
