@@ -181,11 +181,49 @@ describe("secrets", () => {
 		});
 	});
 
-	it("does not offer a way to read secrets", async () => {
-		await t.json("PUT", "/api/secrets/k", { value: SECRET });
-		const res = await t.request("/api/secrets/k");
-		expect(res.status).toBe(404);
-		expect(await res.text()).not.toContain(SECRET);
+	it("never includes secret values in any response", async () => {
+		const responses: Response[] = [];
+		const send = async (res: Promise<Response>) => {
+			responses.push(await res);
+		};
+		await send(
+			t.json("PUT", "/api/providers/mock", {
+				type: "openai-compatible",
+				baseURL: "http://llm.test/v1",
+				apiKey: { secret: "k" },
+			}),
+		);
+		await send(t.json("PUT", "/api/secrets/k", { value: SECRET }));
+		await send(
+			t.json("PUT", "/api/providers/second", {
+				type: "openai",
+				apiKey: { secret: "k" },
+			}),
+		);
+		for (const path of [
+			"/api/secrets",
+			"/api/secrets/k",
+			"/api/providers",
+			"/api/providers/mock",
+			"/api/presets",
+			"/api/config/app",
+			"/api/config/status",
+			"/api/openapi.json",
+		]) {
+			await send(t.request(path));
+		}
+		await send(
+			t.json("PATCH", "/api/config/app", { ui: { submitKey: "enter" } }),
+		);
+		await send(t.request("/api/backup", { method: "POST" }));
+
+		expect(responses[0]?.status).toBe(200);
+		expect(responses[1]?.status).toBe(204);
+		expect(responses[5]?.status).toBe(200);
+		for (const res of responses) {
+			expect(await res.text()).not.toContain(SECRET);
+		}
+		expect(readJson("secrets.json")).toEqual({ k: SECRET });
 	});
 
 	it("validates the secret", async () => {
