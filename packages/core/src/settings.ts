@@ -44,3 +44,5 @@ export const PresetSettingsSchema = GenerationSettingsSchema.omit({
 	presetId: true,
 });
 export type PresetSettings = z.infer<typeof PresetSettingsSchema>;
+
+export * from "./merge-patch.ts";
