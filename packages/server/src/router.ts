@@ -14,6 +14,7 @@ export type ConfigSource = Pick<
 	| "paths"
 	| "getConfig"
 	| "getLoadError"
+	| "reload"
 	| "resolveApiKey"
 	| "putProvider"
 	| "deleteProvider"

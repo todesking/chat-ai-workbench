@@ -80,15 +80,14 @@ const backupRoute = createRoute({
 export function configRoutes(deps: AppDeps) {
 	const { config, backup } = deps;
 	return createRouter()
-		.openapi(statusRoute, (c) =>
-			c.json(
-				{
-					configPath: config.paths.configPath,
-					error: config.getLoadError(),
-				},
+		.openapi(statusRoute, (c) => {
+			// Picks up edits the file watcher may not have reported yet.
+			config.reload();
+			return c.json(
+				{ configPath: config.paths.configPath, error: config.getLoadError() },
 				200,
-			),
-		)
+			);
+		})
 		.openapi(getAppRoute, (c) =>
 			c.json(appSettingsView(config.getConfig()), 200),
 		)
