@@ -1,0 +1,34 @@
+# CLAUDE.md
+
+## Package layout
+
+pnpm workspace monorepo. Packages reference each other's TypeScript sources directly (each `package.json` `exports` points at `./src/index.ts`); there is no build step between packages.
+
+- `packages/core` (`@caw/core`): domain logic, independent of HTTP.
+- `packages/server` (`@caw/server`): Hono HTTP API. Exports `app` and `AppType` (for the Hono RPC client). `src/main.ts` starts the Node server (default port 8787, override with `PORT`).
+- `packages/web` (`@caw/web`): Vite + React SPA. The dev server proxies `/api` to `http://localhost:8787`. Calls the API through `hc<AppType>` with a type-only import from `@caw/server`.
+
+Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
+
+## Verification
+
+Run before considering a change done:
+
+```sh
+pnpm lint && pnpm typecheck && pnpm test
+```
+
+For web changes also run `pnpm --filter @caw/web build`.
+
+`pnpm format` applies Biome formatting. `pnpm exec biome check --write .` also applies safe lint fixes (e.g. import extensions and import sorting).
+
+## TypeScript rules
+
+The server runs with Node's built-in type stripping (`node src/main.ts`), not a transpiler. Therefore:
+
+- Use erasable syntax only (`erasableSyntaxOnly` is on): no `enum`, `namespace` with runtime code, parameter properties, or `import x = require()`.
+- Relative imports must use the explicit `.ts` / `.tsx` extension (`import { app } from "./app.ts"`). Biome's `useImportExtensions` enforces this.
+- Do not use tsconfig `paths`; refer to other packages by their workspace package name.
+- Use `import type` for type-only imports (`verbatimModuleSyntax` is on).
+
+Do not use `node --watch` (or `pnpm dev`) for automated verification; prefer tests or a one-shot `node src/main.ts`.
