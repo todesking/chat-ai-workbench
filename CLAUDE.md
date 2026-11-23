@@ -12,6 +12,8 @@ The SQLite layer lives in `packages/core/src/db` (better-sqlite3 + Drizzle). Aft
 
 LLM calls go through `packages/core/src/llm` (`streamLlm`, `listModels`). Keep AI SDK types inside that directory; its public API uses the package's own types. Tests must not hit the network: pass a mock `fetch` (see `src/llm/test-helpers.ts` for SSE fixtures).
 
+Generation jobs and event delivery live in `packages/core/src/generation` (`GenerationRunner`). Tests drive it with the hand-controlled adapter in `src/generation/test-helpers.ts` (`mockLlm`) and fake timers for the flush interval and event retention.
+
 Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
 
 ## Verification
