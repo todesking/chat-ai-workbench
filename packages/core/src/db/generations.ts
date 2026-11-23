@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
@@ -65,6 +65,16 @@ export function createGeneration(
 
 export function getGeneration(db: Db, id: string): Generation | undefined {
 	return db.select().from(generations).where(eq(generations.id, id)).get();
+}
+
+// Unknown ids are skipped; the order is unspecified.
+export function getGenerations(db: Db, ids: readonly string[]): Generation[] {
+	if (ids.length === 0) return [];
+	return db
+		.select()
+		.from(generations)
+		.where(inArray(generations.id, [...new Set(ids)]))
+		.all();
 }
 
 export type UpdateGenerationInput = {
