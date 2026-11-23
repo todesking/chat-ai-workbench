@@ -157,7 +157,13 @@ describe("openDatabase", () => {
 	});
 
 	it("does not back up a fresh database even when the file exists", () => {
-		writeFileSync(join(dir, "db.sqlite"), "");
+		const sqlite = new Database(join(dir, "db.sqlite"));
+		sqlite
+			.prepare(
+				"CREATE TABLE __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
+			)
+			.run();
+		sqlite.close();
 		const opened = openDatabase({ dataDir: dir });
 		opened.close();
 		expect(opened.preMigrationBackup).toBeUndefined();

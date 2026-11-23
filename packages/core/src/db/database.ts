@@ -40,9 +40,9 @@ function createDb(filename: string): Db {
 function hasUserTables(db: Db): boolean {
 	const row = db.$client
 		.prepare(
-			"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1",
+			"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> ? LIMIT 1",
 		)
-		.get();
+		.get(MIGRATIONS_TABLE);
 	return row !== undefined;
 }
 
