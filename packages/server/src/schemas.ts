@@ -1,4 +1,6 @@
 import {
+	ApiKeySourceSchema,
+	PresetSchema as CorePresetSchema,
 	GenerationAttemptSchema,
 	GenerationPurposeSchema,
 	GenerationSettingsSchema,
@@ -8,8 +10,14 @@ import {
 	MessageContentSchema,
 	MessageRoleSchema,
 	MessageStatusSchema,
+	PresetSettingsSchema,
+	ProviderConfigSchema,
 	ProviderSnapshotSchema,
+	ProviderTypeSchema,
 	ResponseChunkSchema,
+	SubmitKeySchema,
+	TitleGenerationConfigSchema,
+	UiConfigSchema,
 } from "@caw/core";
 import { z } from "@hono/zod-openapi";
 
@@ -201,3 +209,122 @@ export const IdParamSchema = z.object({
 		.min(1)
 		.openapi({ param: { name: "id", in: "path" } }),
 });
+
+export const NameParamSchema = z.object({
+	name: z
+		.string()
+		.min(1)
+		.refine((name) => name !== "__proto__", "Reserved name")
+		.openapi({ param: { name: "name", in: "path" } }),
+});
+
+const ConfigIssueSchema = z.object({
+	path: z.array(z.union([z.string(), z.number()])),
+	message: z.string(),
+});
+
+export const ConfigStatusSchema = z
+	.object({
+		configPath: z.string(),
+		error: z
+			.object({
+				kind: z.enum(["missing", "read", "parse", "schema"]),
+				message: z.string(),
+				issues: z.array(ConfigIssueSchema).optional(),
+			})
+			.nullable()
+			.openapi({
+				description:
+					"Why config.json could not be loaded (the last valid configuration stays in effect); null when it is valid",
+			}),
+	})
+	.openapi("ConfigStatus");
+
+export const ApiKeySourceViewSchema = z
+	.union([
+		z.object({
+			secret: z.string(),
+			hasSecret: z.boolean().openapi({
+				description: "Whether secrets.json holds a value for the name",
+			}),
+		}),
+		z.object({ env: z.string() }),
+		z.object({ command: z.array(z.string()) }),
+	])
+	.openapi("ApiKeySourceView");
+
+export const ProviderSchema = z
+	.object({
+		name: z.string(),
+		type: ProviderTypeSchema,
+		baseURL: z.string().optional(),
+		headers: z.record(z.string(), z.string()).optional(),
+		apiKey: ApiKeySourceViewSchema.optional(),
+		models: z.array(z.string()).optional(),
+	})
+	.openapi("Provider");
+
+export const ProviderBodySchema = ProviderConfigSchema.extend({
+	apiKey: ApiKeySourceSchema.optional().openapi({
+		description:
+			"Where the API key comes from: a name in secrets.json, an environment variable or a command",
+	}),
+}).openapi("ProviderBody");
+
+export const SecretBodySchema = z
+	.strictObject({ value: z.string().min(1) })
+	.openapi("SecretBody");
+
+export const ModelListSchema = z
+	.object({
+		models: z.array(
+			z.object({
+				id: z.string(),
+				displayName: z.string().optional(),
+				manual: z.boolean().openapi({
+					description: "Listed in the provider's `models` config",
+				}),
+			}),
+		),
+	})
+	.openapi("ModelList");
+
+export const PresetSchema = CorePresetSchema.extend({}).openapi("Preset");
+
+export const CreatePresetBodySchema = z
+	.strictObject({ name: z.string(), settings: PresetSettingsSchema })
+	.openapi("CreatePresetBody");
+
+export const UpdatePresetBodySchema = z
+	.strictObject({
+		name: z.string().optional(),
+		settings: PresetSettingsSchema.optional().openapi({
+			description: "Replaces the preset's settings as a whole",
+		}),
+	})
+	.openapi("UpdatePresetBody");
+
+export const AppSettingsSchema = z
+	.object({
+		defaultPresetId: z.string().nullable(),
+		titleGeneration: TitleGenerationConfigSchema.nullable(),
+		ui: z.object({ submitKey: SubmitKeySchema }).openapi({
+			description: "Effective UI settings (submitKey defaults to mod+enter)",
+		}),
+	})
+	.openapi("AppSettings");
+
+export const AppSettingsPatchSchema = z
+	.strictObject({
+		defaultPresetId: z.string().min(1).nullable().optional(),
+		titleGeneration: TitleGenerationConfigSchema.nullable().optional(),
+		ui: UiConfigSchema.nullable().optional(),
+	})
+	.openapi("AppSettingsPatch", {
+		description:
+			"Omitted fields are left unchanged; null removes the setting (restoring the default)",
+	});
+
+export const BackupResultSchema = z
+	.object({ path: z.string() })
+	.openapi("BackupResult");

@@ -60,6 +60,20 @@ describe("GET /api/openapi.json", () => {
 				"GET /api/generations/{id}/raw",
 				"GET /api/generations/{id}/events",
 				"POST /api/generations/{id}/abort",
+				"GET /api/config/status",
+				"GET /api/config/app",
+				"PATCH /api/config/app",
+				"GET /api/providers",
+				"PUT /api/providers/{name}",
+				"DELETE /api/providers/{name}",
+				"GET /api/providers/{name}/models",
+				"PUT /api/secrets/{name}",
+				"DELETE /api/secrets/{name}",
+				"GET /api/presets",
+				"POST /api/presets",
+				"PATCH /api/presets/{id}",
+				"DELETE /api/presets/{id}",
+				"POST /api/backup",
 			].sort(),
 		);
 		expect(Object.keys(doc.components.schemas)).toEqual(
@@ -69,6 +83,10 @@ describe("GET /api/openapi.json", () => {
 				"Message",
 				"Generation",
 				"PostMessagesBody",
+				"Provider",
+				"Preset",
+				"AppSettings",
+				"ConfigStatus",
 			]),
 		);
 	});

@@ -1,8 +1,11 @@
 import {
+	ApiKeyError,
+	ConfigStoreError,
 	GenerationRequestError,
 	type JsonValue,
 	type Logger,
 	RepositoryError,
+	SecretsFileError,
 	SettingsError,
 } from "@caw/core";
 import type { Context } from "hono";
@@ -115,6 +118,26 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 					issues: error.issues ?? [],
 				})
 			: new ApiError(409, error.code, error.message);
+	}
+	if (error instanceof ConfigStoreError) {
+		const issues = { issues: error.issues ?? [] };
+		switch (error.code) {
+			case "provider-not-found":
+			case "preset-not-found":
+				return new ApiError(404, "not_found", error.message);
+			case "validation":
+				return new ApiError(400, "validation_error", error.message, issues);
+			case "config-invalid":
+				return new ApiError(409, "config_invalid", error.message, issues);
+		}
+	}
+	if (error instanceof SecretsFileError) {
+		return new ApiError(409, "secrets_invalid", error.message);
+	}
+	if (error instanceof ApiKeyError) {
+		return new ApiError(409, "api_key_unavailable", error.message, {
+			reason: error.code,
+		});
 	}
 	logger.warn(
 		`Unhandled error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,

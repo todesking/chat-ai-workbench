@@ -1,19 +1,25 @@
 import {
+	type Config,
 	type Conversation,
 	type Db,
 	type Generation,
 	getGenerations,
 	getMessageByGenerationId,
 	type Message,
+	type ProviderConfig,
 	parseGenerationError,
+	submitKey,
 } from "@caw/core";
 import type { z } from "@hono/zod-openapi";
+import type { ConfigSource } from "./router.ts";
 import type {
+	AppSettingsSchema,
 	ConversationSchema,
 	ConversationSummarySchema,
 	GenerationSchema,
 	MessageGenerationSchema,
 	MessageSchema,
+	ProviderSchema,
 } from "./schemas.ts";
 
 export type ConversationView = z.infer<typeof ConversationSchema>;
@@ -21,6 +27,8 @@ export type ConversationSummaryView = z.infer<typeof ConversationSummarySchema>;
 export type MessageView = z.infer<typeof MessageSchema>;
 export type MessageGenerationView = z.infer<typeof MessageGenerationSchema>;
 export type GenerationView = z.infer<typeof GenerationSchema>;
+export type ProviderView = z.infer<typeof ProviderSchema>;
+export type AppSettingsView = z.infer<typeof AppSettingsSchema>;
 
 export function conversationSummaryView(
 	row: Conversation,
@@ -91,5 +99,31 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,
+	};
+}
+
+// Secret values are never included; only whether one is set.
+export function providerView(
+	config: Pick<ConfigSource, "hasSecret">,
+	name: string,
+	provider: ProviderConfig,
+): ProviderView {
+	const { apiKey, ...rest } = provider;
+	if (apiKey === undefined) return { name, ...rest };
+	return {
+		name,
+		...rest,
+		apiKey:
+			"secret" in apiKey
+				? { secret: apiKey.secret, hasSecret: config.hasSecret(apiKey.secret) }
+				: apiKey,
+	};
+}
+
+export function appSettingsView(config: Config): AppSettingsView {
+	return {
+		defaultPresetId: config.defaultPresetId ?? null,
+		titleGeneration: config.titleGeneration ?? null,
+		ui: { submitKey: submitKey(config) },
 	};
 }
