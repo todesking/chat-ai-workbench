@@ -27,6 +27,24 @@ pnpm --filter @caw/web build     # production build into packages/web/dist
 
 The server port can be changed with the `PORT` environment variable (the web dev proxy expects 8787).
 
+## Data directory
+
+Data lives in a single directory, resolved in this order:
+
+1. the `dataDir` option (e.g. a `--data-dir` flag)
+2. `CAW_DATA_DIR`
+3. `$XDG_DATA_HOME/chat-ai-workbench`
+4. `~/.local/share/chat-ai-workbench`
+
+```
+<data-dir>/
+  config.json         providers, presets and app settings
+  config.schema.json  JSON Schema for config.json (generated on startup)
+  secrets.json        API keys entered directly (mode 600)
+```
+
+`config.json` and `secrets.json` can be placed elsewhere with `CAW_CONFIG` and `CAW_SECRETS`. `config.json` may be edited by hand; changes are picked up automatically, and if the file becomes invalid the last valid configuration stays in effect. A provider's `apiKey` is one of `{ "secret": "<name in secrets.json>" }`, `{ "env": "<VAR>" }` or `{ "command": ["argv", "..."] }` (run without a shell; the trimmed stdout is cached in memory).
+
 ## Scripts
 
 | Command          | Description                      |
