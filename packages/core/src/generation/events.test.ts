@@ -94,6 +94,24 @@ describe("GenerationEventBuffer", () => {
 		buffer.push({ type: "delta", index: 0, text: "a" });
 		expect(seen).toEqual([1]);
 	});
+
+	it("drops a subscriber that throws without affecting others", () => {
+		const buffer = new GenerationEventBuffer();
+		const seen: number[] = [];
+		buffer.subscribe({
+			onEvent: () => {
+				throw new Error("broken");
+			},
+			onEnd: () => {},
+		});
+		buffer.subscribe({
+			onEvent: (event) => seen.push(event.seq),
+			onEnd: () => {},
+		});
+		started(buffer);
+		buffer.push({ type: "delta", index: 0, text: "a" });
+		expect(seen).toEqual([1, 2]);
+	});
 });
 
 describe("toEventIterator", () => {

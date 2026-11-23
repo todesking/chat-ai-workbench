@@ -85,9 +85,15 @@ export class GenerationEventBuffer {
 		if (isTerminalEvent(data)) this.#closed = true;
 		const observers = [...this.#observers];
 		if (this.#closed) this.#observers.clear();
+		// A failing subscriber must not break the generation or other
+		// subscribers.
 		for (const observer of observers) {
-			observer.onEvent(event);
-			if (this.#closed) observer.onEnd();
+			try {
+				observer.onEvent(event);
+				if (this.#closed) observer.onEnd();
+			} catch {
+				this.#observers.delete(observer);
+			}
 		}
 		return event;
 	}
