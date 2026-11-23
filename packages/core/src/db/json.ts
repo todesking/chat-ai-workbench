@@ -1,0 +1,98 @@
+import * as z from "zod";
+import { JsonValueSchema } from "../settings.ts";
+
+export const ProviderMetadataSchema = z.record(
+	z.string(),
+	z.record(z.string(), JsonValueSchema),
+);
+export type ProviderMetadata = z.infer<typeof ProviderMetadataSchema>;
+
+export const TextPartSchema = z.strictObject({
+	type: z.literal("text"),
+	text: z.string(),
+});
+
+export const ReasoningPartSchema = z.strictObject({
+	type: z.literal("reasoning"),
+	text: z.string(),
+	providerMetadata: ProviderMetadataSchema.optional(),
+});
+
+export const Sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const FilePartSchema = z.strictObject({
+	type: z.literal("file"),
+	blobHash: Sha256HexSchema,
+	mediaType: z.string().min(1),
+	filename: z.string().optional(),
+});
+
+export const ContentPartSchema = z.discriminatedUnion("type", [
+	TextPartSchema,
+	ReasoningPartSchema,
+	FilePartSchema,
+]);
+export type TextPart = z.infer<typeof TextPartSchema>;
+export type ReasoningPart = z.infer<typeof ReasoningPartSchema>;
+export type FilePart = z.infer<typeof FilePartSchema>;
+export type ContentPart = z.infer<typeof ContentPartSchema>;
+
+export const MessageContentSchema = z.array(ContentPartSchema);
+export type MessageContent = z.infer<typeof MessageContentSchema>;
+
+export const MessageRoleSchema = z.enum(["user", "assistant"]);
+export type MessageRole = z.infer<typeof MessageRoleSchema>;
+
+export const MessageStatusSchema = z.enum([
+	"streaming",
+	"complete",
+	"error",
+	"aborted",
+]);
+export type MessageStatus = z.infer<typeof MessageStatusSchema>;
+
+export const GenerationPurposeSchema = z.enum(["reply", "title"]);
+export type GenerationPurpose = z.infer<typeof GenerationPurposeSchema>;
+
+export const GenerationStatusSchema = z.enum([
+	"running",
+	"complete",
+	"error",
+	"aborted",
+]);
+export type GenerationStatus = z.infer<typeof GenerationStatusSchema>;
+
+export const GenerationAttemptSchema = z.strictObject({
+	startedAt: z.number().int(),
+	finishedAt: z.number().int().optional(),
+	status: z.number().int().optional(),
+	error: z.string().optional(),
+});
+export type GenerationAttempt = z.infer<typeof GenerationAttemptSchema>;
+
+export const GenerationAttemptsSchema = z.array(GenerationAttemptSchema);
+
+export const ProviderSnapshotSchema = z.strictObject({
+	type: z.string().min(1),
+	baseURL: z.string().optional(),
+});
+export type ProviderSnapshot = z.infer<typeof ProviderSnapshotSchema>;
+
+export const InputMessageIdsSchema = z.array(z.string().min(1));
+
+export const GenerationUsageSchema = z.looseObject({
+	inputTokens: z.number().optional(),
+	outputTokens: z.number().optional(),
+	totalTokens: z.number().optional(),
+	reasoningTokens: z.number().optional(),
+	cachedInputTokens: z.number().optional(),
+});
+export type GenerationUsage = z.infer<typeof GenerationUsageSchema>;
+
+export const ResponseChunkSchema = z.strictObject({
+	t: z.number(),
+	data: z.string(),
+});
+export type ResponseChunk = z.infer<typeof ResponseChunkSchema>;
+
+export const ResponseChunksSchema = z.array(ResponseChunkSchema);

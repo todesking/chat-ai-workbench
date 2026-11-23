@@ -1,0 +1,117 @@
+import {
+	type AnySQLiteColumn,
+	blob,
+	index,
+	integer,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
+import type { GenerationSettings } from "../settings.ts";
+import type {
+	GenerationAttempt,
+	GenerationUsage,
+	MessageContent,
+	ProviderSnapshot,
+	ResponseChunk,
+} from "./json.ts";
+
+export const conversations = sqliteTable(
+	"conversations",
+	{
+		id: text("id").primaryKey(),
+		title: text("title"),
+		createdAt: integer("created_at").notNull(),
+		updatedAt: integer("updated_at").notNull(),
+		deletedAt: integer("deleted_at"),
+		activeLeafId: text("active_leaf_id").references(
+			(): AnySQLiteColumn => messages.id,
+			{ onDelete: "set null" },
+		),
+		defaultSettings: text("default_settings", {
+			mode: "json",
+		}).$type<GenerationSettings>(),
+	},
+	(t) => [index("conversations_updated_at_idx").on(t.updatedAt)],
+);
+
+export const messages = sqliteTable(
+	"messages",
+	{
+		id: text("id").primaryKey(),
+		conversationId: text("conversation_id")
+			.notNull()
+			.references(() => conversations.id, { onDelete: "cascade" }),
+		parentId: text("parent_id").references((): AnySQLiteColumn => messages.id, {
+			onDelete: "cascade",
+		}),
+		role: text("role", { enum: ["user", "assistant"] }).notNull(),
+		content: text("content", { mode: "json" })
+			.$type<MessageContent>()
+			.notNull(),
+		status: text("status", {
+			enum: ["streaming", "complete", "error", "aborted"],
+		}).notNull(),
+		generationId: text("generation_id").references(() => generations.id, {
+			onDelete: "set null",
+		}),
+		createdAt: integer("created_at").notNull(),
+	},
+	(t) => [
+		index("messages_conversation_id_idx").on(t.conversationId),
+		index("messages_parent_id_idx").on(t.parentId),
+	],
+);
+
+export const generations = sqliteTable("generations", {
+	id: text("id").primaryKey(),
+	conversationId: text("conversation_id")
+		.notNull()
+		.references(() => conversations.id, { onDelete: "cascade" }),
+	purpose: text("purpose", { enum: ["reply", "title"] }).notNull(),
+	presetId: text("preset_id"),
+	provider: text("provider").notNull(),
+	modelId: text("model_id").notNull(),
+	settings: text("settings", { mode: "json" })
+		.$type<GenerationSettings>()
+		.notNull(),
+	providerSnapshot: text("provider_snapshot", { mode: "json" })
+		.$type<ProviderSnapshot>()
+		.notNull(),
+	inputMessageIds: text("input_message_ids", { mode: "json" })
+		.$type<string[]>()
+		.notNull(),
+	status: text("status", {
+		enum: ["running", "complete", "error", "aborted"],
+	}).notNull(),
+	usage: text("usage", { mode: "json" }).$type<GenerationUsage>(),
+	finishReason: text("finish_reason"),
+	error: text("error"),
+	startedAt: integer("started_at").notNull(),
+	finishedAt: integer("finished_at"),
+	attempts: text("attempts", { mode: "json" })
+		.$type<GenerationAttempt[]>()
+		.notNull(),
+});
+
+export const generationRaw = sqliteTable("generation_raw", {
+	generationId: text("generation_id")
+		.primaryKey()
+		.references(() => generations.id, { onDelete: "cascade" }),
+	requestBody: text("request_body").notNull(),
+	responseChunks: text("response_chunks", { mode: "json" })
+		.$type<ResponseChunk[]>()
+		.notNull(),
+});
+
+export const blobs = sqliteTable("blobs", {
+	hash: text("hash").primaryKey(),
+	mediaType: text("media_type").notNull(),
+	size: integer("size").notNull(),
+	data: blob("data", { mode: "buffer" }).notNull(),
+});
+
+export type Conversation = typeof conversations.$inferSelect;
+export type Message = typeof messages.$inferSelect;
+export type Generation = typeof generations.$inferSelect;
+export type GenerationRaw = typeof generationRaw.$inferSelect;
+export type StoredBlob = typeof blobs.$inferSelect;
