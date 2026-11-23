@@ -6,4 +6,5 @@ export * from "./config/store.ts";
 export * from "./db/index.ts";
 export * from "./logger.ts";
 export * from "./settings.ts";
+export * from "./settings-resolution.ts";
 export * from "./uuid.ts";
