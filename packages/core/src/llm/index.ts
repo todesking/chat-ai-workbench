@@ -1,6 +1,7 @@
 export * from "./adapter.ts";
 export * from "./errors.ts";
 export * from "./messages.ts";
+export * from "./models.ts";
 export * from "./providers.ts";
 export {
 	DEFAULT_BASE_DELAY_MS,
