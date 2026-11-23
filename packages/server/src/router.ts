@@ -1,6 +1,7 @@
 import type {
+	ConfigStore,
 	Db,
-	GenerationConfigSource,
+	FetchFunction,
 	GenerationRunner,
 	Logger,
 } from "@caw/core";
@@ -8,10 +9,31 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { errorResponse, validationError } from "./errors.ts";
 import { ErrorSchema } from "./schemas.ts";
 
+export type ConfigSource = Pick<
+	ConfigStore,
+	| "paths"
+	| "getConfig"
+	| "getLoadError"
+	| "resolveApiKey"
+	| "putProvider"
+	| "deleteProvider"
+	| "addPreset"
+	| "updatePreset"
+	| "deletePreset"
+	| "updateAppSettings"
+	| "hasSecret"
+	| "setSecret"
+	| "deleteSecret"
+>;
+
 export type AppDeps = {
 	db: Db;
-	config: GenerationConfigSource;
+	config: ConfigSource;
 	runner: GenerationRunner;
+	// Writes a database backup and returns its path.
+	backup: () => string;
+	// Used for model list requests (defaults to the global fetch).
+	fetch?: FetchFunction;
 	logger?: Logger;
 };
 

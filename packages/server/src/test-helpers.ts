@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+	backupDatabase,
 	type Config,
+	ConfigStore,
 	type Db,
-	type GenerationConfigSource,
 	GenerationRunner,
 	openMemoryDatabase,
 	TITLE_REQUEST,
@@ -36,6 +40,8 @@ function isTitleStream(stream: MockLlmStream): boolean {
 }
 
 export type TestContext = {
+	dataDir: string;
+	store: ConfigStore;
 	db: Db;
 	llm: MockLlm;
 	// The next reply stream; title generations are answered automatically.
@@ -55,12 +61,19 @@ export function createTestContext(
 		app?: Partial<CreateAppOptions>;
 	} = {},
 ): TestContext {
-	const db = openMemoryDatabase();
+	const dataDir = mkdtempSync(join(tmpdir(), "caw-server-"));
 	const config = options.config ?? testConfig();
-	const source: GenerationConfigSource = {
-		getConfig: () => structuredClone(config),
-		resolveApiKey: async () => "test-key",
-	};
+	writeFileSync(
+		join(dataDir, "config.json"),
+		`${JSON.stringify(config, null, 2)}\n`,
+	);
+	const store = ConfigStore.open({
+		dataDir,
+		env: {},
+		watch: false,
+		logger: { warn: () => {} },
+	});
+	const db = openMemoryDatabase();
 	const llm = mockLlm((stream) => {
 		if (isTitleStream(stream)) {
 			stream.text("Generated title");
@@ -69,7 +82,7 @@ export function createTestContext(
 	});
 	const runner = new GenerationRunner({
 		db,
-		config: source,
+		config: store,
 		streamLlm: llm.streamLlm,
 		logger: { warn: () => {} },
 		...(options.eventRetentionMs === undefined
@@ -78,8 +91,9 @@ export function createTestContext(
 	});
 	const app = createApp({
 		db,
-		config: source,
+		config: store,
 		runner,
+		backup: () => backupDatabase(db, { backupsDir: join(dataDir, "backups") }),
 		port: TEST_PORT,
 		logger: { warn: () => {} },
 		...options.app,
@@ -90,6 +104,8 @@ export function createTestContext(
 		return Promise.resolve(app.request(path, { ...init, headers }));
 	};
 	return {
+		dataDir,
+		store,
 		db,
 		llm,
 		async nextStream() {
@@ -115,6 +131,8 @@ export function createTestContext(
 		async close() {
 			await runner.close();
 			db.$client.close();
+			store.close();
+			rmSync(dataDir, { recursive: true, force: true });
 		},
 	};
 }
