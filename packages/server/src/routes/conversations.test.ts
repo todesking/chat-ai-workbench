@@ -187,8 +187,8 @@ describe("GET /api/conversations/:id", () => {
 		expect(body.id).toBe(id);
 		expect(body.title).toBe("Generated title");
 		expect(body.messages).toHaveLength(2);
-		const user = body.messages.find((m) => m.role === "user");
-		const assistant = body.messages.find((m) => m.role === "assistant");
+		expect(body.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+		const [user, assistant] = body.messages;
 		expect(user).toMatchObject({
 			conversationId: id,
 			role: "user",
