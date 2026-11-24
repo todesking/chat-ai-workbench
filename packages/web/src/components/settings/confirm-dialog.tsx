@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
+import { refreshConfigStatusOn } from "../../lib/query.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -25,6 +27,7 @@ export function ConfirmDialog({
 	onConfirm: () => Promise<unknown>;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const queryClient = useQueryClient();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -35,6 +38,7 @@ export function ConfirmDialog({
 			await onConfirm();
 			onOpenChange(false);
 		} catch (caught) {
+			refreshConfigStatusOn(queryClient, caught);
 			setError(errorMessage(caught));
 		} finally {
 			setPending(false);

@@ -3,8 +3,10 @@ import type {
 	Preset,
 	PresetSettings,
 } from "@caw/core/settings";
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
+import { refreshConfigStatusOn } from "../../lib/query.ts";
 import type { FieldErrors } from "../../lib/settings-form.ts";
 import { Button } from "../ui/button.tsx";
 import {
@@ -62,6 +64,7 @@ function Body({
 	const [name, setName] = useState(existing?.name ?? "");
 	const { form, setForm, result } = useSettingsDraft(initial);
 	const [submitted, setSubmitted] = useState(false);
+	const queryClient = useQueryClient();
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -87,6 +90,7 @@ function Body({
 			onSaved();
 			onOpenChange(false);
 		} catch (error) {
+			refreshConfigStatusOn(queryClient, error);
 			setSaveError(errorMessage(error));
 		} finally {
 			setSaving(false);

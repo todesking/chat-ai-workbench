@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
 import type { Provider, ProviderType } from "../../lib/api-types.ts";
@@ -13,6 +14,7 @@ import {
 	type ProviderRequests,
 	providerRequests,
 } from "../../lib/provider-form.ts";
+import { refreshConfigStatusOn } from "../../lib/query.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -198,6 +200,7 @@ function ProviderFormBody({
 		existing === undefined ? emptyProviderForm() : formFromProvider(existing),
 	);
 	const [submitted, setSubmitted] = useState(false);
+	const queryClient = useQueryClient();
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -215,6 +218,7 @@ function ProviderFormBody({
 			onSaved(saved);
 			onOpenChange(false);
 		} catch (error) {
+			refreshConfigStatusOn(queryClient, error);
 			setSaveError(errorMessage(error));
 		} finally {
 			setSaving(false);
