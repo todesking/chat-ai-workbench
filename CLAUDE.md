@@ -16,6 +16,16 @@ Generation jobs and event delivery live in `packages/core/src/generation` (`Gene
 
 Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
 
+## Styling (web)
+
+Tailwind CSS v4. Design tokens (colors, radius, fonts, font sizes, spacing) are defined in `packages/web/src/index.css`; the default color palette is disabled.
+
+- Use token values only (`bg-primary`, `text-muted-foreground`, `rounded-md`, `text-sm`). If a value is missing, add a token to `index.css` rather than hard-coding it. Dark mode swaps token values, so components should not need `dark:` variants.
+- Build UI from the primitives in `src/components/ui/` (shadcn/ui, adapted to the tokens). Do not use raw `<button>`, `<input>`, `<textarea>` or `<select>` outside that directory.
+- Arbitrary values (`p-[13px]`, `[&_svg]:size-4`, `p-(--gap)`) are forbidden outside `src/components/ui/`.
+
+`pnpm lint` runs `check:styles` (`packages/web/scripts/check-styles.ts`), which enforces the last two rules, and Biome sorts Tailwind classes (`useTailwindSortedClasses`; apply with `pnpm exec biome check --write --unsafe`).
+
 ## Verification
 
 Run before considering a change done:
