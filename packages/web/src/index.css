@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* The style checker's test fixtures are not UI. */
+@source not "../scripts";
+
 /*
  * Dark mode follows prefers-color-scheme. Setting data-theme="light" or
  * data-theme="dark" on <html> overrides it (for a future manual toggle).
