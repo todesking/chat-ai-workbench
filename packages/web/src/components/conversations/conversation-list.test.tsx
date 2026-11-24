@@ -126,4 +126,37 @@ describe("ConversationList", () => {
 			"POST /api/conversations/a/restore",
 		]);
 	});
+
+	it("leaves the conversation when it is deleted", async () => {
+		const now = Date.now();
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations$/,
+				() => ({ items: [summary("a", "Open", now)], nextCursor: null }),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/a$/,
+				() => ({
+					...summary("a", "Open", now),
+					activeLeafId: null,
+					defaultSettings: null,
+					messages: [],
+				}),
+			],
+			[
+				"DELETE",
+				/^\/api\/conversations\/a$/,
+				() => ({ ...summary("a", "Open", now), deletedAt: now }),
+			],
+		]);
+		const { router } = await renderApp("/c/a");
+		const user = userEvent.setup();
+		await user.click(
+			await screen.findByRole("button", { name: "Actions for Open" }),
+		);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	});
 });

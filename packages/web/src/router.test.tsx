@@ -35,10 +35,26 @@ describe("router", () => {
 		expect(await screen.findByText("Server connected")).toBeInTheDocument();
 	});
 
-	it("passes the conversation id and message search param", async () => {
+	it("loads the conversation route", async () => {
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations\/abc$/,
+				() => ({
+					id: "abc",
+					title: "Loaded lazily",
+					createdAt: 1,
+					updatedAt: 1,
+					deletedAt: null,
+					activeLeafId: null,
+					defaultSettings: null,
+					messages: [],
+				}),
+			],
+		]);
 		await renderAt("/c/abc?m=msg-1");
 		expect(
-			await screen.findByText("Conversation abc (message msg-1)"),
+			await screen.findByRole("heading", { name: "Loaded lazily" }),
 		).toBeInTheDocument();
 	});
 
