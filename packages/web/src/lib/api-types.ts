@@ -50,3 +50,14 @@ export type Preset = InferResponseType<
 	typeof client.api.presets.$get,
 	200
 >[number];
+export type ProviderType = Provider["type"];
+export type ProviderBody = InferRequestType<
+	(typeof client.api.providers)[":name"]["$put"]
+>["json"];
+export type ConfigStatus = InferResponseType<
+	typeof client.api.config.status.$get,
+	200
+>;
+export type AppSettingsPatch = InferRequestType<
+	typeof client.api.config.app.$patch
+>["json"];
