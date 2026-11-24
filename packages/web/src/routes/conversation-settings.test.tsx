@@ -1,0 +1,403 @@
+import type { GenerationSettings } from "@caw/core/settings";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ConversationDetail, Message } from "../lib/api-types.ts";
+import { type ApiRoute, mockApi, renderApp } from "../test-utils.tsx";
+
+vi.mock("../lib/generation-stream.ts", () => ({
+	subscribeGeneration: () => () => {},
+}));
+
+function user(id: string, parentId: string | null, text: string): Message {
+	return {
+		id,
+		conversationId: "c1",
+		parentId,
+		role: "user",
+		content: [{ type: "text", text }],
+		status: "complete",
+		generationId: null,
+		createdAt: 1,
+		generation: null,
+	};
+}
+
+function assistant(id: string, parentId: string, model: string): Message {
+	return {
+		id,
+		conversationId: "c1",
+		parentId,
+		role: "assistant",
+		content: [{ type: "text", text: `Reply ${id}` }],
+		status: "complete",
+		generationId: `g-${id}`,
+		createdAt: 2,
+		generation: {
+			id: `g-${id}`,
+			provider: "p",
+			model,
+			status: "complete",
+			usage: null,
+			finishReason: "stop",
+			error: null,
+		},
+	};
+}
+
+function streamingReply(id: string, parentId: string): Message {
+	return {
+		...assistant(id, parentId, "model-a2"),
+		content: [],
+		status: "streaming",
+	};
+}
+
+const messages = [
+	user("u1", null, "Question"),
+	assistant("a1", "u1", "model-a1"),
+	user("u2", "a1", "Follow-up"),
+	assistant("a2", "u2", "model-a2"),
+	assistant("a2b", "u2", "model-a2b"),
+];
+
+const detail: ConversationDetail = {
+	id: "c1",
+	title: "Chat",
+	createdAt: 1,
+	updatedAt: 1,
+	deletedAt: null,
+	activeLeafId: "a2",
+	defaultSettings: null,
+	messages,
+};
+
+const presetSettings = {
+	provider: "p",
+	model: "model-a2",
+	params: { temperature: 0.5 },
+};
+
+// What a1 was generated with, i.e. the effective settings under u2.
+const a1Settings: GenerationSettings = {
+	provider: "p",
+	model: "model-a1",
+	presetId: "p1",
+	system: "Old",
+};
+const a2Settings: GenerationSettings = { ...presetSettings, presetId: "p1" };
+const a2bSettings: GenerationSettings = {
+	...presetSettings,
+	model: "model-a2b",
+	presetId: "p1",
+};
+
+const effective: Record<string, GenerationSettings> = {
+	u2: a1Settings,
+	a2: a2Settings,
+	a2b: a2bSettings,
+};
+
+function routes(): ApiRoute[] {
+	return [
+		["GET", /^\/api\/conversations\/c1$/, () => detail],
+		[
+			"GET",
+			/^\/api\/conversations\/c1\/effective-settings$/,
+			({ url }) => {
+				const parentId = url.searchParams.get("parentId") ?? "";
+				const settings = effective[parentId];
+				if (settings === undefined) throw new Error(`unexpected ${parentId}`);
+				return {
+					settings,
+					source: { type: "generation", generationId: "g", messageId: "m" },
+				};
+			},
+		],
+		[
+			"GET",
+			/^\/api\/presets$/,
+			() => [{ id: "p1", name: "Preset One", settings: presetSettings }],
+		],
+		["GET", /^\/api\/providers$/, () => [{ name: "p", type: "openai" }]],
+		[
+			"GET",
+			/^\/api\/providers\/p\/models$/,
+			() => ({ models: [{ id: "model-a2", manual: false }] }),
+		],
+		[
+			"GET",
+			/^\/api\/generations\/g-a2$/,
+			() => ({
+				id: "g-a2",
+				conversationId: "c1",
+				purpose: "chat",
+				presetId: "p1",
+				provider: "p",
+				model: "model-a2",
+				settings: a2Settings,
+				providerSnapshot: { type: "openai" },
+				inputMessageIds: ["u1", "a1", "u2"],
+				status: "complete",
+				usage: { totalTokens: 12 },
+				finishReason: "stop",
+				error: null,
+				attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
+				startedAt: 1,
+				finishedAt: 2,
+				messageId: "a2",
+			}),
+		],
+		[
+			"GET",
+			/^\/api\/generations\/g-a2\/raw$/,
+			() => ({
+				generationId: "g-a2",
+				requestBody: '{"model":"model-a2","extra":true}',
+				responseChunks: [
+					{ t: 5, data: "data: one\n\n" },
+					{ t: 9, data: "data: two\n\n" },
+				],
+			}),
+		],
+		[
+			"POST",
+			/^\/api\/conversations\/c1\/messages$/,
+			({ body }) => {
+				const parentId =
+					typeof body === "object" && body !== null && "message" in body
+						? "u3"
+						: "u2";
+				return {
+					messages: [
+						...(parentId === "u3" ? [user("u3", "a2", "Next")] : []),
+						streamingReply("a3", parentId),
+					],
+					generation: { id: "g-a3", assistantMessageId: "a3" },
+				};
+			},
+		],
+	];
+}
+
+async function composer() {
+	const textbox = await screen.findByRole("textbox", { name: "Message" });
+	const form = textbox.closest("form");
+	if (form === null) throw new Error("no composer");
+	return within(form);
+}
+
+async function openMenuOf(text: string) {
+	const article = (await screen.findByText(text)).closest("article");
+	if (article === null) throw new Error("no article");
+	await userEvent.click(
+		within(article).getByRole("button", { name: "Message actions" }),
+	);
+}
+
+function posts(api: ReturnType<typeof mockApi>) {
+	return api.requests.filter((r) => r.method === "POST").map((r) => r.body);
+}
+
+async function openComposerSettings() {
+	await userEvent.click(
+		await (await composer()).findByRole("button", {
+			name: "Generation settings",
+		}),
+	);
+	return within(await screen.findByRole("dialog"));
+}
+
+async function send(text: string) {
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Message" }),
+		`${text}{Meta>}{Enter}{/Meta}`,
+	);
+}
+
+describe("generation settings in a conversation", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("shows the preset and model of the next generation", async () => {
+		mockApi(routes());
+		await renderApp("/c/c1");
+		expect(await (await composer()).findByText("model-a2")).toBeInTheDocument();
+		expect(
+			await (await composer()).findByRole("button", { name: "Preset" }),
+		).toHaveTextContent("Preset One");
+		expect((await composer()).queryByText("(modified)")).toBeNull();
+	});
+
+	it("follows the branch shown", async () => {
+		mockApi(routes());
+		await renderApp("/c/c1?m=a2b");
+		expect(
+			await (await composer()).findByText("model-a2b"),
+		).toBeInTheDocument();
+		expect(
+			await (await composer()).findByRole("button", { name: "Preset" }),
+		).toHaveTextContent("Preset One(modified)");
+	});
+
+	it("sends nothing when the settings are applied unchanged", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		const dialog = await openComposerSettings();
+		expect(await dialog.findByLabelText("Model")).toHaveValue("model-a2");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(
+			(await composer()).queryByRole("button", {
+				name: "Discard settings changes",
+			}),
+		).toBeNull();
+
+		await send("Next");
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(posts(api)[0]).toEqual({
+			parentId: "a2",
+			message: { role: "user", content: [{ type: "text", text: "Next" }] },
+			generate: {},
+		});
+	});
+
+	it("sends the changes with the next message and then clears them", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		const dialog = await openComposerSettings();
+		await userEvent.clear(await dialog.findByLabelText("Temperature"));
+		await userEvent.type(dialog.getByLabelText("Top K"), "40");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		expect(
+			await (await composer()).findByRole("button", { name: "Preset" }),
+		).toHaveTextContent("Preset One(modified)");
+		expect(
+			(await composer()).getByRole("button", {
+				name: "Discard settings changes",
+			}),
+		).toBeInTheDocument();
+
+		await send("Next");
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(posts(api)[0]).toEqual({
+			parentId: "a2",
+			message: { role: "user", content: [{ type: "text", text: "Next" }] },
+			generate: { settings: { params: { temperature: null, topK: 40 } } },
+		});
+		const bar = await composer();
+		await waitFor(() =>
+			expect(
+				bar.queryByRole("button", { name: "Discard settings changes" }),
+			).toBeNull(),
+		);
+	});
+
+	it("discards unsent changes", async () => {
+		mockApi(routes());
+		await renderApp("/c/c1");
+		const dialog = await openComposerSettings();
+		await userEvent.clear(await dialog.findByLabelText("Model"));
+		await userEvent.type(dialog.getByLabelText("Model"), "custom-model");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+		expect(
+			await (await composer()).findByText("custom-model"),
+		).toBeInTheDocument();
+		await userEvent.click(
+			(await composer()).getByRole("button", {
+				name: "Discard settings changes",
+			}),
+		);
+		expect((await composer()).getByText("model-a2")).toBeInTheDocument();
+	});
+
+	it("cannot apply invalid JSON", async () => {
+		mockApi(routes());
+		await renderApp("/c/c1");
+		const dialog = await openComposerSettings();
+		await userEvent.click(await dialog.findByLabelText("Extra body"));
+		await userEvent.paste('{"stream": ');
+		expect(dialog.getByRole("button", { name: "Apply" })).toBeDisabled();
+		expect(dialog.getByText(/^Invalid JSON/)).toBeInTheDocument();
+		expect(dialog.getByLabelText("Extra body")).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+
+		await userEvent.paste("false}");
+		expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
+	});
+
+	it("regenerates with changes relative to the parent's effective settings", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		await openMenuOf("Reply a2");
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate with changes" }),
+		);
+		const dialog = within(await screen.findByRole("dialog"));
+		// Starts from the reply's own snapshot, not from the parent's settings.
+		expect(await dialog.findByLabelText("Model")).toHaveValue("model-a2");
+		expect(dialog.getByLabelText("System prompt")).toHaveValue("");
+		expect(dialog.getByLabelText("Temperature")).toHaveValue("0.5");
+		await userEvent.type(dialog.getByLabelText("System prompt"), "New");
+		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
+
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(
+			api.requests.some(
+				(r) =>
+					r.path === "/api/conversations/c1/effective-settings" &&
+					r.url.searchParams.get("parentId") === "u2",
+			),
+		).toBe(true);
+		// The patch turns a1's settings (the base under u2) into the edited ones.
+		expect(posts(api)[0]).toEqual({
+			parentId: "u2",
+			generate: {
+				settings: {
+					model: "model-a2",
+					system: "New",
+					params: { temperature: 0.5 },
+				},
+			},
+		});
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(await screen.findByText("3/3")).toBeInTheDocument();
+	});
+
+	it("shows the generation snapshot and fetches the raw data when opened", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		await openMenuOf("Reply a2");
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Generation details" }),
+		);
+		const sheet = within(await screen.findByRole("dialog"));
+		const snapshot = await sheet.findByRole("region", { name: "Snapshot" });
+		expect(snapshot).toHaveTextContent(
+			'"inputMessageIds": [ "u1", "a1", "u2" ]',
+		);
+		expect(snapshot).toHaveTextContent('"finishReason": "stop"');
+		const rawRequested = () =>
+			api.requests.some((r) => r.path === "/api/generations/g-a2/raw");
+		expect(rawRequested()).toBe(false);
+
+		await userEvent.click(sheet.getByRole("tab", { name: "Raw data" }));
+		const body = await sheet.findByRole("region", { name: "Request body" });
+		expect(body.textContent).toBe(
+			JSON.stringify({ model: "model-a2", extra: true }, null, 2),
+		);
+		expect(rawRequested()).toBe(true);
+		expect(sheet.getByRole("region", { name: "Response" }).textContent).toBe(
+			"data: one\n\ndata: two\n\n",
+		);
+		await userEvent.click(sheet.getByRole("button", { name: "List" }));
+		expect(sheet.getByText("#2 · 9 ms")).toBeInTheDocument();
+		expect(sheet.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
+			"data: one\n\n",
+		);
+	});
+});
