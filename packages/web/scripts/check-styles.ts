@@ -20,7 +20,7 @@ const STRING_LITERAL =
 // variable shorthands (`p-(--gap)`, `bg-(color:--x)`, `bg-primary/(--alpha)`),
 // but not bracketed prose such as `[0]`.
 const ARBITRARY_CLASS =
-	/[-:!/@]\[|^!?\[.*\]:|^!?\[[a-z-]+:.*\]|[-:/@]\((?:[a-z-]+:)?--[\w-]+\)/;
+	/[-:!/@]\[|^!?\[.*\]:|^!?\[[\w-]+:.*\]|[-:/@]\((?:[a-z-]+:)?--/;
 const RAW_ELEMENT = /<(button|input|textarea|select)(?=[\s/>])/g;
 
 function isInUiDir(file: string): boolean {

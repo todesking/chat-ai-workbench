@@ -68,6 +68,12 @@ describe("checkSource", () => {
 		"bg-(color:--brand)",
 		"hover:p-(--gap)",
 		"@min-(--bp):p-2",
+		"p-(--gap,4px)",
+		"bg-(--x,red)",
+		"p-(length:--x,4px)",
+		"[--gap2:3px]",
+		"[--myVar:3px]",
+		"[--gap_x:3px]",
 	])("detects %s", (token) => {
 		const source = `export const A = () => <div className="flex ${token}" />;`;
 		expect(checkSource("src/a.tsx", source).map((v) => v.text)).toEqual([
@@ -90,6 +96,7 @@ describe("checkSource", () => {
 			'const d = <div className="flex gap-2 bg-primary/50 p-4 md:px-6" />;',
 			'const e = "Index [0] of list";',
 			'const f = "See [the docs](https://example.com) and [note]";',
+			'const g = "[Note: x] and (see --flag)";',
 			"type T = { [key: string]: Foo['bar'] };",
 		].join("\n");
 		expect(checkSource("src/b.tsx", source)).toEqual([]);
