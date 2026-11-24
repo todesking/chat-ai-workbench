@@ -3,6 +3,7 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import { KeyRound, Layers, MessageSquarePlus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { apiCall, client } from "../../lib/api.ts";
+import { Button } from "../ui/button.tsx";
 
 function NavLink({
 	to,
@@ -42,13 +43,12 @@ function ServerStatus() {
 export function Sidebar() {
 	return (
 		<aside className="flex w-64 shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground">
-			<Link
-				to="/"
-				className="flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-			>
-				<MessageSquarePlus className="size-4" />
-				New chat
-			</Link>
+			<Button asChild>
+				<Link to="/">
+					<MessageSquarePlus />
+					New chat
+				</Link>
+			</Button>
 			<section
 				aria-label="Conversations"
 				className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
