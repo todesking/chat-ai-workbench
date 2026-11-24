@@ -1,0 +1,158 @@
+import {
+	type GenerationSettings,
+	getPresetStatus,
+	type JsonObject,
+	type PresetStatus,
+	presetToSettings,
+} from "@caw/core/settings";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Suspense, useState } from "react";
+import { presetsQuery } from "../../lib/queries.ts";
+import {
+	applyPatch,
+	isEmptyPatch,
+	settingsPatch,
+} from "../../lib/settings-form.ts";
+import { LazyGenerationSettingsDialog } from "../settings/lazy.ts";
+import { Button } from "../ui/button.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "../ui/dropdown-menu.tsx";
+
+function presetLabel(status: PresetStatus): string {
+	switch (status.kind) {
+		case "none":
+			return "No preset";
+		case "deleted":
+			return "Deleted preset";
+		default:
+			return status.preset.name;
+	}
+}
+
+// The settings the next message is generated with: the effective settings
+// at the generation position (`base`) with the unsent changes (`patch`).
+export function ComposerSettings({
+	base,
+	loading,
+	error,
+	patch,
+	onPatchChange,
+}: {
+	base: GenerationSettings | undefined;
+	loading: boolean;
+	error: string | null;
+	patch: JsonObject;
+	onPatchChange: (patch: JsonObject) => void;
+}) {
+	const [editing, setEditing] = useState(false);
+	const presets = useQuery(presetsQuery);
+
+	if (base === undefined) {
+		if (loading) {
+			return (
+				<p className="px-1 text-xs text-muted-foreground">
+					Loading settings...
+				</p>
+			);
+		}
+		const message = error ?? "No generation settings";
+		return (
+			<p className="truncate px-1 text-xs text-destructive" title={message}>
+				{message}
+			</p>
+		);
+	}
+
+	const settings = applyPatch(base, patch);
+	const status = getPresetStatus(settings, presets.data ?? []);
+	const changed = !isEmptyPatch(patch);
+
+	const choosePreset = (presetId: string) => {
+		const preset = presets.data?.find((p) => p.id === presetId);
+		if (preset === undefined) return;
+		const result = settingsPatch(base, presetToSettings(preset));
+		if (result.ok) onPatchChange(result.patch);
+	};
+
+	return (
+		<div className="flex min-w-0 items-center gap-1">
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						aria-label="Preset"
+						className="min-w-0"
+					>
+						<span className="truncate">{presetLabel(status)}</span>
+						{status.kind === "modified" && (
+							<span className="text-warning">(modified)</span>
+						)}
+						<ChevronDown />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start" className="w-auto">
+					{(presets.data ?? []).length === 0 ? (
+						<DropdownMenuItem disabled>No presets</DropdownMenuItem>
+					) : (
+						presets.data?.map((preset) => (
+							<DropdownMenuItem
+								key={preset.id}
+								onSelect={() => choosePreset(preset.id)}
+							>
+								{preset.name}
+							</DropdownMenuItem>
+						))
+					)}
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<span
+				className="truncate text-xs text-muted-foreground"
+				title={`${settings.provider} / ${settings.model}`}
+			>
+				{settings.model}
+			</span>
+			<Button
+				type="button"
+				variant="ghost"
+				size="xs"
+				onClick={() => setEditing(true)}
+			>
+				<SlidersHorizontal />
+				Generation settings
+			</Button>
+			{changed && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Discard settings changes"
+					title="Discard settings changes"
+					onClick={() => onPatchChange({})}
+				>
+					<Undo2 />
+				</Button>
+			)}
+			{editing && (
+				<Suspense fallback={null}>
+					<LazyGenerationSettingsDialog
+						title="Generation settings"
+						description="Changes apply to the next message you send."
+						submitLabel="Apply"
+						initial={settings}
+						base={base}
+						presets={presets.data}
+						onSubmit={onPatchChange}
+						onOpenChange={setEditing}
+					/>
+				</Suspense>
+			)}
+		</div>
+	);
+}

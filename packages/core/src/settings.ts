@@ -50,6 +50,7 @@ export const PresetSettingsSchema = GenerationSettingsSchema.omit({
 	presetId: true,
 });
 export type PresetSettings = z.infer<typeof PresetSettingsSchema>;
+export type { Preset };
 
 export type SettingsErrorCode = "settings_not_configured" | "invalid_settings";
 

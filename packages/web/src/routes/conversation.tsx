@@ -1,6 +1,8 @@
+import type { JsonObject } from "@caw/core/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import {
+	Suspense,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -9,15 +11,19 @@ import {
 	useState,
 } from "react";
 import { Composer } from "../components/chat/composer.tsx";
+import { ComposerSettings } from "../components/chat/composer-settings.tsx";
 import { messageActions } from "../components/chat/message-actions.ts";
 import { MessageEditor } from "../components/chat/message-editor.tsx";
 import { MessageView } from "../components/chat/message-view.tsx";
+import { RegenerateDialog } from "../components/chat/regenerate-dialog.tsx";
 import {
 	type GenerationEndHandler,
 	useGenerationStreams,
 } from "../components/chat/use-generation-streams.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
+import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
+import { errorMessage } from "../lib/api.ts";
 import type {
 	ConversationDetail,
 	Message,
@@ -42,8 +48,10 @@ import {
 	appSettingsQuery,
 	conversationQuery,
 	DEFAULT_SUBMIT_KEY,
+	effectiveSettingsQuery,
 	queryKeys,
 } from "../lib/queries.ts";
+import { generateRequest } from "../lib/settings-form.ts";
 
 export const TITLE_POLL_INTERVAL_MS = 2000;
 export const TITLE_POLL_TIMEOUT_MS = 30_000;
@@ -105,6 +113,14 @@ export function ConversationPage({
 	const navigate = useNavigate();
 	const [titleDeadline, setTitleDeadline] = useState<number | null>(null);
 	const [editingId, setEditingId] = useState<string | null>(null);
+	// Unsent changes to the generation settings, kept as a merge patch so
+	// that they follow branch switches.
+	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
+	const [regenerating, setRegenerating] = useState<{
+		parentId: string;
+		generationId: string;
+	} | null>(null);
+	const [detailsId, setDetailsId] = useState<string | null>(null);
 
 	const conversation = useQuery({
 		...conversationQuery(conversationId),
@@ -179,6 +195,10 @@ export function ConversationPage({
 	}, [title, queryClient]);
 
 	const leaf = path.at(-1);
+	const effective = useQuery({
+		...effectiveSettingsQuery(conversationId, leaf?.id ?? null),
+		enabled: conversation.data !== undefined,
+	});
 	const leafLive =
 		leaf?.generationId == null ? undefined : live[leaf.generationId];
 	const generatingId =
@@ -303,6 +323,8 @@ export function ConversationPage({
 							busy: generatingId !== null || post.isPending,
 							edit: (target) => setEditingId(target.id),
 							regenerate: (target) => post.mutate(regenerateBody(target)),
+							regenerateWithSettings: setRegenerating,
+							showDetails: setDetailsId,
 						})}
 						editor={
 							editingId === message.id ? (
@@ -324,8 +346,26 @@ export function ConversationPage({
 			<div className="sticky bottom-0 bg-background px-6 pb-6">
 				<Composer
 					submitKey={submitKey}
-					onSubmit={(text) =>
-						post.mutateAsync(userMessageBody(leaf?.id ?? null, text))
+					onSubmit={async (text) => {
+						await post.mutateAsync(
+							userMessageBody(
+								leaf?.id ?? null,
+								text,
+								generateRequest(settingsPatch),
+							),
+						);
+						setSettingsPatch({});
+					}}
+					toolbar={
+						<ComposerSettings
+							base={effective.data?.settings}
+							loading={effective.isPending}
+							error={
+								effective.error === null ? null : errorMessage(effective.error)
+							}
+							patch={settingsPatch}
+							onPatchChange={setSettingsPatch}
+						/>
 					}
 					generating={generatingId !== null}
 					stopping={stop.isPending}
@@ -335,6 +375,26 @@ export function ConversationPage({
 					autoFocus
 				/>
 			</div>
+			{regenerating !== null && (
+				<RegenerateDialog
+					conversationId={conversationId}
+					target={regenerating}
+					onSubmit={(generate) =>
+						post.mutateAsync(regenerateBody(regenerating, generate))
+					}
+					onClose={() => setRegenerating(null)}
+				/>
+			)}
+			{detailsId !== null && (
+				<Suspense fallback={null}>
+					<LazyGenerationDetailsSheet
+						generationId={detailsId}
+						onOpenChange={(open) => {
+							if (!open) setDetailsId(null);
+						}}
+					/>
+				</Suspense>
+			)}
 		</div>
 	);
 }

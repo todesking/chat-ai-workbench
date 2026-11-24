@@ -1,0 +1,226 @@
+import {
+	type GenerationSettings,
+	getPresetStatus,
+	type Preset,
+	presetToSettings,
+} from "@caw/core/settings";
+import { describe, expect, it } from "vitest";
+import {
+	applyPatch,
+	formFromSettings,
+	generateRequest,
+	type SettingsForm,
+	settingsFromForm,
+	settingsPatch,
+} from "./settings-form.ts";
+
+const base: GenerationSettings = {
+	provider: "openai",
+	model: "gpt-x",
+	presetId: "p1",
+	system: "Be brief.",
+	params: { temperature: 0.7, maxOutputTokens: 1000, stopSequences: ["END"] },
+	providerOptions: { openai: { reasoningEffort: "low" } },
+	extraBody: { foo: { bar: 1 } },
+};
+
+function edit(
+	settings: GenerationSettings,
+	change: (form: SettingsForm) => SettingsForm,
+) {
+	return settingsFromForm(change(formFromSettings(settings)));
+}
+
+function patchOf(change: (form: SettingsForm) => SettingsForm) {
+	const result = edit(base, change);
+	if (!result.ok) throw new Error(JSON.stringify(result.errors));
+	return settingsPatch(base, result.settings);
+}
+
+function setParam(
+	key: keyof SettingsForm["params"],
+	value: string,
+): (form: SettingsForm) => SettingsForm {
+	return (form) => ({ ...form, params: { ...form.params, [key]: value } });
+}
+
+describe("formFromSettings", () => {
+	it("shows unset values as empty text", () => {
+		const form = formFromSettings({ provider: "p", model: "m" });
+		expect(form.system).toBe("");
+		expect(form.params.temperature).toBe("");
+		expect(form.stopSequences).toBe("");
+		expect(form.providerOptions).toBe("");
+		expect(form.extraBody).toBe("");
+	});
+
+	it("shows set values", () => {
+		const form = formFromSettings(base);
+		expect(form.params.temperature).toBe("0.7");
+		expect(form.stopSequences).toBe('["END"]');
+		expect(JSON.parse(form.extraBody)).toEqual({ foo: { bar: 1 } });
+	});
+});
+
+describe("settingsFromForm and settingsPatch", () => {
+	it("yields an empty patch for an untouched form", () => {
+		expect(patchOf((form) => form)).toEqual({ ok: true, patch: {} });
+	});
+
+	it("keeps values that the form cannot tell apart from unset", () => {
+		const settings: GenerationSettings = {
+			provider: "p",
+			model: "m",
+			system: "",
+			params: { stopSequences: [] },
+			extraBody: {},
+		};
+		const result = edit(settings, (form) => form);
+		if (!result.ok) throw new Error("invalid");
+		expect(settingsPatch(settings, result.settings)).toEqual({
+			ok: true,
+			patch: {},
+		});
+	});
+
+	it("sends null for a parameter returned to the provider default", () => {
+		expect(patchOf(setParam("temperature", ""))).toEqual({
+			ok: true,
+			patch: { params: { temperature: null } },
+		});
+	});
+
+	it("sends set values and removed members", () => {
+		expect(
+			patchOf((form) => ({
+				...setParam("topK", "40")(form),
+				system: "",
+				model: " gpt-y ",
+				extraBody: '{"foo": {"baz": true}}',
+			})),
+		).toEqual({
+			ok: true,
+			patch: {
+				model: "gpt-y",
+				system: null,
+				params: { topK: 40 },
+				extraBody: { foo: { bar: null, baz: true } },
+			},
+		});
+	});
+
+	it("replaces stop sequences whole", () => {
+		expect(
+			patchOf((form) => ({ ...form, stopSequences: '["A", "B"]' })),
+		).toEqual({ ok: true, patch: { params: { stopSequences: ["A", "B"] } } });
+	});
+
+	it("rejects invalid JSON", () => {
+		const result = edit(base, (form) => ({
+			...form,
+			providerOptions: "{",
+			extraBody: "[1",
+		}));
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		expect(result.errors.providerOptions).toMatch(/^Invalid JSON/);
+		expect(result.errors.extraBody).toMatch(/^Invalid JSON/);
+	});
+
+	it("rejects values that do not fit the schema", () => {
+		const result = edit(base, (form) => ({
+			...setParam("topK", "1.5")(setParam("temperature", "warm")(form)),
+			model: "",
+			stopSequences: "[1]",
+			extraBody: "[]",
+		}));
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		expect(result.errors).toEqual({
+			temperature: "Enter a number",
+			topK: expect.any(String),
+			model: "Required",
+			stopSequences: "Enter a JSON array of strings",
+			extraBody: expect.any(String),
+		});
+	});
+
+	it("reports a null object member that a patch cannot carry", () => {
+		const result = edit(base, (form) => ({
+			...form,
+			extraBody: '{"foo": {"bar": 1}, "stream": null}',
+		}));
+		if (!result.ok) throw new Error("invalid");
+		expect(settingsPatch(base, result.settings)).toEqual({
+			ok: false,
+			errors: { extraBody: expect.stringContaining("extraBody.stream") },
+		});
+	});
+});
+
+describe("choosing a preset in the form", () => {
+	const presetA: Preset = {
+		id: "a",
+		name: "A",
+		settings: {
+			provider: "openai",
+			model: "gpt-x",
+			system: "",
+			params: { temperature: 0.2 },
+		},
+	};
+	const presetB: Preset = {
+		id: "b",
+		name: "B",
+		settings: { provider: "openai", model: "gpt-y" },
+	};
+
+	it("yields exactly the preset's settings", () => {
+		const draft = formFromSettings(presetToSettings(presetA));
+		// What the editor does when a preset is chosen.
+		const chosen = { ...draft, ...formFromSettings(presetToSettings(presetB)) };
+		const result = settingsFromForm(chosen);
+		if (!result.ok) throw new Error("invalid");
+		expect(result.settings).toEqual(presetToSettings(presetB));
+		expect(getPresetStatus(result.settings, [presetA, presetB]).kind).toBe(
+			"unmodified",
+		);
+		expect(settingsPatch(presetToSettings(presetA), result.settings)).toEqual({
+			ok: true,
+			patch: { model: "gpt-y", presetId: "b", system: null, params: null },
+		});
+	});
+});
+
+describe("clearing every parameter", () => {
+	it("removes the parameters instead of leaving them empty", () => {
+		const settings: GenerationSettings = {
+			provider: "p",
+			model: "m",
+			params: { temperature: 0.2 },
+		};
+		const result = edit(settings, setParam("temperature", ""));
+		if (!result.ok) throw new Error("invalid");
+		expect(result.settings.params).toBeUndefined();
+		expect(settingsPatch(settings, result.settings)).toEqual({
+			ok: true,
+			patch: { params: null },
+		});
+	});
+});
+
+describe("generateRequest", () => {
+	it("leaves out an empty patch", () => {
+		expect(generateRequest({})).toEqual({});
+		expect(generateRequest({ model: "m" })).toEqual({
+			settings: { model: "m" },
+		});
+	});
+});
+
+describe("applyPatch", () => {
+	it("applies pending changes and ignores invalid ones", () => {
+		expect(applyPatch(base, { model: "other" }).model).toBe("other");
+		expect(applyPatch(base, { model: null })).toBe(base);
+	});
+});

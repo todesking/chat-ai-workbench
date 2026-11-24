@@ -28,3 +28,25 @@ export type AppSettings = InferResponseType<
 	200
 >;
 export type SubmitKey = AppSettings["ui"]["submitKey"];
+export type EffectiveSettings = InferResponseType<
+	ConversationApi["effective-settings"]["$get"],
+	200
+>;
+type GenerationApi = (typeof client.api.generations)[":id"];
+export type GenerationSnapshot = InferResponseType<GenerationApi["$get"], 200>;
+export type GenerationRaw = InferResponseType<
+	GenerationApi["raw"]["$get"],
+	200
+>;
+export type Provider = InferResponseType<
+	typeof client.api.providers.$get,
+	200
+>[number];
+export type ModelList = InferResponseType<
+	(typeof client.api.providers)[":name"]["models"]["$get"],
+	200
+>;
+export type Preset = InferResponseType<
+	typeof client.api.presets.$get,
+	200
+>[number];

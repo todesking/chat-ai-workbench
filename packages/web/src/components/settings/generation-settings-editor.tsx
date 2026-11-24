@@ -1,0 +1,363 @@
+import {
+	type GenerationSettings,
+	type Preset,
+	presetToSettings,
+} from "@caw/core/settings";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ApiError, errorMessage } from "../../lib/api.ts";
+import { providerModelsQuery, providersQuery } from "../../lib/queries.ts";
+import {
+	type FieldErrors,
+	formFromSettings,
+	NUMBER_PARAMS,
+	type SettingsForm,
+	type SettingsResult,
+	settingsFromForm,
+} from "../../lib/settings-form.ts";
+import { Input } from "../ui/input.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "../ui/select.tsx";
+import { Textarea } from "../ui/textarea.tsx";
+
+// Form state for editing `original`; `result` is the edited settings or the
+// field errors. Choosing a preset makes the form start over from it.
+export function useSettingsDraft(original: GenerationSettings): {
+	form: SettingsForm;
+	setForm: (form: SettingsForm) => void;
+	result: SettingsResult;
+} {
+	const [form, setForm] = useState(() => formFromSettings(original));
+	const result = useMemo(() => settingsFromForm(form), [form]);
+	return { form, setForm, result };
+}
+
+function Field({
+	id,
+	label,
+	error,
+	hint,
+	children,
+}: {
+	id: string;
+	label: string;
+	error: string | undefined;
+	hint?: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<label htmlFor={id} className="text-xs font-medium">
+				{label}
+			</label>
+			{children}
+			{error !== undefined ? (
+				<p id={`${id}-error`} className="text-xs text-destructive">
+					{error}
+				</p>
+			) : (
+				hint !== undefined && (
+					<p className="text-xs text-muted-foreground">{hint}</p>
+				)
+			)}
+		</div>
+	);
+}
+
+function invalidProps(id: string, error: string | undefined) {
+	return error === undefined
+		? {}
+		: { "aria-invalid": true, "aria-describedby": `${id}-error` };
+}
+
+type ModelOption = { id: string; displayName?: string };
+
+// The provider reports manually configured models even when its list fails.
+function modelsFromError(error: ApiError | null): ModelOption[] {
+	const details: unknown = error?.details;
+	if (typeof details !== "object" || details === null) return [];
+	if (!("models" in details) || !Array.isArray(details.models)) return [];
+	return details.models.flatMap((model: unknown) =>
+		typeof model === "object" &&
+		model !== null &&
+		"id" in model &&
+		typeof model.id === "string"
+			? [{ id: model.id }]
+			: [],
+	);
+}
+
+function PresetField({
+	form,
+	presets,
+	onChange,
+}: {
+	form: SettingsForm;
+	presets: readonly Preset[];
+	onChange: (form: SettingsForm) => void;
+}) {
+	const id = useId();
+	const known = presets.some((preset) => preset.id === form.presetId);
+	return (
+		<Field
+			id={id}
+			label="Preset"
+			error={undefined}
+			hint={
+				form.presetId !== undefined && !known
+					? "The preset these settings came from was deleted"
+					: "Choosing a preset replaces all settings with its values"
+			}
+		>
+			<Select
+				value={known ? form.presetId : ""}
+				onValueChange={(presetId) => {
+					const preset = presets.find((p) => p.id === presetId);
+					if (preset !== undefined) {
+						onChange(formFromSettings(presetToSettings(preset)));
+					}
+				}}
+			>
+				<SelectTrigger id={id} className="w-full">
+					<SelectValue
+						placeholder={
+							form.presetId === undefined ? "No preset" : "Deleted preset"
+						}
+					/>
+				</SelectTrigger>
+				<SelectContent>
+					{presets.map((preset) => (
+						<SelectItem key={preset.id} value={preset.id}>
+							{preset.name}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</Field>
+	);
+}
+
+function ModelFields({
+	form,
+	errors,
+	onChange,
+}: {
+	form: SettingsForm;
+	errors: FieldErrors;
+	onChange: (form: SettingsForm) => void;
+}) {
+	const providerId = useId();
+	const modelId = useId();
+	const listId = useId();
+	const providers = useQuery(providersQuery);
+	const models = useQuery({
+		...providerModelsQuery(form.provider),
+		enabled: form.provider !== "",
+	});
+	const names = providers.data?.map((provider) => provider.name) ?? [];
+	if (form.provider !== "" && !names.includes(form.provider)) {
+		names.push(form.provider);
+	}
+	const options: ModelOption[] =
+		models.data?.models ?? modelsFromError(models.error);
+
+	let modelHint = "Pick from the list or type a model name";
+	if (models.isFetching) modelHint = "Loading models...";
+	else if (models.isError) {
+		modelHint = `Could not list the models: ${errorMessage(models.error)}`;
+	}
+
+	return (
+		<div className="grid gap-3 sm:grid-cols-2">
+			<Field
+				id={providerId}
+				label="Provider"
+				error={errors.provider}
+				hint={
+					providers.data !== undefined &&
+					form.provider !== "" &&
+					!providers.data.some((p) => p.name === form.provider)
+						? "This provider is not configured"
+						: undefined
+				}
+			>
+				<Select
+					value={form.provider}
+					onValueChange={(provider) =>
+						onChange({ ...form, provider, model: "" })
+					}
+				>
+					<SelectTrigger
+						id={providerId}
+						className="w-full"
+						{...invalidProps(providerId, errors.provider)}
+					>
+						<SelectValue placeholder="Choose a provider" />
+					</SelectTrigger>
+					<SelectContent>
+						{names.map((name) => (
+							<SelectItem key={name} value={name}>
+								{name}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</Field>
+			<Field id={modelId} label="Model" error={errors.model} hint={modelHint}>
+				<Input
+					id={modelId}
+					list={listId}
+					autoComplete="off"
+					value={form.model}
+					onChange={(event) => onChange({ ...form, model: event.target.value })}
+					{...invalidProps(modelId, errors.model)}
+				/>
+				<datalist id={listId}>
+					{options.map((model) => (
+						<option key={model.id} value={model.id}>
+							{model.displayName}
+						</option>
+					))}
+				</datalist>
+			</Field>
+		</div>
+	);
+}
+
+function JsonField({
+	label,
+	hint,
+	placeholder,
+	value,
+	error,
+	onChange,
+}: {
+	label: string;
+	hint: string;
+	placeholder: string;
+	value: string;
+	error: string | undefined;
+	onChange: (value: string) => void;
+}) {
+	const id = useId();
+	return (
+		<Field id={id} label={label} error={error} hint={hint}>
+			<Textarea
+				id={id}
+				className="min-h-20 font-mono text-xs md:text-xs"
+				spellCheck={false}
+				placeholder={placeholder}
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+				{...invalidProps(id, error)}
+			/>
+		</Field>
+	);
+}
+
+// Edits a whole set of generation settings. Shared by the composer's
+// settings, "Regenerate with changes" and the preset editor; the preset
+// field is shown when `presets` is given.
+export function GenerationSettingsEditor({
+	form,
+	errors,
+	onChange,
+	presets,
+}: {
+	form: SettingsForm;
+	errors: FieldErrors;
+	onChange: (form: SettingsForm) => void;
+	presets?: readonly Preset[];
+}) {
+	const systemId = useId();
+	const paramId = useId();
+	const stopId = useId();
+
+	return (
+		<div className="flex flex-col gap-4">
+			{presets !== undefined && (
+				<PresetField form={form} presets={presets} onChange={onChange} />
+			)}
+			<ModelFields form={form} errors={errors} onChange={onChange} />
+			<Field id={systemId} label="System prompt" error={errors.system}>
+				<Textarea
+					id={systemId}
+					className="max-h-64 min-h-24"
+					value={form.system}
+					onChange={(event) =>
+						onChange({ ...form, system: event.target.value })
+					}
+				/>
+			</Field>
+			<fieldset className="flex flex-col gap-3">
+				<legend className="mb-1 text-xs font-medium">Parameters</legend>
+				<p className="text-xs text-muted-foreground">
+					Leave a parameter empty to use the provider's default.
+				</p>
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+					{NUMBER_PARAMS.map(({ key, label }) => {
+						const id = `${paramId}-${key}`;
+						return (
+							<Field key={key} id={id} label={label} error={errors[key]}>
+								<Input
+									id={id}
+									inputMode="decimal"
+									placeholder="Default"
+									autoComplete="off"
+									value={form.params[key]}
+									onChange={(event) =>
+										onChange({
+											...form,
+											params: { ...form.params, [key]: event.target.value },
+										})
+									}
+									{...invalidProps(id, errors[key])}
+								/>
+							</Field>
+						);
+					})}
+				</div>
+				<Field
+					id={stopId}
+					label="Stop sequences"
+					error={errors.stopSequences}
+					hint="A JSON array of strings"
+				>
+					<Input
+						id={stopId}
+						className="font-mono"
+						placeholder="Default"
+						autoComplete="off"
+						spellCheck={false}
+						value={form.stopSequences}
+						onChange={(event) =>
+							onChange({ ...form, stopSequences: event.target.value })
+						}
+						{...invalidProps(stopId, errors.stopSequences)}
+					/>
+				</Field>
+			</fieldset>
+			<JsonField
+				label="Provider options"
+				hint="Provider-specific options as JSON, keyed by provider"
+				placeholder={'{ "openai": { "reasoningEffort": "low" } }'}
+				value={form.providerOptions}
+				error={errors.providerOptions}
+				onChange={(providerOptions) => onChange({ ...form, providerOptions })}
+			/>
+			<JsonField
+				label="Extra body"
+				hint="JSON merged into the request body before it is sent"
+				placeholder={'{ "key": "value" }'}
+				value={form.extraBody}
+				error={errors.extraBody}
+				onChange={(extraBody) => onChange({ ...form, extraBody })}
+			/>
+		</div>
+	);
+}

@@ -1,5 +1,5 @@
 import { ArrowUp, Square } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import { isSubmitKey, submitKeyHint } from "../../lib/submit-key.ts";
 import { Button } from "../ui/button.tsx";
@@ -13,6 +13,7 @@ export function Composer({
 	stopping = false,
 	disabled = false,
 	autoFocus = false,
+	toolbar,
 }: {
 	submitKey: SubmitKey;
 	// Rejecting keeps the text so it can be sent again.
@@ -22,6 +23,8 @@ export function Composer({
 	stopping?: boolean;
 	disabled?: boolean;
 	autoFocus?: boolean;
+	// Controls shown at the start of the bottom row.
+	toolbar?: ReactNode;
 }) {
 	const [text, setText] = useState("");
 	const [submitting, setSubmitting] = useState(false);
@@ -82,25 +85,28 @@ export function Composer({
 				autoFocus={autoFocus}
 			/>
 			<div className="flex items-center justify-between gap-2">
-				<p className="px-1 text-xs text-muted-foreground">
-					{submitKeyHint(submitKey)}
-				</p>
-				{generating ? (
-					<Button
-						type="button"
-						variant="secondary"
-						onClick={onStop}
-						disabled={stopping || onStop === undefined}
-					>
-						<Square />
-						Stop
-					</Button>
-				) : (
-					<Button type="submit" disabled={!canSubmit}>
-						<ArrowUp />
-						Send
-					</Button>
-				)}
+				<div className="flex min-w-0 items-center">{toolbar}</div>
+				<div className="flex shrink-0 items-center gap-2">
+					<p className="px-1 text-xs text-muted-foreground">
+						{submitKeyHint(submitKey)}
+					</p>
+					{generating ? (
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={onStop}
+							disabled={stopping || onStop === undefined}
+						>
+							<Square />
+							Stop
+						</Button>
+					) : (
+						<Button type="submit" disabled={!canSubmit}>
+							<ArrowUp />
+							Send
+						</Button>
+					)}
+				</div>
 			</div>
 		</form>
 	);

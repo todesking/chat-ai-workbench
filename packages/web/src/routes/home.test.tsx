@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi, Reply, renderApp } from "../test-utils.tsx";
@@ -104,5 +104,78 @@ describe("HomePage", () => {
 			message: { role: "user", content: [{ type: "text", text: "Hello" }] },
 			generate: {},
 		});
+	});
+
+	it("sends settings changes based on the default preset with the first message", async () => {
+		const api = mockApi([
+			[
+				"GET",
+				/^\/api\/config\/app$/,
+				() => ({
+					defaultPresetId: "p1",
+					titleGeneration: null,
+					ui: { submitKey: "mod+enter" },
+				}),
+			],
+			[
+				"GET",
+				/^\/api\/presets$/,
+				() => [
+					{
+						id: "p1",
+						name: "Default",
+						settings: { provider: "p", model: "m", system: "Hi" },
+					},
+				],
+			],
+			["GET", /^\/api\/providers$/, () => []],
+			["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
+			["POST", /^\/api\/conversations$/, () => conversation],
+			[
+				"POST",
+				/^\/api\/conversations\/new1\/messages$/,
+				() => ({
+					messages: [userMessage, assistantMessage],
+					generation: { id: "g1", assistantMessageId: "a1" },
+				}),
+			],
+		]);
+		await renderApp("/");
+		const user = userEvent.setup();
+		expect(
+			await screen.findByRole("button", { name: "Preset" }),
+		).toHaveTextContent("Default");
+		await user.click(
+			screen.getByRole("button", { name: "Generation settings" }),
+		);
+		const dialog = within(await screen.findByRole("dialog"));
+		await user.clear(await dialog.findByLabelText("System prompt"));
+		await user.click(dialog.getByRole("button", { name: "Apply" }));
+		expect(
+			await screen.findByRole("button", { name: "Preset" }),
+		).toHaveTextContent("Default(modified)");
+
+		await user.type(
+			screen.getByRole("textbox", { name: "Message" }),
+			"Hello{Control>}{Enter}{/Control}",
+		);
+		await waitFor(() =>
+			expect(
+				api.requests.find((r) => r.path === "/api/conversations/new1/messages")
+					?.body,
+			).toEqual({
+				parentId: null,
+				message: { role: "user", content: [{ type: "text", text: "Hello" }] },
+				generate: { settings: { system: null } },
+			}),
+		);
+	});
+
+	it("tells when there is no default preset", async () => {
+		mockApi([["GET", /^\/api\/presets$/, () => []]]);
+		await renderApp("/");
+		expect(
+			await screen.findByText("No default preset is set"),
+		).toBeInTheDocument();
 	});
 });

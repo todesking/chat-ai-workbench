@@ -1,4 +1,4 @@
-import { Copy, Pencil, RefreshCw } from "lucide-react";
+import { Copy, Info, Pencil, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import type { Message } from "../../lib/api-types.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
@@ -24,6 +24,10 @@ export type ActionContext = {
 	busy: boolean;
 	edit: (message: Message) => void;
 	regenerate: (message: Message & { parentId: string }) => void;
+	regenerateWithSettings: (
+		message: Message & { parentId: string; generationId: string },
+	) => void;
+	showDetails: (generationId: string) => void;
 };
 
 // The items of a message's menu, in display order.
@@ -48,7 +52,9 @@ export function messageActions(
 			},
 		];
 	}
-	const { parentId } = message;
+	const { parentId, generationId } = message;
+	// Generations must follow a user message.
+	const cannotRegenerate = context.busy || context.parent?.role !== "user";
 	return [
 		copy,
 		{
@@ -57,8 +63,30 @@ export function messageActions(
 			onSelect: () => {
 				if (parentId !== null) context.regenerate({ ...message, parentId });
 			},
-			// Generations must follow a user message.
-			disabled: context.busy || context.parent?.role !== "user",
+			disabled: cannotRegenerate,
+		},
+		{
+			label: "Regenerate with changes",
+			icon: SlidersHorizontal,
+			onSelect: () => {
+				if (parentId !== null && generationId !== null) {
+					context.regenerateWithSettings({
+						...message,
+						parentId,
+						generationId,
+					});
+				}
+			},
+			// The editor starts from the reply's generation settings.
+			disabled: cannotRegenerate || generationId === null,
+		},
+		{
+			label: "Generation details",
+			icon: Info,
+			onSelect: () => {
+				if (generationId !== null) context.showDetails(generationId);
+			},
+			disabled: generationId === null,
 		},
 	];
 }
