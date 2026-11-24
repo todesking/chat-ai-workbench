@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { resolveLanguage } from "./highlighter.ts";
 import { Markdown, splitBlocks } from "./markdown.tsx";
@@ -77,6 +78,16 @@ describe("Markdown", () => {
 		expect(keyword?.getAttribute("style")).toMatch(/--shiki-light:\s*#/i);
 		expect(keyword?.getAttribute("style")).toMatch(/--shiki-dark:\s*#/i);
 		expect(code).toHaveTextContent("const answer: number = 42;");
+	});
+
+	it("copies the code with the copy button", async () => {
+		const user = userEvent.setup();
+		render(<Markdown source={"```ts\nconst a = 1;\nconst b = 2;\n```"} />);
+		await user.click(screen.getByRole("button", { name: "Copy code" }));
+		expect(await navigator.clipboard.readText()).toBe(
+			"const a = 1;\nconst b = 2;",
+		);
+		expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
 	});
 
 	it("keeps unknown languages as plain text", () => {

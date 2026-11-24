@@ -1,5 +1,6 @@
 import type { Element, Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import {
 	memo,
 	type ReactNode,
@@ -10,6 +11,8 @@ import {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { HighlighterCore } from "shiki/core";
+import { toast } from "sonner";
+import { Button } from "../ui/button.tsx";
 import {
 	highlightToHast,
 	loadHighlighter,
@@ -60,6 +63,39 @@ function renderHighlighted(root: Root): ReactNode {
 	);
 }
 
+const COPIED_FEEDBACK_MS = 2000;
+
+function CopyButton({ text }: { text: string }) {
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+		return () => clearTimeout(timer);
+	}, [copied]);
+
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(text);
+			setCopied(true);
+		} catch (error) {
+			toast.error("Could not copy the code", {
+				description: error instanceof Error ? error.message : undefined,
+			});
+		}
+	};
+
+	return (
+		<Button
+			variant="ghost"
+			size="icon-xs"
+			aria-label={copied ? "Copied" : "Copy code"}
+			onClick={copy}
+		>
+			{copied ? <CheckIcon /> : <CopyIcon />}
+		</Button>
+	);
+}
+
 export const CodeBlock = memo(function CodeBlock({
 	code,
 	language,
@@ -80,8 +116,9 @@ export const CodeBlock = memo(function CodeBlock({
 
 	return (
 		<div className="overflow-hidden rounded-md border bg-code-background">
-			<div className="flex items-center justify-between border-b px-3 py-1 text-xs text-muted-foreground">
+			<div className="flex items-center justify-between border-b py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
 				<span>{language ?? "text"}</span>
+				<CopyButton text={code} />
 			</div>
 			<pre className="shiki overflow-x-auto p-3 font-mono text-sm leading-relaxed">
 				<code data-language={lang}>{highlighted ?? code}</code>
