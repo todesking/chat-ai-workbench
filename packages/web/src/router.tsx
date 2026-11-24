@@ -9,6 +9,7 @@ import {
 import { AppLayout } from "./components/layout/app-layout.tsx";
 import { HomePage } from "./routes/home.tsx";
 import { NotFoundPage } from "./routes/not-found.tsx";
+import { GeneralPage } from "./routes/settings/general.tsx";
 import { PresetsPage } from "./routes/settings/presets.tsx";
 import { ProvidersPage } from "./routes/settings/providers.tsx";
 import { TrashPage } from "./routes/settings/trash.tsx";
@@ -73,6 +74,12 @@ const presetsRoute = createRoute({
 	component: PresetsPage,
 });
 
+const generalRoute = createRoute({
+	getParentRoute: () => settingsRoute,
+	path: "/general",
+	component: GeneralPage,
+});
+
 const trashRoute = createRoute({
 	getParentRoute: () => settingsRoute,
 	path: "/trash",
@@ -86,6 +93,7 @@ const routeTree = rootRoute.addChildren([
 		settingsIndexRoute,
 		providersRoute,
 		presetsRoute,
+		generalRoute,
 		trashRoute,
 	]),
 ]);

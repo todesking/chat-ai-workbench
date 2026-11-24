@@ -14,6 +14,7 @@ export const queryKeys = {
 	conversationList: ["conversations", "list"] as const,
 	conversation: (id: string) => ["conversations", "detail", id] as const,
 	appSettings: ["config", "app"] as const,
+	configStatus: ["config", "status"] as const,
 	// Under the conversation so that refreshing it refreshes these too.
 	effectiveSettings: (id: string, parentId: string | null) =>
 		["conversations", "detail", id, "effective-settings", parentId] as const,
@@ -52,6 +53,15 @@ export const appSettingsQuery = queryOptions({
 	queryKey: queryKeys.appSettings,
 	queryFn: () => apiCall(client.api.config.app.$get()),
 	staleTime: 60_000,
+});
+
+// Polled so that hand edits of config.json show up (and clear) without a
+// reload; the request itself makes the server re-read the file.
+export const configStatusQuery = queryOptions({
+	queryKey: queryKeys.configStatus,
+	queryFn: () => apiCall(client.api.config.status.$get()),
+	refetchInterval: 10_000,
+	refetchOnWindowFocus: true,
 });
 
 export const DEFAULT_SUBMIT_KEY: SubmitKey = "mod+enter";

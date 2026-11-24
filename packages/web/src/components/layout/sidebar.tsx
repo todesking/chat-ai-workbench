@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { KeyRound, Layers, MessageSquarePlus, Trash2 } from "lucide-react";
+import {
+	KeyRound,
+	Layers,
+	MessageSquarePlus,
+	Settings,
+	Trash2,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { apiCall, client } from "../../lib/api.ts";
 import { ConversationList } from "../conversations/conversation-list.tsx";
@@ -64,6 +70,10 @@ export function Sidebar() {
 				<NavLink to="/settings/presets">
 					<Layers className="size-4" />
 					Presets
+				</NavLink>
+				<NavLink to="/settings/general">
+					<Settings className="size-4" />
+					General
 				</NavLink>
 				<NavLink to="/settings/trash">
 					<Trash2 className="size-4" />
