@@ -9,6 +9,8 @@ import {
 	useState,
 } from "react";
 import { Composer } from "../components/chat/composer.tsx";
+import { messageActions } from "../components/chat/message-actions.ts";
+import { MessageEditor } from "../components/chat/message-editor.tsx";
 import { MessageView } from "../components/chat/message-view.tsx";
 import {
 	type GenerationEndHandler,
@@ -16,13 +18,26 @@ import {
 } from "../components/chat/use-generation-streams.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
-import type { ConversationDetail } from "../lib/api-types.ts";
+import type {
+	ConversationDetail,
+	Message,
+	PostMessagesBody,
+} from "../lib/api-types.ts";
 import {
 	abortGeneration,
 	addPostedMessages,
-	sendUserMessage,
+	editMessageBody,
+	postMessages,
+	regenerateBody,
+	setActiveLeaf,
+	userMessageBody,
 } from "../lib/chat-api.ts";
-import { visiblePath } from "../lib/conversation-tree.ts";
+import {
+	childrenByParent,
+	leafAfterSwitch,
+	visiblePath,
+} from "../lib/conversation-tree.ts";
+import { messageText } from "../lib/message-text.ts";
 import {
 	appSettingsQuery,
 	conversationQuery,
@@ -89,6 +104,7 @@ export function ConversationPage({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [titleDeadline, setTitleDeadline] = useState<number | null>(null);
+	const [editingId, setEditingId] = useState<string | null>(null);
 
 	const conversation = useQuery({
 		...conversationQuery(conversationId),
@@ -112,6 +128,14 @@ export function ConversationPage({
 						messageId,
 					),
 		[conversation.data, messageId],
+	);
+	const children = useMemo(
+		() => childrenByParent(conversation.data?.messages ?? []),
+		[conversation.data],
+	);
+	const byId = useMemo(
+		() => new Map(conversation.data?.messages.map((m) => [m.id, m])),
+		[conversation.data],
 	);
 
 	const streamingIds = path.flatMap((message) =>
@@ -165,29 +189,76 @@ export function ConversationPage({
 			? leaf.generationId
 			: null;
 
-	const send = useMutation({
-		mutationFn: (text: string) =>
-			sendUserMessage(conversationId, leaf?.id ?? null, text),
+	// `?m=` overrides the active leaf, so drop it once the active leaf moves.
+	const clearFocus = () => {
+		if (messageId === undefined) return;
+		void navigate({
+			to: "/c/$conversationId",
+			params: { conversationId },
+			search: {},
+			replace: true,
+		});
+	};
+
+	const post = useMutation({
+		mutationFn: (body: PostMessagesBody) => postMessages(conversationId, body),
 		onSuccess: (result) => {
 			addPostedMessages(queryClient, conversationId, result);
 			void queryClient.invalidateQueries({
 				queryKey: queryKeys.conversationList,
 			});
-			if (messageId !== undefined) {
-				void navigate({
-					to: "/c/$conversationId",
-					params: { conversationId },
-					search: {},
-					replace: true,
-				});
-			}
+			setEditingId(null);
+			clearFocus();
 		},
 	});
+
+	const switchKey = ["switch-branch", conversationId];
+	const switchBranch = useMutation({
+		mutationKey: switchKey,
+		mutationFn: (leafId: string) => setActiveLeaf(conversationId, leafId),
+		onMutate: async (leafId) => {
+			const key = queryKeys.conversation(conversationId);
+			await queryClient.cancelQueries({ queryKey: key });
+			queryClient.setQueryData<ConversationDetail>(key, (old) =>
+				old === undefined ? old : { ...old, activeLeafId: leafId },
+			);
+			setEditingId(null);
+			clearFocus();
+		},
+		// Refetch once the last switch settles so that a refetch which raced
+		// with the PATCH cannot leave a stale active leaf behind.
+		onSettled: () => {
+			if (queryClient.isMutating({ mutationKey: switchKey }) > 1) return;
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.conversation(conversationId),
+			});
+		},
+	});
+
+	const selectSibling = (siblings: readonly Message[], index: number) => {
+		const target = siblings[index];
+		if (target === undefined || conversation.data === undefined) return;
+		const leafId = leafAfterSwitch(conversation.data.messages, target.id);
+		if (leafId !== undefined) switchBranch.mutate(leafId);
+	};
 
 	const stop = useMutation({
 		mutationFn: abortGeneration,
 		onSettled: refresh,
 	});
+
+	const liveOf = (message: Message) =>
+		message.generationId === null ? undefined : live[message.generationId];
+
+	const siblingNavigation = (message: Message) => {
+		const siblings = children.get(message.parentId) ?? [];
+		const index = siblings.findIndex((s) => s.id === message.id);
+		return {
+			index,
+			count: siblings.length,
+			onSelect: (next: number) => selectSibling(siblings, next),
+		};
+	};
 
 	const contentVersion = leafLive?.content;
 	const end = useScrollToEnd(path.length, contentVersion);
@@ -221,10 +292,30 @@ export function ConversationPage({
 					<MessageView
 						key={message.id}
 						message={message}
-						live={
-							message.generationId === null
-								? undefined
-								: live[message.generationId]
+						live={liveOf(message)}
+						siblings={siblingNavigation(message)}
+						actions={messageActions(message, {
+							live: liveOf(message),
+							parent:
+								message.parentId === null
+									? undefined
+									: byId.get(message.parentId),
+							busy: generatingId !== null || post.isPending,
+							edit: (target) => setEditingId(target.id),
+							regenerate: (target) => post.mutate(regenerateBody(target)),
+						})}
+						editor={
+							editingId === message.id ? (
+								<MessageEditor
+									initialText={messageText(message.content)}
+									submitKey={submitKey}
+									onSubmit={(text) =>
+										post.mutateAsync(editMessageBody(message, text))
+									}
+									onCancel={() => setEditingId(null)}
+									disabled={generatingId !== null}
+								/>
+							) : undefined
 						}
 					/>
 				))}
@@ -233,7 +324,9 @@ export function ConversationPage({
 			<div className="sticky bottom-0 bg-background px-6 pb-6">
 				<Composer
 					submitKey={submitKey}
-					onSubmit={(text) => send.mutateAsync(text)}
+					onSubmit={(text) =>
+						post.mutateAsync(userMessageBody(leaf?.id ?? null, text))
+					}
 					generating={generatingId !== null}
 					stopping={stop.isPending}
 					onStop={() => {
