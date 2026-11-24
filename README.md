@@ -59,6 +59,8 @@ Do not keep the data directory in a sync folder (Dropbox etc.) while the server 
 
 `config.json` and `secrets.json` can be placed elsewhere with `CAW_CONFIG` and `CAW_SECRETS`. `config.json` may be edited by hand; changes are picked up automatically, and if the file becomes invalid the last valid configuration stays in effect. A provider's `apiKey` is one of `{ "secret": "<name in secrets.json>" }`, `{ "env": "<VAR>" }` or `{ "command": ["argv", "..."] }` (run without a shell; the trimmed stdout is cached in memory).
 
+The web UI edits the same settings: Providers (API keys entered there go to `secrets.json` and are never shown again), Presets (including the default and title generation presets), General (submit key, database backups) and Trash (restoring deleted conversations). While `config.json` is invalid, a banner at the top of the app shows the error.
+
 ## LLM providers
 
 A provider's `type` is `anthropic`, `openai` (Responses API), `google` or `openai-compatible` (Chat Completions; `baseURL` is required, and `providerOptions` go under the `openaiCompatible` key). Generation settings map to the AI SDK as follows:
