@@ -8,10 +8,12 @@ import { apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
 
 const PAGE_SIZE = 50;
+const TRASH_PAGE_SIZE = 200;
 
 export const queryKeys = {
 	conversations: ["conversations"] as const,
 	conversationList: ["conversations", "list"] as const,
+	trash: ["conversations", "trash"] as const,
 	conversation: (id: string) => ["conversations", "detail", id] as const,
 	appSettings: ["config", "app"] as const,
 	configStatus: ["config", "status"] as const,
@@ -37,6 +39,23 @@ export const conversationListQuery = infiniteQueryOptions({
 			}),
 		),
 	// "" requests the first page.
+	initialPageParam: "",
+	getNextPageParam: (page) => page.nextCursor ?? undefined,
+});
+
+// The list includes live conversations too; the trash shows the deleted ones.
+export const trashQuery = infiniteQueryOptions({
+	queryKey: queryKeys.trash,
+	queryFn: ({ pageParam }) =>
+		apiCall(
+			client.api.conversations.$get({
+				query: {
+					limit: String(TRASH_PAGE_SIZE),
+					includeDeleted: "true",
+					...(pageParam === "" ? {} : { cursor: pageParam }),
+				},
+			}),
+		),
 	initialPageParam: "",
 	getNextPageParam: (page) => page.nextCursor ?? undefined,
 });
