@@ -181,26 +181,6 @@ export function ProvidersPage() {
 				param: { name: provider.name },
 			}),
 		);
-		// Drops the stored key unless another provider shares it.
-		const { apiKey } = provider;
-		if (
-			apiKey !== undefined &&
-			"secret" in apiKey &&
-			apiKey.hasSecret &&
-			!list.some(
-				(other) =>
-					other.name !== provider.name &&
-					other.apiKey !== undefined &&
-					"secret" in other.apiKey &&
-					other.apiKey.secret === apiKey.secret,
-			)
-		) {
-			await apiCall(
-				client.api.secrets[":name"].$delete({
-					param: { name: apiKey.secret },
-				}),
-			).catch(() => undefined);
-		}
 		queryClient.removeQueries({
 			queryKey: queryKeys.providerModels(provider.name),
 		});

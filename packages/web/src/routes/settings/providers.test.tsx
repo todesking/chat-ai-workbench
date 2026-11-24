@@ -292,34 +292,23 @@ describe("providers page", () => {
 		expect(p.getByText(/invalid key/)).toBeInTheDocument();
 	});
 
-	it("deletes a provider along with its stored key", async () => {
+	it("deletes only the provider and keeps its stored key", async () => {
 		const api = providerApi([
 			{ name: "a", type: "openai", apiKey: { secret: "a", hasSecret: true } },
-			{
-				name: "b",
-				type: "openai",
-				apiKey: { secret: "shared", hasSecret: true },
-			},
-			{
-				name: "c",
-				type: "openai",
-				apiKey: { secret: "shared", hasSecret: true },
-			},
+			{ name: "b", type: "openai" },
 		]);
 		await renderApp("/settings/providers");
-		let confirm = await openDialog("Delete", await item("a"));
+		const confirm = await openDialog("Delete", await item("a"));
 		await userEvent.click(confirm.getByRole("button", { name: "Delete" }));
 		await waitFor(() =>
 			expect(screen.queryByRole("listitem", { name: "a" })).toBeNull(),
 		);
-		// A key another provider still uses is kept.
-		confirm = await openDialog("Delete", await item("b"));
-		await userEvent.click(confirm.getByRole("button", { name: "Delete" }));
-		await waitFor(() =>
-			expect(screen.queryByRole("listitem", { name: "b" })).toBeNull(),
-		);
+		expect(screen.getByRole("listitem", { name: "b" })).toBeInTheDocument();
+		// Other providers (possibly unknown to this page) may share the key.
 		expect(
-			api.requests.filter((r) => r.method === "DELETE").map((r) => r.path),
-		).toEqual(["/api/providers/a", "/api/secrets/a", "/api/providers/b"]);
+			api.requests
+				.filter((r) => r.method !== "GET")
+				.map((r) => [r.method, r.path]),
+		).toEqual([["DELETE", "/api/providers/a"]]);
 	});
 });
