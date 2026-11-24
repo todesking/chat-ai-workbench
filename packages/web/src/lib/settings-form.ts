@@ -36,6 +36,8 @@ export type SettingsForm = {
 	stopSequences: string;
 	providerOptions: string;
 	extraBody: string;
+	// The settings the texts were made from (replaced when a preset is chosen).
+	source: GenerationSettings;
 };
 
 export type SettingsField =
@@ -80,6 +82,7 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 				: JSON.stringify(params.stopSequences),
 		providerOptions: jsonText(settings.providerOptions),
 		extraBody: jsonText(settings.extraBody),
+		source: settings,
 	};
 }
 
@@ -144,11 +147,10 @@ export type SettingsResult =
 	| { ok: false; errors: FieldErrors };
 
 // Reads the edited settings. Fields whose text was not changed keep the
-// original value as is, so an untouched form yields exactly `original`.
-export function settingsFromForm(
-	form: SettingsForm,
-	original: GenerationSettings,
-): SettingsResult {
+// value of `form.source` as is, so an untouched form yields exactly the
+// settings it was made from.
+export function settingsFromForm(form: SettingsForm): SettingsResult {
+	const original = form.source;
 	const before = formFromSettings(original);
 	const errors: FieldErrors = {};
 
@@ -186,6 +188,9 @@ export function settingsFromForm(
 		parseStopSequences,
 	);
 	const paramsSet = Object.values(params).some((value) => value !== undefined);
+	const paramsTouched =
+		form.stopSequences !== before.stopSequences ||
+		NUMBER_PARAMS.some(({ key }) => form.params[key] !== before.params[key]);
 
 	// Members left undefined count as not set.
 	const candidate = {
@@ -198,7 +203,11 @@ export function settingsFromForm(
 				: form.system === ""
 					? undefined
 					: form.system,
-		params: paramsSet || original.params !== undefined ? params : undefined,
+		// Clearing every parameter removes `params` rather than leaving {}.
+		params:
+			paramsSet || (!paramsTouched && original.params !== undefined)
+				? params
+				: undefined,
 		providerOptions: read(
 			"providerOptions",
 			form.providerOptions,

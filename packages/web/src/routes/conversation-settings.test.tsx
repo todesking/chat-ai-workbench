@@ -117,7 +117,14 @@ function routes(): ApiRoute[] {
 		[
 			"GET",
 			/^\/api\/presets$/,
-			() => [{ id: "p1", name: "Preset One", settings: presetSettings }],
+			() => [
+				{ id: "p1", name: "Preset One", settings: presetSettings },
+				{
+					id: "p2",
+					name: "Preset Two",
+					settings: { provider: "p", model: "model-p2" },
+				},
+			],
 		],
 		["GET", /^\/api\/providers$/, () => [{ name: "p", type: "openai" }]],
 		[
@@ -197,6 +204,12 @@ async function openMenuOf(text: string) {
 
 function posts(api: ReturnType<typeof mockApi>) {
 	return api.requests.filter((r) => r.method === "POST").map((r) => r.body);
+}
+
+// Radix Select opens on pointer down and picks the item on pointer up.
+async function chooseOption(trigger: HTMLElement, name: string) {
+	await userEvent.click(trigger);
+	await userEvent.click(await screen.findByRole("option", { name }));
 }
 
 async function openComposerSettings() {
@@ -295,6 +308,28 @@ describe("generation settings in a conversation", () => {
 		);
 	});
 
+	it("takes a preset chosen in the editor as is", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		const dialog = await openComposerSettings();
+		await chooseOption(dialog.getByLabelText("Preset"), "Preset Two");
+		expect(dialog.getByLabelText("Model")).toHaveValue("model-p2");
+		expect(dialog.getByLabelText("Temperature")).toHaveValue("");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		const bar = await composer();
+		expect(bar.getByRole("button", { name: "Preset" })).toHaveTextContent(
+			/^Preset Two$/,
+		);
+		await send("Next");
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(posts(api)[0]).toMatchObject({
+			generate: {
+				settings: { model: "model-p2", presetId: "p2", params: null },
+			},
+		});
+	});
+
 	it("discards unsent changes", async () => {
 		mockApi(routes());
 		await renderApp("/c/c1");
@@ -366,6 +401,26 @@ describe("generation settings in a conversation", () => {
 		});
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(await screen.findByText("3/3")).toBeInTheDocument();
+	});
+
+	it("regenerates with a preset chosen in the editor", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		await openMenuOf("Reply a2");
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate with changes" }),
+		);
+		const dialog = within(await screen.findByRole("dialog"));
+		await chooseOption(await dialog.findByLabelText("Preset"), "Preset Two");
+		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		// From a1's settings (the base under u2) to exactly the preset.
+		expect(posts(api)[0]).toEqual({
+			parentId: "u2",
+			generate: {
+				settings: { model: "model-p2", presetId: "p2", system: null },
+			},
+		});
 	});
 
 	it("shows the generation snapshot and fetches the raw data when opened", async () => {

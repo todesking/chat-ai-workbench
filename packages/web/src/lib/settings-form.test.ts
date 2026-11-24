@@ -1,4 +1,9 @@
-import type { GenerationSettings } from "@caw/core/settings";
+import {
+	type GenerationSettings,
+	getPresetStatus,
+	type Preset,
+	presetToSettings,
+} from "@caw/core/settings";
 import { describe, expect, it } from "vitest";
 import {
 	applyPatch,
@@ -23,7 +28,7 @@ function edit(
 	settings: GenerationSettings,
 	change: (form: SettingsForm) => SettingsForm,
 ) {
-	return settingsFromForm(change(formFromSettings(settings)), settings);
+	return settingsFromForm(change(formFromSettings(settings)));
 }
 
 function patchOf(change: (form: SettingsForm) => SettingsForm) {
@@ -149,6 +154,57 @@ describe("settingsFromForm and settingsPatch", () => {
 		expect(settingsPatch(base, result.settings)).toEqual({
 			ok: false,
 			errors: { extraBody: expect.stringContaining("extraBody.stream") },
+		});
+	});
+});
+
+describe("choosing a preset in the form", () => {
+	const presetA: Preset = {
+		id: "a",
+		name: "A",
+		settings: {
+			provider: "openai",
+			model: "gpt-x",
+			system: "",
+			params: { temperature: 0.2 },
+		},
+	};
+	const presetB: Preset = {
+		id: "b",
+		name: "B",
+		settings: { provider: "openai", model: "gpt-y" },
+	};
+
+	it("yields exactly the preset's settings", () => {
+		const draft = formFromSettings(presetToSettings(presetA));
+		// What the editor does when a preset is chosen.
+		const chosen = { ...draft, ...formFromSettings(presetToSettings(presetB)) };
+		const result = settingsFromForm(chosen);
+		if (!result.ok) throw new Error("invalid");
+		expect(result.settings).toEqual(presetToSettings(presetB));
+		expect(getPresetStatus(result.settings, [presetA, presetB]).kind).toBe(
+			"unmodified",
+		);
+		expect(settingsPatch(presetToSettings(presetA), result.settings)).toEqual({
+			ok: true,
+			patch: { model: "gpt-y", presetId: "b", system: null, params: null },
+		});
+	});
+});
+
+describe("clearing every parameter", () => {
+	it("removes the parameters instead of leaving them empty", () => {
+		const settings: GenerationSettings = {
+			provider: "p",
+			model: "m",
+			params: { temperature: 0.2 },
+		};
+		const result = edit(settings, setParam("temperature", ""));
+		if (!result.ok) throw new Error("invalid");
+		expect(result.settings.params).toBeUndefined();
+		expect(settingsPatch(settings, result.settings)).toEqual({
+			ok: true,
+			patch: { params: null },
 		});
 	});
 });

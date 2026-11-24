@@ -26,17 +26,14 @@ import {
 import { Textarea } from "../ui/textarea.tsx";
 
 // Form state for editing `original`; `result` is the edited settings or the
-// field errors.
+// field errors. Choosing a preset makes the form start over from it.
 export function useSettingsDraft(original: GenerationSettings): {
 	form: SettingsForm;
 	setForm: (form: SettingsForm) => void;
 	result: SettingsResult;
 } {
 	const [form, setForm] = useState(() => formFromSettings(original));
-	const result = useMemo(
-		() => settingsFromForm(form, original),
-		[form, original],
-	);
+	const result = useMemo(() => settingsFromForm(form), [form]);
 	return { form, setForm, result };
 }
 
