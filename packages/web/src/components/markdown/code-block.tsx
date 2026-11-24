@@ -1,0 +1,128 @@
+import type { Element, Root } from "hast";
+import { toJsxRuntime } from "hast-util-to-jsx-runtime";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import {
+	memo,
+	type ReactNode,
+	useDeferredValue,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+import type { HighlighterCore } from "shiki/core";
+import { toast } from "sonner";
+import { Button } from "../ui/button.tsx";
+import {
+	highlightToHast,
+	loadHighlighter,
+	resolveLanguage,
+} from "./highlighter.ts";
+
+function useHighlighter(lang: string | undefined): HighlighterCore | undefined {
+	const [state, setState] = useState<{
+		lang: string;
+		instance: HighlighterCore;
+	}>();
+	useEffect(() => {
+		if (lang === undefined) return;
+		let cancelled = false;
+		loadHighlighter(lang).then(
+			(instance) => {
+				if (!cancelled) setState({ lang, instance });
+			},
+			() => {},
+		);
+		return () => {
+			cancelled = true;
+		};
+	}, [lang]);
+	return state !== undefined && state.lang === lang
+		? state.instance
+		: undefined;
+}
+
+// Renders the <code> element of Shiki's <pre> so the surrounding markup stays ours.
+function renderHighlighted(root: Root): ReactNode {
+	const pre = root.children[0];
+	const code =
+		pre?.type === "element"
+			? pre.children.find(
+					(child): child is Element =>
+						child.type === "element" && child.tagName === "code",
+				)
+			: undefined;
+	if (code === undefined) return null;
+	return toJsxRuntime(
+		{ type: "root", children: code.children },
+		{
+			Fragment,
+			jsx,
+			jsxs,
+		},
+	);
+}
+
+const COPIED_FEEDBACK_MS = 2000;
+
+function CopyButton({ text }: { text: string }) {
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+		return () => clearTimeout(timer);
+	}, [copied]);
+
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(text);
+			setCopied(true);
+		} catch (error) {
+			toast.error("Could not copy the code", {
+				description: error instanceof Error ? error.message : undefined,
+			});
+		}
+	};
+
+	return (
+		<Button
+			variant="ghost"
+			size="icon-xs"
+			aria-label={copied ? "Copied" : "Copy code"}
+			onClick={copy}
+		>
+			{copied ? <CheckIcon /> : <CopyIcon />}
+		</Button>
+	);
+}
+
+export const CodeBlock = memo(function CodeBlock({
+	code,
+	language,
+}: {
+	code: string;
+	language: string | undefined;
+}) {
+	const lang = resolveLanguage(language);
+	const instance = useHighlighter(lang);
+	const deferredCode = useDeferredValue(code);
+	const highlighted = useMemo(
+		() =>
+			instance !== undefined && lang !== undefined
+				? renderHighlighted(highlightToHast(instance, deferredCode, lang))
+				: null,
+		[instance, deferredCode, lang],
+	);
+
+	return (
+		<div className="overflow-hidden rounded-md border bg-code-background">
+			<div className="flex items-center justify-between border-b py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
+				<span>{language ?? "text"}</span>
+				<CopyButton text={code} />
+			</div>
+			<pre className="shiki overflow-x-auto p-3 font-mono text-sm leading-relaxed">
+				<code data-language={lang}>{highlighted ?? code}</code>
+			</pre>
+		</div>
+	);
+});

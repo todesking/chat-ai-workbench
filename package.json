@@ -9,7 +9,7 @@
 	"scripts": {
 		"dev": "pnpm --parallel --filter @caw/server --filter @caw/web run dev",
 		"start": "node packages/server/src/main.ts",
-		"lint": "biome check .",
+		"lint": "biome check . && pnpm --filter @caw/web check:styles",
 		"format": "biome format --write .",
 		"typecheck": "pnpm -r run typecheck",
 		"test": "vitest run"

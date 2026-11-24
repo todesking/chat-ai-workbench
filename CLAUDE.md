@@ -6,7 +6,7 @@ pnpm workspace monorepo. Packages reference each other's TypeScript sources dire
 
 - `packages/core` (`@caw/core`): domain logic, independent of HTTP. `@caw/core/settings` is a Node-independent subpath (Zod schemas, JSON Merge Patch and preset helpers shared with the web package); keep it free of `node:` imports.
 - `packages/server` (`@caw/server`): Hono HTTP API with routes defined by `@hono/zod-openapi` (`src/routes`, schemas in `src/schemas.ts`). Exports `createApp` / `createApiApp`, `startServer` and `AppType` (for the Hono RPC client). `src/main.ts` starts the Node server on 127.0.0.1 (`--data-dir`, `--port`; default port from `config.json`, then 8787). Route tests use `createTestContext()` in `src/test-helpers.ts` (in-memory DB, a `ConfigStore` in a temporary data directory, mocked adapter, `app.request`; pass `app: { fetch }` to mock model list requests). Schemas imported from `@caw/core` lack `.openapi()` at runtime (zod copies methods at creation), so only call it on schemas built in the server package.
-- `packages/web` (`@caw/web`): Vite + React SPA. The dev server proxies `/api` to `http://localhost:8787`. Calls the API through `hc<AppType>` with a type-only import from `@caw/server`.
+- `packages/web` (`@caw/web`): Vite + React SPA. The dev server proxies `/api` to `http://localhost:8787`. Routes are code-based TanStack Router definitions in `src/router.tsx` (page components in `src/routes`, the sidebar layout in `src/components/layout`). Data fetching uses TanStack Query (`src/lib/query.ts`; mutation errors are shown as toasts unless `meta.suppressErrorToast` is set). Call the API through `apiCall(client....)` from `src/lib/api.ts`: `client` is `hc<AppType>` (type-only import from `@caw/server`) and `apiCall` returns the typed success body or throws `ApiError` (`status`, `code`, `message`, `details`) built from the error envelope. Markdown is rendered by `src/components/markdown` (react-markdown + Shiki, grammars loaded lazily from a fixed list in `highlighter.ts`). Tests run in jsdom with Testing Library (`src/test-setup.ts`).
 
 The SQLite layer lives in `packages/core/src/db` (better-sqlite3 + Drizzle). After editing `schema.ts`, run `pnpm --filter @caw/core db:generate --name <change>` and commit the generated files in `packages/core/migrations` (excluded from Biome; never edit them by hand). Tests must use `openMemoryDatabase()` or a temp `dataDir`.
 
@@ -15,6 +15,17 @@ LLM calls go through `packages/core/src/llm` (`streamLlm`, `listModels`). Keep A
 Generation jobs and event delivery live in `packages/core/src/generation` (`GenerationRunner`). Tests drive it with the hand-controlled adapter in `src/generation/test-helpers.ts` (`mockLlm`, also exported as `@caw/core/testing`) and fake timers for the flush interval and event retention.
 
 Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
+
+## Styling (web)
+
+Tailwind CSS v4. Design tokens (colors, radius, fonts, font sizes, spacing) are defined in `packages/web/src/index.css`; the default color palette is disabled.
+
+- Use token values only (`bg-primary`, `text-muted-foreground`, `rounded-md`, `text-sm`). If a value is missing, add a token to `index.css` rather than hard-coding it. Dark mode swaps token values, so components should not need `dark:` variants.
+- Build UI from the primitives in `src/components/ui/` (shadcn/ui, adapted to the tokens). Do not use raw `<button>`, `<input>`, `<textarea>` or `<select>` outside that directory.
+- Add shadcn/ui components with `pnpm exec shadcn add <name>` in `packages/web`. The CLI is a dev dependency (its `shadcn/tailwind.css` provides the `data-open:`-style variants), and `components.json` resolves its `#/` aliases through the `imports` field of `package.json`. Then run `pnpm exec biome check --write --unsafe packages/web`, rewrite `#/components/ui/...` imports to relative paths, and replace values outside the tokens (e.g. `bg-black/10` became `bg-overlay`). Class merging uses the `cn` package (`import { cn } from "cn"`).
+- Arbitrary values (`p-[13px]`, `[&_svg]:size-4`, `p-(--gap)`) are forbidden outside `src/components/ui/`.
+
+`pnpm lint` runs `check:styles` (`packages/web/scripts/check-styles.ts`), which enforces the last two rules, and Biome sorts Tailwind classes (`useTailwindSortedClasses`; apply with `pnpm exec biome check --write --unsafe`).
 
 ## Verification
 
