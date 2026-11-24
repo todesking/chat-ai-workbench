@@ -6,6 +6,7 @@ import type {
 	Message,
 } from "../../lib/api-types.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
+import { messageText } from "../../lib/message-text.ts";
 import { Markdown } from "../markdown/markdown.tsx";
 
 export function formatTokens(usage: GenerationUsage | null): string | null {
@@ -31,17 +32,11 @@ export function formatErrorDetails(details: unknown): string {
 	return JSON.stringify(details, null, 2);
 }
 
-function textOf(content: readonly ContentPart[]): string {
-	return content
-		.flatMap((part) => (part.type === "text" ? [part.text] : []))
-		.join("\n\n");
-}
-
 function UserMessage({ message }: { message: Message }) {
 	return (
 		<article aria-label="User message" className="flex justify-end">
 			<div className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
-				{textOf(message.content)}
+				{messageText(message.content)}
 			</div>
 		</article>
 	);
