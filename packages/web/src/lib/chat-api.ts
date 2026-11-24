@@ -7,18 +7,19 @@ import type {
 } from "./api-types.ts";
 import { queryKeys } from "./queries.ts";
 
+export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
+
 export function userMessageBody(
 	parentId: string | null,
 	text: string,
+	generate: GenerateRequest = {},
 ): PostMessagesBody {
 	return {
 		parentId,
 		message: { role: "user", content: [{ type: "text", text }] },
-		generate: {},
+		generate,
 	};
 }
-
-export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
 
 // Editing adds a sibling of the original message under the same parent.
 export function editMessageBody(
@@ -52,8 +53,12 @@ export function sendUserMessage(
 	conversationId: string,
 	parentId: string | null,
 	text: string,
+	generate: GenerateRequest = {},
 ) {
-	return postMessages(conversationId, userMessageBody(parentId, text));
+	return postMessages(
+		conversationId,
+		userMessageBody(parentId, text, generate),
+	);
 }
 
 export function setActiveLeaf(conversationId: string, activeLeafId: string) {
