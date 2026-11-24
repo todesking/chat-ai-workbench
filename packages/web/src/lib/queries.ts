@@ -1,3 +1,8 @@
+import {
+	GenerationSettingsSchema,
+	type Preset,
+	PresetSettingsSchema,
+} from "@caw/core/settings";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
@@ -9,6 +14,14 @@ export const queryKeys = {
 	conversationList: ["conversations", "list"] as const,
 	conversation: (id: string) => ["conversations", "detail", id] as const,
 	appSettings: ["config", "app"] as const,
+	// Under the conversation so that refreshing it refreshes these too.
+	effectiveSettings: (id: string, parentId: string | null) =>
+		["conversations", "detail", id, "effective-settings", parentId] as const,
+	generation: (id: string) => ["generations", id] as const,
+	generationRaw: (id: string) => ["generations", id, "raw"] as const,
+	providers: ["providers"] as const,
+	providerModels: (name: string) => ["providers", name, "models"] as const,
+	presets: ["presets"] as const,
 };
 
 export const conversationListQuery = infiniteQueryOptions({
@@ -42,3 +55,80 @@ export const appSettingsQuery = queryOptions({
 });
 
 export const DEFAULT_SUBMIT_KEY: SubmitKey = "mod+enter";
+
+// Settings are parsed with the core schema so that they can be passed to the
+// `@caw/core/settings` helpers (the RPC client types JSON values differently).
+
+// parentId null asks for the root position.
+export function effectiveSettingsQuery(
+	conversationId: string,
+	parentId: string | null,
+) {
+	return queryOptions({
+		queryKey: queryKeys.effectiveSettings(conversationId, parentId),
+		queryFn: async () => {
+			const result = await apiCall(
+				client.api.conversations[":id"]["effective-settings"].$get({
+					param: { id: conversationId },
+					query: { parentId: parentId ?? "" },
+				}),
+			);
+			return {
+				...result,
+				settings: GenerationSettingsSchema.parse(result.settings),
+			};
+		},
+	});
+}
+
+export function generationQuery(id: string) {
+	return queryOptions({
+		queryKey: queryKeys.generation(id),
+		queryFn: async () => {
+			const result = await apiCall(
+				client.api.generations[":id"].$get({ param: { id } }),
+			);
+			return {
+				...result,
+				settings: GenerationSettingsSchema.parse(result.settings),
+			};
+		},
+	});
+}
+
+export function generationRawQuery(id: string) {
+	return queryOptions({
+		queryKey: queryKeys.generationRaw(id),
+		queryFn: () =>
+			apiCall(client.api.generations[":id"].raw.$get({ param: { id } })),
+	});
+}
+
+export const providersQuery = queryOptions({
+	queryKey: queryKeys.providers,
+	queryFn: () => apiCall(client.api.providers.$get()),
+	staleTime: 60_000,
+});
+
+export function providerModelsQuery(name: string) {
+	return queryOptions({
+		queryKey: queryKeys.providerModels(name),
+		queryFn: () =>
+			apiCall(client.api.providers[":name"].models.$get({ param: { name } })),
+		staleTime: 5 * 60_000,
+		retry: false,
+	});
+}
+
+export const presetsQuery = queryOptions({
+	queryKey: queryKeys.presets,
+	queryFn: async (): Promise<Preset[]> => {
+		const presets = await apiCall(client.api.presets.$get());
+		return presets.map(({ id, name, settings }) => ({
+			id,
+			name,
+			settings: PresetSettingsSchema.parse(settings),
+		}));
+	},
+	staleTime: 60_000,
+});
