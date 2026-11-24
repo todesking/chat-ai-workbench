@@ -8,7 +8,6 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, SlidersHorizontal, Undo2 } from "lucide-react";
 import { Suspense, useState } from "react";
-import { errorMessage } from "../../lib/api.ts";
 import { presetsQuery } from "../../lib/queries.ts";
 import {
 	applyPatch,
@@ -46,7 +45,7 @@ export function ComposerSettings({
 }: {
 	base: GenerationSettings | undefined;
 	loading: boolean;
-	error: unknown;
+	error: string | null;
 	patch: JsonObject;
 	onPatchChange: (patch: JsonObject) => void;
 }) {
@@ -61,8 +60,7 @@ export function ComposerSettings({
 				</p>
 			);
 		}
-		const message =
-			error == null ? "No generation settings" : errorMessage(error);
+		const message = error ?? "No generation settings";
 		return (
 			<p className="truncate px-1 text-xs text-destructive" title={message}>
 				{message}

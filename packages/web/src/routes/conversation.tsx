@@ -23,6 +23,7 @@ import {
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
+import { errorMessage } from "../lib/api.ts";
 import type {
 	ConversationDetail,
 	Message,
@@ -359,7 +360,9 @@ export function ConversationPage({
 						<ComposerSettings
 							base={effective.data?.settings}
 							loading={effective.isPending}
-							error={effective.error}
+							error={
+								effective.error === null ? null : errorMessage(effective.error)
+							}
 							patch={settingsPatch}
 							onPatchChange={setSettingsPatch}
 						/>
