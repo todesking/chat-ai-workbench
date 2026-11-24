@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import type { Element, ElementContent } from "hast";
 import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -7,10 +8,6 @@ import { unified } from "unified";
 import { CodeBlock } from "./code-block.tsx";
 
 const REMARK_PLUGINS = [remarkGfm];
-
-function cn(base: string, extra: string | undefined): string {
-	return extra === undefined ? base : `${base} ${extra}`;
-}
 
 function textContent(node: ElementContent): string {
 	if (node.type === "text") return node.value;
