@@ -39,6 +39,11 @@ const DEFAULT_ROUTES: ApiRoute[] = [
 			ui: { submitKey: "mod+enter" },
 		}),
 	],
+	[
+		"GET",
+		/^\/api\/config\/status$/,
+		() => ({ configPath: "/data/config.json", error: null }),
+	],
 ];
 
 // Stubs fetch with handlers matched against the method and path; later routes
@@ -66,6 +71,8 @@ export function mockApi(routes: ApiRoute[] = []) {
 				const apiRequest = { ...base, params: match.slice(1) };
 				requests.push(apiRequest);
 				const result = await handler(apiRequest);
+				// undefined stands for 204 No Content.
+				if (result === undefined) return new Response(null, { status: 204 });
 				if (result instanceof Reply) {
 					return Response.json(result.body, { status: result.status });
 				}

@@ -4,7 +4,7 @@ import {
 	presetToSettings,
 } from "@caw/core/settings";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { type ApiError, errorMessage } from "../../lib/api.ts";
 import { providerModelsQuery, providersQuery } from "../../lib/queries.ts";
 import {
@@ -24,6 +24,7 @@ import {
 	SelectValue,
 } from "../ui/select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { Field, invalidProps } from "./field.tsx";
 
 // Form state for editing `original`; `result` is the edited settings or the
 // field errors. Choosing a preset makes the form start over from it.
@@ -35,44 +36,6 @@ export function useSettingsDraft(original: GenerationSettings): {
 	const [form, setForm] = useState(() => formFromSettings(original));
 	const result = useMemo(() => settingsFromForm(form), [form]);
 	return { form, setForm, result };
-}
-
-function Field({
-	id,
-	label,
-	error,
-	hint,
-	children,
-}: {
-	id: string;
-	label: string;
-	error: string | undefined;
-	hint?: string;
-	children: ReactNode;
-}) {
-	return (
-		<div className="flex min-w-0 flex-col gap-1.5">
-			<label htmlFor={id} className="text-xs font-medium">
-				{label}
-			</label>
-			{children}
-			{error !== undefined ? (
-				<p id={`${id}-error`} className="text-xs text-destructive">
-					{error}
-				</p>
-			) : (
-				hint !== undefined && (
-					<p className="text-xs text-muted-foreground">{hint}</p>
-				)
-			)}
-		</div>
-	);
-}
-
-function invalidProps(id: string, error: string | undefined) {
-	return error === undefined
-		? {}
-		: { "aria-invalid": true, "aria-describedby": `${id}-error` };
 }
 
 type ModelOption = { id: string; displayName?: string };

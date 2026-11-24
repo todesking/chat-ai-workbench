@@ -2,14 +2,26 @@ import type { ReactNode } from "react";
 
 export function Page({
 	title,
+	description,
+	actions,
 	children,
 }: {
 	title: string;
+	description?: ReactNode;
+	actions?: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
 		<div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
-			<h1 className="text-xl font-semibold">{title}</h1>
+			<div className="flex items-start justify-between gap-4">
+				<div className="flex flex-col gap-1">
+					<h1 className="text-xl font-semibold">{title}</h1>
+					{description !== undefined && (
+						<p className="text-sm text-muted-foreground">{description}</p>
+					)}
+				</div>
+				{actions}
+			</div>
 			{children}
 		</div>
 	);
@@ -17,4 +29,29 @@ export function Page({
 
 export function Placeholder({ children }: { children: ReactNode }) {
 	return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+export function Section({
+	title,
+	description,
+	children,
+}: {
+	title: string;
+	description?: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		<section
+			aria-label={title}
+			className="flex flex-col gap-3 rounded-lg border border-border p-4"
+		>
+			<div className="flex flex-col gap-1">
+				<h2 className="text-sm font-semibold">{title}</h2>
+				{description !== undefined && (
+					<p className="text-xs text-muted-foreground">{description}</p>
+				)}
+			</div>
+			{children}
+		</section>
+	);
 }
