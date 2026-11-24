@@ -1,30 +1,15 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryClient } from "./lib/query.ts";
-import { createAppRouter, validateConversationSearch } from "./router.tsx";
+import { validateConversationSearch } from "./router.tsx";
+import { mockApi, renderApp } from "./test-utils.tsx";
 
 async function renderAt(path: string) {
-	const queryClient = createQueryClient();
-	const router = createAppRouter(queryClient, {
-		history: createMemoryHistory({ initialEntries: [path] }),
-	});
-	render(
-		<QueryClientProvider client={queryClient}>
-			<RouterProvider router={router} />
-		</QueryClientProvider>,
-	);
-	await router.load();
-	return router;
+	return (await renderApp(path)).router;
 }
 
 describe("router", () => {
 	beforeEach(() => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => Response.json({ status: "ok" })),
-		);
+		mockApi();
 	});
 
 	afterEach(() => {
@@ -50,10 +35,26 @@ describe("router", () => {
 		expect(await screen.findByText("Server connected")).toBeInTheDocument();
 	});
 
-	it("passes the conversation id and message search param", async () => {
+	it("loads the conversation route", async () => {
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations\/abc$/,
+				() => ({
+					id: "abc",
+					title: "Loaded lazily",
+					createdAt: 1,
+					updatedAt: 1,
+					deletedAt: null,
+					activeLeafId: null,
+					defaultSettings: null,
+					messages: [],
+				}),
+			],
+		]);
 		await renderAt("/c/abc?m=msg-1");
 		expect(
-			await screen.findByText("Conversation abc (message msg-1)"),
+			await screen.findByRole("heading", { name: "Loaded lazily" }),
 		).toBeInTheDocument();
 	});
 

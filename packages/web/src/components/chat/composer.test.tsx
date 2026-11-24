@@ -1,0 +1,106 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { SubmitKey } from "../../lib/api-types.ts";
+import { Composer } from "./composer.tsx";
+
+function setup(submitKey: SubmitKey, onSubmit = vi.fn(async () => {})) {
+	render(<Composer submitKey={submitKey} onSubmit={onSubmit} />);
+	const textbox = screen.getByRole("textbox", { name: "Message" });
+	return { textbox, onSubmit, user: userEvent.setup() };
+}
+
+describe("Composer", () => {
+	describe("with mod+enter", () => {
+		it("sends on Cmd+Enter and Ctrl+Enter", async () => {
+			const { textbox, onSubmit, user } = setup("mod+enter");
+			await user.type(textbox, "hello");
+			await user.keyboard("{Meta>}{Enter}{/Meta}");
+			expect(onSubmit).toHaveBeenLastCalledWith("hello");
+			await waitFor(() => expect(textbox).toHaveValue(""));
+
+			await user.type(textbox, "again");
+			await user.keyboard("{Control>}{Enter}{/Control}");
+			expect(onSubmit).toHaveBeenLastCalledWith("again");
+			expect(onSubmit).toHaveBeenCalledTimes(2);
+		});
+
+		it("inserts a new line on Enter", async () => {
+			const { textbox, onSubmit, user } = setup("mod+enter");
+			await user.type(textbox, "line 1{Enter}line 2");
+			expect(textbox).toHaveValue("line 1\nline 2");
+			expect(onSubmit).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("with enter", () => {
+		it("sends on Enter and inserts a new line on Shift+Enter", async () => {
+			const { textbox, onSubmit, user } = setup("enter");
+			await user.type(textbox, "line 1{Shift>}{Enter}{/Shift}line 2");
+			expect(textbox).toHaveValue("line 1\nline 2");
+			expect(onSubmit).not.toHaveBeenCalled();
+			await user.keyboard("{Enter}");
+			expect(onSubmit).toHaveBeenCalledWith("line 1\nline 2");
+		});
+	});
+
+	it.each(["mod+enter", "enter"] as const)(
+		"does not send while an IME is composing (%s)",
+		async (submitKey) => {
+			const { textbox, onSubmit, user } = setup(submitKey);
+			await user.type(textbox, "かんじ");
+			fireEvent.keyDown(textbox, { key: "Enter", isComposing: true });
+			fireEvent.keyDown(textbox, {
+				key: "Enter",
+				metaKey: true,
+				isComposing: true,
+			});
+			fireEvent.keyDown(textbox, { key: "Enter", keyCode: 229 });
+			expect(onSubmit).not.toHaveBeenCalled();
+			fireEvent.keyDown(textbox, {
+				key: "Enter",
+				metaKey: submitKey === "mod+enter",
+			});
+			expect(onSubmit).toHaveBeenCalledWith("かんじ");
+		},
+	);
+
+	it("does not send blank text", async () => {
+		const { textbox, onSubmit, user } = setup("enter");
+		await user.type(textbox, "   ");
+		await user.keyboard("{Enter}");
+		expect(onSubmit).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+	});
+
+	it("keeps the text when sending fails", async () => {
+		const { textbox, user } = setup(
+			"mod+enter",
+			vi.fn(async () => {
+				throw new Error("nope");
+			}),
+		);
+		await user.type(textbox, "keep me");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		await waitFor(() => expect(textbox).not.toHaveAttribute("readonly"));
+		expect(textbox).toHaveValue("keep me");
+	});
+
+	it("shows a stop button while generating", async () => {
+		const onStop = vi.fn();
+		const onSubmit = vi.fn(async () => {});
+		render(
+			<Composer
+				submitKey="enter"
+				onSubmit={onSubmit}
+				onStop={onStop}
+				generating
+			/>,
+		);
+		expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+		await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+		expect(onStop).toHaveBeenCalled();
+		await userEvent.type(screen.getByRole("textbox"), "x{Enter}");
+		expect(onSubmit).not.toHaveBeenCalled();
+	});
+});

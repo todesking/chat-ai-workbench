@@ -1,4 +1,83 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { Composer } from "../components/chat/composer.tsx";
+import { MessageView } from "../components/chat/message-view.tsx";
+import {
+	type GenerationEndHandler,
+	useGenerationStreams,
+} from "../components/chat/use-generation-streams.ts";
+import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
+import type { ConversationDetail } from "../lib/api-types.ts";
+import {
+	abortGeneration,
+	addPostedMessages,
+	sendUserMessage,
+} from "../lib/chat-api.ts";
+import { visiblePath } from "../lib/conversation-tree.ts";
+import {
+	appSettingsQuery,
+	conversationQuery,
+	DEFAULT_SUBMIT_KEY,
+	queryKeys,
+} from "../lib/queries.ts";
+
+export const TITLE_POLL_INTERVAL_MS = 2000;
+export const TITLE_POLL_TIMEOUT_MS = 30_000;
+
+const route = getRouteApi("/c/$conversationId");
+
+export function ConversationRoute() {
+	const { conversationId } = route.useParams();
+	const { m } = route.useSearch();
+	return (
+		<ConversationPage
+			key={conversationId}
+			conversationId={conversationId}
+			messageId={m}
+		/>
+	);
+}
+
+// Scrolls to the end when messages are added, and while content streams in
+// as long as the end is in view.
+function useScrollToEnd(messageCount: number, contentVersion: unknown) {
+	const end = useRef<HTMLDivElement | null>(null);
+	const atEnd = useRef(true);
+	const lastCount = useRef(0);
+
+	const endRef = useCallback((element: HTMLDivElement | null) => {
+		end.current = element;
+		if (element === null || typeof IntersectionObserver === "undefined") {
+			return;
+		}
+		const observer = new IntersectionObserver((entries) => {
+			atEnd.current = entries.some((entry) => entry.isIntersecting);
+		});
+		observer.observe(element);
+		return () => {
+			observer.disconnect();
+			end.current = null;
+		};
+	}, []);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: contentVersion only triggers the effect
+	useLayoutEffect(() => {
+		const added = messageCount !== lastCount.current;
+		lastCount.current = messageCount;
+		if (added || atEnd.current) end.current?.scrollIntoView({ block: "end" });
+	}, [messageCount, contentVersion]);
+
+	return endRef;
+}
 
 export function ConversationPage({
 	conversationId,
@@ -7,12 +86,162 @@ export function ConversationPage({
 	conversationId: string;
 	messageId: string | undefined;
 }) {
+	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	const [titleDeadline, setTitleDeadline] = useState<number | null>(null);
+
+	const conversation = useQuery({
+		...conversationQuery(conversationId),
+		refetchInterval: (query) =>
+			titleDeadline !== null &&
+			query.state.data?.title === null &&
+			Date.now() < titleDeadline
+				? TITLE_POLL_INTERVAL_MS
+				: false,
+	});
+	const settings = useQuery(appSettingsQuery);
+	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
+
+	const path = useMemo(
+		() =>
+			conversation.data === undefined
+				? []
+				: visiblePath(
+						conversation.data.messages,
+						conversation.data.activeLeafId,
+						messageId,
+					),
+		[conversation.data, messageId],
+	);
+
+	const streamingIds = path.flatMap((message) =>
+		message.role === "assistant" &&
+		message.status === "streaming" &&
+		message.generationId !== null
+			? [message.generationId]
+			: [],
+	);
+
+	const refresh = () => {
+		void queryClient.invalidateQueries({
+			queryKey: queryKeys.conversation(conversationId),
+		});
+		void queryClient.invalidateQueries({
+			queryKey: queryKeys.conversationList,
+		});
+	};
+
+	const onStreamEnd: GenerationEndHandler = (_id, _reason, lastEvent) => {
+		const current = queryClient.getQueryData<ConversationDetail>(
+			queryKeys.conversation(conversationId),
+		);
+		// Titles are generated after the first reply; poll until one appears.
+		if (lastEvent?.type === "finished" && current?.title === null) {
+			setTitleDeadline(Date.now() + TITLE_POLL_TIMEOUT_MS);
+		}
+		refresh();
+	};
+	const live = useGenerationStreams(streamingIds, onStreamEnd);
+
+	const title = conversation.data?.title ?? null;
+	const previousTitle = useRef(title);
+	useEffect(() => {
+		if (previousTitle.current === null && title !== null) {
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.conversationList,
+			});
+		}
+		previousTitle.current = title;
+	}, [title, queryClient]);
+
+	const leaf = path.at(-1);
+	const leafLive =
+		leaf?.generationId == null ? undefined : live[leaf.generationId];
+	const generatingId =
+		leaf?.role === "assistant" &&
+		leaf.status === "streaming" &&
+		leaf.generationId !== null &&
+		(leafLive === undefined || leafLive.status === "streaming")
+			? leaf.generationId
+			: null;
+
+	const send = useMutation({
+		mutationFn: (text: string) =>
+			sendUserMessage(conversationId, leaf?.id ?? null, text),
+		onSuccess: (result) => {
+			addPostedMessages(queryClient, conversationId, result);
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.conversationList,
+			});
+			if (messageId !== undefined) {
+				void navigate({
+					to: "/c/$conversationId",
+					params: { conversationId },
+					search: {},
+					replace: true,
+				});
+			}
+		},
+	});
+
+	const stop = useMutation({
+		mutationFn: abortGeneration,
+		onSettled: refresh,
+	});
+
+	const contentVersion = leafLive?.content;
+	const end = useScrollToEnd(path.length, contentVersion);
+
+	if (conversation.isPending) {
+		return (
+			<Page title="Loading...">
+				<Placeholder>Loading the conversation...</Placeholder>
+			</Page>
+		);
+	}
+	if (conversation.isError) {
+		return (
+			<Page title="Conversation">
+				<Placeholder>
+					{conversation.error.status === 404
+						? "This conversation does not exist."
+						: `Failed to load the conversation: ${conversation.error.message}`}
+				</Placeholder>
+			</Page>
+		);
+	}
+
 	return (
-		<Page title="Conversation">
-			<Placeholder>
-				Conversation {conversationId}
-				{messageId === undefined ? "" : ` (message ${messageId})`}
-			</Placeholder>
-		</Page>
+		<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
+			<header className="sticky top-0 z-10 bg-background px-6 pt-6 pb-3">
+				<h1 className="truncate text-xl font-semibold">{title ?? UNTITLED}</h1>
+			</header>
+			<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
+				{path.map((message) => (
+					<MessageView
+						key={message.id}
+						message={message}
+						live={
+							message.generationId === null
+								? undefined
+								: live[message.generationId]
+						}
+					/>
+				))}
+				<div ref={end} />
+			</div>
+			<div className="sticky bottom-0 bg-background px-6 pb-6">
+				<Composer
+					submitKey={submitKey}
+					onSubmit={(text) => send.mutateAsync(text)}
+					generating={generatingId !== null}
+					stopping={stop.isPending}
+					onStop={() => {
+						if (generatingId !== null) stop.mutate(generatingId);
+					}}
+					autoFocus
+				/>
+			</div>
+		</div>
 	);
 }

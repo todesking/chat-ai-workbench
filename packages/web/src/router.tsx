@@ -3,10 +3,10 @@ import {
 	createRootRouteWithContext,
 	createRoute,
 	createRouter,
+	lazyRouteComponent,
 	redirect,
 } from "@tanstack/react-router";
 import { AppLayout } from "./components/layout/app-layout.tsx";
-import { ConversationPage } from "./routes/conversation.tsx";
 import { HomePage } from "./routes/home.tsx";
 import { NotFoundPage } from "./routes/not-found.tsx";
 import { PresetsPage } from "./routes/settings/presets.tsx";
@@ -41,11 +41,11 @@ const conversationRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/c/$conversationId",
 	validateSearch: validateConversationSearch,
-	component: function ConversationRoute() {
-		const { conversationId } = conversationRoute.useParams();
-		const { m } = conversationRoute.useSearch();
-		return <ConversationPage conversationId={conversationId} messageId={m} />;
-	},
+	// Split out with the Markdown renderer.
+	component: lazyRouteComponent(
+		() => import("./routes/conversation.tsx"),
+		"ConversationRoute",
+	),
 });
 
 const settingsRoute = createRoute({

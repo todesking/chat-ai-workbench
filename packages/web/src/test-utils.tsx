@@ -1,0 +1,101 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { render } from "@testing-library/react";
+import { vi } from "vitest";
+import { createQueryClient } from "./lib/query.ts";
+import { createAppRouter } from "./router.tsx";
+
+export type ApiRequest = {
+	method: string;
+	path: string;
+	url: URL;
+	body: unknown;
+	params: string[];
+};
+
+type Handler = (request: ApiRequest) => unknown;
+
+export type ApiRoute = [method: string, path: RegExp, handler: Handler];
+
+// A JSON response with a status other than 200.
+export class Reply {
+	readonly status: number;
+	readonly body: unknown;
+	constructor(status: number, body: unknown) {
+		this.status = status;
+		this.body = body;
+	}
+}
+
+const DEFAULT_ROUTES: ApiRoute[] = [
+	["GET", /^\/api\/health$/, () => ({ status: "ok" })],
+	["GET", /^\/api\/conversations$/, () => ({ items: [], nextCursor: null })],
+	[
+		"GET",
+		/^\/api\/config\/app$/,
+		() => ({
+			defaultPresetId: null,
+			titleGeneration: null,
+			ui: { submitKey: "mod+enter" },
+		}),
+	],
+];
+
+// Stubs fetch with handlers matched against the method and path; later routes
+// take precedence over earlier ones and over the defaults.
+export function mockApi(routes: ApiRoute[] = []) {
+	const all = [...routes].reverse().concat(DEFAULT_ROUTES);
+	const requests: ApiRequest[] = [];
+	const fetchMock = vi.fn(
+		async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request =
+				input instanceof Request
+					? input
+					: new Request(new URL(String(input), "http://localhost"), init);
+			const url = new URL(request.url);
+			const text = await request.text();
+			const base = {
+				method: request.method,
+				path: url.pathname,
+				url,
+				body: text === "" ? undefined : JSON.parse(text),
+			};
+			for (const [method, pattern, handler] of all) {
+				const match = pattern.exec(url.pathname);
+				if (method !== request.method || match === null) continue;
+				const apiRequest = { ...base, params: match.slice(1) };
+				requests.push(apiRequest);
+				const result = await handler(apiRequest);
+				if (result instanceof Reply) {
+					return Response.json(result.body, { status: result.status });
+				}
+				return Response.json(result, {
+					status: request.method === "POST" ? 201 : 200,
+				});
+			}
+			requests.push({ ...base, params: [] });
+			return Response.json(
+				{
+					error: { code: "not_found", message: `No mock for ${url.pathname}` },
+				},
+				{ status: 404 },
+			);
+		},
+	);
+	vi.stubGlobal("fetch", fetchMock);
+	return { fetch: fetchMock, requests };
+}
+
+export async function renderApp(path: string) {
+	const queryClient = createQueryClient();
+	const router = createAppRouter(queryClient, {
+		history: createMemoryHistory({ initialEntries: [path] }),
+	});
+	const result = render(
+		<QueryClientProvider client={queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>,
+	);
+	await router.load();
+	return { ...result, router, queryClient };
+}
