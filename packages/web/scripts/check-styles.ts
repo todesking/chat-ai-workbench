@@ -14,12 +14,13 @@ const SOURCE_FILE = /\.(ts|tsx)$/;
 const TEST_FILE = /\.test\.(ts|tsx)$/;
 const STRING_LITERAL =
 	/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
-// Applied to whitespace-free tokens. Matches arbitrary values and variants
-// (`p-[13px]`, `data-[state=open]:x`, `[&_[data-slot]]:p-2`), arbitrary
-// properties (`[mask-type:alpha]`) and CSS variable shorthands (`p-(--gap)`,
-// `bg-(color:--x)`), but not bracketed prose such as `[0]`.
+// Applied to whitespace-free tokens. Matches arbitrary values, modifiers and
+// variants (`p-[13px]`, `text-sm/[17px]`, `@[600px]:p-2`, `data-[state=open]:x`,
+// `[&_[data-slot]]:p-2`), arbitrary properties (`[mask-type:alpha]`) and CSS
+// variable shorthands (`p-(--gap)`, `bg-(color:--x)`, `bg-primary/(--alpha)`),
+// but not bracketed prose such as `[0]`.
 const ARBITRARY_CLASS =
-	/[-:!]\[|^!?\[.*\]:|^!?\[[a-z-]+:.*\]|[-:]\((?:[a-z-]+:)?--[\w-]+\)/;
+	/[-:!/@]\[|^!?\[.*\]:|^!?\[[a-z-]+:.*\]|[-:/@]\((?:[a-z-]+:)?--[\w-]+\)/;
 const RAW_ELEMENT = /<(button|input|textarea|select)(?=[\s/>])/g;
 
 function isInUiDir(file: string): boolean {

@@ -35,16 +35,53 @@ describe("checkSource", () => {
 		"[&>[data-slot=x]]:hidden",
 		"[&:has([data-x])]:p-2",
 		"md:[&_[data-slot]]:p-2",
+		"[.dark_&]:p-2",
+		"[@media(min-width:600px)]:p-2",
 		"![mask-type:alpha]",
 		"[mask-type:alpha]",
+		"[--gap:3px]",
 		"*:[a]:underline",
+		"**:[a]:underline",
+		"text-sm/[17px]",
+		"bg-primary/[0.37]",
+		"bg-primary/(--alpha)",
+		"text-sm/(--lh)",
+		"@[600px]:p-2",
+		"@max-[400px]:p-2",
+		"@min-[400px]:p-2",
+		"max-[600px]:p-2",
+		"min-[600px]:p-2",
+		"data-[state=open]:p-2",
+		"aria-[sort=ascending]:p-2",
+		"supports-[display:grid]:grid",
+		"group-[.is-open]:p-2",
+		"group-data-[state=open]/item:p-2",
+		"peer-[:checked]:p-2",
+		"has-[>svg]:p-2",
+		"not-[:first-child]:p-2",
+		"nth-[3n+1]:p-2",
+		"in-[.x]:p-2",
+		"-mt-[3px]",
+		"p-[3px]!",
+		"!p-[3px]",
+		"h-[calc(100%-1px)]",
 		"bg-(color:--brand)",
 		"hover:p-(--gap)",
+		"@min-(--bp):p-2",
 	])("detects %s", (token) => {
 		const source = `export const A = () => <div className="flex ${token}" />;`;
 		expect(checkSource("src/a.tsx", source).map((v) => v.text)).toEqual([
 			token,
 		]);
+	});
+
+	it("allows named groups, peers and container queries", () => {
+		const source = [
+			'const a = "group/item group-hover/item:p-2 peer/name peer-checked/name:bg-accent";',
+			'const b = "@container/main @lg:p-2 @max-md:hidden data-open:p-2 nth-3:p-2 *:p-2 p-2!";',
+			'const c = "bg-primary/50 text-sm/6 w-1/2 has-data-open:p-2";',
+		].join("\n");
+		expect(checkSource("src/a.tsx", source)).toEqual([]);
 	});
 
 	it("ignores ordinary code and token classes", () => {
