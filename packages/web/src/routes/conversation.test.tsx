@@ -439,6 +439,351 @@ describe("ConversationPage", () => {
 		expect(textbox).toHaveValue("Hi");
 	});
 
+	describe("branches", () => {
+		// u1 ─ a1 ─ u2 ─ a2
+		//    └ a1b (active)
+		const branched = () => [
+			user("u1", null, "Question", 1),
+			assistant("a1", "u1", 2),
+			user("u2", "a1", "Follow-up", 3),
+			assistant("a2", "u2", 4),
+			assistant("a1b", "u1", 5),
+		];
+
+		// Keeps the active leaf like the server does.
+		function branchedApi(activeLeafId: string): ApiRoute[] {
+			let detail = conversation(branched(), { activeLeafId });
+			return [
+				detailRoute(() => detail),
+				[
+					"PATCH",
+					/^\/api\/conversations\/c1$/,
+					({ body }) => {
+						if (
+							typeof body === "object" &&
+							body !== null &&
+							"activeLeafId" in body &&
+							typeof body.activeLeafId === "string"
+						) {
+							detail = { ...detail, activeLeafId: body.activeLeafId };
+						}
+						const { messages: _, ...rest } = detail;
+						return rest;
+					},
+				],
+			];
+		}
+
+		function streamingReply(id: string, parentId: string, at: number) {
+			return assistant(
+				id,
+				parentId,
+				at,
+				{ content: [], status: "streaming" },
+				{ status: "running", usage: null, finishReason: null },
+			);
+		}
+
+		async function openMenu(article: HTMLElement) {
+			await userEvent.click(
+				within(article).getByRole("button", { name: "Message actions" }),
+			);
+		}
+
+		it("switches to the newest leaf under the selected sibling", async () => {
+			const api = mockApi(branchedApi("a1b"));
+			const { router } = await renderApp("/c/c1?m=a1b");
+			const reply = await screen.findByRole("article", {
+				name: "Assistant message",
+			});
+			expect(within(reply).getByText("Reply a1b")).toBeInTheDocument();
+			expect(within(reply).getByText("2/2")).toBeInTheDocument();
+			expect(
+				within(reply).getByRole("button", { name: "Next version" }),
+			).toBeDisabled();
+			const question = screen.getByRole("article", { name: "User message" });
+			expect(
+				within(question).queryByRole("button", { name: "Previous version" }),
+			).toBeNull();
+
+			await userEvent.click(
+				within(reply).getByRole("button", { name: "Previous version" }),
+			);
+			expect(await screen.findByText("Reply a2")).toBeInTheDocument();
+			expect(screen.getByText("Reply a1")).toBeInTheDocument();
+			expect(screen.queryByText("Reply a1b")).toBeNull();
+			const patch = api.requests.find((r) => r.method === "PATCH");
+			expect(patch?.path).toBe("/api/conversations/c1");
+			expect(patch?.body).toEqual({ activeLeafId: "a2" });
+			await waitFor(() => expect(router.state.location.search).toEqual({}));
+			const first = screen.getAllByRole("article", {
+				name: "Assistant message",
+			})[0];
+			expect(first && within(first).getByText("1/2")).toBeInTheDocument();
+
+			const patchIndex = api.requests.findIndex((r) => r.method === "PATCH");
+			await waitFor(() =>
+				expect(
+					api.requests
+						.slice(patchIndex)
+						.some(
+							(r) => r.method === "GET" && r.path === "/api/conversations/c1",
+						),
+				).toBe(true),
+			);
+			expect(await screen.findByText("Reply a2")).toBeInTheDocument();
+			expect(screen.queryByText("Reply a1b")).toBeNull();
+		});
+
+		it("restores the server state when switching fails", async () => {
+			mockApi([
+				detailRoute(() => conversation(branched(), { activeLeafId: "a1b" })),
+				[
+					"PATCH",
+					/^\/api\/conversations\/c1$/,
+					() =>
+						new Reply(400, {
+							error: { code: "invalid_reference", message: "Bad leaf" },
+						}),
+				],
+			]);
+			await renderApp("/c/c1");
+			await userEvent.click(
+				await screen.findByRole("button", { name: "Previous version" }),
+			);
+			expect(await screen.findByText("Bad leaf")).toBeInTheDocument();
+			expect(await screen.findByText("Reply a1b")).toBeInTheDocument();
+			expect(screen.queryByText("Reply a2")).toBeNull();
+		});
+
+		it("edits a user message as a new sibling", async () => {
+			const detail = conversation(branched(), { activeLeafId: "a2" });
+			const api = mockApi([
+				detailRoute(() => detail),
+				[
+					"POST",
+					/^\/api\/conversations\/c1\/messages$/,
+					() => ({
+						messages: [
+							user("u2b", "a1", "Edited", 6),
+							streamingReply("a3", "u2b", 6),
+						],
+						generation: { id: "g-a3", assistantMessageId: "a3" },
+					}),
+				],
+			]);
+			await renderApp("/c/c1");
+			const followUp = (await screen.findByText("Follow-up")).closest(
+				"article",
+			);
+			if (followUp === null) throw new Error("no article");
+			await openMenu(followUp);
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: "Edit" }),
+			);
+			const editor = await screen.findByRole("textbox", {
+				name: "Edit message",
+			});
+			expect(editor).toHaveValue("Follow-up");
+			await waitFor(() => expect(editor).toHaveFocus());
+			await userEvent.clear(editor);
+			await userEvent.type(editor, "Edited");
+			await userEvent.click(
+				within(followUp).getByRole("button", { name: "Send" }),
+			);
+
+			await waitFor(() => expect(streams.handlers.has("g-a3")).toBe(true));
+			const post = api.requests.find((r) => r.method === "POST");
+			expect(post?.body).toEqual({
+				parentId: "a1",
+				message: { role: "user", content: [{ type: "text", text: "Edited" }] },
+				generate: {},
+			});
+			expect(
+				screen.queryByRole("textbox", { name: "Edit message" }),
+			).toBeNull();
+			const edited = screen.getByText("Edited").closest("article");
+			if (edited === null) throw new Error("no article");
+			expect(within(edited).getByText("2/2")).toBeInTheDocument();
+			expect(screen.queryByText("Follow-up")).toBeNull();
+			expect(screen.queryByText("Reply a2")).toBeNull();
+		});
+
+		it("edits a root message under no parent", async () => {
+			const api = mockApi([
+				detailRoute(() =>
+					conversation([
+						user("u1", null, "Question", 1),
+						assistant("a1", "u1", 2),
+					]),
+				),
+				[
+					"POST",
+					/^\/api\/conversations\/c1\/messages$/,
+					() => ({
+						messages: [
+							user("u1b", null, "Better", 3),
+							streamingReply("a1b", "u1b", 3),
+						],
+						generation: { id: "g-a1b", assistantMessageId: "a1b" },
+					}),
+				],
+			]);
+			await renderApp("/c/c1");
+			const question = (await screen.findByText("Question")).closest("article");
+			if (question === null) throw new Error("no article");
+			await openMenu(question);
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: "Edit" }),
+			);
+			const editor = await screen.findByRole("textbox", {
+				name: "Edit message",
+			});
+			await userEvent.clear(editor);
+			await userEvent.type(editor, "Better{Meta>}{Enter}{/Meta}");
+			await waitFor(() =>
+				expect(api.requests.find((r) => r.method === "POST")?.body).toEqual({
+					parentId: null,
+					message: {
+						role: "user",
+						content: [{ type: "text", text: "Better" }],
+					},
+					generate: {},
+				}),
+			);
+			expect(await screen.findByText("Better")).toBeInTheDocument();
+			expect(screen.getByText("2/2")).toBeInTheDocument();
+		});
+
+		it("cancels an edit without sending", async () => {
+			const api = mockApi([detailRoute(() => conversation(branched()))]);
+			await renderApp("/c/c1");
+			const question = (await screen.findByText("Question")).closest("article");
+			if (question === null) throw new Error("no article");
+			await openMenu(question);
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: "Edit" }),
+			);
+			const editor = await screen.findByRole("textbox", {
+				name: "Edit message",
+			});
+			await userEvent.type(editor, " changed");
+			await userEvent.click(
+				within(question).getByRole("button", { name: "Cancel" }),
+			);
+			expect(screen.getByText("Question")).toBeInTheDocument();
+			expect(
+				screen.queryByRole("textbox", { name: "Edit message" }),
+			).toBeNull();
+
+			await openMenu(question);
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: "Edit" }),
+			);
+			const reopened = await screen.findByRole("textbox", {
+				name: "Edit message",
+			});
+			expect(reopened).toHaveValue("Question");
+			await userEvent.type(reopened, "{Escape}");
+			expect(
+				screen.queryByRole("textbox", { name: "Edit message" }),
+			).toBeNull();
+			expect(api.requests.some((r) => r.method === "POST")).toBe(false);
+		});
+
+		it("regenerates a reply after its user message", async () => {
+			const api = mockApi([
+				detailRoute(() => conversation(branched(), { activeLeafId: "a2" })),
+				[
+					"POST",
+					/^\/api\/conversations\/c1\/messages$/,
+					() => ({
+						messages: [streamingReply("a2b", "u2", 6)],
+						generation: { id: "g-a2b", assistantMessageId: "a2b" },
+					}),
+				],
+			]);
+			await renderApp("/c/c1");
+			const reply = (await screen.findByText("Reply a2")).closest("article");
+			if (reply === null) throw new Error("no article");
+			await openMenu(reply);
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: "Regenerate" }),
+			);
+			await waitFor(() => expect(streams.handlers.has("g-a2b")).toBe(true));
+			expect(api.requests.find((r) => r.method === "POST")?.body).toEqual({
+				parentId: "u2",
+				generate: {},
+			});
+			expect(screen.queryByText("Reply a2")).toBeNull();
+			expect(screen.getByText("Generating...")).toBeInTheDocument();
+			expect(screen.getByText("2/2")).toBeInTheDocument();
+		});
+
+		it("disables edit and regenerate while a reply is generating", async () => {
+			mockApi([
+				detailRoute(() =>
+					conversation([
+						user("u1", null, "Question", 1),
+						assistant("a1", "u1", 2),
+						user("u2", "a1", "Follow-up", 3),
+						streamingReply("a2", "u2", 4),
+					]),
+				),
+			]);
+			await renderApp("/c/c1");
+			await waitFor(() => expect(streams.handlers.has("g-a2")).toBe(true));
+			const reply = screen.getByText("Reply a1").closest("article");
+			if (reply === null) throw new Error("no article");
+			await openMenu(reply);
+			expect(
+				await screen.findByRole("menuitem", { name: "Regenerate" }),
+			).toHaveAttribute("aria-disabled", "true");
+			expect(
+				screen.getByRole("menuitem", { name: "Copy" }),
+			).not.toHaveAttribute("aria-disabled");
+			await userEvent.keyboard("{Escape}");
+			const question = screen.getByText("Question").closest("article");
+			if (question === null) throw new Error("no article");
+			await openMenu(question);
+			expect(
+				await screen.findByRole("menuitem", { name: "Edit" }),
+			).toHaveAttribute("aria-disabled", "true");
+		});
+
+		it("copies the text parts as Markdown", async () => {
+			const user_ = userEvent.setup();
+			mockApi([
+				detailRoute(() =>
+					conversation([
+						user("u1", null, "Question", 1),
+						assistant("a1", "u1", 2, {
+							content: [
+								{ type: "reasoning", text: "Hidden" },
+								{ type: "text", text: "**Bold** and `code`" },
+							],
+						}),
+					]),
+				),
+			]);
+			await renderApp("/c/c1");
+			const reply = (await screen.findByText("Bold")).closest("article");
+			if (reply === null) throw new Error("no article");
+			await user_.click(
+				within(reply).getByRole("button", { name: "Message actions" }),
+			);
+			await user_.click(await screen.findByRole("menuitem", { name: "Copy" }));
+			await waitFor(async () =>
+				expect(await navigator.clipboard.readText()).toBe(
+					"**Bold** and `code`",
+				),
+			);
+			expect(
+				await screen.findByText("Copied to the clipboard"),
+			).toBeInTheDocument();
+		});
+	});
+
 	it("reports a missing conversation", async () => {
 		mockApi();
 		await renderApp("/c/c1");

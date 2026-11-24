@@ -37,6 +37,28 @@ function latestLeafUnder<T extends TreeNode>(
 	return latest ?? start;
 }
 
+// Children of each message (`null` for the roots), oldest first.
+export function childrenByParent<T extends TreeNode>(
+	messages: readonly T[],
+): Map<string | null, T[]> {
+	const children = childrenIndex(messages);
+	for (const siblings of children.values()) {
+		siblings.sort((a, b) => (isNewer(a, b) ? 1 : isNewer(b, a) ? -1 : 0));
+	}
+	return children;
+}
+
+// The active leaf to set when switching to `siblingId`: the newest leaf in
+// its subtree (the sibling itself when it has no children).
+export function leafAfterSwitch<T extends TreeNode>(
+	messages: readonly T[],
+	siblingId: string,
+): string | undefined {
+	const sibling = messages.find((m) => m.id === siblingId);
+	if (sibling === undefined) return undefined;
+	return latestLeafUnder(sibling, childrenIndex(messages)).id;
+}
+
 function pathToRoot<T extends TreeNode>(leaf: T, byId: Map<string, T>): T[] {
 	const path: T[] = [];
 	const seen = new Set<string>();

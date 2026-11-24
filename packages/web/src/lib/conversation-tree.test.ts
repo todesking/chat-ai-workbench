@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { visiblePath } from "./conversation-tree.ts";
+import {
+	childrenByParent,
+	leafAfterSwitch,
+	visiblePath,
+} from "./conversation-tree.ts";
 
 function node(id: string, parentId: string | null, createdAt: number) {
 	return { id, parentId, createdAt };
@@ -101,5 +105,51 @@ describe("visiblePath", () => {
 		];
 		expect(ids(visiblePath(roots, "r2"))).toEqual(["r2"]);
 		expect(ids(visiblePath(roots, null))).toEqual(["r1", "c"]);
+	});
+});
+
+describe("childrenByParent", () => {
+	it("lists siblings oldest first", () => {
+		const children = childrenByParent([...messages].reverse());
+		expect(ids(children.get("u1") ?? [])).toEqual(["a1", "a1b"]);
+		expect(ids(children.get("u2") ?? [])).toEqual(["a2", "a2b"]);
+		expect(ids(children.get(null) ?? [])).toEqual(["u1"]);
+		expect(children.get("a3")).toBeUndefined();
+	});
+
+	it("breaks created_at ties by id", () => {
+		const tied = [node("r", null, 1), node("x2", "r", 2), node("x1", "r", 2)];
+		expect(ids(childrenByParent(tied).get("r") ?? [])).toEqual(["x1", "x2"]);
+	});
+});
+
+describe("leafAfterSwitch", () => {
+	it("picks the newest leaf under the sibling", () => {
+		expect(leafAfterSwitch(messages, "a1")).toBe("a2b");
+		expect(leafAfterSwitch(messages, "a1b")).toBe("a3");
+	});
+
+	it("compares leaves by created_at, not by depth or position", () => {
+		const tree = [
+			node("r", null, 1),
+			node("s", "r", 2),
+			node("deep1", "s", 3),
+			node("deep2", "deep1", 4),
+			node("shallow", "s", 9),
+		];
+		expect(leafAfterSwitch(tree, "s")).toBe("shallow");
+	});
+
+	it("returns a sibling without children itself", () => {
+		expect(leafAfterSwitch(messages, "a2")).toBe("a2");
+	});
+
+	it("breaks created_at ties by id", () => {
+		const tied = [node("r", null, 1), node("x2", "r", 2), node("x1", "r", 2)];
+		expect(leafAfterSwitch(tied, "r")).toBe("x2");
+	});
+
+	it("returns undefined for an unknown message", () => {
+		expect(leafAfterSwitch(messages, "missing")).toBeUndefined();
 	});
 });

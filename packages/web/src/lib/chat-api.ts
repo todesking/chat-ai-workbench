@@ -18,17 +18,49 @@ export function userMessageBody(
 	};
 }
 
+export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
+
+// Editing adds a sibling of the original message under the same parent.
+export function editMessageBody(
+	original: { parentId: string | null },
+	text: string,
+): PostMessagesBody {
+	return userMessageBody(original.parentId, text);
+}
+
+// Regenerating adds a sibling of the assistant message: a new generation
+// after the same user message, without a new node.
+export function regenerateBody(
+	assistant: { parentId: string },
+	generate: GenerateRequest = {},
+): PostMessagesBody {
+	return { parentId: assistant.parentId, generate };
+}
+
 // The parent is always explicit so that a concurrent change of the active
 // leaf cannot move the message elsewhere.
+export function postMessages(conversationId: string, body: PostMessagesBody) {
+	return apiCall(
+		client.api.conversations[":id"].messages.$post({
+			param: { id: conversationId },
+			json: body,
+		}),
+	);
+}
+
 export function sendUserMessage(
 	conversationId: string,
 	parentId: string | null,
 	text: string,
 ) {
+	return postMessages(conversationId, userMessageBody(parentId, text));
+}
+
+export function setActiveLeaf(conversationId: string, activeLeafId: string) {
 	return apiCall(
-		client.api.conversations[":id"].messages.$post({
+		client.api.conversations[":id"].$patch({
 			param: { id: conversationId },
-			json: userMessageBody(parentId, text),
+			json: { activeLeafId },
 		}),
 	);
 }
