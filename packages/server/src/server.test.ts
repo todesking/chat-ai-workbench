@@ -1,8 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	addMessage,
 	createConversation,
@@ -11,6 +17,7 @@ import {
 } from "@caw/core";
 import { mockLlm } from "@caw/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 import { GenerationSchema } from "./schemas.ts";
 import { type RunningServer, startServer } from "./server.ts";
 import { expectError, expectJson } from "./test-helpers.ts";
@@ -75,6 +82,28 @@ describe("startServer", () => {
 		expect(await list.json()).toMatchObject({
 			items: [{ title: "persisted" }],
 		});
+	});
+
+	it("saves settings to the data directory and backs up its database", async () => {
+		server = await start();
+		const put = await fetch(`${server.url}/api/providers/local`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				type: "openai-compatible",
+				baseURL: "http://localhost:11434/v1",
+			}),
+		});
+		expect(put.status).toBe(200);
+		expect(
+			JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8")),
+		).toMatchObject({ providers: { local: { type: "openai-compatible" } } });
+
+		const backup = await fetch(`${server.url}/api/backup`, { method: "POST" });
+		expect(backup.status).toBe(201);
+		const { path } = z.object({ path: z.string() }).parse(await backup.json());
+		expect(dirname(path)).toBe(join(dataDir, "backups"));
+		expect(existsSync(path)).toBe(true);
 	});
 
 	it("rejects requests with a foreign Host", async () => {

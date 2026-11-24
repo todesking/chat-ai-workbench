@@ -83,6 +83,7 @@ export async function startServer(
 		db,
 		config,
 		runner,
+		backup: database.backup,
 		logger,
 		port: () => listeningPort,
 		extraOrigins: options.dev ? VITE_DEV_ORIGINS : [],
