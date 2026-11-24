@@ -1,4 +1,5 @@
 import { LoaderCircle } from "lucide-react";
+import type { ReactNode } from "react";
 import type {
 	ContentPart,
 	GenerationError,
@@ -8,6 +9,38 @@ import type {
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
 import { Markdown } from "../markdown/markdown.tsx";
+import { type MessageAction, MessageMenu } from "./message-menu.tsx";
+import { SiblingSwitcher } from "./sibling-switcher.tsx";
+
+export type SiblingNavigation = {
+	index: number;
+	count: number;
+	onSelect: (index: number) => void;
+};
+
+type Controls = {
+	siblings?: SiblingNavigation;
+	actions?: readonly MessageAction[];
+};
+
+// The content as currently shown: the live state while streaming.
+export function displayedContent(
+	message: Message,
+	live: LiveGeneration | undefined,
+): Message["content"] {
+	return message.status === "streaming" && live !== undefined
+		? live.content
+		: message.content;
+}
+
+function Toolbar({ siblings, actions }: Controls) {
+	return (
+		<div className="flex items-center gap-1">
+			{siblings !== undefined && <SiblingSwitcher {...siblings} />}
+			{actions !== undefined && <MessageMenu actions={actions} />}
+		</div>
+	);
+}
 
 export function formatTokens(usage: GenerationUsage | null): string | null {
 	if (usage === null) return null;
@@ -32,12 +65,24 @@ export function formatErrorDetails(details: unknown): string {
 	return JSON.stringify(details, null, 2);
 }
 
-function UserMessage({ message }: { message: Message }) {
+function UserMessage({
+	message,
+	editor,
+	...controls
+}: Controls & { message: Message; editor: ReactNode }) {
 	return (
-		<article aria-label="User message" className="flex justify-end">
-			<div className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
-				{messageText(message.content)}
-			</div>
+		<article
+			aria-label="User message"
+			className="flex flex-col items-end gap-1"
+		>
+			{editor ?? (
+				<>
+					<div className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
+						{messageText(message.content)}
+					</div>
+					<Toolbar {...controls} />
+				</>
+			)}
 		</article>
 	);
 }
@@ -83,13 +128,14 @@ function ErrorBox({ error }: { error: GenerationError | null }) {
 function AssistantMessage({
 	message,
 	live,
-}: {
+	...controls
+}: Controls & {
 	message: Message;
 	live: LiveGeneration | undefined;
 }) {
 	const useLive = message.status === "streaming" && live !== undefined;
 	const status = useLive ? live.status : message.status;
-	const content = useLive ? live.content : message.content;
+	const content = displayedContent(message, live);
 	const usage = live?.usage ?? message.generation?.usage ?? null;
 	const error = useLive ? live.error : (message.generation?.error ?? null);
 	const retrying = useLive ? live.retrying : null;
@@ -119,11 +165,12 @@ function AssistantMessage({
 				<p className="text-xs font-medium text-warning">Aborted</p>
 			)}
 			{status === "error" && <ErrorBox error={error} />}
-			{(model !== undefined || tokens !== null) && (
+			<div className="flex items-center justify-between gap-2">
 				<p className="text-xs text-muted-foreground">
 					{[model, tokens].filter((value) => value != null).join(" · ")}
 				</p>
-			)}
+				<Toolbar {...controls} />
+			</div>
 		</article>
 	);
 }
@@ -131,13 +178,17 @@ function AssistantMessage({
 export function MessageView({
 	message,
 	live,
-}: {
+	editor,
+	...controls
+}: Controls & {
 	message: Message;
 	live?: LiveGeneration;
+	// Replaces a user message while it is being edited.
+	editor?: ReactNode;
 }) {
 	return message.role === "user" ? (
-		<UserMessage message={message} />
+		<UserMessage message={message} editor={editor} {...controls} />
 	) : (
-		<AssistantMessage message={message} live={live} />
+		<AssistantMessage message={message} live={live} {...controls} />
 	);
 }
