@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+/*
+ * Dark mode follows prefers-color-scheme. Setting data-theme="light" or
+ * data-theme="dark" on <html> overrides it (for a future manual toggle).
+ */
+@custom-variant dark {
+	@media (prefers-color-scheme: dark) {
+		&:where(
+				:root:not([data-theme="light"]),
+				:root:not([data-theme="light"]) *
+			) {
+			@slot;
+		}
+	}
+	&:where([data-theme="dark"], [data-theme="dark"] *) {
+		@slot;
+	}
+}
+
+:root {
+	color-scheme: light dark;
+
+	--background: light-dark(oklch(1 0 0), oklch(0.17 0.005 265));
+	--foreground: light-dark(oklch(0.2 0.01 265), oklch(0.95 0.005 265));
+	--card: light-dark(oklch(1 0 0), oklch(0.21 0.006 265));
+	--card-foreground: var(--foreground);
+	--popover: light-dark(oklch(1 0 0), oklch(0.23 0.006 265));
+	--popover-foreground: var(--foreground);
+	--primary: light-dark(oklch(0.48 0.17 260), oklch(0.7 0.14 260));
+	--primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.17 0.02 260));
+	--secondary: light-dark(oklch(0.96 0.004 265), oklch(0.27 0.006 265));
+	--secondary-foreground: var(--foreground);
+	--muted: light-dark(oklch(0.96 0.004 265), oklch(0.25 0.006 265));
+	--muted-foreground: light-dark(oklch(0.5 0.01 265), oklch(0.7 0.01 265));
+	--accent: light-dark(oklch(0.94 0.008 265), oklch(0.3 0.008 265));
+	--accent-foreground: var(--foreground);
+	--destructive: light-dark(oklch(0.55 0.2 27), oklch(0.68 0.18 25));
+	--destructive-foreground: light-dark(oklch(0.99 0 0), oklch(0.17 0.02 25));
+	--success: light-dark(oklch(0.52 0.13 150), oklch(0.72 0.14 150));
+	--warning: light-dark(oklch(0.62 0.14 75), oklch(0.8 0.13 80));
+	--border: light-dark(oklch(0.9 0.005 265), oklch(0.32 0.008 265));
+	--input: light-dark(oklch(0.88 0.006 265), oklch(0.36 0.008 265));
+	--ring: light-dark(oklch(0.6 0.13 260), oklch(0.65 0.12 260));
+	--sidebar: light-dark(oklch(0.98 0.002 265), oklch(0.2 0.006 265));
+	--sidebar-foreground: var(--foreground);
+	--sidebar-accent: light-dark(oklch(0.93 0.006 265), oklch(0.28 0.008 265));
+	--sidebar-accent-foreground: var(--foreground);
+	--sidebar-border: var(--border);
+	--code-background: light-dark(oklch(0.97 0.003 265), oklch(0.2 0.006 265));
+
+	--rounding: 0.5rem;
+}
+
+[data-theme="light"] {
+	color-scheme: light;
+}
+
+[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+@theme inline {
+	--color-*: initial;
+	--color-transparent: transparent;
+	--color-current: currentColor;
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
+	--color-success: var(--success);
+	--color-warning: var(--warning);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-code-background: var(--code-background);
+
+	--radius-*: initial;
+	--radius-xs: calc(var(--rounding) - 4px);
+	--radius-sm: calc(var(--rounding) - 2px);
+	--radius-md: var(--rounding);
+	--radius-lg: calc(var(--rounding) + 2px);
+	--radius-xl: calc(var(--rounding) + 4px);
+	--radius-2xl: calc(var(--rounding) + 8px);
+}
+
+@theme {
+	--spacing: 0.25rem;
+
+	--font-*: initial;
+	--font-sans:
+		system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP",
+		sans-serif;
+	--font-mono:
+		ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+	--text-*: initial;
+	--text-xs: 0.75rem;
+	--text-xs--line-height: calc(1 / 0.75);
+	--text-sm: 0.875rem;
+	--text-sm--line-height: calc(1.25 / 0.875);
+	--text-base: 1rem;
+	--text-base--line-height: calc(1.5 / 1);
+	--text-lg: 1.125rem;
+	--text-lg--line-height: calc(1.75 / 1.125);
+	--text-xl: 1.25rem;
+	--text-xl--line-height: calc(1.75 / 1.25);
+	--text-2xl: 1.5rem;
+	--text-2xl--line-height: calc(2 / 1.5);
+	--text-3xl: 1.875rem;
+	--text-3xl--line-height: calc(2.25 / 1.875);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+
+	body {
+		@apply bg-background font-sans text-foreground antialiased;
+	}
+}

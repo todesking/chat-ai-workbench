@@ -19,6 +19,9 @@
 			"preset": "recommended",
 			"correctness": {
 				"useImportExtensions": "error"
+			},
+			"nursery": {
+				"useTailwindSortedClasses": "error"
 			}
 		}
 	},
@@ -34,5 +37,8 @@
 				"organizeImports": "on"
 			}
 		}
+	},
+	"tailwind": {
+		"stylesheet": "./packages/web/src/index.css"
 	}
 }
