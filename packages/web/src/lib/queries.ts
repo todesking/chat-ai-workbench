@@ -8,12 +8,15 @@ import { apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
 
 const PAGE_SIZE = 50;
+const TRASH_PAGE_SIZE = 200;
 
 export const queryKeys = {
 	conversations: ["conversations"] as const,
 	conversationList: ["conversations", "list"] as const,
+	trash: ["conversations", "trash"] as const,
 	conversation: (id: string) => ["conversations", "detail", id] as const,
 	appSettings: ["config", "app"] as const,
+	configStatus: ["config", "status"] as const,
 	// Under the conversation so that refreshing it refreshes these too.
 	effectiveSettings: (id: string, parentId: string | null) =>
 		["conversations", "detail", id, "effective-settings", parentId] as const,
@@ -40,6 +43,23 @@ export const conversationListQuery = infiniteQueryOptions({
 	getNextPageParam: (page) => page.nextCursor ?? undefined,
 });
 
+// The list includes live conversations too; the trash shows the deleted ones.
+export const trashQuery = infiniteQueryOptions({
+	queryKey: queryKeys.trash,
+	queryFn: ({ pageParam }) =>
+		apiCall(
+			client.api.conversations.$get({
+				query: {
+					limit: String(TRASH_PAGE_SIZE),
+					includeDeleted: "true",
+					...(pageParam === "" ? {} : { cursor: pageParam }),
+				},
+			}),
+		),
+	initialPageParam: "",
+	getNextPageParam: (page) => page.nextCursor ?? undefined,
+});
+
 export function conversationQuery(id: string) {
 	return queryOptions({
 		queryKey: queryKeys.conversation(id),
@@ -52,6 +72,15 @@ export const appSettingsQuery = queryOptions({
 	queryKey: queryKeys.appSettings,
 	queryFn: () => apiCall(client.api.config.app.$get()),
 	staleTime: 60_000,
+});
+
+// Polled so that hand edits of config.json show up (and clear) without a
+// reload; the request itself makes the server re-read the file.
+export const configStatusQuery = queryOptions({
+	queryKey: queryKeys.configStatus,
+	queryFn: () => apiCall(client.api.config.status.$get()),
+	refetchInterval: 10_000,
+	refetchOnWindowFocus: true,
 });
 
 export const DEFAULT_SUBMIT_KEY: SubmitKey = "mod+enter";

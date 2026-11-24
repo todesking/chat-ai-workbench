@@ -9,9 +9,6 @@ import {
 import { AppLayout } from "./components/layout/app-layout.tsx";
 import { HomePage } from "./routes/home.tsx";
 import { NotFoundPage } from "./routes/not-found.tsx";
-import { PresetsPage } from "./routes/settings/presets.tsx";
-import { ProvidersPage } from "./routes/settings/providers.tsx";
-import { TrashPage } from "./routes/settings/trash.tsx";
 
 export type RouterContext = { queryClient: QueryClient };
 
@@ -48,6 +45,7 @@ const conversationRoute = createRoute({
 	),
 });
 
+// Settings pages are split out of the entry chunk.
 const settingsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/settings",
@@ -64,19 +62,37 @@ const settingsIndexRoute = createRoute({
 const providersRoute = createRoute({
 	getParentRoute: () => settingsRoute,
 	path: "/providers",
-	component: ProvidersPage,
+	component: lazyRouteComponent(
+		() => import("./routes/settings/providers.tsx"),
+		"ProvidersPage",
+	),
 });
 
 const presetsRoute = createRoute({
 	getParentRoute: () => settingsRoute,
 	path: "/presets",
-	component: PresetsPage,
+	component: lazyRouteComponent(
+		() => import("./routes/settings/presets.tsx"),
+		"PresetsPage",
+	),
+});
+
+const generalRoute = createRoute({
+	getParentRoute: () => settingsRoute,
+	path: "/general",
+	component: lazyRouteComponent(
+		() => import("./routes/settings/general.tsx"),
+		"GeneralPage",
+	),
 });
 
 const trashRoute = createRoute({
 	getParentRoute: () => settingsRoute,
 	path: "/trash",
-	component: TrashPage,
+	component: lazyRouteComponent(
+		() => import("./routes/settings/trash.tsx"),
+		"TrashPage",
+	),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -86,6 +102,7 @@ const routeTree = rootRoute.addChildren([
 		settingsIndexRoute,
 		providersRoute,
 		presetsRoute,
+		generalRoute,
 		trashRoute,
 	]),
 ]);
