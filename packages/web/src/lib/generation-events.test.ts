@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import {
+	applyGenerationEvent,
+	type GenerationEvent,
+	initialLiveGeneration,
+	type LiveGeneration,
+} from "./generation-events.ts";
+
+type EventData = GenerationEvent extends infer E
+	? E extends GenerationEvent
+		? Omit<E, "seq">
+		: never
+	: never;
+
+function run(events: EventData[], start = initialLiveGeneration()) {
+	return events.reduce<LiveGeneration>(
+		(state, event, i) => applyGenerationEvent(state, { ...event, seq: i + 1 }),
+		start,
+	);
+}
+
+const started: EventData = {
+	type: "started",
+	generationId: "g",
+	conversationId: "c",
+	messageId: "m",
+};
+
+describe("applyGenerationEvent", () => {
+	it("builds parts from part-start and delta events", () => {
+		const state = run([
+			started,
+			{ type: "part-start", index: 3, partType: "reasoning" },
+			{ type: "delta", index: 3, text: "Think" },
+			{ type: "delta", index: 3, text: "ing" },
+			{ type: "part-end", index: 3 },
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Hello" },
+			{ type: "usage", usage: { totalTokens: 12 } },
+		]);
+		expect(state.status).toBe("streaming");
+		expect(state.content).toEqual([
+			{ type: "reasoning", text: "Thinking" },
+			{ type: "text", text: "Hello" },
+		]);
+		expect(state.usage).toEqual({ totalTokens: 12 });
+	});
+
+	it("resets on a replayed started event", () => {
+		const partial = run([
+			started,
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Hel" },
+		]);
+		const replayed = run(
+			[
+				started,
+				{ type: "part-start", index: 0, partType: "text" },
+				{ type: "delta", index: 0, text: "Hello" },
+			],
+			partial,
+		);
+		expect(replayed.content).toEqual([{ type: "text", text: "Hello" }]);
+	});
+
+	it("uses the final content of terminal events", () => {
+		const finished = run([
+			started,
+			{
+				type: "finished",
+				finishReason: "stop",
+				usage: { totalTokens: 3 },
+				content: [{ type: "text", text: "Done" }],
+			},
+		]);
+		expect(finished).toMatchObject({
+			status: "complete",
+			content: [{ type: "text", text: "Done" }],
+			usage: { totalTokens: 3 },
+		});
+
+		const failed = run([
+			started,
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Part" },
+			{
+				type: "error",
+				error: { code: "provider_error", message: "Boom", details: { a: 1 } },
+				content: null,
+			},
+		]);
+		expect(failed).toMatchObject({
+			status: "error",
+			content: [{ type: "text", text: "Part" }],
+			error: { code: "provider_error", message: "Boom" },
+		});
+
+		expect(run([{ type: "aborted", content: [] }]).status).toBe("aborted");
+	});
+
+	it("tracks retries until output arrives", () => {
+		const waiting = run([
+			started,
+			{ type: "retrying", attempt: 1, delayMs: 1000, reason: "rate limited" },
+		]);
+		expect(waiting.retrying).toEqual({
+			attempt: 1,
+			delayMs: 1000,
+			reason: "rate limited",
+		});
+		const resumed = run(
+			[{ type: "part-start", index: 0, partType: "text" }],
+			waiting,
+		);
+		expect(resumed.retrying).toBeNull();
+	});
+});
