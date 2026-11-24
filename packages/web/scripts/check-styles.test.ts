@@ -29,11 +29,30 @@ describe("checkSource", () => {
 		]);
 	});
 
+	it.each([
+		"[&_svg:not([class*='size-'])]:size-4",
+		"[&_[data-slot]]:p-2",
+		"[&>[data-slot=x]]:hidden",
+		"[&:has([data-x])]:p-2",
+		"md:[&_[data-slot]]:p-2",
+		"![mask-type:alpha]",
+		"[mask-type:alpha]",
+		"*:[a]:underline",
+		"bg-(color:--brand)",
+		"hover:p-(--gap)",
+	])("detects %s", (token) => {
+		const source = `export const A = () => <div className="flex ${token}" />;`;
+		expect(checkSource("src/a.tsx", source).map((v) => v.text)).toEqual([
+			token,
+		]);
+	});
+
 	it("ignores ordinary code and token classes", () => {
 		const source = [
 			"const [value, setValue] = useState(items[0]);",
 			'const d = <div className="flex gap-2 bg-primary/50 p-4 md:px-6" />;',
 			'const e = "Index [0] of list";',
+			'const f = "See [the docs](https://example.com) and [note]";',
 			"type T = { [key: string]: Foo['bar'] };",
 		].join("\n");
 		expect(checkSource("src/b.tsx", source)).toEqual([]);

@@ -14,9 +14,12 @@ const SOURCE_FILE = /\.(ts|tsx)$/;
 const TEST_FILE = /\.test\.(ts|tsx)$/;
 const STRING_LITERAL =
 	/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
-// `p-[13px]`, `[&_svg]:size-4`, `data-[state=open]:x`, `p-(--gap)`.
+// Applied to whitespace-free tokens. Matches arbitrary values and variants
+// (`p-[13px]`, `data-[state=open]:x`, `[&_[data-slot]]:p-2`), arbitrary
+// properties (`[mask-type:alpha]`) and CSS variable shorthands (`p-(--gap)`,
+// `bg-(color:--x)`), but not bracketed prose such as `[0]`.
 const ARBITRARY_CLASS =
-	/[-:!]\[[^\]]+\]|^\[[^\]]+\]:|^\[[a-z-]+:[^\]]+\]|[-:]\(--[\w-]+\)/;
+	/[-:!]\[|^!?\[.*\]:|^!?\[[a-z-]+:.*\]|[-:]\((?:[a-z-]+:)?--[\w-]+\)/;
 const RAW_ELEMENT = /<(button|input|textarea|select)(?=[\s/>])/g;
 
 function isInUiDir(file: string): boolean {
