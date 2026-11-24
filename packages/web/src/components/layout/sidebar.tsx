@@ -3,6 +3,7 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import { KeyRound, Layers, MessageSquarePlus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { apiCall, client } from "../../lib/api.ts";
+import { ConversationList } from "../conversations/conversation-list.tsx";
 import { Button } from "../ui/button.tsx";
 
 function NavLink({
@@ -53,9 +54,7 @@ export function Sidebar() {
 				aria-label="Conversations"
 				className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
 			>
-				<p className="px-2 text-xs text-muted-foreground">
-					No conversations yet
-				</p>
+				<ConversationList />
 			</section>
 			<nav aria-label="Settings" className="flex flex-col gap-1">
 				<NavLink to="/settings/providers">
