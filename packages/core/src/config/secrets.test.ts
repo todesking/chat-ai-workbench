@@ -73,4 +73,21 @@ describe("SecretsFile", () => {
 		writeFileSync(path, "{");
 		expect(() => secrets.names()).toThrow(SecretsFileError);
 	});
+
+	it("does not quote the file's content in parse errors", () => {
+		const path = join(tmp, "secrets.json");
+		writeFileSync(path, `{"openai": 'sk-proj-SECRETabcdef123456'}`, {
+			mode: 0o600,
+		});
+		const secrets = new SecretsFile(path, logger);
+		let thrown: unknown;
+		try {
+			secrets.get("openai");
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBeInstanceOf(SecretsFileError);
+		expect(String(thrown)).toContain(path);
+		expect(String(thrown)).not.toMatch(/sk-|SECRET/);
+	});
 });

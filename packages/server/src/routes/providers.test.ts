@@ -1,8 +1,14 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigSchema, type FetchFunction } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ModelListSchema, ProviderSchema } from "../schemas.ts";
+import {
+	ConversationSchema,
+	GenerationSchema,
+	ModelListSchema,
+	PostMessagesResultSchema,
+	ProviderSchema,
+} from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,
@@ -224,6 +230,53 @@ describe("secrets", () => {
 			expect(await res.text()).not.toContain(SECRET);
 		}
 		expect(readJson("secrets.json")).toEqual({ k: SECRET });
+	});
+
+	it("does not echo a malformed secrets.json in errors", async () => {
+		const leaked = /sk-proj|SECRET/;
+		await t.json("PUT", "/api/providers/mock", {
+			type: "openai-compatible",
+			baseURL: "http://llm.test/v1",
+			apiKey: { secret: "openai" },
+		});
+		writeFileSync(
+			join(t.dataDir, "secrets.json"),
+			`{"openai": 'sk-proj-SECRETabcdef123456'}`,
+			{ mode: 0o600 },
+		);
+
+		for (const res of [
+			t.request("/api/providers"),
+			t.request("/api/providers/mock/models"),
+			t.json("PUT", "/api/secrets/openai", { value: "new" }),
+			t.request("/api/secrets/openai", { method: "DELETE" }),
+		]) {
+			const response = await res;
+			expect(await response.clone().text()).not.toMatch(leaked);
+			const error = await expectError(response, 409, "secrets_invalid");
+			expect(error.message).toContain("secrets.json");
+		}
+
+		const conversation = await expectJson(
+			t.json("POST", "/api/conversations", {}),
+			201,
+			ConversationSchema,
+		);
+		const posted = await expectJson(
+			t.json("POST", `/api/conversations/${conversation.id}/messages`, {
+				message: { role: "user", content: [{ type: "text", text: "hi" }] },
+				generate: {},
+			}),
+			201,
+			PostMessagesResultSchema,
+		);
+		const generationId = posted.generation?.id ?? "";
+		await t.runner.wait(generationId);
+		const res = await t.request(`/api/generations/${generationId}`);
+		const text = await res.clone().text();
+		const generation = await expectJson(res, 200, GenerationSchema);
+		expect(generation.error?.code).toBe("invalid_config");
+		expect(text).not.toMatch(leaked);
 	});
 
 	it("validates the secret", async () => {

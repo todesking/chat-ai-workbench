@@ -73,9 +73,10 @@ export class SecretsFile {
 		let json: unknown;
 		try {
 			json = JSON.parse(raw);
-		} catch (error) {
+		} catch {
+			// The parser's message quotes the input, which would leak secrets.
 			throw new SecretsFileError(
-				`Failed to parse ${this.path}: ${error instanceof Error ? error.message : String(error)}`,
+				`Failed to parse ${this.path}: not valid JSON`,
 			);
 		}
 		const result = SecretsSchema.safeParse(json);
