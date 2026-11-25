@@ -7,6 +7,7 @@ import {
 	redirect,
 } from "@tanstack/react-router";
 import { AppLayout } from "./components/layout/app-layout.tsx";
+import { validateConversationSearch } from "./lib/conversation-search.ts";
 import {
 	type GenerationListSearch,
 	validateGenerationListSearch,
@@ -26,17 +27,6 @@ const indexRoute = createRoute({
 	path: "/",
 	component: HomePage,
 });
-
-export type ConversationSearch = { m?: string };
-
-export function validateConversationSearch(
-	search: Record<string, unknown>,
-): ConversationSearch {
-	const { m } = search;
-	if (typeof m === "string" && m !== "") return { m };
-	if (typeof m === "number") return { m: String(m) };
-	return {};
-}
 
 const conversationRoute = createRoute({
 	getParentRoute: () => rootRoute,
