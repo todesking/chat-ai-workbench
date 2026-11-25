@@ -34,6 +34,7 @@ function summary(
 		startedAt: 1000,
 		finishedAt: 2500,
 		messageId: "a1",
+		outputPreview: null,
 		...overrides,
 	};
 }
@@ -100,7 +101,7 @@ describe("generation list page", () => {
 						finishedAt: null,
 						attemptCount: 2,
 					}),
-					summary(),
+					summary({ outputPreview: "Day one: Kyoto. Day two: Nara…" }),
 				]),
 			),
 		]);
@@ -121,6 +122,7 @@ describe("generation list page", () => {
 			"",
 			"running",
 			"2",
+			"",
 		]);
 		expect(within(running).getByLabelText("In the trash")).toBeInTheDocument();
 		expect(cells(complete).slice(1)).toEqual([
@@ -131,7 +133,11 @@ describe("generation list page", () => {
 			"12 / 34",
 			"1.5 s",
 			"",
+			"Day one: Kyoto. Day two: Nara…",
 		]);
+		expect(
+			within(complete).getByText("Day one: Kyoto. Day two: Nara…"),
+		).toHaveAttribute("title", "Day one: Kyoto. Day two: Nara…");
 		expect(within(complete).queryByLabelText("In the trash")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 	});
@@ -429,6 +435,7 @@ function snapshot(): GenerationSnapshot {
 		startedAt: 1000,
 		finishedAt: 2500,
 		messageId: "a1",
+		output: null,
 	};
 }
 

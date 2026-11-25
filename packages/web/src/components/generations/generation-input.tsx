@@ -1,42 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { errorMessage } from "../../lib/api.ts";
 import type { Message } from "../../lib/api-types.ts";
 import { messageText } from "../../lib/message-text.ts";
 import { generationInputQuery } from "../../lib/queries.ts";
+import { ContentItem, PlainText } from "./content-item.tsx";
 import { Status } from "./json-view.tsx";
 
 const ROLE_LABELS: Record<Message["role"], string> = {
 	user: "User",
 	assistant: "Assistant",
 };
-
-function InputItem({
-	heading,
-	children,
-}: {
-	heading: string;
-	children: ReactNode;
-}) {
-	return (
-		<li className="flex flex-col gap-1 rounded-md border border-border p-3">
-			<h3 className="text-xs font-semibold text-muted-foreground">{heading}</h3>
-			{children}
-		</li>
-	);
-}
-
-function PlainText({ text }: { text: string }) {
-	return (
-		<div className="text-sm break-words whitespace-pre-wrap">
-			{text === "" ? (
-				<span className="text-muted-foreground">(no text)</span>
-			) : (
-				text
-			)}
-		</div>
-	);
-}
 
 function Attachments({ message }: { message: Message }) {
 	const files = message.content.flatMap((part) =>
@@ -84,15 +57,15 @@ export function GenerationInput({
 			)}
 			<ol aria-label="Input" className="flex flex-col gap-2">
 				{system !== null && (
-					<InputItem heading="System">
+					<ContentItem heading="System">
 						<PlainText text={system} />
-					</InputItem>
+					</ContentItem>
 				)}
 				{messages.map((message) => (
-					<InputItem key={message.id} heading={ROLE_LABELS[message.role]}>
+					<ContentItem key={message.id} heading={ROLE_LABELS[message.role]}>
 						<PlainText text={messageText(message.content)} />
 						<Attachments message={message} />
-					</InputItem>
+					</ContentItem>
 				))}
 			</ol>
 		</div>

@@ -5,11 +5,12 @@ import { refetchIntervalFor } from "../../lib/generation-details.ts";
 import { generationQuery } from "../../lib/queries.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { GenerationInput } from "./generation-input.tsx";
+import { GenerationOutput } from "./generation-output.tsx";
 import { GenerationOverview } from "./generation-overview.tsx";
 import { Status } from "./json-view.tsx";
 import { RawData } from "./raw-data.tsx";
 
-// Overview, input and raw data of a generation. A running generation's
+// Overview, input, output and raw data of a generation. A running generation's
 // snapshot is fetched again until it finishes.
 export function GenerationDetails({
 	generationId,
@@ -47,6 +48,7 @@ export function GenerationDetails({
 			<TabsList>
 				<TabsTrigger value="overview">Overview</TabsTrigger>
 				<TabsTrigger value="input">Input</TabsTrigger>
+				<TabsTrigger value="output">Output</TabsTrigger>
 				<TabsTrigger value="raw">Raw data</TabsTrigger>
 			</TabsList>
 			<TabsContent value="overview" className="min-h-0 overflow-y-auto">
@@ -58,6 +60,9 @@ export function GenerationDetails({
 					generationId={generationId}
 					purpose={generation.data.purpose}
 				/>
+			</TabsContent>
+			<TabsContent value="output" className="min-h-0 overflow-y-auto">
+				<GenerationOutput generation={generation.data} />
 			</TabsContent>
 			<TabsContent value="raw" className="min-h-0 overflow-y-auto">
 				<RawData generationId={generationId} />
