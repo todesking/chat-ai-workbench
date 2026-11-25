@@ -7,6 +7,10 @@ import {
 	redirect,
 } from "@tanstack/react-router";
 import { AppLayout } from "./components/layout/app-layout.tsx";
+import {
+	type GenerationListSearch,
+	validateGenerationListSearch,
+} from "./lib/generation-list.ts";
 import { HomePage } from "./routes/home.tsx";
 import { NotFoundPage } from "./routes/not-found.tsx";
 
@@ -42,6 +46,16 @@ const conversationRoute = createRoute({
 	component: lazyRouteComponent(
 		() => import("./routes/conversation.tsx"),
 		"ConversationRoute",
+	),
+});
+
+const generationListRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/generations",
+	validateSearch: validateGenerationListSearch,
+	component: lazyRouteComponent(
+		() => import("./routes/generations.tsx"),
+		"GenerationsPage",
 	),
 });
 
@@ -107,6 +121,7 @@ const trashRoute = createRoute({
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	conversationRoute,
+	generationListRoute,
 	generationRoute,
 	settingsRoute.addChildren([
 		settingsIndexRoute,
@@ -132,5 +147,10 @@ export function createAppRouter(
 declare module "@tanstack/react-router" {
 	interface Register {
 		router: ReturnType<typeof createAppRouter>;
+	}
+	interface HistoryState {
+		// Set when a generation is opened from the list, so that its page can
+		// go back to the list with the same filters.
+		generationListSearch?: GenerationListSearch;
 	}
 }

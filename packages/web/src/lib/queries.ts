@@ -6,6 +6,12 @@ import {
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
+import {
+	type GenerationListSearch,
+	generationListParams,
+	hasRunningGeneration,
+	LIST_REFETCH_MS,
+} from "./generation-list.ts";
 
 const PAGE_SIZE = 50;
 const TRASH_PAGE_SIZE = 200;
@@ -20,6 +26,8 @@ export const queryKeys = {
 	// Under the conversation so that refreshing it refreshes these too.
 	effectiveSettings: (id: string, parentId: string | null) =>
 		["conversations", "detail", id, "effective-settings", parentId] as const,
+	generationList: (filters: GenerationListSearch) =>
+		["generations", "list", filters] as const,
 	generation: (id: string) => ["generations", id] as const,
 	generationRaw: (id: string) => ["generations", id, "raw"] as const,
 	generationInput: (id: string) => ["generations", id, "input"] as const,
@@ -108,6 +116,23 @@ export function effectiveSettingsQuery(
 				settings: GenerationSettingsSchema.parse(result.settings),
 			};
 		},
+	});
+}
+
+// Polled while a listed generation is running.
+export function generationListQuery(filters: GenerationListSearch) {
+	return infiniteQueryOptions({
+		queryKey: queryKeys.generationList(filters),
+		queryFn: ({ pageParam }) =>
+			apiCall(
+				client.api.generations.$get({
+					query: generationListParams(filters, pageParam),
+				}),
+			),
+		initialPageParam: "",
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
+		refetchInterval: (query) =>
+			hasRunningGeneration(query.state.data?.pages) ? LIST_REFETCH_MS : false,
 	});
 }
 

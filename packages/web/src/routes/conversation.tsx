@@ -1,6 +1,7 @@
 import type { JsonObject } from "@caw/core/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { Activity } from "lucide-react";
 import {
 	Suspense,
 	useCallback,
@@ -23,6 +24,7 @@ import {
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
+import { Button } from "../components/ui/button.tsx";
 import { errorMessage } from "../lib/api.ts";
 import type {
 	ConversationDetail,
@@ -304,8 +306,14 @@ export function ConversationPage({
 
 	return (
 		<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
-			<header className="sticky top-0 z-10 bg-background px-6 pt-6 pb-3">
+			<header className="sticky top-0 z-10 flex items-center justify-between gap-4 bg-background px-6 pt-6 pb-3">
 				<h1 className="truncate text-xl font-semibold">{title ?? UNTITLED}</h1>
+				<Button asChild variant="ghost" size="sm" className="shrink-0">
+					<Link to="/generations" search={{ conversationId }}>
+						<Activity />
+						Generations
+					</Link>
+				</Button>
 			</header>
 			<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
 				{path.map((message) => (
