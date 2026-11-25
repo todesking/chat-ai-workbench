@@ -95,7 +95,7 @@ function Part({ part }: { part: ContentPart }) {
 			return (
 				<details className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
 					<summary className="cursor-pointer select-none">Reasoning</summary>
-					<div className="mt-2 whitespace-pre-wrap">{part.text}</div>
+					<Markdown source={part.text} className="mt-2" />
 				</details>
 			);
 		case "file":

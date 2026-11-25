@@ -144,7 +144,7 @@ describe("ConversationPage", () => {
 			user("u1", null, "Question", 1),
 			assistant("a1", "u1", 2, {
 				content: [
-					{ type: "reasoning", text: "Hidden thoughts" },
+					{ type: "reasoning", text: "Hidden *thoughts*" },
 					{ type: "text", text: "**Answer**" },
 				],
 			}),
@@ -162,10 +162,10 @@ describe("ConversationPage", () => {
 		const reply = screen.getByRole("article", { name: "Assistant message" });
 		expect(within(reply).getByText("Answer").tagName).toBe("STRONG");
 		expect(within(reply).getByText("model-x · 1.2k tok")).toBeInTheDocument();
-		const reasoning = within(reply)
-			.getByText("Hidden thoughts")
-			.closest("details");
-		expect(reasoning).not.toHaveAttribute("open");
+		// Reasoning is rendered as Markdown too.
+		const emphasis = within(reply).getByText("thoughts");
+		expect(emphasis.tagName).toBe("EM");
+		expect(emphasis.closest("details")).not.toHaveAttribute("open");
 		expect(screen.queryByText("Reply a1b")).toBeNull();
 	});
 
