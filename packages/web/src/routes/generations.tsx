@@ -10,6 +10,7 @@ import type { GenerationSummary } from "../lib/api-types.ts";
 import {
 	type GenerationListChange,
 	updateGenerationListSearch,
+	validateGenerationListSearch,
 } from "../lib/generation-list.ts";
 import { conversationQuery, generationListQuery } from "../lib/queries.ts";
 
@@ -40,7 +41,9 @@ function useConversationTitle(
 }
 
 export function GenerationsPage() {
-	const search = route.useSearch();
+	// The router keeps unvalidated keys from the URL alongside the validated
+	// ones, so the search is validated again here.
+	const search = route.useSearch({ select: validateGenerationListSearch });
 	const navigate = route.useNavigate();
 	const list = useInfiniteQuery(generationListQuery(search));
 	const generations = list.data?.pages.flatMap((page) => page.items);
