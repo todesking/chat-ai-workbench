@@ -3,7 +3,6 @@ import { parseArgs } from "node:util";
 export type CliOptions = {
 	dataDir?: string;
 	port?: number;
-	dev: boolean;
 	help: boolean;
 };
 
@@ -14,7 +13,6 @@ Options:
                     $XDG_DATA_HOME/chat-ai-workbench or
                     ~/.local/share/chat-ai-workbench)
   --port <port>     Port to listen on (default: config.json server.port, then 8787)
-  --dev             Also accept requests from the Vite dev server
   -h, --help        Show this help
 `;
 
@@ -42,7 +40,6 @@ export function parseCliArgs(args: string[]): CliOptions {
 			? {}
 			: { dataDir: values["data-dir"] }),
 		...(port === undefined ? {} : { port }),
-		dev: values.dev ?? false,
 		help: values.help ?? false,
 	};
 }
@@ -55,7 +52,6 @@ function parse(args: string[]) {
 		options: {
 			"data-dir": { type: "string" },
 			port: { type: "string" },
-			dev: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 		},
 	});

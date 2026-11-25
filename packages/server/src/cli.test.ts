@@ -3,10 +3,12 @@ import { CliError, parseCliArgs } from "./cli.ts";
 
 describe("parseCliArgs", () => {
 	it("parses the data directory, port and flags", () => {
-		expect(parseCliArgs([])).toEqual({ dev: false, help: false });
-		expect(
-			parseCliArgs(["--data-dir", "/tmp/caw", "--port", "9000", "--dev"]),
-		).toEqual({ dataDir: "/tmp/caw", port: 9000, dev: true, help: false });
+		expect(parseCliArgs([])).toEqual({ help: false });
+		expect(parseCliArgs(["--data-dir", "/tmp/caw", "--port", "9000"])).toEqual({
+			dataDir: "/tmp/caw",
+			port: 9000,
+			help: false,
+		});
 		expect(parseCliArgs(["--port=0"])).toMatchObject({ port: 0 });
 		expect(parseCliArgs(["-h"])).toMatchObject({ help: true });
 	});

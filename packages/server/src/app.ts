@@ -34,8 +34,6 @@ export type AppType = ReturnType<typeof createApiApp>;
 export type CreateAppOptions = AppDeps & {
 	// The listening port, used to validate Host and Origin.
 	port: number | (() => number);
-	// Origins allowed besides the app's own (e.g. the Vite dev server).
-	extraOrigins?: readonly string[];
 	// Directory of the built web app; served with an index.html fallback.
 	webRoot?: string;
 };
@@ -62,7 +60,6 @@ export function createApp(options: CreateAppOptions) {
 	app.use(
 		protection({
 			port: typeof port === "number" ? () => port : port,
-			extraOrigins: options.extraOrigins,
 		}),
 	);
 	app.route("/", createApiApp(options));
