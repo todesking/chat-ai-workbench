@@ -4,6 +4,7 @@ import {
 	createConversation,
 	createGeneration,
 	getMessage,
+	type MessageContent,
 	softDeleteConversation,
 	updateGeneration,
 } from "@caw/core";
@@ -221,6 +222,7 @@ describe("GET /api/generations", () => {
 			status: "complete",
 			attemptCount: 1,
 			messageId: null,
+			outputPreview: "Generated title",
 		});
 		expect(reply).toEqual({
 			id: generationId,
@@ -239,6 +241,7 @@ describe("GET /api/generations", () => {
 			startedAt: expect.any(Number),
 			finishedAt: expect.any(Number),
 			messageId: assistant.id,
+			outputPreview: "hello",
 		});
 		expect(early).toEqual({
 			id: failed,
@@ -257,11 +260,45 @@ describe("GET /api/generations", () => {
 			startedAt: 1,
 			finishedAt: 2,
 			messageId: null,
+			outputPreview: null,
 		});
 		for (const item of items) {
 			expect(item).not.toHaveProperty("settings");
 			expect(item).not.toHaveProperty("attempts");
+			expect(item).not.toHaveProperty("output");
 		}
+	});
+
+	it("previews the output text joined, collapsed and cut to 200 characters", async () => {
+		const withOutput = (now: number, output: MessageContent | null) => {
+			const id = addGeneration({ now, status: "complete" });
+			updateGeneration(t.db, id, { output });
+			return id;
+		};
+		const joined = withOutput(1, [
+			{ type: "reasoning", text: "hidden thoughts" },
+			{ type: "text", text: "  Hello,\n\n  world " },
+			{ type: "file", blobHash: "a".repeat(64), mediaType: "image/png" },
+			{ type: "text", text: "\tand\t\tmore\n" },
+		]);
+		const exact = withOutput(2, text("x".repeat(200)));
+		const long = withOutput(3, text(`${"y".repeat(199)}🙂🙂 tail`));
+		const reasoningOnly = withOutput(4, [
+			{ type: "reasoning", text: "only thinking" },
+		]);
+		const blank = withOutput(5, text(" \n\t "));
+		const empty = withOutput(6, []);
+		const unrecorded = withOutput(7, null);
+
+		const { items } = await listPage({ conversationId });
+		const previews = new Map(items.map((g) => [g.id, g.outputPreview]));
+		expect(previews.get(joined)).toBe("Hello, world and more");
+		expect(previews.get(exact)).toBe("x".repeat(200));
+		expect(previews.get(long)).toBe(`${"y".repeat(199)}🙂…`);
+		expect(previews.get(reasoningOnly)).toBeNull();
+		expect(previews.get(blank)).toBeNull();
+		expect(previews.get(empty)).toBeNull();
+		expect(previews.get(unrecorded)).toBeNull();
 	});
 });
 
@@ -361,7 +398,46 @@ describe("GET /api/generations/:id", () => {
 			attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 			finishedAt: expect.any(Number),
 			messageId: assistant.id,
+			output: text("hello"),
 		});
+	});
+
+	it("returns a null output while running and for unrecorded generations", async () => {
+		const { generationId, stream } = await send();
+		stream.text("partial");
+		await settle();
+		const running = await expectJson(
+			t.request(`/api/generations/${generationId}`),
+			200,
+			GenerationSchema,
+		);
+		expect(running).toMatchObject({ status: "running", output: null });
+		stream.finish();
+		await t.runner.idle();
+
+		const old = addGeneration({ status: "complete" });
+		updateGeneration(t.db, old, { finishedAt: 1 });
+		const unrecorded = await expectJson(
+			t.request(`/api/generations/${old}`),
+			200,
+			GenerationSchema,
+		);
+		expect(unrecorded).toMatchObject({ status: "complete", output: null });
+	});
+
+	it("returns the reasoning and text parts of the output", async () => {
+		const id = addGeneration({ status: "complete" });
+		const output: MessageContent = [
+			{ type: "reasoning", text: "think", providerMetadata: { a: { b: 1 } } },
+			{ type: "text", text: "answer" },
+		];
+		updateGeneration(t.db, id, { output });
+		const generation = await expectJson(
+			t.request(`/api/generations/${id}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.output).toEqual(output);
 	});
 
 	it("returns 404 for unknown generations", async () => {
