@@ -3,6 +3,7 @@ import {
 	type Conversation,
 	type Db,
 	type Generation,
+	type GenerationListItem,
 	getGenerations,
 	getMessageByGenerationId,
 	type Message,
@@ -17,6 +18,7 @@ import type {
 	ConversationSchema,
 	ConversationSummarySchema,
 	GenerationSchema,
+	GenerationSummarySchema,
 	MessageGenerationSchema,
 	MessageSchema,
 	ProviderSchema,
@@ -27,6 +29,7 @@ export type ConversationSummaryView = z.infer<typeof ConversationSummarySchema>;
 export type MessageView = z.infer<typeof MessageSchema>;
 export type MessageGenerationView = z.infer<typeof MessageGenerationSchema>;
 export type GenerationView = z.infer<typeof GenerationSchema>;
+export type GenerationSummaryView = z.infer<typeof GenerationSummarySchema>;
 export type ProviderView = z.infer<typeof ProviderSchema>;
 export type AppSettingsView = z.infer<typeof AppSettingsSchema>;
 
@@ -99,6 +102,29 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,
+	};
+}
+
+export function generationSummaryView(
+	row: GenerationListItem,
+): GenerationSummaryView {
+	return {
+		id: row.id,
+		conversationId: row.conversationId,
+		conversationTitle: row.conversationTitle,
+		conversationDeleted: row.conversationDeleted,
+		purpose: row.purpose,
+		presetId: row.presetId,
+		provider: row.provider,
+		model: row.modelId,
+		status: row.status,
+		usage: row.usage,
+		finishReason: row.finishReason,
+		error: parseGenerationError(row.error),
+		attemptCount: row.attemptCount,
+		startedAt: row.startedAt,
+		finishedAt: row.finishedAt,
+		messageId: row.messageId,
 	};
 }
 

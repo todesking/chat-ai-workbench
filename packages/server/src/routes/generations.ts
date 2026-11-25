@@ -1,17 +1,61 @@
-import { getGeneration, getGenerationRaw } from "@caw/core";
+import {
+	GenerationPurposeSchema,
+	GenerationStatusSchema,
+	getGeneration,
+	getGenerationRaw,
+	getMessages,
+	listGenerations,
+} from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
 import {
 	AbortResultSchema,
+	GenerationInputSchema,
+	GenerationPageSchema,
 	GenerationRawSchema,
 	GenerationSchema,
 	IdParamSchema,
 } from "../schemas.ts";
-import { generationView } from "../views.ts";
+import {
+	generationSummaryView,
+	generationView,
+	messageViews,
+} from "../views.ts";
 
 const tags = ["generations"];
+
+const listRoute = createRoute({
+	method: "get",
+	path: "/generations",
+	tags,
+	summary: "List generations across conversations (newest first)",
+	description:
+		"Filters are exact matches combined with AND. Generations of conversations in the trash are left out unless `includeDeleted=true` or `conversationId` is given.",
+	request: {
+		query: z.object({
+			cursor: z.string().min(1).optional(),
+			limit: z.coerce.number().int().min(1).max(200).optional(),
+			conversationId: z.string().min(1).optional(),
+			purpose: GenerationPurposeSchema.optional(),
+			status: GenerationStatusSchema.optional(),
+			provider: z.string().min(1).optional(),
+			model: z.string().min(1).optional(),
+			includeDeleted: z
+				.enum(["true", "false"])
+				.optional()
+				.transform((v) => v === "true"),
+		}),
+	},
+	responses: {
+		200: {
+			description: "A page of generations",
+			content: { "application/json": { schema: GenerationPageSchema } },
+		},
+		...errorResponses,
+	},
+});
 
 const getRoute = createRoute({
 	method: "get",
@@ -38,6 +82,23 @@ const rawRoute = createRoute({
 		200: {
 			description: "The raw data recorded so far",
 			content: { "application/json": { schema: GenerationRawSchema } },
+		},
+		...errorResponses,
+	},
+});
+
+const inputRoute = createRoute({
+	method: "get",
+	path: "/generations/{id}/input",
+	tags,
+	summary: "Get the system prompt and input messages of a generation",
+	description:
+		"Messages follow the generation's input message ids. For title generations the appended title request is not a stored message; see the raw request body.",
+	request: { params: IdParamSchema },
+	responses: {
+		200: {
+			description: "The generation's input",
+			content: { "application/json": { schema: GenerationInputSchema } },
 		},
 		...errorResponses,
 	},
@@ -93,6 +154,16 @@ export function generationRoutes(deps: AppDeps) {
 		return generation;
 	};
 	return createRouter()
+		.openapi(listRoute, (c) => {
+			const page = listGenerations(db, c.req.valid("query"));
+			return c.json(
+				{
+					items: page.items.map(generationSummaryView),
+					nextCursor: page.nextCursor ?? null,
+				},
+				200,
+			);
+		})
 		.openapi(getRoute, (c) => {
 			const { id } = c.req.valid("param");
 			return c.json(generationView(db, requireGeneration(id)), 200);
@@ -106,6 +177,26 @@ export function generationRoutes(deps: AppDeps) {
 					generationId: id,
 					requestBody: raw?.requestBody ?? null,
 					responseChunks: raw?.responseChunks ?? [],
+				},
+				200,
+			);
+		})
+		.openapi(inputRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const generation = requireGeneration(id);
+			const ids = generation.inputMessageIds;
+			const byId = new Map(
+				messageViews(db, getMessages(db, ids)).map((m) => [m.id, m]),
+			);
+			const messages = ids.flatMap((messageId) => {
+				const message = byId.get(messageId);
+				return message === undefined ? [] : [message];
+			});
+			return c.json(
+				{
+					system: generation.settings.system ?? null,
+					messages,
+					missingMessageIds: ids.filter((messageId) => !byId.has(messageId)),
 				},
 				200,
 			);

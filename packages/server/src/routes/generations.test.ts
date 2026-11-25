@@ -1,13 +1,18 @@
 import {
 	addMessage,
+	type CreateGenerationInput,
 	createConversation,
 	createGeneration,
 	getMessage,
+	softDeleteConversation,
+	updateGeneration,
 } from "@caw/core";
 import { settle } from "@caw/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	AbortResultSchema,
+	GenerationInputSchema,
+	GenerationPageSchema,
 	GenerationRawSchema,
 	GenerationSchema,
 	PostMessagesResultSchema,
@@ -66,6 +71,263 @@ async function readEvents(response: Response | Promise<Response>) {
 		json: JSON.parse(event.data),
 	}));
 }
+
+function addGeneration(
+	input: Partial<CreateGenerationInput> & { provider?: string; model?: string },
+) {
+	const { provider = "mock", model = "model-1", ...rest } = input;
+	return createGeneration(t.db, {
+		conversationId,
+		purpose: "reply",
+		settings: { provider, model },
+		providerSnapshot: { type: "openai" },
+		inputMessageIds: [],
+		...rest,
+	}).id;
+}
+
+function listPage(query: Record<string, string> = {}) {
+	const params = new URLSearchParams(query);
+	return expectJson(
+		t.request(`/api/generations?${params}`),
+		200,
+		GenerationPageSchema,
+	);
+}
+
+async function listIds(query: Record<string, string> = {}) {
+	return (await listPage(query)).items.map((g) => g.id);
+}
+
+describe("GET /api/generations", () => {
+	it("lists newest first and pages across equal start times without gaps", async () => {
+		const created = [100, 200, 200, 200, 300, 300, 400].map((now) =>
+			addGeneration({ now }),
+		);
+		const expected = [...created].sort().reverse();
+		expect(await listIds()).toEqual(expected);
+
+		for (const limit of ["1", "2", "3"]) {
+			const seen: string[] = [];
+			let cursor: string | null = null;
+			do {
+				const page: Awaited<ReturnType<typeof listPage>> = await listPage({
+					limit,
+					...(cursor === null ? {} : { cursor }),
+				});
+				expect(page.items.length).toBeLessThanOrEqual(Number(limit));
+				seen.push(...page.items.map((g) => g.id));
+				cursor = page.nextCursor;
+			} while (cursor !== null);
+			expect(seen).toEqual(expected);
+		}
+		expect((await listPage({ limit: "7" })).nextCursor).toBeNull();
+	});
+
+	it("rejects invalid cursors and query parameters", async () => {
+		await expectError(
+			t.request("/api/generations?cursor=garbage"),
+			400,
+			"invalid_cursor",
+		);
+		for (const query of [
+			"limit=0",
+			"limit=201",
+			"purpose=chat",
+			"status=done",
+			"includeDeleted=yes",
+		]) {
+			const error = await expectError(
+				t.request(`/api/generations?${query}`),
+				400,
+				"validation_error",
+			);
+			expect(error.details?.target).toBe("query");
+		}
+	});
+
+	it("filters by each field and combines filters with AND", async () => {
+		const other = createConversation(t.db, { title: "Other" }).id;
+		const reply = addGeneration({ now: 1 });
+		const title = addGeneration({ now: 2, purpose: "title" });
+		const failed = addGeneration({ now: 3, status: "error" });
+		const remote = addGeneration({ now: 4, provider: "remote" });
+		const model2 = addGeneration({ now: 5, model: "model-2" });
+		const elsewhere = addGeneration({ now: 6, conversationId: other });
+		const both = addGeneration({
+			now: 7,
+			provider: "remote",
+			model: "model-2",
+		});
+
+		expect(await listIds({ conversationId: other })).toEqual([elsewhere]);
+		expect(await listIds({ purpose: "title" })).toEqual([title]);
+		expect(await listIds({ status: "error" })).toEqual([failed]);
+		expect(await listIds({ provider: "remote" })).toEqual([both, remote]);
+		expect(await listIds({ model: "model-2" })).toEqual([both, model2]);
+		expect(await listIds({ provider: "remote", model: "model-2" })).toEqual([
+			both,
+		]);
+		expect(
+			await listIds({ conversationId, purpose: "reply", status: "running" }),
+		).toEqual([both, model2, remote, reply]);
+		expect(await listIds({ conversationId: other, purpose: "title" })).toEqual(
+			[],
+		);
+		expect(await listIds({ model: "model" })).toEqual([]);
+	});
+
+	it("leaves out conversations in the trash unless asked", async () => {
+		const trashed = createConversation(t.db, { title: "Old" }).id;
+		const kept = addGeneration({ now: 1 });
+		const gone = addGeneration({ now: 2, conversationId: trashed });
+		softDeleteConversation(t.db, trashed);
+
+		expect(await listIds()).toEqual([kept]);
+		expect(await listIds({ includeDeleted: "false" })).toEqual([kept]);
+		expect(await listIds({ includeDeleted: "true" })).toEqual([gone, kept]);
+		const page = await listPage({ conversationId: trashed });
+		expect(page.items.map((g) => g.id)).toEqual([gone]);
+		expect(page.items[0]).toMatchObject({
+			conversationTitle: "Old",
+			conversationDeleted: true,
+		});
+	});
+
+	it("returns the summary of replies, retries, errors and title generations", async () => {
+		conversationId = createConversation(t.db).id;
+		const { assistant, generationId, stream } = await send();
+		stream.rawData.attempts = [
+			{ startedAt: 0, finishedAt: 1, status: 503, error: "busy" },
+			{ startedAt: 2, finishedAt: 3, status: 200 },
+		];
+		stream.text("hello");
+		stream.finish("stop", { inputTokens: 5, outputTokens: 6 });
+		await t.runner.idle();
+		const failed = addGeneration({ now: 1, status: "error" });
+		updateGeneration(t.db, failed, {
+			error: JSON.stringify({ code: "network", message: "offline" }),
+			finishedAt: 2,
+		});
+
+		const { items } = await listPage({ conversationId });
+		expect(items).toHaveLength(3);
+		const [title, reply, early] = items;
+		expect(title).toMatchObject({
+			conversationId,
+			conversationTitle: "Generated title",
+			conversationDeleted: false,
+			purpose: "title",
+			status: "complete",
+			attemptCount: 1,
+			messageId: null,
+		});
+		expect(reply).toEqual({
+			id: generationId,
+			conversationId,
+			conversationTitle: "Generated title",
+			conversationDeleted: false,
+			purpose: "reply",
+			presetId: "preset-1",
+			provider: "mock",
+			model: "model-1",
+			status: "complete",
+			usage: { inputTokens: 5, outputTokens: 6 },
+			finishReason: "stop",
+			error: null,
+			attemptCount: 2,
+			startedAt: expect.any(Number),
+			finishedAt: expect.any(Number),
+			messageId: assistant.id,
+		});
+		expect(early).toEqual({
+			id: failed,
+			conversationId,
+			conversationTitle: "Generated title",
+			conversationDeleted: false,
+			purpose: "reply",
+			presetId: null,
+			provider: "mock",
+			model: "model-1",
+			status: "error",
+			usage: null,
+			finishReason: null,
+			error: { code: "network", message: "offline" },
+			attemptCount: 0,
+			startedAt: 1,
+			finishedAt: 2,
+			messageId: null,
+		});
+		for (const item of items) {
+			expect(item).not.toHaveProperty("settings");
+			expect(item).not.toHaveProperty("attempts");
+		}
+	});
+});
+
+describe("GET /api/generations/:id/input", () => {
+	it("returns the system prompt and messages in input order", async () => {
+		const first = await send("first");
+		first.stream.text("reply");
+		first.stream.finish();
+		await t.runner.idle();
+		const second = await send("second");
+		second.stream.finish();
+		await t.runner.idle();
+		const input = await expectJson(
+			t.request(`/api/generations/${second.generationId}/input`),
+			200,
+			GenerationInputSchema,
+		);
+		expect(input.system).toBe("Be brief");
+		expect(input.messages.map((m) => [m.role, m.content])).toEqual([
+			["user", text("first")],
+			["assistant", text("reply")],
+			["user", text("second")],
+		]);
+		expect(input.messages.map((m) => m.id)).toEqual([
+			first.user.id,
+			first.assistant.id,
+			second.user.id,
+		]);
+		expect(input.missingMessageIds).toEqual([]);
+	});
+
+	it("keeps the stored order, attaches generation summaries and reports missing ids", async () => {
+		const { assistant, generationId: replyId, stream } = await send("q");
+		stream.text("a");
+		stream.finish();
+		await t.runner.idle();
+		const user = getMessage(t.db, assistant.parentId ?? "");
+		if (user === undefined) throw new Error("no user message");
+		const id = addGeneration({
+			settings: { provider: "mock", model: "model-1" },
+			inputMessageIds: [assistant.id, "gone-1", user.id, "gone-2"],
+		});
+		const input = await expectJson(
+			t.request(`/api/generations/${id}/input`),
+			200,
+			GenerationInputSchema,
+		);
+		expect(input.system).toBeNull();
+		expect(input.messages.map((m) => m.id)).toEqual([assistant.id, user.id]);
+		expect(input.messages[0]).toMatchObject({
+			role: "assistant",
+			content: text("a"),
+			generationId: replyId,
+			generation: { id: replyId, status: "complete", model: "model-1" },
+		});
+		expect(input.missingMessageIds).toEqual(["gone-1", "gone-2"]);
+	});
+
+	it("returns 404 for unknown generations", async () => {
+		await expectError(
+			t.request("/api/generations/missing/input"),
+			404,
+			"not_found",
+		);
+	});
+});
 
 describe("GET /api/generations/:id", () => {
 	it("returns the snapshot of a finished generation", async () => {
