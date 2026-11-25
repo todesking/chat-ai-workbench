@@ -1,18 +1,27 @@
+import { cn } from "cn";
 import type { ReactNode } from "react";
 
 export function Page({
 	title,
 	description,
 	actions,
+	wide = false,
 	children,
 }: {
 	title: string;
 	description?: ReactNode;
 	actions?: ReactNode;
+	// For tables that need more room than forms.
+	wide?: boolean;
 	children?: ReactNode;
 }) {
 	return (
-		<div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
+		<div
+			className={cn(
+				"mx-auto flex w-full flex-col gap-4 p-6",
+				wide ? "max-w-6xl" : "max-w-3xl",
+			)}
+		>
 			<div className="flex items-start justify-between gap-4">
 				<div className="flex flex-col gap-1">
 					<h1 className="text-xl font-semibold">{title}</h1>

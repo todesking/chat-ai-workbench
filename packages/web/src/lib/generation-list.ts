@@ -69,12 +69,14 @@ export function validateGenerationListSearch(
 	return result;
 }
 
-// Applies a change to the filters; undefined (or false) removes a filter.
+// undefined (or false) removes a filter.
+export type GenerationListChange = {
+	[K in keyof GenerationListSearch]?: GenerationListSearch[K] | false;
+};
+
 export function updateGenerationListSearch(
 	search: GenerationListSearch,
-	change: {
-		[K in keyof GenerationListSearch]?: GenerationListSearch[K] | false;
-	},
+	change: GenerationListChange,
 ): GenerationListSearch {
 	const merged: Record<string, unknown> = { ...search };
 	for (const [key, value] of Object.entries(change)) {

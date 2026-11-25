@@ -1,0 +1,108 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { UNTITLED } from "../components/conversations/conversation-list.tsx";
+import { GenerationFilters } from "../components/generations/generation-filters.tsx";
+import { GenerationTable } from "../components/generations/generation-table.tsx";
+import { Page, Placeholder } from "../components/layout/page.tsx";
+import { Button } from "../components/ui/button.tsx";
+import type { GenerationSummary } from "../lib/api-types.ts";
+import {
+	type GenerationListChange,
+	updateGenerationListSearch,
+} from "../lib/generation-list.ts";
+import { conversationQuery, generationListQuery } from "../lib/queries.ts";
+
+const route = getRouteApi("/generations");
+
+// The title for the conversation chip: from a listed row when there is one,
+// otherwise fetched.
+function useConversationTitle(
+	conversationId: string | undefined,
+	generations: GenerationSummary[] | undefined,
+): string | undefined {
+	const row =
+		conversationId === undefined
+			? undefined
+			: generations?.find((g) => g.conversationId === conversationId);
+	const fetched = useQuery({
+		...conversationQuery(conversationId ?? ""),
+		enabled:
+			conversationId !== undefined &&
+			generations !== undefined &&
+			row === undefined,
+		select: (conversation) => conversation.title,
+	});
+	if (conversationId === undefined) return undefined;
+	if (row !== undefined) return row.conversationTitle ?? UNTITLED;
+	if (fetched.isSuccess) return fetched.data ?? UNTITLED;
+	return undefined;
+}
+
+export function GenerationsPage() {
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+	const list = useInfiniteQuery(generationListQuery(search));
+	const generations = list.data?.pages.flatMap((page) => page.items);
+	const conversationTitle = useConversationTitle(
+		search.conversationId,
+		generations,
+	);
+	const change = (update: GenerationListChange) =>
+		void navigate({
+			search: (previous) => updateGenerationListSearch(previous, update),
+		});
+
+	let body: ReactNode;
+	if (list.isPending) body = <Placeholder>Loading...</Placeholder>;
+	else if (list.isError) {
+		body = (
+			<p className="text-sm text-destructive">
+				Could not load the generations: {list.error.message}
+			</p>
+		);
+	} else if (generations === undefined || generations.length === 0) {
+		body = <Placeholder>No generations.</Placeholder>;
+	} else {
+		body = (
+			<GenerationTable
+				generations={generations}
+				search={search}
+				onFilter={change}
+				onOpen={(generationId) =>
+					void navigate({
+						to: "/generations/$generationId",
+						params: { generationId },
+						state: { generationListSearch: search },
+					})
+				}
+			/>
+		);
+	}
+
+	return (
+		<Page
+			title="Generations"
+			description="Model calls across conversations, newest first."
+			wide
+		>
+			<GenerationFilters
+				search={search}
+				conversationTitle={conversationTitle}
+				onChange={change}
+			/>
+			{body}
+			{list.hasNextPage && (
+				<Button
+					type="button"
+					variant="outline"
+					className="self-center"
+					disabled={list.isFetchingNextPage}
+					onClick={() => void list.fetchNextPage()}
+				>
+					{list.isFetchingNextPage ? "Loading..." : "Load more"}
+				</Button>
+			)}
+		</Page>
+	);
+}

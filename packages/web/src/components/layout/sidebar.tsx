@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import {
+	Activity,
 	KeyRound,
 	Layers,
 	MessageSquarePlus,
@@ -62,6 +63,12 @@ export function Sidebar() {
 			>
 				<ConversationList />
 			</section>
+			<nav aria-label="Logs" className="flex flex-col gap-1">
+				<NavLink to="/generations">
+					<Activity className="size-4" />
+					Generations
+				</NavLink>
+			</nav>
 			<nav aria-label="Settings" className="flex flex-col gap-1">
 				<NavLink to="/settings/providers">
 					<KeyRound className="size-4" />
