@@ -59,39 +59,50 @@ export const messages = sqliteTable(
 	(t) => [
 		index("messages_conversation_id_idx").on(t.conversationId),
 		index("messages_parent_id_idx").on(t.parentId),
+		index("messages_generation_id_idx").on(t.generationId),
 	],
 );
 
-export const generations = sqliteTable("generations", {
-	id: text("id").primaryKey(),
-	conversationId: text("conversation_id")
-		.notNull()
-		.references(() => conversations.id, { onDelete: "cascade" }),
-	purpose: text("purpose", { enum: ["reply", "title"] }).notNull(),
-	presetId: text("preset_id"),
-	provider: text("provider").notNull(),
-	modelId: text("model_id").notNull(),
-	settings: text("settings", { mode: "json" })
-		.$type<GenerationSettings>()
-		.notNull(),
-	providerSnapshot: text("provider_snapshot", { mode: "json" })
-		.$type<ProviderSnapshot>()
-		.notNull(),
-	inputMessageIds: text("input_message_ids", { mode: "json" })
-		.$type<string[]>()
-		.notNull(),
-	status: text("status", {
-		enum: ["running", "complete", "error", "aborted"],
-	}).notNull(),
-	usage: text("usage", { mode: "json" }).$type<GenerationUsage>(),
-	finishReason: text("finish_reason"),
-	error: text("error"),
-	startedAt: integer("started_at").notNull(),
-	finishedAt: integer("finished_at"),
-	attempts: text("attempts", { mode: "json" })
-		.$type<GenerationAttempt[]>()
-		.notNull(),
-});
+export const generations = sqliteTable(
+	"generations",
+	{
+		id: text("id").primaryKey(),
+		conversationId: text("conversation_id")
+			.notNull()
+			.references(() => conversations.id, { onDelete: "cascade" }),
+		purpose: text("purpose", { enum: ["reply", "title"] }).notNull(),
+		presetId: text("preset_id"),
+		provider: text("provider").notNull(),
+		modelId: text("model_id").notNull(),
+		settings: text("settings", { mode: "json" })
+			.$type<GenerationSettings>()
+			.notNull(),
+		providerSnapshot: text("provider_snapshot", { mode: "json" })
+			.$type<ProviderSnapshot>()
+			.notNull(),
+		inputMessageIds: text("input_message_ids", { mode: "json" })
+			.$type<string[]>()
+			.notNull(),
+		status: text("status", {
+			enum: ["running", "complete", "error", "aborted"],
+		}).notNull(),
+		usage: text("usage", { mode: "json" }).$type<GenerationUsage>(),
+		finishReason: text("finish_reason"),
+		error: text("error"),
+		startedAt: integer("started_at").notNull(),
+		finishedAt: integer("finished_at"),
+		attempts: text("attempts", { mode: "json" })
+			.$type<GenerationAttempt[]>()
+			.notNull(),
+	},
+	(t) => [
+		index("generations_started_at_idx").on(t.startedAt),
+		index("generations_conversation_id_started_at_idx").on(
+			t.conversationId,
+			t.startedAt,
+		),
+	],
+);
 
 export const generationRaw = sqliteTable("generation_raw", {
 	generationId: text("generation_id")
