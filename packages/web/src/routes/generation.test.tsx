@@ -1,0 +1,343 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type {
+	GenerationInput,
+	GenerationSnapshot,
+	Message,
+} from "../lib/api-types.ts";
+import { RUNNING_REFETCH_MS } from "../lib/generation-details.ts";
+import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
+
+function snapshot(
+	overrides: Partial<GenerationSnapshot> = {},
+): GenerationSnapshot {
+	return {
+		id: "g1",
+		conversationId: "c1",
+		purpose: "reply",
+		presetId: "p1",
+		provider: "p",
+		model: "model-1",
+		settings: {
+			provider: "p",
+			model: "model-1",
+			presetId: "p1",
+			system: "Be brief",
+			params: { temperature: 0.5 },
+		},
+		providerSnapshot: { type: "openai", baseURL: "https://api.example.com" },
+		inputMessageIds: ["u1", "a1", "u2"],
+		status: "complete",
+		usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+		finishReason: "stop",
+		error: null,
+		attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
+		startedAt: 1000,
+		finishedAt: 2500,
+		messageId: "a2",
+		...overrides,
+	};
+}
+
+function message(id: string, role: Message["role"], text: string): Message {
+	return {
+		id,
+		conversationId: "c1",
+		parentId: null,
+		role,
+		content: [{ type: "text", text }],
+		status: "complete",
+		generationId: null,
+		createdAt: 1,
+		generation: null,
+	};
+}
+
+const firstQuestion = message("u1", "user", "First question\nwith two lines");
+
+const input: GenerationInput = {
+	system: "Be brief",
+	messages: [
+		firstQuestion,
+		message("a1", "assistant", "First **answer**"),
+		message("u2", "user", "Second question"),
+	],
+	missingMessageIds: [],
+};
+
+function routes(
+	generation: () => GenerationSnapshot | Reply,
+	generationInput: GenerationInput = input,
+): ApiRoute[] {
+	return [
+		["GET", /^\/api\/generations\/([^/]+)$/, () => generation()],
+		["GET", /^\/api\/generations\/[^/]+\/input$/, () => generationInput],
+		[
+			"GET",
+			/^\/api\/generations\/[^/]+\/raw$/,
+			() => ({ generationId: "g1", requestBody: null, responseChunks: [] }),
+		],
+		[
+			"GET",
+			/^\/api\/presets$/,
+			() => [
+				{
+					id: "p1",
+					name: "Preset One",
+					settings: { provider: "p", model: "model-1" },
+				},
+			],
+		],
+	];
+}
+
+function field(region: HTMLElement, label: string) {
+	const term = within(region).getByText(label, { selector: "dt" });
+	return term.nextElementSibling?.textContent;
+}
+
+async function overview() {
+	return within(await screen.findByRole("tabpanel"));
+}
+
+describe("generation page", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it("shows the overview of a reply", async () => {
+		mockApi(routes(() => snapshot()));
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		expect(
+			screen.getByRole("heading", { name: "Generation" }),
+		).toBeInTheDocument();
+		const fields = panel.getByText("Status", { selector: "dt" }).closest("dl");
+		if (!(fields instanceof HTMLElement)) throw new Error("no fields");
+		expect(field(fields, "Status")).toBe("complete");
+		expect(field(fields, "Purpose")).toBe("reply");
+		expect(field(fields, "Provider / model")).toBe("p / model-1");
+		expect(field(fields, "Duration")).toBe("1.5 s");
+		expect(field(fields, "Finish reason")).toBe("stop");
+		await waitFor(() => expect(field(fields, "Preset")).toBe("Preset One"));
+		expect(panel.getByRole("link", { name: "Open message" })).toHaveAttribute(
+			"href",
+			"/c/c1?m=a2",
+		);
+
+		const usage = panel.getByRole("region", { name: "Usage" });
+		expect(field(usage, "Input tokens")).toBe("10");
+		expect(field(usage, "Output tokens")).toBe("20");
+		expect(field(usage, "Total tokens")).toBe("30");
+		expect(within(usage).queryByText("Reasoning tokens")).toBeNull();
+		expect(within(usage).queryByText("Cached input tokens")).toBeNull();
+
+		expect(panel.queryByRole("region", { name: "Error" })).toBeNull();
+		expect(
+			panel.getByRole("region", { name: "Settings JSON" }).textContent,
+		).toBe(JSON.stringify({ params: { temperature: 0.5 } }, null, 2));
+		const provider = panel.getByRole("region", { name: "Provider" });
+		expect(field(provider, "Type")).toBe("openai");
+		expect(field(provider, "Base URL")).toBe("https://api.example.com");
+
+		await userEvent.click(panel.getByRole("button", { name: "Snapshot JSON" }));
+		expect(
+			JSON.parse(
+				panel.getByRole("region", { name: "Snapshot JSON" }).textContent ?? "",
+			),
+		).toMatchObject({ id: "g1", inputMessageIds: ["u1", "a1", "u2"] });
+	});
+
+	it("shows the error and the attempts of a failed title generation", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({
+					purpose: "title",
+					presetId: "gone",
+					status: "error",
+					usage: null,
+					finishReason: null,
+					messageId: null,
+					error: {
+						code: "provider_error",
+						message: "Rate limited",
+						status: 429,
+						details: { retryAfter: 3 },
+					},
+					attempts: [
+						{
+							startedAt: 1000,
+							finishedAt: 1200,
+							status: 503,
+							error: "Service unavailable",
+						},
+						{ startedAt: 2000, finishedAt: 2400, status: 429 },
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		expect(
+			panel.getByRole("link", { name: "Open conversation" }),
+		).toHaveAttribute("href", "/c/c1");
+		const fields = panel.getByText("Status", { selector: "dt" }).closest("dl");
+		if (!(fields instanceof HTMLElement)) throw new Error("no fields");
+		await waitFor(() => expect(field(fields, "Preset")).toBe("gone"));
+		expect(
+			within(panel.getByRole("region", { name: "Usage" })).getByText(
+				"Not reported.",
+			),
+		).toBeInTheDocument();
+
+		const error = panel.getByRole("region", { name: "Error" });
+		expect(field(error, "Code")).toBe("provider_error");
+		expect(field(error, "Message")).toBe("Rate limited");
+		expect(field(error, "HTTP status")).toBe("429");
+		expect(within(error).queryByText(/retryAfter/)).toBeNull();
+		await userEvent.click(
+			within(error).getByRole("button", { name: "Error details" }),
+		);
+		expect(
+			within(error).getByRole("region", { name: "Error details" }).textContent,
+		).toBe(JSON.stringify({ retryAfter: 3 }, null, 2));
+
+		const rows = within(panel.getByRole("table", { name: "Attempts" }))
+			.getAllByRole("row")
+			.slice(1)
+			.map((row) =>
+				within(row)
+					.getAllByRole("cell")
+					.map((cell) => cell.textContent),
+			);
+		expect(rows).toHaveLength(2);
+		expect(rows[0]?.[0]).toBe("1");
+		expect(rows[0]?.slice(2)).toEqual(["200 ms", "503", "Service unavailable"]);
+		expect(rows[1]?.[0]).toBe("2");
+		expect(rows[1]?.slice(2)).toEqual(["400 ms", "429", "-"]);
+	});
+
+	it("leaves out the attempts table without attempts", async () => {
+		mockApi(routes(() => snapshot({ attempts: [] })));
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		expect(panel.queryByRole("table")).toBeNull();
+		expect(panel.queryByRole("region", { name: "Attempts" })).toBeNull();
+	});
+
+	it("shows the input messages in order when the tab is opened", async () => {
+		const api = mockApi(routes(() => snapshot()));
+		await renderApp("/generations/g1");
+		await overview();
+		const inputRequested = () =>
+			api.requests.some((r) => r.path === "/api/generations/g1/input");
+		expect(inputRequested()).toBe(false);
+
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		expect(inputRequested()).toBe(true);
+		const items = within(list).getAllByRole("listitem");
+		expect(
+			items.map((item) => within(item).getByRole("heading").textContent),
+		).toEqual(["System", "User", "Assistant", "User"]);
+		expect(items[0]).toHaveTextContent("Be brief");
+		// Plain text, not Markdown.
+		expect(items[2]).toHaveTextContent("First **answer**");
+		expect(items[1]?.textContent).toContain("First question\nwith two lines");
+		expect(screen.queryByText(/instruction asking for a title/)).toBeNull();
+	});
+
+	it("notes the title instruction and missing messages for a title generation", async () => {
+		mockApi(
+			routes(() => snapshot({ purpose: "title", messageId: null }), {
+				system: null,
+				messages: [firstQuestion],
+				missingMessageIds: ["a1", "u2"],
+			}),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		expect(
+			within(list)
+				.getAllByRole("heading")
+				.map((heading) => heading.textContent),
+		).toEqual(["User"]);
+		expect(
+			screen.getByText(
+				/instruction asking for a title is not a stored message/,
+			),
+		).toHaveTextContent("Raw data");
+		expect(
+			screen.getByText("2 input messages no longer exist."),
+		).toBeInTheDocument();
+	});
+
+	it("fetches a running generation again until it finishes", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		let current = snapshot({
+			status: "running",
+			usage: null,
+			finishReason: null,
+			finishedAt: null,
+			attempts: [{ startedAt: 1000 }],
+		});
+		const api = mockApi(routes(() => current));
+		const loads = () =>
+			api.requests.filter((r) => r.path === "/api/generations/g1").length;
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		const fields = panel.getByText("Status", { selector: "dt" }).closest("dl");
+		if (!(fields instanceof HTMLElement)) throw new Error("no fields");
+		expect(field(fields, "Status")).toBe("running");
+		expect(field(fields, "Duration")).toBe("running");
+		expect(loads()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
+		await waitFor(() => expect(loads()).toBe(2));
+
+		current = snapshot();
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
+		await waitFor(() => expect(loads()).toBe(3));
+		await waitFor(() => expect(field(fields, "Status")).toBe("complete"));
+		expect(field(fields, "Duration")).toBe("1.5 s");
+		expect(
+			within(panel.getByRole("region", { name: "Usage" })).getByText(
+				"Total tokens",
+			),
+		).toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS * 3);
+		expect(loads()).toBe(3);
+	});
+
+	it("does not poll a finished generation", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const api = mockApi(routes(() => snapshot()));
+		await renderApp("/generations/g1");
+		await overview();
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS * 3);
+		expect(
+			api.requests.filter((r) => r.path === "/api/generations/g1"),
+		).toHaveLength(1);
+	});
+
+	it("tells when the generation does not exist", async () => {
+		mockApi(
+			routes(
+				() =>
+					new Reply(404, {
+						error: { code: "not_found", message: "Generation not found" },
+					}),
+			),
+		);
+		await renderApp("/generations/missing");
+		expect(
+			await screen.findByText("This generation does not exist."),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("tab")).toBeNull();
+	});
+});
