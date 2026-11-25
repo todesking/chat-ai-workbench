@@ -126,6 +126,56 @@ export const GenerationSchema = z
 	})
 	.openapi("Generation");
 
+export const GenerationSummarySchema = z
+	.object({
+		id: z.string(),
+		conversationId: z.string(),
+		conversationTitle: z.string().nullable(),
+		conversationDeleted: z.boolean().openapi({
+			description: "Whether the conversation is in the trash",
+		}),
+		purpose: GenerationPurposeSchema,
+		presetId: z.string().nullable(),
+		provider: z.string(),
+		model: z.string(),
+		status: GenerationStatusSchema,
+		usage: GenerationUsageSchema.nullable(),
+		finishReason: z.string().nullable(),
+		error: GenerationErrorSchema.nullable(),
+		attemptCount: z.number().int().openapi({
+			description:
+				"Number of request attempts (0 when it failed before the first request)",
+		}),
+		startedAt: Timestamp,
+		finishedAt: Timestamp.nullable(),
+		messageId: z.string().nullable().openapi({
+			description:
+				"The assistant message written by the generation (null for title generations)",
+		}),
+	})
+	.openapi("GenerationSummary");
+
+export const GenerationPageSchema = z
+	.object({
+		items: z.array(GenerationSummarySchema),
+		nextCursor: z.string().nullable(),
+	})
+	.openapi("GenerationPage");
+
+export const GenerationInputSchema = z
+	.object({
+		system: z.string().nullable().openapi({
+			description: "The system prompt of the settings snapshot",
+		}),
+		messages: z.array(MessageSchema).openapi({
+			description: "The input messages in the order they were sent",
+		}),
+		missingMessageIds: z.array(z.string()).openapi({
+			description: "Input message ids that no longer exist, in input order",
+		}),
+	})
+	.openapi("GenerationInput");
+
 export const GenerationRawSchema = z
 	.object({
 		generationId: z.string(),

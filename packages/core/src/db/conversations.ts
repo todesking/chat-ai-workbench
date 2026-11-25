@@ -1,10 +1,10 @@
 import { and, desc, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
-import * as z from "zod";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
 } from "../settings.ts";
 import { uuidv7 } from "../uuid.ts";
+import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { type Conversation, conversations, messages } from "./schema.ts";
@@ -40,25 +40,6 @@ export function getConversation(db: Db, id: string): Conversation | undefined {
 	return db.select().from(conversations).where(eq(conversations.id, id)).get();
 }
 
-const CursorSchema = z.tuple([z.number().int(), z.string().min(1)]);
-
-function encodeCursor(row: Conversation): string {
-	return Buffer.from(JSON.stringify([row.updatedAt, row.id])).toString(
-		"base64url",
-	);
-}
-
-function decodeCursor(cursor: string): { updatedAt: number; id: string } {
-	try {
-		const [updatedAt, id] = CursorSchema.parse(
-			JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")),
-		);
-		return { updatedAt, id };
-	} catch {
-		throw new RepositoryError("invalid_cursor", "invalid cursor");
-	}
-}
-
 export type ListConversationsOptions = {
 	limit?: number;
 	cursor?: string;
@@ -78,9 +59,7 @@ export function listConversations(
 	options: ListConversationsOptions = {},
 ): ConversationPage {
 	const limit = options.limit ?? DEFAULT_CONVERSATION_PAGE_SIZE;
-	if (!Number.isInteger(limit) || limit < 1) {
-		throw new RangeError("limit must be a positive integer");
-	}
+	checkPageSize(limit);
 	const after =
 		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
 	const rows = db
@@ -92,9 +71,9 @@ export function listConversations(
 				after === undefined
 					? undefined
 					: or(
-							lt(conversations.updatedAt, after.updatedAt),
+							lt(conversations.updatedAt, after.key),
 							and(
-								eq(conversations.updatedAt, after.updatedAt),
+								eq(conversations.updatedAt, after.key),
 								lt(conversations.id, after.id),
 							),
 						),
@@ -109,7 +88,7 @@ export function listConversations(
 		items,
 		nextCursor:
 			rows.length > limit && last !== undefined
-				? encodeCursor(last)
+				? encodeCursor({ key: last.updatedAt, id: last.id })
 				: undefined,
 	};
 }
