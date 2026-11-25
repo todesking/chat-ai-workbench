@@ -94,6 +94,9 @@ export const generations = sqliteTable(
 		attempts: text("attempts", { mode: "json" })
 			.$type<GenerationAttempt[]>()
 			.notNull(),
+		// The output parts recorded when the generation finished (null while
+		// running and for generations recorded before this column existed).
+		output: text("output", { mode: "json" }).$type<MessageContent>(),
 	},
 	(t) => [
 		index("generations_started_at_idx").on(t.startedAt),
