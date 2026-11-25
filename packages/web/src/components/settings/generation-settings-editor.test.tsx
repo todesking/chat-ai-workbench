@@ -4,7 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../lib/query.ts";
-import type { SettingsResult } from "../../lib/settings-form.ts";
+import { type SettingsResult, settingsPatch } from "../../lib/settings-form.ts";
 import { mockApi, Reply } from "../../test-utils.tsx";
 import {
 	GenerationSettingsEditor,
@@ -100,5 +100,54 @@ describe("GenerationSettingsEditor", () => {
 				settings: { provider: "p", model: "m", params: { seed: 7 } },
 			}),
 		);
+	});
+
+	it("edits the reasoning level", async () => {
+		mockApi([
+			["GET", /^\/api\/providers$/, () => []],
+			["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
+		]);
+		const original: GenerationSettings = {
+			provider: "p",
+			model: "m",
+			params: { temperature: 0.5, reasoning: "medium" },
+		};
+		const latest = renderEditor(original);
+		const patch = () => {
+			const result = latest();
+			if (result?.ok !== true) throw new Error("invalid");
+			return settingsPatch(original, result.settings);
+		};
+		const select = screen.getByRole("combobox", { name: "Reasoning" });
+		expect(select).toHaveTextContent("Medium");
+
+		await userEvent.click(select);
+		await userEvent.click(await screen.findByRole("option", { name: "None" }));
+		await waitFor(() => expect(select).toHaveTextContent("None"));
+		expect(patch()).toEqual({
+			ok: true,
+			patch: { params: { reasoning: "none" } },
+		});
+
+		await userEvent.click(select);
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Default" }),
+		);
+		await waitFor(() => expect(select).toHaveTextContent("Default"));
+		expect(patch()).toEqual({
+			ok: true,
+			patch: { params: { reasoning: null } },
+		});
+	});
+
+	it("shows Default when no reasoning level is set", () => {
+		mockApi([
+			["GET", /^\/api\/providers$/, () => []],
+			["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
+		]);
+		renderEditor({ provider: "p", model: "m" });
+		expect(
+			screen.getByRole("combobox", { name: "Reasoning" }),
+		).toHaveTextContent("Default");
 	});
 });

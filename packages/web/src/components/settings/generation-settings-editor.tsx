@@ -11,6 +11,7 @@ import {
 	type FieldErrors,
 	formFromSettings,
 	NUMBER_PARAMS,
+	REASONING_OPTIONS,
 	type SettingsForm,
 	type SettingsResult,
 	settingsFromForm,
@@ -192,6 +193,48 @@ function ModelFields({
 	);
 }
 
+// Radix Select items cannot have an empty value.
+const REASONING_UNSET = "unset";
+
+function ReasoningField({
+	form,
+	error,
+	onChange,
+}: {
+	form: SettingsForm;
+	error: string | undefined;
+	onChange: (form: SettingsForm) => void;
+}) {
+	const id = useId();
+	return (
+		<Field id={id} label="Reasoning" error={error}>
+			<Select
+				value={form.reasoning === "" ? REASONING_UNSET : form.reasoning}
+				onValueChange={(value) =>
+					onChange({
+						...form,
+						reasoning:
+							REASONING_OPTIONS.find((option) => option.value === value)
+								?.value ?? "",
+					})
+				}
+			>
+				<SelectTrigger id={id} className="w-full" {...invalidProps(id, error)}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem value={REASONING_UNSET}>Default</SelectItem>
+					{REASONING_OPTIONS.map(({ value, label }) => (
+						<SelectItem key={value} value={value}>
+							{label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</Field>
+	);
+}
+
 function JsonField({
 	label,
 	hint,
@@ -284,6 +327,11 @@ export function GenerationSettingsEditor({
 							</Field>
 						);
 					})}
+					<ReasoningField
+						form={form}
+						error={errors.reasoning}
+						onChange={onChange}
+					/>
 				</div>
 				<Field
 					id={stopId}

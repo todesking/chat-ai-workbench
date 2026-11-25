@@ -7,6 +7,7 @@ import {
 	type JsonObject,
 	type JsonValue,
 	MergePatchError,
+	type ReasoningLevel,
 } from "@caw/core/settings";
 import type { GenerateRequest } from "./chat-api.ts";
 
@@ -25,6 +26,17 @@ export const NUMBER_PARAMS = [
 
 export type NumberParam = (typeof NUMBER_PARAMS)[number]["key"];
 
+export const REASONING_OPTIONS = [
+	{ value: "provider-default", label: "Provider default" },
+	{ value: "none", label: "None" },
+	{ value: "minimal", label: "Minimal" },
+	{ value: "low", label: "Low" },
+	{ value: "medium", label: "Medium" },
+	{ value: "high", label: "High" },
+	{ value: "xhigh", label: "Extra high" },
+	{ value: "max", label: "Max" },
+] as const satisfies readonly { value: ReasoningLevel; label: string }[];
+
 // The editor's state. Empty text means "not set" (the provider's default).
 export type SettingsForm = {
 	presetId: string | undefined;
@@ -32,6 +44,8 @@ export type SettingsForm = {
 	model: string;
 	system: string;
 	params: Record<NumberParam, string>;
+	// Empty means not set.
+	reasoning: ReasoningLevel | "";
 	// A JSON array of strings.
 	stopSequences: string;
 	providerOptions: string;
@@ -46,6 +60,7 @@ export type SettingsField =
 	| "model"
 	| "system"
 	| NumberParam
+	| "reasoning"
 	| "stopSequences"
 	| "providerOptions"
 	| "extraBody";
@@ -76,6 +91,7 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 			presencePenalty: numberText(params.presencePenalty),
 			frequencyPenalty: numberText(params.frequencyPenalty),
 		},
+		reasoning: params.reasoning ?? "",
 		stopSequences:
 			params.stopSequences === undefined
 				? ""
@@ -92,6 +108,7 @@ const FIELDS = new Set<string>([
 	"model",
 	"system",
 	...NUMBER_PARAMS.map(({ key }) => key),
+	"reasoning",
 	"stopSequences",
 	"providerOptions",
 	"extraBody",
@@ -180,6 +197,12 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			parseNumber,
 		);
 	}
+	params.reasoning =
+		form.reasoning === before.reasoning
+			? originalParams.reasoning
+			: form.reasoning === ""
+				? undefined
+				: form.reasoning;
 	params.stopSequences = read(
 		"stopSequences",
 		form.stopSequences,
@@ -190,6 +213,7 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 	const paramsSet = Object.values(params).some((value) => value !== undefined);
 	const paramsTouched =
 		form.stopSequences !== before.stopSequences ||
+		form.reasoning !== before.reasoning ||
 		NUMBER_PARAMS.some(({ key }) => form.params[key] !== before.params[key]);
 
 	// Members left undefined count as not set.
