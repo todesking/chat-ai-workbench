@@ -14,7 +14,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` starts the API server (`http://localhost:8787`) and the Vite dev server in parallel. Open the URL printed by Vite (usually `http://localhost:5173`); requests to `/api` are proxied to the API server.
+`pnpm dev` starts the API server (`http://localhost:8787`) and the Vite dev server in parallel. Open the URL printed by Vite (usually `http://localhost:5173`, or the next free port); requests to `/api` are proxied to the API server.
 
 To run the built app from a single server:
 
@@ -29,13 +29,13 @@ pnpm start --data-dir ./tmp-data --port 9000
 Run a single package:
 
 ```sh
-pnpm --filter @caw/server dev    # API server with node --watch (accepts the Vite dev origin)
+pnpm --filter @caw/server dev    # API server with node --watch
 pnpm --filter @caw/server start  # API server without watch
 pnpm --filter @caw/web dev       # web UI only
 pnpm --filter @caw/web build     # production build into packages/web/dist
 ```
 
-The web dev proxy expects the API server on port 8787.
+The web dev proxy expects the API server on port 8787. It forwards requests from pages served by the Vite dev server (same origin, on a local host, whatever port Vite picked) with the API server's own `Origin`; requests from any other origin are forwarded unchanged and rejected by the API server (`packages/web/dev-proxy.ts`).
 
 ## Data directory
 
@@ -119,7 +119,7 @@ Timestamps are Unix milliseconds. Every error response has the form `{ "error": 
 
 SSE events carry `id: <seq>`, `event: <type>` and the event as JSON in `data`. Reconnecting with `Last-Event-ID` resends only later events. The stream ends after the terminal event (`finished`, `error` or `aborted`), so clients should close their `EventSource` then instead of letting it reconnect.
 
-The server listens on `127.0.0.1` only. Requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` are rejected (DNS rebinding), and so are requests with an `Origin` other than the app's own (`http://127.0.0.1:<port>`, `http://localhost:<port>`) or, with `--dev`, the Vite dev server (`http://localhost:5173`, `http://127.0.0.1:5173`). Requests without `Origin` (curl, scripts) are allowed.
+The server listens on `127.0.0.1` only. Requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` are rejected (DNS rebinding), and so are requests with an `Origin` other than the app's own (`http://127.0.0.1:<port>`, `http://localhost:<port>`). Requests without `Origin` (curl, scripts) are allowed.
 
 ## Database
 

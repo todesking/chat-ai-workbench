@@ -13,7 +13,6 @@ import {
 } from "@caw/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
-import { VITE_DEV_ORIGINS } from "./protection.ts";
 
 export const HOSTNAME = "127.0.0.1";
 
@@ -25,8 +24,6 @@ export type StartServerOptions = {
 	dataDir?: string;
 	// Takes precedence over config.json's server.port (default 8787).
 	port?: number;
-	// Allow the Vite dev server's origin.
-	dev?: boolean;
 	webRoot?: string | null;
 	env?: Record<string, string | undefined>;
 	logger?: Logger;
@@ -86,7 +83,6 @@ export async function startServer(
 		backup: database.backup,
 		logger,
 		port: () => listeningPort,
-		extraOrigins: options.dev ? VITE_DEV_ORIGINS : [],
 		...(webRoot === undefined ? {} : { webRoot }),
 	});
 	const release = () => {

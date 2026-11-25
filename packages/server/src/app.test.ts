@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as z from "zod";
-import { VITE_DEV_ORIGINS } from "./protection.ts";
 import {
 	createTestContext,
 	expectError,
@@ -148,7 +147,7 @@ describe("Host and Origin checks", () => {
 			"null",
 			`http://localhost:${TEST_PORT + 1}`,
 			`https://localhost:${TEST_PORT}`,
-			VITE_DEV_ORIGINS[0],
+			"http://localhost:5173",
 		]) {
 			await expectError(
 				t.request("/api/conversations", {
@@ -161,24 +160,6 @@ describe("Host and Origin checks", () => {
 		}
 		const list = await t.request("/api/conversations");
 		expect(await list.json()).toMatchObject({ items: [] });
-	});
-
-	it("allows extra origins such as the Vite dev server when configured", async () => {
-		await t.close();
-		t = createTestContext({ app: { extraOrigins: VITE_DEV_ORIGINS } });
-		for (const origin of VITE_DEV_ORIGINS) {
-			const res = await t.request("/api/conversations", {
-				headers: { origin },
-			});
-			expect(res.status).toBe(200);
-		}
-		await expectError(
-			t.request("/api/conversations", {
-				headers: { origin: "http://localhost:5174" },
-			}),
-			403,
-			"forbidden_origin",
-		);
 	});
 
 	it("checks the port lazily", async () => {
