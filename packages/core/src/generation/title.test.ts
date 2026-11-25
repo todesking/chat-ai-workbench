@@ -156,6 +156,54 @@ describe("title generation", () => {
 		expect(events.at(-1)).toMatchObject({ type: "finished", content: null });
 	});
 
+	it("leaves earlier reasoning out of the title request", async () => {
+		const result = runner.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Question") },
+			generate: {},
+		});
+		const replyStream = await llm.next();
+		replyStream.emit(
+			{ type: "part-start", index: 0, partType: "reasoning" },
+			{ type: "delta", index: 0, text: "thinking" },
+			{ type: "part-end", index: 0 },
+			{ type: "part-start", index: 1, partType: "text" },
+			{ type: "delta", index: 1, text: "Answer" },
+			{ type: "part-end", index: 1 },
+		);
+		replyStream.finish();
+		await runner.wait(result.generation?.id ?? "");
+
+		const stream = await llm.next();
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("Question") },
+			{ role: "assistant", content: text("Answer") },
+			{ role: "user", content: text(TITLE_REQUEST) },
+		]);
+	});
+
+	it("drops a reply that holds only reasoning from the title request", async () => {
+		const result = runner.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Question") },
+			generate: {},
+		});
+		const replyStream = await llm.next();
+		replyStream.emit(
+			{ type: "part-start", index: 0, partType: "reasoning" },
+			{ type: "delta", index: 0, text: "thinking" },
+			{ type: "part-end", index: 0 },
+		);
+		replyStream.finish();
+		await runner.wait(result.generation?.id ?? "");
+
+		const stream = await llm.next();
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("Question") },
+			{ role: "user", content: text(TITLE_REQUEST) },
+		]);
+	});
+
 	it("does not start when the conversation already has a title", async () => {
 		updateConversation(db, conversationId, { title: "Named" });
 		await reply();
