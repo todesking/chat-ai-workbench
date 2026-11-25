@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GenerationSettings } from "../settings.ts";
+import type { LanguageModelCallOptions } from "ai";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import type { GenerationParams, GenerationSettings } from "../settings.ts";
 import { streamLlm } from "./adapter.ts";
 import {
 	anthropicTextStream,
@@ -205,6 +206,35 @@ describe("streamLlm normalization", () => {
 			system: [{ type: "text", text: "Be brief." }],
 			thinking: { type: "enabled", budget_tokens: 1024 },
 		});
+	});
+
+	it("matches the AI SDK's reasoning levels", () => {
+		expectTypeOf<NonNullable<GenerationParams["reasoning"]>>().toEqualTypeOf<
+			NonNullable<LanguageModelCallOptions["reasoning"]>
+		>();
+	});
+
+	it("sends reasoning as reasoning_effort to an OpenAI-compatible provider", async () => {
+		const { stream, calls } = start(
+			{ type: "openai-compatible", baseURL: "http://localhost:11434/v1" },
+			{ model: "local", params: { reasoning: "low" } },
+			[{ kind: "stream", chunks: sseChunks(openaiCompatibleStream) }],
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			model: "local",
+			reasoning_effort: "low",
+		});
+	});
+
+	it("leaves reasoning_effort out when reasoning is unset", async () => {
+		const { stream, calls } = start(
+			{ type: "openai-compatible", baseURL: "http://localhost:11434/v1" },
+			{ model: "local" },
+			[{ kind: "stream", chunks: sseChunks(openaiCompatibleStream) }],
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).not.toHaveProperty("reasoning_effort");
 	});
 
 	it("sends reasoning provider metadata back to the provider", async () => {
