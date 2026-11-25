@@ -8,7 +8,7 @@ export const LazyGenerationSettingsDialog = lazy(() =>
 );
 
 export const LazyGenerationDetailsSheet = lazy(() =>
-	import("../chat/generation-details.tsx").then((module) => ({
+	import("../chat/generation-details-sheet.tsx").then((module) => ({
 		default: module.GenerationDetailsSheet,
 	})),
 );

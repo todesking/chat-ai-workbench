@@ -38,6 +38,10 @@ export type GenerationRaw = InferResponseType<
 	GenerationApi["raw"]["$get"],
 	200
 >;
+export type GenerationInput = InferResponseType<
+	GenerationApi["input"]["$get"],
+	200
+>;
 export type Provider = InferResponseType<
 	typeof client.api.providers.$get,
 	200

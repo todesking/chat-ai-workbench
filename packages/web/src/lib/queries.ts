@@ -22,6 +22,7 @@ export const queryKeys = {
 		["conversations", "detail", id, "effective-settings", parentId] as const,
 	generation: (id: string) => ["generations", id] as const,
 	generationRaw: (id: string) => ["generations", id, "raw"] as const,
+	generationInput: (id: string) => ["generations", id, "input"] as const,
 	providers: ["providers"] as const,
 	providerModels: (name: string) => ["providers", name, "models"] as const,
 	presets: ["presets"] as const,
@@ -130,6 +131,14 @@ export function generationRawQuery(id: string) {
 		queryKey: queryKeys.generationRaw(id),
 		queryFn: () =>
 			apiCall(client.api.generations[":id"].raw.$get({ param: { id } })),
+	});
+}
+
+export function generationInputQuery(id: string) {
+	return queryOptions({
+		queryKey: queryKeys.generationInput(id),
+		queryFn: () =>
+			apiCall(client.api.generations[":id"].input.$get({ param: { id } })),
 	});
 }
 
