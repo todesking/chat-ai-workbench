@@ -8,12 +8,14 @@ export const TITLE_SYSTEM_PROMPT =
 // conversation ending with a user turn.
 export const TITLE_REQUEST = "Write a title for the conversation above.";
 
-export const TITLE_MAX_OUTPUT_TOKENS = 64;
+// Reasoning models spend output tokens on reasoning before the title, so the
+// limit leaves room for it; normalizeTitle bounds the title itself.
+export const TITLE_MAX_OUTPUT_TOKENS = 2048;
 export const TITLE_MAX_LENGTH = 100;
 
 // The configured title preset if it exists (with the default instruction
 // when it has no system prompt); otherwise the reply's provider, model and
-// params with the fixed instruction and a small output limit.
+// params with the fixed instruction and a bounded output limit.
 export function titleGenerationSettings(
 	reply: GenerationSettings,
 	config: Pick<Config, "presets" | "titleGeneration">,
