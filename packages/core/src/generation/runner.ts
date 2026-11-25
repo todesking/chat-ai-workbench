@@ -640,6 +640,9 @@ export class GenerationRunner {
 							: null,
 					attempts: raw?.attempts ?? [],
 					finishedAt: this.#now(),
+					// Kept whatever the purpose, so that the generation record alone
+					// holds the output (title generations store it unnormalized).
+					output: content,
 				});
 				if (raw?.requestBody !== undefined) {
 					saveGenerationRaw(this.#db, generation.id, {

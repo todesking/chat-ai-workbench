@@ -151,6 +151,7 @@ describe("postMessages", () => {
 				baseURL: "http://llm.test/v1",
 			},
 			inputMessageIds: [user?.id],
+			output: null,
 		});
 		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
 			assistant?.id,
@@ -182,6 +183,7 @@ describe("postMessages", () => {
 			usage: { inputTokens: 3, outputTokens: 4 },
 			error: null,
 			attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+			output: text("Hi there"),
 		});
 		expect(finished?.finishedAt).toBeGreaterThan(finished?.startedAt ?? 0);
 		const raw = getGenerationRaw(db, result.generation?.id ?? "");
@@ -552,8 +554,12 @@ describe("execution", () => {
 			text: "Partial",
 		});
 		expect(getGenerationRaw(db, id)?.responseChunks).toHaveLength(6);
+		expect(getGeneration(db, id)?.output).toBeNull();
 		stream.finish();
 		await runner.wait(id);
+		const content = getMessage(db, messageId)?.content;
+		expect(content).toHaveLength(2);
+		expect(getGeneration(db, id)?.output).toEqual(content);
 	});
 
 	it("aborts a generation and keeps the partial content", async () => {
@@ -583,6 +589,7 @@ describe("execution", () => {
 			status: "aborted",
 			error: null,
 			finishReason: null,
+			output: text("Half"),
 		});
 		expect(getGeneration(db, id)?.finishedAt).not.toBeNull();
 		expect((await events).at(-1)).toEqual({
@@ -617,7 +624,10 @@ describe("execution", () => {
 		release?.();
 		await slow.wait(id);
 		expect(llm.streams).toHaveLength(0);
-		expect(getGeneration(db, id)?.status).toBe("aborted");
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "aborted",
+			output: [],
+		});
 		await slow.close();
 	});
 
@@ -647,6 +657,7 @@ describe("execution", () => {
 		).toMatchObject({ status: "error", content: text("Some") });
 		const generation = getGeneration(db, id);
 		expect(generation?.status).toBe("error");
+		expect(generation?.output).toEqual(text("Some"));
 		expect(generation?.attempts).toHaveLength(2);
 		expect(parseGenerationError(generation?.error ?? null)).toEqual({
 			code: "stream_error",
@@ -681,7 +692,10 @@ describe("execution", () => {
 		const id = result.generation?.id ?? "";
 		await failing.wait(id);
 		expect(llm.streams).toHaveLength(0);
-		expect(getGeneration(db, id)?.status).toBe("error");
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "error",
+			output: [],
+		});
 		expect(parseGenerationError(getGeneration(db, id)?.error ?? null)).toEqual({
 			code: "invalid_config",
 			message: "command failed",
