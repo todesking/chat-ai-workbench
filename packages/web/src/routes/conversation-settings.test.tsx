@@ -138,7 +138,7 @@ function routes(): ApiRoute[] {
 			() => ({
 				id: "g-a2",
 				conversationId: "c1",
-				purpose: "chat",
+				purpose: "reply",
 				presetId: "p1",
 				provider: "p",
 				model: "model-a2",
@@ -423,7 +423,7 @@ describe("generation settings in a conversation", () => {
 		});
 	});
 
-	it("shows the generation snapshot and fetches the raw data when opened", async () => {
+	it("opens the generation details with a link to the page", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
 		await openMenuOf("Reply a2");
@@ -431,11 +431,16 @@ describe("generation settings in a conversation", () => {
 			await screen.findByRole("menuitem", { name: "Generation details" }),
 		);
 		const sheet = within(await screen.findByRole("dialog"));
-		const snapshot = await sheet.findByRole("region", { name: "Snapshot" });
-		expect(snapshot).toHaveTextContent(
-			'"inputMessageIds": [ "u1", "a1", "u2" ]',
+		expect(sheet.getByRole("link", { name: "Open in page" })).toHaveAttribute(
+			"href",
+			"/generations/g-a2",
 		);
-		expect(snapshot).toHaveTextContent('"finishReason": "stop"');
+		const usage = await sheet.findByRole("region", { name: "Usage" });
+		expect(usage).toHaveTextContent("Total tokens12");
+		expect(sheet.getByRole("link", { name: "Open message" })).toHaveAttribute(
+			"href",
+			"/c/c1?m=a2",
+		);
 		const rawRequested = () =>
 			api.requests.some((r) => r.path === "/api/generations/g-a2/raw");
 		expect(rawRequested()).toBe(false);

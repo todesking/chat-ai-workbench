@@ -45,6 +45,15 @@ const conversationRoute = createRoute({
 	),
 });
 
+const generationRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/generations/$generationId",
+	component: lazyRouteComponent(
+		() => import("./routes/generation.tsx"),
+		"GenerationPage",
+	),
+});
+
 // Settings pages are split out of the entry chunk.
 const settingsRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -98,6 +107,7 @@ const trashRoute = createRoute({
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	conversationRoute,
+	generationRoute,
 	settingsRoute.addChildren([
 		settingsIndexRoute,
 		providersRoute,
