@@ -11,6 +11,20 @@ const streams = vi.hoisted(() => ({
 	closed: [] as string[],
 }));
 
+const tree = vi.hoisted(() => ({ focusIds: [] as (string | undefined)[] }));
+
+vi.mock("../lib/conversation-tree.ts", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("../lib/conversation-tree.ts")>();
+	return {
+		...actual,
+		visiblePath: ((messages, activeLeafId, focusId) => {
+			tree.focusIds.push(focusId);
+			return actual.visiblePath(messages, activeLeafId, focusId);
+		}) satisfies typeof actual.visiblePath,
+	};
+});
+
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: (id: string, handlers: GenerationStreamHandlers) => {
 		streams.handlers.set(id, handlers);
@@ -117,6 +131,7 @@ describe("ConversationPage", () => {
 	beforeEach(() => {
 		streams.handlers.clear();
 		streams.closed = [];
+		tree.focusIds = [];
 	});
 
 	afterEach(() => {
@@ -166,6 +181,26 @@ describe("ConversationPage", () => {
 		await renderApp("/c/c1?m=a1");
 		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
 		expect(screen.queryByText("Reply a1b")).toBeNull();
+		expect(tree.focusIds.at(-1)).toBe("a1");
+	});
+
+	it.each([
+		["an empty ?m=", "?m="],
+		["a non-string ?m=", `?m=${encodeURIComponent('{"a":1}')}`],
+	])("ignores %s", async (_, search) => {
+		const messages = [
+			user("u1", null, "Question", 1),
+			assistant("a1", "u1", 2),
+			assistant("a1b", "u1", 3),
+		];
+		mockApi([
+			detailRoute(() => conversation(messages, { activeLeafId: "a1" })),
+		]);
+		await renderApp(`/c/c1${search}`);
+		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
+		expect(screen.queryByText("Reply a1b")).toBeNull();
+		expect(tree.focusIds.length).toBeGreaterThan(0);
+		expect(new Set(tree.focusIds)).toEqual(new Set([undefined]));
 	});
 
 	it("sends with the leaf as parent, streams the reply and stops it", async () => {

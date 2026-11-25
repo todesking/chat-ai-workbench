@@ -40,6 +40,7 @@ import {
 	setActiveLeaf,
 	userMessageBody,
 } from "../lib/chat-api.ts";
+import { validateConversationSearch } from "../lib/conversation-search.ts";
 import {
 	childrenByParent,
 	leafAfterSwitch,
@@ -62,7 +63,9 @@ const route = getRouteApi("/c/$conversationId");
 
 export function ConversationRoute() {
 	const { conversationId } = route.useParams();
-	const { m } = route.useSearch();
+	// The router keeps unvalidated keys from the URL alongside the validated
+	// ones, so the search is validated again here.
+	const { m } = route.useSearch({ select: validateConversationSearch });
 	return (
 		<ConversationPage
 			key={conversationId}
