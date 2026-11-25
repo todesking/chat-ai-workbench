@@ -32,7 +32,13 @@ export type EffectiveSettings = InferResponseType<
 	ConversationApi["effective-settings"]["$get"],
 	200
 >;
-type GenerationApi = (typeof client.api.generations)[":id"];
+type GenerationsApi = typeof client.api.generations;
+type GenerationApi = GenerationsApi[":id"];
+export type GenerationPage = InferResponseType<GenerationsApi["$get"], 200>;
+export type GenerationSummary = GenerationPage["items"][number];
+export type GenerationListQuery = InferRequestType<
+	GenerationsApi["$get"]
+>["query"];
 export type GenerationSnapshot = InferResponseType<GenerationApi["$get"], 200>;
 export type GenerationRaw = InferResponseType<
 	GenerationApi["raw"]["$get"],
