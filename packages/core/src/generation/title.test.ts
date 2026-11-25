@@ -347,6 +347,49 @@ describe("titleGenerationSettings", () => {
 			params: { maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS },
 		});
 	});
+
+	it("carries the reply's reasoning over to the title generation", () => {
+		expect(
+			titleGenerationSettings(
+				{
+					provider: "mock",
+					model: "m",
+					params: { temperature: 0.2, maxOutputTokens: 100, reasoning: "high" },
+				},
+				{ presets: [] },
+			),
+		).toEqual({
+			provider: "mock",
+			model: "m",
+			system: TITLE_SYSTEM_PROMPT,
+			params: {
+				temperature: 0.2,
+				maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS,
+				reasoning: "high",
+			},
+		});
+	});
+
+	it("uses the reasoning of a title preset", () => {
+		const settings = titleGenerationSettings(
+			{ provider: "mock", model: "m", params: { reasoning: "high" } },
+			{
+				presets: [
+					{
+						id: "t",
+						name: "T",
+						settings: {
+							provider: "x",
+							model: "y",
+							params: { reasoning: "none" },
+						},
+					},
+				],
+				titleGeneration: { presetId: "t" },
+			},
+		);
+		expect(settings.params).toEqual({ reasoning: "none" });
+	});
 });
 
 describe("normalizeTitle", () => {
