@@ -36,6 +36,7 @@ function snapshot(
 		startedAt: 1000,
 		finishedAt: 2500,
 		messageId: "a2",
+		output: [{ type: "text", text: "Second **answer**" }],
 		...overrides,
 	};
 }
@@ -274,6 +275,75 @@ describe("generation page", () => {
 		expect(
 			screen.getByText("2 input messages no longer exist."),
 		).toBeInTheDocument();
+	});
+
+	it("shows the output parts in order when the tab is opened", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({
+					output: [
+						{ type: "reasoning", text: "Think about\nthe question" },
+						{ type: "text", text: "Second **answer**\nwith two lines" },
+						{
+							type: "file",
+							blobHash: "a".repeat(64),
+							mediaType: "image/png",
+							filename: "chart.png",
+						},
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+			"Overview",
+			"Input",
+			"Output",
+			"Raw data",
+		]);
+		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		const list = await screen.findByRole("list", { name: "Output" });
+		const items = within(list).getAllByRole("listitem");
+		expect(items).toHaveLength(3);
+		const [reasoning, text, file] = items;
+		if (!reasoning || !text || !file) throw new Error("missing parts");
+		expect(within(reasoning).getByRole("heading").textContent).toBe(
+			"Reasoning",
+		);
+		expect(reasoning.textContent).toContain("Think about\nthe question");
+		// Plain text, not Markdown.
+		expect(within(text).queryByRole("heading")).toBeNull();
+		expect(text.textContent).toContain("Second **answer**\nwith two lines");
+		expect(file).toHaveTextContent("File");
+		expect(file).toHaveTextContent("chart.png (image/png)");
+	});
+
+	it("tells that the output of a running generation comes when it finishes", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({ status: "running", finishedAt: null, output: null }),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		expect(
+			await screen.findByText(/The generation is running/),
+		).toBeInTheDocument();
+		expect(screen.queryByText(/No output was recorded/)).toBeNull();
+		expect(screen.queryByRole("list", { name: "Output" })).toBeNull();
+	});
+
+	it("points to Raw data when no output was recorded", async () => {
+		mockApi(routes(() => snapshot({ output: null })));
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		expect(
+			await screen.findByText(/No output was recorded for this generation/),
+		).toHaveTextContent("Raw data");
+		expect(screen.queryByRole("list", { name: "Output" })).toBeNull();
 	});
 
 	it("fetches a running generation again until it finishes", async () => {

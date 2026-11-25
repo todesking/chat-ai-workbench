@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { ChevronDown, Trash2 } from "lucide-react";
 import type { MouseEvent } from "react";
 import type { GenerationSummary } from "../../lib/api-types.ts";
@@ -169,6 +170,7 @@ export function GenerationTable({
 					<TableHead className={OPTIONAL_COLUMN}>Tokens</TableHead>
 					<TableHead>Duration</TableHead>
 					<TableHead className={OPTIONAL_COLUMN}>Attempts</TableHead>
+					<TableHead className={OPTIONAL_COLUMN}>Output</TableHead>
 				</TableRow>
 			</TableHeader>
 			<TableBody>
@@ -204,6 +206,12 @@ export function GenerationTable({
 						<TableCell>{formatElapsed(g.startedAt, g.finishedAt)}</TableCell>
 						<TableCell className={OPTIONAL_COLUMN}>
 							{g.attemptCount >= 2 ? g.attemptCount : ""}
+						</TableCell>
+						<TableCell
+							className={cn(OPTIONAL_COLUMN, "max-w-80 truncate")}
+							title={g.outputPreview ?? undefined}
+						>
+							{g.outputPreview ?? ""}
 						</TableCell>
 					</TableRow>
 				))}

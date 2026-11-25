@@ -70,6 +70,8 @@ describe("recoverInterruptedGenerations", () => {
 		const recovered = getGeneration(db, running.id);
 		expect(recovered?.status).toBe("error");
 		expect(recovered?.finishedAt).toBe(100);
+		// The partial content stays on the message only.
+		expect(recovered?.output).toBeNull();
 		expect(parseGenerationError(recovered?.error ?? null)?.code).toBe(
 			"interrupted",
 		);

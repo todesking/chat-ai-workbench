@@ -14,6 +14,8 @@ import {
 	type GenerationUsage,
 	GenerationUsageSchema,
 	InputMessageIdsSchema,
+	type MessageContent,
+	MessageContentSchema,
 	type ProviderSnapshot,
 	ProviderSnapshotSchema,
 	type ResponseChunk,
@@ -107,6 +109,7 @@ export type GenerationListItem = Pick<
 	| "error"
 	| "startedAt"
 	| "finishedAt"
+	| "output"
 > & {
 	conversationTitle: string | null;
 	conversationDeleted: boolean;
@@ -145,6 +148,7 @@ export function listGenerations(
 			error: generations.error,
 			startedAt: generations.startedAt,
 			finishedAt: generations.finishedAt,
+			output: generations.output,
 			conversationTitle: conversations.title,
 			conversationDeletedAt: conversations.deletedAt,
 			attemptCount: sql<number>`json_array_length(${generations.attempts})`,
@@ -211,6 +215,7 @@ export type UpdateGenerationInput = {
 	error?: string | null;
 	attempts?: GenerationAttempt[];
 	finishedAt?: number | null;
+	output?: MessageContent | null;
 };
 
 export function updateGeneration(
@@ -231,6 +236,10 @@ export function updateGeneration(
 		values.attempts = GenerationAttemptsSchema.parse(input.attempts);
 	}
 	if (input.finishedAt !== undefined) values.finishedAt = input.finishedAt;
+	if (input.output !== undefined) {
+		values.output =
+			input.output === null ? null : MessageContentSchema.parse(input.output);
+	}
 	if (Object.keys(values).length === 0) return getGeneration(db, id);
 	return db
 		.update(generations)

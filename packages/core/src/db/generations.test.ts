@@ -65,7 +65,7 @@ describe("generations", () => {
 		expect(getGeneration(db, "missing")).toBeUndefined();
 	});
 
-	it("updates status, usage, finish reason, error, attempts and finish time", () => {
+	it("updates status, usage, finish reason, error, attempts, finish time and output", () => {
 		const generation = create();
 		const updated = updateGeneration(db, generation.id, {
 			status: "error",
@@ -77,6 +77,7 @@ describe("generations", () => {
 				{ startedAt: 120 },
 			],
 			finishedAt: 200,
+			output: [{ type: "text", text: "partial" }],
 		});
 		expect(updated).toMatchObject({
 			status: "error",
@@ -84,11 +85,24 @@ describe("generations", () => {
 			finishReason: "stop",
 			error: "boom",
 			finishedAt: 200,
+			output: [{ type: "text", text: "partial" }],
 		});
 		expect(getGeneration(db, generation.id)?.attempts).toHaveLength(2);
 		expect(
 			updateGeneration(db, "missing", { status: "aborted" }),
 		).toBeUndefined();
+	});
+
+	it("starts without output and rejects invalid output parts", () => {
+		const generation = create();
+		expect(generation.output).toBeNull();
+		expect(() =>
+			updateGeneration(db, generation.id, {
+				// @ts-expect-error unknown part type
+				output: [{ type: "image", url: "x" }],
+			}),
+		).toThrow();
+		expect(getGeneration(db, generation.id)?.output).toBeNull();
 	});
 
 	it("gets several generations by id, skipping unknown ones", () => {
@@ -240,6 +254,7 @@ describe("listGenerations", () => {
 				{ startedAt: 12, finishedAt: 20, status: 200 },
 			],
 			finishedAt: 20,
+			output: [{ type: "text", text: "hi" }],
 		});
 		const message = addMessage(db, {
 			conversationId: titled,
@@ -250,7 +265,11 @@ describe("listGenerations", () => {
 			now: 11,
 		});
 		const title = add({ conversationId: titled, now: 30, purpose: "title" });
-		updateGeneration(db, title.id, { status: "error", error: '{"code":"x"}' });
+		updateGeneration(db, title.id, {
+			status: "error",
+			error: '{"code":"x"}',
+			output: [],
+		});
 
 		const items = listGenerations(db, { conversationId: titled }).items;
 		expect(items).toEqual([
@@ -270,6 +289,7 @@ describe("listGenerations", () => {
 				attemptCount: 0,
 				startedAt: 30,
 				finishedAt: null,
+				output: [],
 				messageId: null,
 			},
 			{
@@ -288,6 +308,7 @@ describe("listGenerations", () => {
 				attemptCount: 2,
 				startedAt: 10,
 				finishedAt: 20,
+				output: [{ type: "text", text: "hi" }],
 				messageId: message.id,
 			},
 		]);

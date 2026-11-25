@@ -7,21 +7,23 @@ import {
 	getGenerations,
 	getMessageByGenerationId,
 	type Message,
+	type MessageContent,
 	type ProviderConfig,
 	parseGenerationError,
 	submitKey,
 } from "@caw/core";
 import type { z } from "@hono/zod-openapi";
 import type { ConfigSource } from "./router.ts";
-import type {
-	AppSettingsSchema,
-	ConversationSchema,
-	ConversationSummarySchema,
-	GenerationSchema,
-	GenerationSummarySchema,
-	MessageGenerationSchema,
-	MessageSchema,
-	ProviderSchema,
+import {
+	type AppSettingsSchema,
+	type ConversationSchema,
+	type ConversationSummarySchema,
+	type GenerationSchema,
+	type GenerationSummarySchema,
+	type MessageGenerationSchema,
+	type MessageSchema,
+	OUTPUT_PREVIEW_LENGTH,
+	type ProviderSchema,
 } from "./schemas.ts";
 
 export type ConversationView = z.infer<typeof ConversationSchema>;
@@ -102,7 +104,23 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,
+		output: row.output,
 	};
+}
+
+export function outputPreview(output: MessageContent | null): string | null {
+	if (output === null) return null;
+	const text = output
+		.flatMap((part) => (part.type === "text" ? [part.text] : []))
+		.join("")
+		.replace(/\s+/g, " ")
+		.trim();
+	if (text === "") return null;
+	// Cut by code points so that surrogate pairs stay intact.
+	const chars = Array.from(text);
+	return chars.length > OUTPUT_PREVIEW_LENGTH
+		? `${chars.slice(0, OUTPUT_PREVIEW_LENGTH).join("")}…`
+		: text;
 }
 
 export function generationSummaryView(
@@ -125,6 +143,7 @@ export function generationSummaryView(
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
 		messageId: row.messageId,
+		outputPreview: outputPreview(row.output),
 	};
 }
 

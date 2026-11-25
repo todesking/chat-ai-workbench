@@ -123,8 +123,13 @@ export const GenerationSchema = z
 			description:
 				"The assistant message written by the generation (null for title generations)",
 		}),
+		// Null while running and for generations recorded before outputs were
+		// stored. Title generations hold the output before normalization.
+		output: MessageContentSchema.nullable(),
 	})
 	.openapi("Generation");
+
+export const OUTPUT_PREVIEW_LENGTH = 200;
 
 export const GenerationSummarySchema = z
 	.object({
@@ -152,6 +157,12 @@ export const GenerationSummarySchema = z
 			description:
 				"The assistant message written by the generation (null for title generations)",
 		}),
+		outputPreview: z
+			.string()
+			.nullable()
+			.openapi({
+				description: `The text parts of the output joined, with whitespace collapsed, cut to ${OUTPUT_PREVIEW_LENGTH} characters (an ellipsis is appended when cut). Null without output text.`,
+			}),
 	})
 	.openapi("GenerationSummary");
 

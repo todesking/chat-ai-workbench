@@ -141,6 +141,8 @@ describe("title generation", () => {
 			presetId: null,
 			providerSnapshot: { type: "openai-compatible" },
 			inputMessageIds: [userId, assistantId],
+			// Stored as generated, before normalization.
+			output: text('"Cats and dogs"\n'),
 		});
 		const events = [];
 		for await (const event of runner.events(generation?.id ?? "")) {
@@ -216,16 +218,23 @@ describe("title generation", () => {
 		updateConversation(db, conversationId, { title: "Mine" });
 		await answerTitle(stream, "Generated");
 		expect(getConversation(db, conversationId)?.title).toBe("Mine");
-		expect(titleGenerations()[0]?.status).toBe("complete");
+		expect(titleGenerations()[0]).toMatchObject({
+			status: "complete",
+			output: text("Generated"),
+		});
 	});
 
 	it("records a failed title generation without touching the title", async () => {
 		await reply();
 		const stream = await llm.next();
+		stream.text("Partial");
 		stream.fail({ code: "rate_limited", message: "429", retryable: true });
 		await runner.idle();
 		const [generation] = titleGenerations();
-		expect(getGeneration(db, generation?.id ?? "")?.status).toBe("error");
+		expect(getGeneration(db, generation?.id ?? "")).toMatchObject({
+			status: "error",
+			output: text("Partial"),
+		});
 		expect(getConversation(db, conversationId)?.title).toBeNull();
 	});
 
