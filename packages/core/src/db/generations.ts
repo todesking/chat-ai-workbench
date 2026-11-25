@@ -1,9 +1,10 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
 } from "../settings.ts";
 import { uuidv7 } from "../uuid.ts";
+import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import {
 	type GenerationAttempt,
@@ -19,10 +20,12 @@ import {
 	ResponseChunksSchema,
 } from "./json.ts";
 import {
+	conversations,
 	type Generation,
 	type GenerationRaw,
 	generationRaw,
 	generations,
+	messages,
 } from "./schema.ts";
 
 export type CreateGenerationInput = {
@@ -75,6 +78,130 @@ export function getGenerations(db: Db, ids: readonly string[]): Generation[] {
 		.from(generations)
 		.where(inArray(generations.id, [...new Set(ids)]))
 		.all();
+}
+
+export type ListGenerationsOptions = {
+	limit?: number;
+	cursor?: string;
+	conversationId?: string;
+	purpose?: GenerationPurpose;
+	status?: GenerationStatus;
+	provider?: string;
+	model?: string;
+	// Generations of conversations in the trash are skipped unless this is set
+	// or conversationId is given.
+	includeDeleted?: boolean;
+};
+
+export type GenerationListItem = Pick<
+	Generation,
+	| "id"
+	| "conversationId"
+	| "purpose"
+	| "presetId"
+	| "provider"
+	| "modelId"
+	| "status"
+	| "usage"
+	| "finishReason"
+	| "error"
+	| "startedAt"
+	| "finishedAt"
+> & {
+	conversationTitle: string | null;
+	conversationDeleted: boolean;
+	attemptCount: number;
+	// The assistant message the generation wrote (null for title generations).
+	messageId: string | null;
+};
+
+export type GenerationPage = {
+	items: GenerationListItem[];
+	nextCursor: string | undefined;
+};
+
+export const DEFAULT_GENERATION_PAGE_SIZE = 50;
+
+// Ordered by started_at descending, with id as the tie-breaker.
+export function listGenerations(
+	db: Db,
+	options: ListGenerationsOptions = {},
+): GenerationPage {
+	const limit = options.limit ?? DEFAULT_GENERATION_PAGE_SIZE;
+	checkPageSize(limit);
+	const after =
+		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+	const rows = db
+		.select({
+			id: generations.id,
+			conversationId: generations.conversationId,
+			purpose: generations.purpose,
+			presetId: generations.presetId,
+			provider: generations.provider,
+			modelId: generations.modelId,
+			status: generations.status,
+			usage: generations.usage,
+			finishReason: generations.finishReason,
+			error: generations.error,
+			startedAt: generations.startedAt,
+			finishedAt: generations.finishedAt,
+			conversationTitle: conversations.title,
+			conversationDeletedAt: conversations.deletedAt,
+			attemptCount: sql<number>`json_array_length(${generations.attempts})`,
+			messageId: sql<
+				string | null
+			>`(select ${messages.id} from ${messages} where ${messages.generationId} = ${generations.id} limit 1)`,
+		})
+		.from(generations)
+		.innerJoin(conversations, eq(conversations.id, generations.conversationId))
+		.where(
+			and(
+				options.conversationId === undefined
+					? undefined
+					: eq(generations.conversationId, options.conversationId),
+				options.purpose === undefined
+					? undefined
+					: eq(generations.purpose, options.purpose),
+				options.status === undefined
+					? undefined
+					: eq(generations.status, options.status),
+				options.provider === undefined
+					? undefined
+					: eq(generations.provider, options.provider),
+				options.model === undefined
+					? undefined
+					: eq(generations.modelId, options.model),
+				options.includeDeleted || options.conversationId !== undefined
+					? undefined
+					: isNull(conversations.deletedAt),
+				after === undefined
+					? undefined
+					: or(
+							lt(generations.startedAt, after.key),
+							and(
+								eq(generations.startedAt, after.key),
+								lt(generations.id, after.id),
+							),
+						),
+			),
+		)
+		.orderBy(desc(generations.startedAt), desc(generations.id))
+		.limit(limit + 1)
+		.all();
+	const items = rows
+		.slice(0, limit)
+		.map(({ conversationDeletedAt, ...row }) => ({
+			...row,
+			conversationDeleted: conversationDeletedAt !== null,
+		}));
+	const last = items.at(-1);
+	return {
+		items,
+		nextCursor:
+			rows.length > limit && last !== undefined
+				? encodeCursor({ key: last.startedAt, id: last.id })
+				: undefined,
+	};
 }
 
 export type UpdateGenerationInput = {

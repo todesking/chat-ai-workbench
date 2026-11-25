@@ -8,6 +8,7 @@ import {
 	findLatestLeaf,
 	getMessage,
 	getMessageByGenerationId,
+	getMessages,
 	getPathToRoot,
 	listMessages,
 	listSiblings,
@@ -35,6 +36,16 @@ function add(parentId: string | null, now: number, role: MessageRole = "user") {
 		now,
 	});
 }
+
+describe("getMessages", () => {
+	it("gets several messages by id, skipping unknown ones", () => {
+		const a = add(null, 10);
+		const b = add(a.id, 20, "assistant");
+		const found = getMessages(db, [b.id, "missing", a.id, b.id]);
+		expect(found.map((m) => m.id).sort()).toEqual([a.id, b.id].sort());
+		expect(getMessages(db, [])).toEqual([]);
+	});
+});
 
 describe("addMessage / getMessage / listMessages", () => {
 	it("stores content parts and lists messages in creation order", () => {

@@ -102,6 +102,16 @@ export function getMessage(db: Db, id: string): Message | undefined {
 	return db.select().from(messages).where(eq(messages.id, id)).get();
 }
 
+// Unknown ids are skipped; the order is unspecified.
+export function getMessages(db: Db, ids: readonly string[]): Message[] {
+	if (ids.length === 0) return [];
+	return db
+		.select()
+		.from(messages)
+		.where(inArray(messages.id, [...new Set(ids)]))
+		.all();
+}
+
 // The message written by a generation (none for title generations).
 export function getMessageByGenerationId(
 	db: Db,
