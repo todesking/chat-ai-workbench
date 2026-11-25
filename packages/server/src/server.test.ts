@@ -126,10 +126,9 @@ describe("startServer", () => {
 	});
 
 	it("uses the port from config.json unless --port is given", async () => {
+		// The default port (8787) is covered by serverPort's tests; binding it
+		// here would fail whenever a dev server is running.
 		const port = await freePort();
-		server = await start({ port: undefined });
-		await server.close();
-		server = undefined;
 		writeFileSync(
 			join(dataDir, "config.json"),
 			JSON.stringify({ server: { port }, providers: {}, presets: [] }),
