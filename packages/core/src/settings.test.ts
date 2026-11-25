@@ -4,6 +4,7 @@ import {
 	applyMergePatch,
 	applySettingsChanges,
 	createPresetPatch,
+	GenerationParamsSchema,
 	type GenerationSettings,
 	GenerationSettingsSchema,
 	getPresetStatus,
@@ -29,6 +30,7 @@ describe("GenerationSettingsSchema", () => {
 				seed: 1,
 				presencePenalty: 0,
 				frequencyPenalty: 0,
+				reasoning: "low",
 			},
 			providerOptions: { anthropic: { thinking: { type: "enabled" } } },
 			extraBody: { metadata: { user_id: "x" }, list: [1, null, "a"] },
@@ -64,6 +66,25 @@ describe("GenerationSettingsSchema", () => {
 				params: { topK: 1.5 },
 			}).success,
 		).toBe(false);
+	});
+});
+
+describe("GenerationParamsSchema reasoning", () => {
+	it.each([
+		"provider-default",
+		"none",
+		"minimal",
+		"low",
+		"medium",
+		"high",
+		"xhigh",
+		"max",
+	])("accepts %s", (reasoning) => {
+		expect(GenerationParamsSchema.parse({ reasoning })).toEqual({ reasoning });
+	});
+
+	it.each(["maximum", "", "LOW", 1, null])("rejects %j", (reasoning) => {
+		expect(GenerationParamsSchema.safeParse({ reasoning }).success).toBe(false);
 	});
 });
 

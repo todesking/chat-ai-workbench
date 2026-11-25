@@ -96,4 +96,10 @@ describe("configJsonSchema", () => {
 			"defaultPresetId",
 		);
 	});
+
+	it("includes the reasoning levels of generation params", () => {
+		expect(JSON.stringify(configJsonSchema())).toContain(
+			'"enum":["provider-default","none","minimal","low","medium","high","xhigh","max"]',
+		);
+	});
 });

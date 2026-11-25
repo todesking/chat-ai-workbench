@@ -50,6 +50,7 @@ describe("formFromSettings", () => {
 		expect(form.system).toBe("");
 		expect(form.params.temperature).toBe("");
 		expect(form.stopSequences).toBe("");
+		expect(form.reasoning).toBe("");
 		expect(form.providerOptions).toBe("");
 		expect(form.extraBody).toBe("");
 	});
@@ -106,6 +107,25 @@ describe("settingsFromForm and settingsPatch", () => {
 				params: { topK: 40 },
 				extraBody: { foo: { bar: null, baz: true } },
 			},
+		});
+	});
+
+	it("sends a chosen reasoning level and null when it is unset again", () => {
+		expect(patchOf((form) => ({ ...form, reasoning: "minimal" }))).toEqual({
+			ok: true,
+			patch: { params: { reasoning: "minimal" } },
+		});
+		const settings: GenerationSettings = {
+			provider: "p",
+			model: "m",
+			params: { temperature: 0.2, reasoning: "high" },
+		};
+		expect(formFromSettings(settings).reasoning).toBe("high");
+		const result = edit(settings, (form) => ({ ...form, reasoning: "" }));
+		if (!result.ok) throw new Error("invalid");
+		expect(settingsPatch(settings, result.settings)).toEqual({
+			ok: true,
+			patch: { params: { reasoning: null } },
 		});
 	});
 
@@ -202,6 +222,14 @@ describe("clearing every parameter", () => {
 		const result = edit(settings, setParam("temperature", ""));
 		if (!result.ok) throw new Error("invalid");
 		expect(result.settings.params).toBeUndefined();
+		const reasoningOnly = edit(
+			{ provider: "p", model: "m", params: { reasoning: "low" } },
+			(form) => ({ ...form, reasoning: "" }),
+		);
+		expect(reasoningOnly).toEqual({
+			ok: true,
+			settings: { provider: "p", model: "m" },
+		});
 		expect(settingsPatch(settings, result.settings)).toEqual({
 			ok: true,
 			patch: { params: null },

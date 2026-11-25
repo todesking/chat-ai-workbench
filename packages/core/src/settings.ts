@@ -21,6 +21,21 @@ export const JsonObjectSchema: z.ZodType<JsonObject> = z.record(
 	JsonValueSchema,
 );
 
+// Mirrors the AI SDK's `reasoning` call option (checked by a type test in
+// the llm directory, as this module must not import the SDK).
+export const REASONING_LEVELS = [
+	"provider-default",
+	"none",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+] as const;
+export const ReasoningLevelSchema = z.enum(REASONING_LEVELS);
+export type ReasoningLevel = z.infer<typeof ReasoningLevelSchema>;
+
 export const GenerationParamsSchema = z.strictObject({
 	temperature: z.number().optional(),
 	topP: z.number().optional(),
@@ -30,6 +45,7 @@ export const GenerationParamsSchema = z.strictObject({
 	seed: z.number().int().optional(),
 	presencePenalty: z.number().optional(),
 	frequencyPenalty: z.number().optional(),
+	reasoning: ReasoningLevelSchema.optional(),
 });
 export type GenerationParams = z.infer<typeof GenerationParamsSchema>;
 
