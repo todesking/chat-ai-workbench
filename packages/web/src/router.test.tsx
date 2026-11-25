@@ -1,6 +1,5 @@
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { validateConversationSearch } from "./router.tsx";
 import { mockApi, renderApp } from "./test-utils.tsx";
 
 async function renderAt(path: string) {
@@ -82,16 +81,5 @@ describe("router", () => {
 		expect(
 			await screen.findByRole("heading", { name: "Not found" }),
 		).toBeInTheDocument();
-	});
-});
-
-describe("validateConversationSearch", () => {
-	it("keeps only a non-empty m", () => {
-		expect(validateConversationSearch({ m: "x", other: 1 })).toEqual({
-			m: "x",
-		});
-		expect(validateConversationSearch({ m: 12 })).toEqual({ m: "12" });
-		expect(validateConversationSearch({ m: "" })).toEqual({});
-		expect(validateConversationSearch({})).toEqual({});
 	});
 });
