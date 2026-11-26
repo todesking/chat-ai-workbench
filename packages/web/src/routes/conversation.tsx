@@ -37,6 +37,7 @@ import {
 	editMessageBody,
 	postMessages,
 	regenerateBody,
+	sameSettingsRegenerateBody,
 	setActiveLeaf,
 	userMessageBody,
 } from "../lib/chat-api.ts";
@@ -225,8 +226,16 @@ export function ConversationPage({
 		});
 	};
 
+	// A function body is resolved first, so that failing to build the request
+	// is shown like a failed post.
 	const post = useMutation({
-		mutationFn: (body: PostMessagesBody) => postMessages(conversationId, body),
+		mutationFn: async (
+			body: PostMessagesBody | (() => Promise<PostMessagesBody>),
+		) =>
+			postMessages(
+				conversationId,
+				typeof body === "function" ? await body() : body,
+			),
 		onSuccess: (result) => {
 			addPostedMessages(queryClient, conversationId, result);
 			void queryClient.invalidateQueries({
@@ -333,7 +342,14 @@ export function ConversationPage({
 									: byId.get(message.parentId),
 							busy: generatingId !== null || post.isPending,
 							edit: (target) => setEditingId(target.id),
-							regenerate: (target) => post.mutate(regenerateBody(target)),
+							regenerate: (target) =>
+								post.mutate(() =>
+									sameSettingsRegenerateBody(
+										queryClient,
+										conversationId,
+										target,
+									),
+								),
 							regenerateWithSettings: setRegenerating,
 							showDetails: setDetailsId,
 						})}

@@ -5,7 +5,12 @@ import type {
 	PostMessagesBody,
 	PostMessagesResult,
 } from "./api-types.ts";
-import { queryKeys } from "./queries.ts";
+import {
+	effectiveSettingsQuery,
+	generationQuery,
+	queryKeys,
+} from "./queries.ts";
+import { sameSettingsRequest } from "./settings-form.ts";
 
 export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
 
@@ -36,6 +41,30 @@ export function regenerateBody(
 	generate: GenerateRequest = {},
 ): PostMessagesBody {
 	return { parentId: assistant.parentId, generate };
+}
+
+// "Regenerate": the same settings as the reply's generation, sent as changes
+// to the effective settings at its parent, which the server applies them to.
+// A reply without a generation takes the effective settings as they are.
+export async function sameSettingsRegenerateBody(
+	queryClient: QueryClient,
+	conversationId: string,
+	assistant: { parentId: string; generationId: string | null },
+): Promise<PostMessagesBody> {
+	if (assistant.generationId === null) return regenerateBody(assistant);
+	const [snapshot, base] = await Promise.all([
+		// A generation's settings do not change once it is created.
+		queryClient.fetchQuery({
+			...generationQuery(assistant.generationId),
+			staleTime: Number.POSITIVE_INFINITY,
+		}),
+		queryClient.fetchQuery(
+			effectiveSettingsQuery(conversationId, assistant.parentId),
+		),
+	]);
+	const result = sameSettingsRequest(snapshot.settings, base.settings);
+	if (!result.ok) throw new Error(result.error);
+	return regenerateBody(assistant, result.generate);
 }
 
 // The parent is always explicit so that a concurrent change of the active
