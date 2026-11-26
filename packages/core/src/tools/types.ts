@@ -8,10 +8,20 @@ export type ToolFetchInit = {
 	signal: AbortSignal;
 };
 
+// The parts of a ReadableStream reader used by tools (structural, so that
+// both the global and undici's stream types fit).
+export type ByteStreamReader = {
+	read(): Promise<
+		{ done: false; value: Uint8Array } | { done: true; value?: undefined }
+	>;
+	cancel(reason?: unknown): Promise<void>;
+	releaseLock(): void;
+};
+
 export type ToolFetchResponse = {
 	status: number;
 	headers: { get(name: string): string | null };
-	body: ReadableStream<Uint8Array> | null;
+	body: { getReader(): ByteStreamReader } | null;
 };
 
 // Performs a single HTTP GET without following redirects.

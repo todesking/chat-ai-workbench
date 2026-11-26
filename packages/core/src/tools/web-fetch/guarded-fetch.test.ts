@@ -207,7 +207,10 @@ describe("createGuardedFetch", () => {
 		});
 		const response = await guarded.fetch(`http://site.test:${port}/`, init());
 		expect(response.status).toBe(200);
-		expect(await new Response(response.body).text()).toBe("hello");
+		const reader = response.body?.getReader();
+		const chunk = await reader?.read();
+		expect(new TextDecoder().decode(chunk?.value)).toBe("hello");
+		await reader?.cancel();
 		expect(resolve).toHaveBeenCalledWith("site.test");
 	});
 });
