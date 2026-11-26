@@ -111,7 +111,10 @@ async function run(
 		settings.model,
 		recorder.fetch,
 	);
-	const messages = await toModelMessages(request.messages, request.loadFile);
+	const messages = await toModelMessages(request.messages, {
+		loadFile: request.loadFile,
+		loadBlob: request.loadBlob,
+	});
 	const result = streamText({
 		model,
 		instructions: settings.system,

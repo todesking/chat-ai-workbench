@@ -276,47 +276,6 @@ describe("streamLlm normalization", () => {
 		});
 	});
 
-	it("does not send tool parts yet", async () => {
-		const { stream, calls } = start(
-			anthropic,
-			{ model: "claude-test" },
-			[{ kind: "stream", chunks: sseChunks(anthropicTextStream) }],
-			{
-				messages: [
-					{ role: "user", content: [{ type: "text", text: "Hi" }] },
-					{
-						role: "assistant",
-						content: [
-							{
-								type: "tool-call",
-								toolCallId: "call_1",
-								toolName: "web_fetch",
-								input: { url: "https://example.com" },
-							},
-							{
-								type: "tool-result",
-								toolCallId: "call_1",
-								toolName: "web_fetch",
-								isError: false,
-								output: { title: "Example" },
-							},
-							{ type: "text", text: "Hello" },
-						],
-					},
-					{ role: "user", content: [{ type: "text", text: "Again" }] },
-				],
-			},
-		);
-		await collect(stream);
-		expect(bodyOf(calls)).toMatchObject({
-			messages: [
-				{ role: "user", content: [{ type: "text", text: "Hi" }] },
-				{ role: "assistant", content: [{ type: "text", text: "Hello" }] },
-				{ role: "user", content: [{ type: "text", text: "Again" }] },
-			],
-		});
-	});
-
 	it("loads file parts through loadFile", async () => {
 		const mock = mockFetch([
 			{ kind: "stream", chunks: sseChunks(anthropicTextStream) },

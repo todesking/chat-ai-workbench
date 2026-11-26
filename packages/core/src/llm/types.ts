@@ -30,6 +30,8 @@ export type LlmMessage = {
 
 export type LoadFile = (part: FilePart) => Uint8Array | Promise<Uint8Array>;
 
+export type LoadBlob = (hash: string) => Uint8Array | Promise<Uint8Array>;
+
 export type LlmRequest = {
 	provider: ResolvedProvider;
 	settings: GenerationSettings;
@@ -37,6 +39,8 @@ export type LlmRequest = {
 	signal?: AbortSignal;
 	// Required when the messages contain file parts.
 	loadFile?: LoadFile;
+	// Required when the messages contain tool results with a body.
+	loadBlob?: LoadBlob;
 };
 
 export type LlmPartType = "text" | "reasoning";
