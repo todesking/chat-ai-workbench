@@ -119,6 +119,31 @@ export const GenerationUsageSchema = z.looseObject({
 });
 export type GenerationUsage = z.infer<typeof GenerationUsageSchema>;
 
+export const ToolRunSchema = z.strictObject({
+	toolCallId: z.string(),
+	toolName: z.string(),
+	startedAt: z.number().int(),
+	finishedAt: z.number().int().optional(),
+	isError: z.boolean().optional(),
+});
+export type ToolRun = z.infer<typeof ToolRunSchema>;
+
+// One LLM call of a generation and the tools run after it.
+export const GenerationStepSchema = z.strictObject({
+	startedAt: z.number().int(),
+	finishedAt: z.number().int().optional(),
+	attempts: GenerationAttemptsSchema,
+	usage: GenerationUsageSchema.optional(),
+	finishReason: z.string().optional(),
+	toolRuns: z.array(ToolRunSchema),
+});
+export type GenerationStep = z.infer<typeof GenerationStepSchema>;
+
+export const GenerationStepsSchema = z.array(GenerationStepSchema);
+
+// The index of a step within its generation.
+export const StepIndexSchema = z.number().int().nonnegative();
+
 export const ResponseChunkSchema = z.strictObject({
 	t: z.number(),
 	data: z.string(),

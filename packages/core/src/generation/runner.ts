@@ -456,6 +456,7 @@ export class GenerationRunner {
 					raw.responseChunks.length !== flushedChunks
 				) {
 					saveGenerationRaw(this.#db, job.generation.id, {
+						step: 0,
 						requestBody: raw.requestBody,
 						responseChunks: raw.responseChunks,
 					});
@@ -689,6 +690,7 @@ export class GenerationRunner {
 				});
 				if (raw?.requestBody !== undefined) {
 					saveGenerationRaw(this.#db, generation.id, {
+						step: 0,
 						requestBody: raw.requestBody,
 						responseChunks: raw.responseChunks,
 					});

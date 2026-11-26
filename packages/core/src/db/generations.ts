@@ -11,6 +11,8 @@ import {
 	GenerationAttemptsSchema,
 	type GenerationPurpose,
 	type GenerationStatus,
+	type GenerationStep,
+	GenerationStepsSchema,
 	type GenerationUsage,
 	GenerationUsageSchema,
 	InputMessageIdsSchema,
@@ -20,6 +22,7 @@ import {
 	ProviderSnapshotSchema,
 	type ResponseChunk,
 	ResponseChunksSchema,
+	StepIndexSchema,
 } from "./json.ts";
 import {
 	conversations,
@@ -216,6 +219,7 @@ export type UpdateGenerationInput = {
 	attempts?: GenerationAttempt[];
 	finishedAt?: number | null;
 	output?: MessageContent | null;
+	steps?: GenerationStep[] | null;
 };
 
 export function updateGeneration(
@@ -240,6 +244,10 @@ export function updateGeneration(
 		values.output =
 			input.output === null ? null : MessageContentSchema.parse(input.output);
 	}
+	if (input.steps !== undefined) {
+		values.steps =
+			input.steps === null ? null : GenerationStepsSchema.parse(input.steps);
+	}
 	if (Object.keys(values).length === 0) return getGeneration(db, id);
 	return db
 		.update(generations)
@@ -250,21 +258,30 @@ export function updateGeneration(
 }
 
 export type GenerationRawInput = {
+	// The index of the LLM call within the generation, from 0.
+	step: number;
 	requestBody: string;
 	responseChunks: ResponseChunk[];
 };
 
-// Overwrites the stored raw data; called repeatedly while streaming.
+// Overwrites the stored raw data of the step; called repeatedly while
+// streaming.
 export function saveGenerationRaw(
 	db: Db,
 	generationId: string,
 	input: GenerationRawInput,
 ): void {
+	const step = StepIndexSchema.parse(input.step);
 	const responseChunks = ResponseChunksSchema.parse(input.responseChunks);
 	db.insert(generationRaw)
-		.values({ generationId, requestBody: input.requestBody, responseChunks })
+		.values({
+			generationId,
+			step,
+			requestBody: input.requestBody,
+			responseChunks,
+		})
 		.onConflictDoUpdate({
-			target: generationRaw.generationId,
+			target: [generationRaw.generationId, generationRaw.step],
 			set: { requestBody: input.requestBody, responseChunks },
 		})
 		.run();
@@ -273,10 +290,16 @@ export function saveGenerationRaw(
 export function getGenerationRaw(
 	db: Db,
 	generationId: string,
+	step = 0,
 ): GenerationRaw | undefined {
 	return db
 		.select()
 		.from(generationRaw)
-		.where(eq(generationRaw.generationId, generationId))
+		.where(
+			and(
+				eq(generationRaw.generationId, generationId),
+				eq(generationRaw.step, step),
+			),
+		)
 		.get();
 }

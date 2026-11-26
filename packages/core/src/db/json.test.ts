@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	ContentPartSchema,
+	GenerationStepSchema,
 	ToolCallPartSchema,
 	ToolResultPartSchema,
 } from "./json.ts";
@@ -87,5 +88,45 @@ describe("ToolResultPartSchema", () => {
 		expect(ContentPartSchema.safeParse({ ...valid, ...change }).success).toBe(
 			false,
 		);
+	});
+});
+
+describe("GenerationStepSchema", () => {
+	it("accepts a running and a finished step", () => {
+		const running = {
+			startedAt: 1,
+			attempts: [{ startedAt: 1 }],
+			toolRuns: [],
+		};
+		expect(GenerationStepSchema.parse(running)).toEqual(running);
+		const finished = {
+			startedAt: 1,
+			finishedAt: 5,
+			attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
+			usage: { inputTokens: 10, outputTokens: 3 },
+			finishReason: "tool-calls",
+			toolRuns: [
+				{ toolCallId: "call_1", toolName: "web_fetch", startedAt: 2 },
+				{
+					toolCallId: "call_2",
+					toolName: "web_fetch",
+					startedAt: 2,
+					finishedAt: 4,
+					isError: true,
+				},
+			],
+		};
+		expect(GenerationStepSchema.parse(finished)).toEqual(finished);
+	});
+
+	it.each([
+		{ attempts: [], toolRuns: [] },
+		{ startedAt: 1, toolRuns: [] },
+		{ startedAt: 1, attempts: [] },
+		{ startedAt: 1.5, attempts: [], toolRuns: [] },
+		{ startedAt: 1, attempts: [], toolRuns: [{ toolCallId: "c" }] },
+		{ startedAt: 1, attempts: [], toolRuns: [], extra: 1 },
+	])("rejects %j", (step) => {
+		expect(GenerationStepSchema.safeParse(step).success).toBe(false);
 	});
 });
