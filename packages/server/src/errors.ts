@@ -106,11 +106,13 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 		}
 	}
 	if (error instanceof GenerationRequestError) {
-		return new ApiError(
-			error.code === "provider_not_found" ? 409 : 400,
-			error.code,
-			error.message,
-		);
+		const status =
+			error.code === "provider_not_found"
+				? 409
+				: error.code === "shutting_down"
+					? 503
+					: 400;
+		return new ApiError(status, error.code, error.message);
 	}
 	if (error instanceof SettingsError) {
 		return error.code === "invalid_settings"

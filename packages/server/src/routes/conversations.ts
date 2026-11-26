@@ -15,6 +15,7 @@ import {
 	conflictResponse,
 	createRouter,
 	errorResponses,
+	shuttingDownResponse,
 } from "../router.ts";
 import {
 	ConversationDetailSchema,
@@ -172,6 +173,7 @@ const postMessagesRoute = createRoute({
 		},
 		...errorResponses,
 		...conflictResponse,
+		...shuttingDownResponse,
 	},
 });
 
