@@ -5,16 +5,19 @@ import { streamLlm } from "./adapter.ts";
 import {
 	anthropicTextStream,
 	anthropicThinkingStream,
+	anthropicToolCallStream,
 	type MockResponse,
 	mockFetch,
 	openaiCompatibleStream,
 	openaiResponsesStream,
+	openaiToolCallStream,
 	sseChunks,
 } from "./test-helpers.ts";
 import type {
 	LlmAdapterOptions,
 	LlmEvent,
 	LlmMessage,
+	LlmRequest,
 	LlmStream,
 	ResolvedProvider,
 } from "./types.ts";
@@ -43,16 +46,24 @@ async function collect(
 	return events;
 }
 
-type StartOptions = LlmAdapterOptions & {
-	signal?: AbortSignal;
-	messages?: LlmMessage[];
-};
+type StartOptions = LlmAdapterOptions &
+	Pick<LlmRequest, "tools" | "toolChoice" | "loadBlob"> & {
+		signal?: AbortSignal;
+		messages?: LlmMessage[];
+	};
 
 function start(
 	provider: ResolvedProvider,
 	settings: Partial<GenerationSettings>,
 	responses: MockResponse[],
-	{ signal, messages = userHi, ...options }: StartOptions = {},
+	{
+		signal,
+		messages = userHi,
+		tools,
+		toolChoice,
+		loadBlob,
+		...options
+	}: StartOptions = {},
 ) {
 	const mock = mockFetch(responses);
 	let clock = 1_000_000;
@@ -67,6 +78,9 @@ function start(
 			},
 			messages,
 			...(signal === undefined ? {} : { signal }),
+			...(tools === undefined ? {} : { tools }),
+			...(toolChoice === undefined ? {} : { toolChoice }),
+			...(loadBlob === undefined ? {} : { loadBlob }),
 		},
 		{
 			fetch: mock.fetch,
@@ -316,6 +330,344 @@ describe("streamLlm normalization", () => {
 							source: { type: "base64", media_type: "image/png", data: "AQID" },
 						},
 						{ type: "text", text: "What is this?" },
+					],
+				},
+			],
+		});
+	});
+});
+
+const webFetch = {
+	name: "web_fetch",
+	description: "Fetches a web page.",
+	inputSchema: {
+		type: "object",
+		properties: { url: { type: "string" } },
+		required: ["url"],
+		additionalProperties: false,
+	},
+};
+
+const bodyHash = "b".repeat(64);
+const rawHash = "c".repeat(64);
+
+const toolConversation: LlmMessage[] = [
+	{ role: "user", content: [{ type: "text", text: "Summarize it" }] },
+	{
+		role: "assistant",
+		content: [
+			{ type: "text", text: "Fetching." },
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				input: { url: "https://example.com" },
+				providerMetadata: { openai: { itemId: "fc_1" } },
+			},
+			{
+				type: "tool-result",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				isError: false,
+				output: { title: "Example" },
+				body: { blobHash: bodyHash, mediaType: "text/markdown" },
+				raw: { blobHash: rawHash, mediaType: "text/html" },
+			},
+			{ type: "text", text: "Done." },
+		],
+	},
+	{ role: "user", content: [{ type: "text", text: "Again" }] },
+];
+
+function loadBlobs(): {
+	loadBlob: (hash: string) => Uint8Array;
+	loaded: string[];
+} {
+	const loaded: string[] = [];
+	const blobs = new Map([
+		[bodyHash, "# Example body"],
+		[rawHash, "<html>raw page</html>"],
+	]);
+	return {
+		loaded,
+		loadBlob: (hash) => {
+			loaded.push(hash);
+			return new TextEncoder().encode(blobs.get(hash) ?? "");
+		},
+	};
+}
+
+describe("streamLlm tool calls", () => {
+	it("returns Anthropic tool_use blocks as tool-call events after the text", async () => {
+		const { stream, calls } = start(
+			anthropic,
+			{ model: "claude-test" },
+			[{ kind: "stream", chunks: sseChunks(anthropicToolCallStream) }],
+			{ tools: [webFetch] },
+		);
+		const events = await collect(stream);
+		expect(events).toEqual([
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Fetching." },
+			{ type: "part-end", index: 0 },
+			{
+				type: "tool-call",
+				index: 1,
+				toolCallId: "toolu_01",
+				toolName: "web_fetch",
+				input: { url: "https://example.com" },
+			},
+			{ type: "usage", usage: expect.objectContaining({ outputTokens: 30 }) },
+			expect.objectContaining({ type: "finish", finishReason: "tool-calls" }),
+		]);
+		// The SDK neither executes the tool nor calls the model again.
+		expect(calls).toHaveLength(1);
+		expect(bodyOf(calls)).toMatchObject({
+			tools: [
+				{
+					name: "web_fetch",
+					description: "Fetches a web page.",
+					input_schema: webFetch.inputSchema,
+				},
+			],
+			tool_choice: { type: "auto" },
+		});
+	});
+
+	it("returns OpenAI function calls with their item IDs", async () => {
+		const { stream, calls } = start(
+			openai,
+			{ model: "gpt-test" },
+			[{ kind: "stream", chunks: sseChunks(openaiToolCallStream) }],
+			{ tools: [webFetch] },
+		);
+		const events = await collect(stream);
+		expect(events).toEqual([
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Fetching." },
+			{
+				type: "part-end",
+				index: 0,
+				providerMetadata: { openai: { itemId: "msg_2" } },
+			},
+			{
+				type: "tool-call",
+				index: 1,
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				input: { url: "https://example.com" },
+				providerMetadata: { openai: { itemId: "fc_1" } },
+			},
+			// Unparsable input is returned as the raw text.
+			{
+				type: "tool-call",
+				index: 2,
+				toolCallId: "call_2",
+				toolName: "web_fetch",
+				input: '{"url":',
+				providerMetadata: { openai: { itemId: "fc_2" } },
+			},
+			{ type: "usage", usage: expect.objectContaining({ outputTokens: 20 }) },
+			{
+				type: "finish",
+				finishReason: "tool-calls",
+				providerMetadata: { openai: { responseId: "resp_2" } },
+			},
+		]);
+		expect(calls).toHaveLength(1);
+		expect(bodyOf(calls)).toMatchObject({
+			tools: [
+				{
+					type: "function",
+					name: "web_fetch",
+					description: "Fetches a web page.",
+					parameters: webFetch.inputSchema,
+				},
+			],
+			tool_choice: "auto",
+		});
+	});
+
+	it("sends toolChoice none to Anthropic with the tool definitions", async () => {
+		const { stream, calls } = start(
+			anthropic,
+			{ model: "claude-test" },
+			[{ kind: "stream", chunks: sseChunks(anthropicTextStream) }],
+			{ tools: [webFetch], toolChoice: "none" },
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			tools: [{ name: "web_fetch", input_schema: webFetch.inputSchema }],
+			tool_choice: { type: "none" },
+		});
+	});
+
+	it("sends toolChoice none to OpenAI with the tool definitions", async () => {
+		const { stream, calls } = start(
+			openai,
+			{ model: "gpt-test" },
+			[{ kind: "stream", chunks: sseChunks(openaiResponsesStream) }],
+			{ tools: [webFetch], toolChoice: "none" },
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			tools: [{ type: "function", name: "web_fetch" }],
+			tool_choice: "none",
+		});
+	});
+
+	it("sends no tools when none are given", async () => {
+		const { stream, calls } = start(
+			anthropic,
+			{ model: "claude-test" },
+			[{ kind: "stream", chunks: sseChunks(anthropicTextStream) }],
+			{ tools: [], toolChoice: "none" },
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).not.toHaveProperty("tools");
+		expect(bodyOf(calls)).not.toHaveProperty("tool_choice");
+	});
+
+	it("sends tool calls and results to Anthropic as tool_use and tool_result", async () => {
+		const blobs = loadBlobs();
+		const { stream, calls } = start(
+			anthropic,
+			{ model: "claude-test" },
+			[{ kind: "stream", chunks: sseChunks(anthropicTextStream) }],
+			{
+				tools: [webFetch],
+				messages: toolConversation,
+				loadBlob: blobs.loadBlob,
+			},
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			messages: [
+				{ role: "user", content: [{ type: "text", text: "Summarize it" }] },
+				{
+					role: "assistant",
+					content: [
+						{ type: "text", text: "Fetching." },
+						{
+							type: "tool_use",
+							id: "call_1",
+							name: "web_fetch",
+							input: { url: "https://example.com" },
+						},
+					],
+				},
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "call_1",
+							content: [
+								{ type: "text", text: '{"title":"Example"}' },
+								{ type: "text", text: "# Example body" },
+							],
+						},
+					],
+				},
+				{ role: "assistant", content: [{ type: "text", text: "Done." }] },
+				{ role: "user", content: [{ type: "text", text: "Again" }] },
+			],
+		});
+		expect(blobs.loaded).toEqual([bodyHash]);
+		expect(calls[0]?.body).not.toContain("raw page");
+	});
+
+	it("sends tool calls and results to OpenAI as function_call and function_call_output", async () => {
+		const blobs = loadBlobs();
+		const { stream, calls } = start(
+			openai,
+			{ model: "gpt-test" },
+			[{ kind: "stream", chunks: sseChunks(openaiResponsesStream) }],
+			{
+				tools: [webFetch],
+				messages: toolConversation,
+				loadBlob: blobs.loadBlob,
+			},
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			input: [
+				{
+					role: "user",
+					content: [{ type: "input_text", text: "Summarize it" }],
+				},
+				{ role: "assistant", content: "Fetching." },
+				{
+					type: "function_call",
+					call_id: "call_1",
+					name: "web_fetch",
+					arguments: '{"url":"https://example.com"}',
+				},
+				{
+					type: "function_call_output",
+					call_id: "call_1",
+					output: [
+						{ type: "input_text", text: '{"title":"Example"}' },
+						{ type: "input_text", text: "# Example body" },
+					],
+				},
+				{ role: "assistant", content: "Done." },
+				{ role: "user", content: [{ type: "input_text", text: "Again" }] },
+			],
+		});
+		expect(blobs.loaded).toEqual([bodyHash]);
+		expect(calls[0]?.body).not.toContain("raw page");
+	});
+
+	it("flags error results as errors to Anthropic", async () => {
+		const { stream, calls } = start(
+			anthropic,
+			{ model: "claude-test" },
+			[{ kind: "stream", chunks: sseChunks(anthropicTextStream) }],
+			{
+				tools: [webFetch],
+				messages: [
+					{ role: "user", content: [{ type: "text", text: "Fetch" }] },
+					{
+						role: "assistant",
+						content: [
+							{
+								type: "tool-call",
+								toolCallId: "toolu_1",
+								toolName: "web_fetch",
+								input: '{"url":',
+							},
+							{
+								type: "tool-result",
+								toolCallId: "toolu_1",
+								toolName: "web_fetch",
+								isError: true,
+								output: { error: "Invalid input" },
+							},
+						],
+					},
+				],
+			},
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			messages: [
+				{ role: "user" },
+				{
+					role: "assistant",
+					content: [
+						{ type: "tool_use", id: "toolu_1", name: "web_fetch", input: {} },
+					],
+				},
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "toolu_1",
+							content: '{"error":"Invalid input"}',
+							is_error: true,
+						},
 					],
 				},
 			],

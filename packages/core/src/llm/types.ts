@@ -8,7 +8,7 @@ import type {
 	ProviderMetadata,
 	ResponseChunk,
 } from "../db/json.ts";
-import type { GenerationSettings, JsonValue } from "../settings.ts";
+import type { GenerationSettings, JsonObject, JsonValue } from "../settings.ts";
 
 export type FetchFunction = (
 	input: string | URL | Request,
@@ -32,6 +32,15 @@ export type LoadFile = (part: FilePart) => Uint8Array | Promise<Uint8Array>;
 
 export type LoadBlob = (hash: string) => Uint8Array | Promise<Uint8Array>;
 
+export type LlmTool = {
+	name: string;
+	description: string;
+	// A JSON Schema for the tool's input.
+	inputSchema: JsonObject;
+};
+
+export type LlmToolChoice = "auto" | "none";
+
 export type LlmRequest = {
 	provider: ResolvedProvider;
 	settings: GenerationSettings;
@@ -41,6 +50,11 @@ export type LlmRequest = {
 	loadFile?: LoadFile;
 	// Required when the messages contain tool results with a body.
 	loadBlob?: LoadBlob;
+	// Tools the model may call. They are never executed by the adapter: calls
+	// are returned as tool-call events and the stream ends after one LLM call.
+	tools?: LlmTool[];
+	// Defaults to "auto".
+	toolChoice?: LlmToolChoice;
 };
 
 export type LlmPartType = "text" | "reasoning";
@@ -72,6 +86,15 @@ export type LlmEvent =
 	| { type: "part-start"; index: number; partType: LlmPartType }
 	| { type: "delta"; index: number; text: string }
 	| { type: "part-end"; index: number; providerMetadata?: ProviderMetadata }
+	| {
+			type: "tool-call";
+			index: number;
+			toolCallId: string;
+			toolName: string;
+			// The raw input text when the model's input could not be parsed as JSON.
+			input: JsonValue;
+			providerMetadata?: ProviderMetadata;
+	  }
 	| { type: "usage"; usage: GenerationUsage }
 	| {
 			type: "finish";

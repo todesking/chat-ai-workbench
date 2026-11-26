@@ -367,3 +367,227 @@ export const openaiCompatibleStream: SseEvent[] = [
 	},
 	{ data: "[DONE]" },
 ];
+
+// Text followed by a tool call whose input arrives in two deltas.
+export const anthropicToolCallStream: SseEvent[] = [
+	{
+		event: "message_start",
+		data: {
+			type: "message_start",
+			message: {
+				id: "msg_02",
+				type: "message",
+				role: "assistant",
+				model: "claude-test",
+				content: [],
+				stop_reason: null,
+				stop_sequence: null,
+				usage: { input_tokens: 50, output_tokens: 1 },
+			},
+		},
+	},
+	{
+		event: "content_block_start",
+		data: {
+			type: "content_block_start",
+			index: 0,
+			content_block: { type: "text", text: "" },
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 0,
+			delta: { type: "text_delta", text: "Fetching." },
+		},
+	},
+	{
+		event: "content_block_stop",
+		data: { type: "content_block_stop", index: 0 },
+	},
+	{
+		event: "content_block_start",
+		data: {
+			type: "content_block_start",
+			index: 1,
+			content_block: {
+				type: "tool_use",
+				id: "toolu_01",
+				name: "web_fetch",
+				input: {},
+			},
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 1,
+			delta: { type: "input_json_delta", partial_json: '{"url":' },
+		},
+	},
+	{
+		event: "content_block_delta",
+		data: {
+			type: "content_block_delta",
+			index: 1,
+			delta: {
+				type: "input_json_delta",
+				partial_json: '"https://example.com"}',
+			},
+		},
+	},
+	{
+		event: "content_block_stop",
+		data: { type: "content_block_stop", index: 1 },
+	},
+	{
+		event: "message_delta",
+		data: {
+			type: "message_delta",
+			delta: { stop_reason: "tool_use", stop_sequence: null },
+			usage: { output_tokens: 30 },
+		},
+	},
+	{ event: "message_stop", data: { type: "message_stop" } },
+];
+
+function openaiFunctionCallEvents(
+	sequenceStart: number,
+	outputIndex: number,
+	call: { id: string; callId: string; name: string; arguments: string },
+): SseEvent[] {
+	const item = {
+		type: "function_call",
+		id: call.id,
+		call_id: call.callId,
+		name: call.name,
+	};
+	return [
+		{
+			event: "response.output_item.added",
+			data: {
+				type: "response.output_item.added",
+				sequence_number: sequenceStart,
+				output_index: outputIndex,
+				item: { ...item, arguments: "", status: "in_progress" },
+			},
+		},
+		{
+			event: "response.function_call_arguments.delta",
+			data: {
+				type: "response.function_call_arguments.delta",
+				sequence_number: sequenceStart + 1,
+				item_id: call.id,
+				output_index: outputIndex,
+				delta: call.arguments,
+			},
+		},
+		{
+			event: "response.function_call_arguments.done",
+			data: {
+				type: "response.function_call_arguments.done",
+				sequence_number: sequenceStart + 2,
+				item_id: call.id,
+				output_index: outputIndex,
+				arguments: call.arguments,
+			},
+		},
+		{
+			event: "response.output_item.done",
+			data: {
+				type: "response.output_item.done",
+				sequence_number: sequenceStart + 3,
+				output_index: outputIndex,
+				item: { ...item, arguments: call.arguments, status: "completed" },
+			},
+		},
+	];
+}
+
+// Text followed by two function calls, the second with unparsable arguments.
+export const openaiToolCallStream: SseEvent[] = [
+	{
+		event: "response.created",
+		data: {
+			type: "response.created",
+			sequence_number: 0,
+			response: { id: "resp_2", created_at: 1700000000, model: "gpt-test" },
+		},
+	},
+	{
+		event: "response.output_item.added",
+		data: {
+			type: "response.output_item.added",
+			sequence_number: 1,
+			output_index: 0,
+			item: {
+				type: "message",
+				id: "msg_2",
+				status: "in_progress",
+				role: "assistant",
+				content: [],
+			},
+		},
+	},
+	{
+		event: "response.output_text.delta",
+		data: {
+			type: "response.output_text.delta",
+			sequence_number: 2,
+			item_id: "msg_2",
+			output_index: 0,
+			content_index: 0,
+			delta: "Fetching.",
+		},
+	},
+	{
+		event: "response.output_item.done",
+		data: {
+			type: "response.output_item.done",
+			sequence_number: 3,
+			output_index: 0,
+			item: {
+				type: "message",
+				id: "msg_2",
+				status: "completed",
+				role: "assistant",
+				content: [{ type: "output_text", text: "Fetching.", annotations: [] }],
+			},
+		},
+	},
+	...openaiFunctionCallEvents(4, 1, {
+		id: "fc_1",
+		callId: "call_1",
+		name: "web_fetch",
+		arguments: '{"url":"https://example.com"}',
+	}),
+	...openaiFunctionCallEvents(8, 2, {
+		id: "fc_2",
+		callId: "call_2",
+		name: "web_fetch",
+		arguments: '{"url":',
+	}),
+	{
+		event: "response.completed",
+		data: {
+			type: "response.completed",
+			sequence_number: 12,
+			response: {
+				id: "resp_2",
+				created_at: 1700000000,
+				model: "gpt-test",
+				status: "completed",
+				incomplete_details: null,
+				usage: {
+					input_tokens: 60,
+					input_tokens_details: { cached_tokens: 0 },
+					output_tokens: 20,
+					output_tokens_details: { reasoning_tokens: 0 },
+					total_tokens: 80,
+				},
+			},
+		},
+	},
+];

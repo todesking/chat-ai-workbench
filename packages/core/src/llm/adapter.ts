@@ -1,10 +1,17 @@
-import { type LanguageModelUsage, streamText } from "ai";
+import {
+	isStepCount,
+	jsonSchema,
+	type LanguageModelUsage,
+	streamText,
+	type ToolSet,
+	tool,
+} from "ai";
 import {
 	type GenerationUsage,
 	type ProviderMetadata,
 	ProviderMetadataSchema,
 } from "../db/json.ts";
-import type { JsonValue } from "../settings.ts";
+import { type JsonValue, JsonValueSchema } from "../settings.ts";
 import { normalizeError } from "./errors.ts";
 import { toModelMessages } from "./messages.ts";
 import { createLanguageModel } from "./providers.ts";
@@ -15,6 +22,7 @@ import type {
 	LlmPartType,
 	LlmRequest,
 	LlmStream,
+	LlmTool,
 } from "./types.ts";
 
 class EventQueue<T> {
@@ -94,6 +102,25 @@ function toUsage(usage: LanguageModelUsage): GenerationUsage {
 	return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
 }
 
+// Tools without execute: the SDK only returns the calls and never loops.
+function toToolSet(tools: readonly LlmTool[]): ToolSet {
+	return Object.fromEntries(
+		tools.map((definition) => [
+			definition.name,
+			tool({
+				description: definition.description,
+				inputSchema: jsonSchema(definition.inputSchema),
+			}),
+		]),
+	);
+}
+
+function toToolInput(input: unknown): JsonValue {
+	if (input === undefined) return {};
+	const result = JsonValueSchema.safeParse(JSON.parse(JSON.stringify(input)));
+	return result.success ? result.data : null;
+}
+
 type OpenPart = {
 	index: number;
 	providerMetadata: ProviderMetadata | undefined;
@@ -115,10 +142,19 @@ async function run(
 		loadFile: request.loadFile,
 		loadBlob: request.loadBlob,
 	});
+	const tools =
+		request.tools === undefined || request.tools.length === 0
+			? undefined
+			: toToolSet(request.tools);
 	const result = streamText({
 		model,
 		instructions: settings.system,
 		messages,
+		...(tools === undefined
+			? {}
+			: { tools, toolChoice: request.toolChoice ?? "auto" }),
+		// One LLM call per stream; GenerationRunner runs the tool loop.
+		stopWhen: isStepCount(1),
 		...settings.params,
 		providerOptions: settings.providerOptions,
 		// Retries happen in RecordingFetch, before the response starts only;
@@ -189,6 +225,23 @@ async function run(
 			case "reasoning-end":
 				end("reasoning", part.id, part.providerMetadata);
 				break;
+			case "tool-call": {
+				// Provider-executed tools are not supported yet.
+				if (part.providerExecuted === true) break;
+				// Calls whose input the SDK could not parse arrive here too, marked
+				// invalid and with the raw input text, followed by a tool-error that
+				// is ignored; the tool runner turns them into error results.
+				const providerMetadata = toProviderMetadata(part.providerMetadata);
+				emit({
+					type: "tool-call",
+					index: nextIndex++,
+					toolCallId: part.toolCallId,
+					toolName: part.toolName,
+					input: toToolInput(part.input),
+					...(providerMetadata === undefined ? {} : { providerMetadata }),
+				});
+				break;
+			}
 			case "finish-step":
 				finishMetadata = toProviderMetadata(part.providerMetadata);
 				break;
