@@ -93,6 +93,17 @@ describe("GET /api/openapi.json", () => {
 				"ConfigStatus",
 			]),
 		);
+		const generation = JSON.stringify(doc.components.schemas.Generation);
+		for (const type of [
+			"text",
+			"reasoning",
+			"file",
+			"tool-call",
+			"tool-result",
+		]) {
+			expect(generation).toContain(`"enum":["${type}"]`);
+		}
+		expect(generation).toContain('"toolRuns"');
 	});
 });
 

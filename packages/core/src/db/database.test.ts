@@ -15,9 +15,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	DEFAULT_MIGRATIONS_FOLDER,
 	hasPendingMigrations,
+	migrateDatabase,
 	openDatabase,
 	openMemoryDatabase,
 } from "./database.ts";
+import {
+	getGeneration,
+	getGenerationRaw,
+	saveGenerationRaw,
+} from "./generations.ts";
 
 let dir: string;
 
@@ -82,6 +88,27 @@ function migrationsWithExtra(target: string): string {
 	writeFileSync(
 		join(target, "meta", "_journal.json"),
 		JSON.stringify({ ...journal, entries: [...journal.entries, extra] }),
+	);
+	return target;
+}
+
+// Copies the shipped migrations that come before `tag`, to build a database
+// in the schema it was written against.
+function migrationsBefore(target: string, tag: string): string {
+	mkdirSync(join(target, "meta"), { recursive: true });
+	const journal = readJournal(DEFAULT_MIGRATIONS_FOLDER);
+	const end = journal.entries.findIndex((entry) => entry.tag === tag);
+	if (end === -1) throw new Error(`migration ${tag} not found`);
+	const entries = journal.entries.slice(0, end);
+	for (const entry of entries) {
+		copyFileSync(
+			join(DEFAULT_MIGRATIONS_FOLDER, `${entry.tag}.sql`),
+			join(target, `${entry.tag}.sql`),
+		);
+	}
+	writeFileSync(
+		join(target, "meta", "_journal.json"),
+		JSON.stringify({ ...journal, entries }),
 	);
 	return target;
 }
@@ -210,6 +237,49 @@ describe("openMemoryDatabase", () => {
 					)
 					.run(),
 			).toThrow(/FOREIGN KEY/);
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("tool steps migration", () => {
+	it("keeps the raw data of existing generations as step 0", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0003_tool_steps",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at, attempts)
+				VALUES ('g1', 'c1', 'reply', 'p', 'm', '{"provider":"p","model":"m"}',
+					'{"type":"openai"}', '[]', 'complete', 1, '[]');
+				INSERT INTO generation_raw (generation_id, request_body, response_chunks)
+				VALUES ('g1', '{"a":1}', '[{"t":0,"data":"x"}]');
+			`);
+			expect(hasPendingMigrations(db)).toBe(true);
+
+			migrateDatabase(db);
+
+			expect(hasPendingMigrations(db)).toBe(false);
+			expect(getGenerationRaw(db, "g1")).toEqual({
+				generationId: "g1",
+				step: 0,
+				requestBody: '{"a":1}',
+				responseChunks: [{ t: 0, data: "x" }],
+			});
+			expect(getGeneration(db, "g1")?.steps).toBeNull();
+			saveGenerationRaw(db, "g1", {
+				step: 1,
+				requestBody: '{"b":2}',
+				responseChunks: [],
+			});
+			expect(getGenerationRaw(db, "g1", 1)?.requestBody).toBe('{"b":2}');
+			expect(getGenerationRaw(db, "g1")?.requestBody).toBe('{"a":1}');
 		} finally {
 			db.$client.close();
 		}

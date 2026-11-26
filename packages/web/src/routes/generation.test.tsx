@@ -37,6 +37,7 @@ function snapshot(
 		finishedAt: 2500,
 		messageId: "a2",
 		output: [{ type: "text", text: "Second **answer**" }],
+		steps: null,
 		...overrides,
 	};
 }

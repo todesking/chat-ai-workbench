@@ -105,6 +105,44 @@ describe("generations", () => {
 		expect(getGeneration(db, generation.id)?.output).toBeNull();
 	});
 
+	it("starts without steps, then records and clears them", () => {
+		const generation = create();
+		expect(generation.steps).toBeNull();
+		const steps = [
+			{
+				startedAt: 100,
+				finishedAt: 150,
+				attempts: [{ startedAt: 100, finishedAt: 110, status: 200 }],
+				usage: { inputTokens: 3, outputTokens: 5 },
+				finishReason: "tool-calls",
+				toolRuns: [
+					{
+						toolCallId: "call_1",
+						toolName: "web_fetch",
+						startedAt: 120,
+						finishedAt: 140,
+						isError: false,
+					},
+				],
+			},
+			{ startedAt: 150, attempts: [{ startedAt: 150 }], toolRuns: [] },
+		];
+		expect(updateGeneration(db, generation.id, { steps })?.steps).toEqual(
+			steps,
+		);
+		expect(getGeneration(db, generation.id)?.steps).toEqual(steps);
+		expect(() =>
+			updateGeneration(db, generation.id, {
+				// @ts-expect-error missing toolRuns
+				steps: [{ startedAt: 1, attempts: [] }],
+			}),
+		).toThrow();
+		expect(getGeneration(db, generation.id)?.steps).toEqual(steps);
+		expect(
+			updateGeneration(db, generation.id, { steps: null })?.steps,
+		).toBeNull();
+	});
+
 	it("gets several generations by id, skipping unknown ones", () => {
 		const a = create();
 		const b = create();
@@ -317,14 +355,16 @@ describe("listGenerations", () => {
 });
 
 describe("generation_raw", () => {
-	it("overwrites the stored raw data on each save", () => {
+	it("overwrites the stored raw data of a step on each save", () => {
 		const generation = create();
 		expect(getGenerationRaw(db, generation.id)).toBeUndefined();
 		saveGenerationRaw(db, generation.id, {
+			step: 0,
 			requestBody: '{"a":1}',
 			responseChunks: [{ t: 0, data: "x" }],
 		});
 		saveGenerationRaw(db, generation.id, {
+			step: 0,
 			requestBody: '{"a":1}',
 			responseChunks: [
 				{ t: 0, data: "x" },
@@ -333,12 +373,80 @@ describe("generation_raw", () => {
 		});
 		expect(getGenerationRaw(db, generation.id)).toEqual({
 			generationId: generation.id,
+			step: 0,
 			requestBody: '{"a":1}',
 			responseChunks: [
 				{ t: 0, data: "x" },
 				{ t: 12, data: "y" },
 			],
 		});
+		expect(
+			db.$client.prepare("SELECT count(*) FROM generation_raw").pluck().get(),
+		).toBe(1);
+	});
+
+	it("keeps the raw data of each step apart", () => {
+		const generation = create();
+		const other = create();
+		saveGenerationRaw(db, generation.id, {
+			step: 0,
+			requestBody: "step 0",
+			responseChunks: [{ t: 0, data: "a" }],
+		});
+		saveGenerationRaw(db, generation.id, {
+			step: 1,
+			requestBody: "step 1",
+			responseChunks: [{ t: 0, data: "b" }],
+		});
+		saveGenerationRaw(db, other.id, {
+			step: 1,
+			requestBody: "other",
+			responseChunks: [],
+		});
+		saveGenerationRaw(db, generation.id, {
+			step: 1,
+			requestBody: "step 1 again",
+			responseChunks: [{ t: 0, data: "c" }],
+		});
+		expect(getGenerationRaw(db, generation.id)?.requestBody).toBe("step 0");
+		expect(getGenerationRaw(db, generation.id, 0)?.requestBody).toBe("step 0");
+		expect(getGenerationRaw(db, generation.id, 1)).toEqual({
+			generationId: generation.id,
+			step: 1,
+			requestBody: "step 1 again",
+			responseChunks: [{ t: 0, data: "c" }],
+		});
+		expect(getGenerationRaw(db, generation.id, 2)).toBeUndefined();
+		expect(getGenerationRaw(db, other.id)).toBeUndefined();
+		expect(getGenerationRaw(db, other.id, 1)?.requestBody).toBe("other");
+	});
+
+	it("rejects an invalid step", () => {
+		const generation = create();
+		for (const step of [-1, 0.5]) {
+			expect(() =>
+				saveGenerationRaw(db, generation.id, {
+					step,
+					requestBody: "",
+					responseChunks: [],
+				}),
+			).toThrow();
+		}
+	});
+
+	it("is deleted with the generation", () => {
+		const generation = create();
+		for (const step of [0, 1]) {
+			saveGenerationRaw(db, generation.id, {
+				step,
+				requestBody: "",
+				responseChunks: [],
+			});
+		}
+		db.$client.prepare("DELETE FROM generations").run();
+		expect(
+			db.$client.prepare("SELECT count(*) FROM generation_raw").pluck().get(),
+		).toBe(0);
 	});
 });
 

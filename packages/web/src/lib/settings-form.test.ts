@@ -179,6 +179,72 @@ describe("settingsFromForm and settingsPatch", () => {
 	});
 });
 
+describe("tools and maxSteps", () => {
+	const withTools: GenerationSettings = {
+		...base,
+		tools: { web_fetch: { maxChars: 1000 }, other: {} },
+		maxSteps: 4,
+	};
+
+	it("keeps them through an untouched form", () => {
+		const form = formFromSettings(withTools);
+		expect(JSON.parse(form.tools)).toEqual(withTools.tools);
+		expect(form.maxSteps).toBe("4");
+		const result = settingsFromForm(form);
+		expect(result).toEqual({ ok: true, settings: withTools });
+		if (!result.ok) throw new Error("invalid");
+		expect(settingsPatch(withTools, result.settings)).toEqual({
+			ok: true,
+			patch: {},
+		});
+	});
+
+	it("keeps them when other fields are edited", () => {
+		const result = edit(withTools, (form) => ({ ...form, system: "Hi" }));
+		expect(result).toEqual({
+			ok: true,
+			settings: { ...withTools, system: "Hi" },
+		});
+	});
+
+	it("shows them as empty text when unset", () => {
+		const form = formFromSettings(base);
+		expect(form.tools).toBe("");
+		expect(form.maxSteps).toBe("");
+		expect(settingsFromForm(form)).toEqual({ ok: true, settings: base });
+	});
+
+	it("sends edits as changes of individual tools", () => {
+		const result = edit(withTools, (form) => ({
+			...form,
+			tools: '{"other": {}}',
+			maxSteps: "",
+		}));
+		if (!result.ok) throw new Error(JSON.stringify(result.errors));
+		expect(settingsPatch(withTools, result.settings)).toEqual({
+			ok: true,
+			patch: { tools: { web_fetch: null }, maxSteps: null },
+		});
+	});
+
+	it("reports invalid values on their fields", () => {
+		expect(
+			edit(base, (form) => ({
+				...form,
+				tools: '{"web_fetch": true}',
+				maxSteps: "0",
+			})),
+		).toEqual({
+			ok: false,
+			errors: { tools: expect.any(String), maxSteps: expect.any(String) },
+		});
+		expect(edit(base, (form) => ({ ...form, tools: "{" }))).toEqual({
+			ok: false,
+			errors: { tools: expect.stringMatching(/^Invalid JSON/) },
+		});
+	});
+});
+
 describe("choosing a preset in the form", () => {
 	const presetA: Preset = {
 		id: "a",

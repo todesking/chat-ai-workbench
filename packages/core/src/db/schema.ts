@@ -3,12 +3,14 @@ import {
 	blob,
 	index,
 	integer,
+	primaryKey,
 	sqliteTable,
 	text,
 } from "drizzle-orm/sqlite-core";
 import type { GenerationSettings } from "../settings.ts";
 import type {
 	GenerationAttempt,
+	GenerationStep,
 	GenerationUsage,
 	MessageContent,
 	ProviderSnapshot,
@@ -97,6 +99,9 @@ export const generations = sqliteTable(
 		// The output parts recorded when the generation finished (null while
 		// running and for generations recorded before this column existed).
 		output: text("output", { mode: "json" }).$type<MessageContent>(),
+		// One entry per LLM call (null for generations recorded before this
+		// column existed).
+		steps: text("steps", { mode: "json" }).$type<GenerationStep[]>(),
 	},
 	(t) => [
 		index("generations_started_at_idx").on(t.startedAt),
@@ -107,15 +112,21 @@ export const generations = sqliteTable(
 	],
 );
 
-export const generationRaw = sqliteTable("generation_raw", {
-	generationId: text("generation_id")
-		.primaryKey()
-		.references(() => generations.id, { onDelete: "cascade" }),
-	requestBody: text("request_body").notNull(),
-	responseChunks: text("response_chunks", { mode: "json" })
-		.$type<ResponseChunk[]>()
-		.notNull(),
-});
+// The raw request and response of each step (LLM call) of a generation.
+export const generationRaw = sqliteTable(
+	"generation_raw",
+	{
+		generationId: text("generation_id")
+			.notNull()
+			.references(() => generations.id, { onDelete: "cascade" }),
+		step: integer("step").notNull().default(0),
+		requestBody: text("request_body").notNull(),
+		responseChunks: text("response_chunks", { mode: "json" })
+			.$type<ResponseChunk[]>()
+			.notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.generationId, t.step] })],
+);
 
 export const blobs = sqliteTable("blobs", {
 	hash: text("hash").primaryKey(),

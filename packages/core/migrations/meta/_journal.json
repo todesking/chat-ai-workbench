@@ -22,6 +22,20 @@
       "when": 1795611744836,
       "tag": "0002_generation_output",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795701547299,
+      "tag": "0003_tool_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795701551306,
+      "tag": "0004_generation_raw_step_key",
+      "breakpoints": true
     }
   ]
 }
