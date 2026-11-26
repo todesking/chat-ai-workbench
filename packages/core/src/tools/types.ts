@@ -1,0 +1,116 @@
+import type * as z from "zod";
+import type { ToolResultBlob } from "../db/json.ts";
+import type { JsonValue, SettingsIssue } from "../settings.ts";
+
+export type ToolFetchInit = {
+	headers: Record<string, string>;
+	redirect: "manual";
+	signal: AbortSignal;
+};
+
+// The parts of a ReadableStream reader used by tools (structural, so that
+// both the global and undici's stream types fit).
+export type ByteStreamReader = {
+	read(): Promise<
+		{ done: false; value: Uint8Array } | { done: true; value?: Uint8Array }
+	>;
+	cancel(reason?: unknown): Promise<void>;
+	releaseLock(): void;
+};
+
+export type ToolFetchResponse = {
+	status: number;
+	headers: { get(name: string): string | null };
+	body: { getReader(): ByteStreamReader } | null;
+};
+
+// Performs a single HTTP GET without following redirects.
+export type ToolFetch = (
+	url: string,
+	init: ToolFetchInit,
+) => Promise<ToolFetchResponse>;
+
+export type ToolContext = {
+	signal: AbortSignal;
+	// Stores the bytes as a blob and returns its hash.
+	saveBlob(data: Uint8Array, mediaType: string): string | Promise<string>;
+	fetch: ToolFetch;
+	now(): Date;
+};
+
+export type ToolResult = {
+	output: JsonValue;
+	// Text sent to the model along with the output.
+	body?: ToolResultBlob;
+	// Kept for the record only.
+	raw?: ToolResultBlob;
+	isError?: boolean;
+};
+
+export type ToolDefinition<Input, Options> = {
+	name: string;
+	// Shown to the model; written in English.
+	description: string;
+	inputSchema: z.ZodType<Input>;
+	optionsSchema: z.ZodType<Options>;
+	execute(
+		input: Input,
+		options: Options,
+		ctx: ToolContext,
+	): Promise<ToolResult>;
+};
+
+export type ToolBindResult =
+	| { ok: true; run(ctx: ToolContext): Promise<ToolResult> }
+	| { ok: false; target: "input" | "options"; issues: SettingsIssue[] };
+
+// A tool with its input and option types erased, as held by a registry.
+export type Tool = {
+	name: string;
+	description: string;
+	inputSchema: z.ZodType;
+	optionsSchema: z.ZodType;
+	// Validates the input and options and returns a function that runs the tool.
+	bind(input: unknown, options: unknown): ToolBindResult;
+};
+
+export function zodIssues(error: z.ZodError): SettingsIssue[] {
+	return error.issues.map((issue) => ({
+		path: issue.path.filter((p): p is string | number => typeof p !== "symbol"),
+		message: issue.message,
+	}));
+}
+
+export function defineTool<Input, Options>(
+	definition: ToolDefinition<Input, Options>,
+): Tool {
+	return {
+		name: definition.name,
+		description: definition.description,
+		inputSchema: definition.inputSchema,
+		optionsSchema: definition.optionsSchema,
+		bind(input, options) {
+			const parsedOptions = definition.optionsSchema.safeParse(options);
+			if (!parsedOptions.success) {
+				return {
+					ok: false,
+					target: "options",
+					issues: zodIssues(parsedOptions.error),
+				};
+			}
+			const parsedInput = definition.inputSchema.safeParse(input);
+			if (!parsedInput.success) {
+				return {
+					ok: false,
+					target: "input",
+					issues: zodIssues(parsedInput.error),
+				};
+			}
+			return {
+				ok: true,
+				run: (ctx) =>
+					definition.execute(parsedInput.data, parsedOptions.data, ctx),
+			};
+		},
+	};
+}
