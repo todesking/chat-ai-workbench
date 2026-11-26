@@ -17,14 +17,23 @@
 		"@ai-sdk/google": "^4.0.124",
 		"@ai-sdk/openai": "^4.0.122",
 		"@ai-sdk/openai-compatible": "^3.0.94",
+		"@joplin/turndown-plugin-gfm": "^1.0.71",
+		"@mozilla/readability": "^0.6.0",
 		"ai": "^7.0.179",
 		"better-sqlite3": "^13.2.0",
 		"drizzle-orm": "^0.45.4",
+		"html-encoding-sniffer": "^7.0.0",
+		"jsdom": "^31.0.1",
+		"turndown": "^7.2.5",
+		"undici": "^8.13.1",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@types/better-sqlite3": "^9.6.0",
+		"@types/html-encoding-sniffer": "^3.0.2",
+		"@types/jsdom": "^30.0.0",
 		"@types/node": "^24.19.2",
+		"@types/turndown": "^5.0.6",
 		"drizzle-kit": "^0.31.11"
 	}
 }
