@@ -14,6 +14,8 @@ LLM calls go through `packages/core/src/llm` (`streamLlm`, `listModels`). Keep A
 
 Generation jobs and event delivery live in `packages/core/src/generation` (`GenerationRunner`). Tests drive it with the hand-controlled adapter in `src/generation/test-helpers.ts` (`mockLlm`, also exported as `@caw/core/testing`) and fake timers for the flush interval and event retention.
 
+Tools the model can call live in `packages/core/src/tools` (`defineTool`, `createToolRegistry`, `defaultToolRegistry`). Each tool gets a `ToolContext` (`signal`, `saveBlob`, `fetch`, `now`); production code passes `defaultToolFetch`, which refuses private and local destinations at connection time. Tests pass `testToolContext()` from `src/tools/test-helpers.ts` with a mock `fetch`, or `createGuardedFetch({ resolve })` with a fake resolver. `web_fetch` loads jsdom lazily (`web-fetch/article.ts`); keep it out of the static import graph so server startup stays fast.
+
 Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
 
 ## Styling (web)
