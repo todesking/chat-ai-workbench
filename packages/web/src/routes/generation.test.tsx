@@ -592,6 +592,73 @@ describe("generation page", () => {
 		).toHaveLength(1);
 	});
 
+	it("fetches the raw data of the step chosen in the raw data tab", async () => {
+		const step = (startedAt: number) => ({
+			startedAt,
+			finishedAt: startedAt + 500,
+			attempts: [{ startedAt, finishedAt: startedAt + 500, status: 200 }],
+			toolRuns: [],
+		});
+		const api = mockApi([
+			...routes(() => snapshot({ steps: [step(1000), step(2000)] })),
+			[
+				"GET",
+				/^\/api\/generations\/g1\/raw$/,
+				({ url }) => {
+					const n = url.searchParams.get("step") ?? "0";
+					return {
+						generationId: "g1",
+						requestBody: JSON.stringify({ step: Number(n) }),
+						responseChunks: [{ t: 5, data: `data: step ${n}\n\n` }],
+					};
+				},
+			],
+		]);
+		const rawSteps = () =>
+			api.requests
+				.filter((r) => r.path === "/api/generations/g1/raw")
+				.map((r) => r.url.searchParams.get("step"));
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		const body = await screen.findByRole("region", { name: "Request body" });
+		expect(body.textContent).toBe(JSON.stringify({ step: 0 }, null, 2));
+		expect(screen.getByRole("region", { name: "Response" }).textContent).toBe(
+			"data: step 0\n\n",
+		);
+		expect(rawSteps()).toEqual(["0"]);
+		const select = screen.getByRole("combobox", { name: "Step" });
+		expect(select).toHaveTextContent("Step 1 of 2");
+
+		await userEvent.click(select);
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Step 2 of 2" }),
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("region", { name: "Response" }).textContent).toBe(
+				"data: step 1\n\n",
+			),
+		);
+		expect(
+			screen.getByRole("region", { name: "Request body" }).textContent,
+		).toBe(JSON.stringify({ step: 1 }, null, 2));
+		expect(rawSteps()).toEqual(["0", "1"]);
+	});
+
+	it("has no step choice in the raw data tab for a single step", async () => {
+		const api = mockApi(routes(() => snapshot({ steps: null })));
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		await screen.findByText("Not recorded.");
+		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
+		expect(
+			api.requests
+				.filter((r) => r.path === "/api/generations/g1/raw")
+				.map((r) => r.url.searchParams.get("step")),
+		).toEqual(["0"]);
+	});
+
 	it("tells when the generation does not exist", async () => {
 		mockApi(
 			routes(

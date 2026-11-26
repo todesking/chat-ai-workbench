@@ -65,7 +65,10 @@ export function GenerationDetails({
 				<GenerationOutput generation={generation.data} />
 			</TabsContent>
 			<TabsContent value="raw" className="min-h-0 overflow-y-auto">
-				<RawData generationId={generationId} />
+				<RawData
+					generationId={generationId}
+					stepCount={generation.data.steps?.length ?? 0}
+				/>
 			</TabsContent>
 		</Tabs>
 	);
