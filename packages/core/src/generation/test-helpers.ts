@@ -1,4 +1,4 @@
-import type { GenerationUsage } from "../db/json.ts";
+import type { GenerationUsage, ProviderMetadata } from "../db/json.ts";
 import type {
 	LlmError,
 	LlmEvent,
@@ -6,6 +6,7 @@ import type {
 	LlmRequest,
 	LlmStream,
 } from "../llm/types.ts";
+import type { JsonValue } from "../settings.ts";
 import type { StreamLlmFunction } from "./runner.ts";
 
 // A hand-driven LlmStream: tests push events and the runner consumes them.
@@ -59,6 +60,23 @@ export class MockLlmStream implements LlmStream {
 			...deltas.map((text): LlmEvent => ({ type: "delta", index, text })),
 			{ type: "part-end", index },
 		);
+	}
+
+	// Emits a tool call with the next part index.
+	toolCall(
+		toolCallId: string,
+		toolName: string,
+		input: JsonValue,
+		providerMetadata?: ProviderMetadata,
+	): void {
+		this.emit({
+			type: "tool-call",
+			index: this.#nextIndex++,
+			toolCallId,
+			toolName,
+			input,
+			...(providerMetadata === undefined ? {} : { providerMetadata }),
+		});
 	}
 
 	finish(

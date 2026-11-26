@@ -3,6 +3,8 @@ import type {
 	GenerationUsage,
 	MessageContent,
 	ProviderMetadata,
+	ToolCallPart,
+	ToolResultPart,
 } from "../db/json.ts";
 import type { LlmPartType } from "../llm/types.ts";
 import type { JsonValue } from "../settings.ts";
@@ -24,9 +26,16 @@ export type GenerationEventData =
 			// The assistant message being written (null for title generations).
 			messageId: string | null;
 	  }
+	// Sent before each step (LLM call) of a generation with tools, including
+	// the first.
+	| { type: "step-start"; step: number }
+	// Part indices are positions in the reply's content, across steps.
 	| { type: "part-start"; index: number; partType: LlmPartType }
 	| { type: "delta"; index: number; text: string }
 	| { type: "part-end"; index: number; providerMetadata?: ProviderMetadata }
+	// A part that is not streamed (tool calls and results), complete.
+	| { type: "part"; index: number; part: ToolCallPart | ToolResultPart }
+	// The generation's usage so far (summed over the steps).
 	| { type: "usage"; usage: GenerationUsage }
 	| { type: "retrying"; attempt: number; delayMs: number; reason: string }
 	| {

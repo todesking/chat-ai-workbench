@@ -17,6 +17,7 @@ import {
 	GenerationRawSchema,
 	GenerationSchema,
 	IdParamSchema,
+	StepQuerySchema,
 } from "../schemas.ts";
 import {
 	generationSummaryView,
@@ -76,8 +77,10 @@ const rawRoute = createRoute({
 	method: "get",
 	path: "/generations/{id}/raw",
 	tags,
-	summary: "Get the request body and raw response chunks",
-	request: { params: IdParamSchema },
+	summary: "Get the request body and raw response chunks of a step",
+	description:
+		"Each step (LLM call) of a generation has its own raw data; `step` defaults to 0. A step that has started but is not recorded yet (and step 0 of any generation) returns a null request body and no chunks; a step that does not exist returns 404.",
+	request: { params: IdParamSchema, query: StepQuerySchema },
 	responses: {
 		200: {
 			description: "The raw data recorded so far",
@@ -110,7 +113,7 @@ const eventsRoute = createRoute({
 	tags,
 	summary: "Subscribe to generation progress (Server-Sent Events)",
 	description:
-		"Each event has `id` = seq, `event` = the event type and `data` = the event as JSON. Events: started, part-start, delta, part-end, usage, retrying, then one of finished / error / aborted, after which the stream ends. With `Last-Event-ID`, only later events are sent. Once the live events are gone, a single event (seq 0) describing the stored final state is sent.",
+		"Each event has `id` = seq, `event` = the event type and `data` = the event as JSON. Events: started, step-start, part-start, delta, part-end, part, usage, retrying, then one of finished / error / aborted, after which the stream ends. `step-start` (`step`) is sent before each step (LLM call) of a generation with tools, including the first. Part indices are positions in the reply's content across steps: text and reasoning parts stream as part-start / delta / part-end, while tool calls and tool results arrive complete in a single `part` event (`index`, `part`). `usage` carries the generation's usage so far, summed over its steps. The terminal event's `content` holds the whole reply, tool parts included. With `Last-Event-ID`, only later events are sent. Once the live events are gone, a single event (seq 0) describing the stored final state is sent.",
 	request: {
 		params: IdParamSchema,
 		headers: z.object({
@@ -170,8 +173,16 @@ export function generationRoutes(deps: AppDeps) {
 		})
 		.openapi(rawRoute, (c) => {
 			const { id } = c.req.valid("param");
-			requireGeneration(id);
-			const raw = getGenerationRaw(db, id);
+			const { step = 0 } = c.req.valid("query");
+			const generation = requireGeneration(id);
+			const raw = getGenerationRaw(db, id, step);
+			if (
+				raw === undefined &&
+				step !== 0 &&
+				step >= (generation.steps?.length ?? 0)
+			) {
+				throw notFound(`step ${step} of generation ${id} not found`);
+			}
 			return c.json(
 				{
 					generationId: id,

@@ -4,11 +4,13 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { ApiError, errorResponse, toApiError } from "./errors.ts";
 import { protection } from "./protection.ts";
 import { type AppDeps, createRouter } from "./router.ts";
+import { blobRoutes } from "./routes/blobs.ts";
 import { configRoutes } from "./routes/config.ts";
 import { conversationRoutes } from "./routes/conversations.ts";
 import { generationRoutes } from "./routes/generations.ts";
 import { presetRoutes } from "./routes/presets.ts";
 import { providerRoutes } from "./routes/providers.ts";
+import { toolRoutes } from "./routes/tools.ts";
 
 export type { AppDeps } from "./router.ts";
 
@@ -22,6 +24,8 @@ export function createApiApp(deps: AppDeps) {
 		.route("/", providerRoutes(deps))
 		.route("/", presetRoutes(deps))
 		.route("/", configRoutes(deps))
+		.route("/", blobRoutes(deps))
+		.route("/", toolRoutes(deps))
 		.doc("/openapi.json", {
 			openapi: "3.0.0",
 			info: { title: "Chat AI Workbench API", version: API_VERSION },

@@ -202,6 +202,34 @@ export const GenerationRawSchema = z
 	})
 	.openapi("GenerationRaw");
 
+export const StepQuerySchema = z.object({
+	step: z.coerce
+		.number()
+		.int()
+		.min(0)
+		.optional()
+		.openapi({
+			param: { name: "step", in: "query" },
+			description: "The step (LLM call) of the generation, from 0 (default 0)",
+		}),
+});
+
+export const BlobHashParamSchema = z.object({
+	hash: z
+		.string()
+		.regex(/^[0-9a-f]{64}$/, "Expected a lowercase SHA-256 hex digest")
+		.openapi({ param: { name: "hash", in: "path" } }),
+});
+
+export const ToolInfoSchema = z
+	.object({
+		name: z.string(),
+		description: z.string().openapi({
+			description: "The description shown to the model",
+		}),
+	})
+	.openapi("ToolInfo");
+
 export const AbortResultSchema = z
 	.object({
 		aborted: z.boolean().openapi({
