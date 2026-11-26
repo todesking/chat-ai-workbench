@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { decodeBody, extractArticle, parseContentType } from "./extract.ts";
+import { extractArticle } from "./article.ts";
+import { decodeBody, parseContentType } from "./extract.ts";
 import { articleHtml, JAPANESE, legacyArticleBytes } from "./fixtures.ts";
 
 describe("parseContentType", () => {

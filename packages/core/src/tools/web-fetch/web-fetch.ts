@@ -1,0 +1,396 @@
+import * as z from "zod";
+import type { JsonObject } from "../../settings.ts";
+import {
+	type ByteStreamReader,
+	defineTool,
+	type Tool,
+	type ToolContext,
+	type ToolFetchResponse,
+	type ToolResult,
+} from "../types.ts";
+import { ipLiteral, isBlockedAddress } from "./address.ts";
+import {
+	type ContentType,
+	decodeBody,
+	HTML_MEDIA_TYPES,
+	parseContentType,
+	TEXT_MEDIA_TYPES,
+} from "./extract.ts";
+import {
+	BlockedAddressError,
+	findBlockedAddressError,
+} from "./guarded-fetch.ts";
+
+export const WEB_FETCH_DEFAULT_MAX_CHARS = 100_000;
+
+export type WebFetchLimits = {
+	timeoutMs: number;
+	maxBytes: number;
+	maxRedirects: number;
+};
+
+export const DEFAULT_WEB_FETCH_LIMITS: WebFetchLimits = {
+	timeoutMs: 20_000,
+	maxBytes: 5 * 1024 * 1024,
+	maxRedirects: 5,
+};
+
+const REQUEST_HEADERS = {
+	"user-agent":
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+	accept:
+		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,*/*;q=0.1",
+};
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export type WebFetchErrorCode =
+	| "invalid_url"
+	| "blocked_address"
+	| "too_many_redirects"
+	| "http_error"
+	| "unsupported_type"
+	| "too_large"
+	| "extraction_failed"
+	| "timeout"
+	| "network_error";
+
+class WebFetchFailure extends Error {
+	readonly code: WebFetchErrorCode;
+	readonly status: number | undefined;
+	readonly raw: ToolResult["raw"];
+
+	constructor(
+		code: WebFetchErrorCode,
+		message: string,
+		extra: { status?: number; raw?: ToolResult["raw"] } = {},
+	) {
+		super(message);
+		this.code = code;
+		this.status = extra.status;
+		this.raw = extra.raw;
+	}
+}
+
+function isHttpUrl(value: string): boolean {
+	try {
+		const { protocol } = new URL(value);
+		return protocol === "http:" || protocol === "https:";
+	} catch {
+		return false;
+	}
+}
+
+const inputSchema = z.strictObject({
+	url: z
+		.string()
+		.refine(isHttpUrl, "Must be an absolute http or https URL")
+		.describe("The absolute http or https URL of the page to fetch."),
+});
+
+const optionsSchema = z.strictObject({
+	// Upper limit of the body sent to the model, in code points.
+	maxChars: z.number().int().positive().optional(),
+});
+
+function checkDestination(url: string): void {
+	if (!isHttpUrl(url)) {
+		throw new WebFetchFailure(
+			"invalid_url",
+			`Not an http or https URL: ${url}`,
+		);
+	}
+	const literal = ipLiteral(new URL(url).hostname);
+	if (literal !== undefined && isBlockedAddress(literal)) {
+		throw new BlockedAddressError(literal, literal);
+	}
+}
+
+async function discardBody(response: ToolFetchResponse): Promise<void> {
+	try {
+		await response.body?.getReader().cancel();
+	} catch {
+		// The body is not needed.
+	}
+}
+
+function concat(chunks: Uint8Array[], total: number): Uint8Array {
+	const result = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		result.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return result;
+}
+
+async function readBody(
+	response: ToolFetchResponse,
+	maxBytes: number,
+	signal: AbortSignal,
+): Promise<Uint8Array> {
+	if (response.body === null) return new Uint8Array();
+	const reader: ByteStreamReader = response.body.getReader();
+	const onAbort = () => {
+		reader.cancel(signal.reason).catch(() => {});
+	};
+	signal.addEventListener("abort", onAbort);
+	try {
+		const chunks: Uint8Array[] = [];
+		let total = 0;
+		while (true) {
+			signal.throwIfAborted();
+			const chunk = await reader.read();
+			signal.throwIfAborted();
+			if (chunk.done) break;
+			total += chunk.value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel().catch(() => {});
+				throw new WebFetchFailure(
+					"too_large",
+					`The response body exceeds ${maxBytes} bytes`,
+					{ status: response.status },
+				);
+			}
+			chunks.push(chunk.value);
+		}
+		return concat(chunks, total);
+	} finally {
+		signal.removeEventListener("abort", onAbort);
+	}
+}
+
+function truncateCodePoints(text: string, maxChars: number): string {
+	let count = 0;
+	let end = 0;
+	for (const char of text) {
+		if (count === maxChars) break;
+		count++;
+		end += char.length;
+	}
+	return text.slice(0, end);
+}
+
+function countCodePoints(text: string): number {
+	let count = 0;
+	for (const _ of text) count++;
+	return count;
+}
+
+type FetchedPage = {
+	finalUrl: string;
+	response: ToolFetchResponse;
+};
+
+async function fetchFollowingRedirects(
+	url: string,
+	limits: WebFetchLimits,
+	ctx: ToolContext,
+	signal: AbortSignal,
+): Promise<FetchedPage> {
+	let current = url;
+	for (let redirects = 0; ; redirects++) {
+		checkDestination(current);
+		const response = await ctx.fetch(current, {
+			headers: { ...REQUEST_HEADERS },
+			redirect: "manual",
+			signal,
+		});
+		const location = response.headers.get("location");
+		if (!REDIRECT_STATUSES.has(response.status) || location === null) {
+			return { finalUrl: current, response };
+		}
+		await discardBody(response);
+		if (redirects >= limits.maxRedirects) {
+			throw new WebFetchFailure(
+				"too_many_redirects",
+				`More than ${limits.maxRedirects} redirects`,
+				{ status: response.status },
+			);
+		}
+		try {
+			current = new URL(location, current).href;
+		} catch {
+			throw new WebFetchFailure(
+				"invalid_url",
+				`Invalid redirect location: ${location}`,
+				{ status: response.status },
+			);
+		}
+	}
+}
+
+function acceptedContentType(header: string | null): ContentType | undefined {
+	const contentType = parseContentType(header);
+	if (contentType === undefined) return undefined;
+	return HTML_MEDIA_TYPES.includes(contentType.mediaType) ||
+		TEXT_MEDIA_TYPES.includes(contentType.mediaType)
+		? contentType
+		: undefined;
+}
+
+async function fetchPage(
+	url: string,
+	maxChars: number,
+	limits: WebFetchLimits,
+	ctx: ToolContext,
+	signal: AbortSignal,
+): Promise<ToolResult> {
+	const fetchedAt = ctx.now().toISOString();
+	const { finalUrl, response } = await fetchFollowingRedirects(
+		url,
+		limits,
+		ctx,
+		signal,
+	);
+	const status = response.status;
+	if (status < 200 || status >= 300) {
+		await discardBody(response);
+		throw new WebFetchFailure("http_error", `HTTP status ${status}`, {
+			status,
+		});
+	}
+	const contentTypeHeader = response.headers.get("content-type");
+	const contentType = acceptedContentType(contentTypeHeader);
+	if (contentType === undefined) {
+		await discardBody(response);
+		throw new WebFetchFailure(
+			"unsupported_type",
+			`Unsupported content type: ${contentTypeHeader ?? "(none)"}`,
+			{ status },
+		);
+	}
+	const contentLength = Number(response.headers.get("content-length"));
+	if (Number.isFinite(contentLength) && contentLength > limits.maxBytes) {
+		await discardBody(response);
+		throw new WebFetchFailure(
+			"too_large",
+			`The response body exceeds ${limits.maxBytes} bytes`,
+			{ status },
+		);
+	}
+
+	const bytes = await readBody(response, limits.maxBytes, signal);
+	const rawMediaType = contentTypeHeader ?? contentType.mediaType;
+	const raw = {
+		blobHash: await ctx.saveBlob(bytes, rawMediaType),
+		mediaType: rawMediaType,
+	};
+	const text = decodeBody(bytes, contentType);
+
+	const output: JsonObject = { url, finalUrl, status, title: null };
+	let markdown = text;
+	if (HTML_MEDIA_TYPES.includes(contentType.mediaType)) {
+		const { extractArticle } = await import("./article.ts");
+		const article = extractArticle(text, finalUrl);
+		if (article === undefined) {
+			throw new WebFetchFailure(
+				"extraction_failed",
+				"No article content could be extracted from the page",
+				{ status, raw },
+			);
+		}
+		markdown = article.markdown;
+		output.title = article.title;
+		if (article.byline !== undefined) output.byline = article.byline;
+		if (article.publishedTime !== undefined) {
+			output.publishedTime = article.publishedTime;
+		}
+		if (article.siteName !== undefined) output.siteName = article.siteName;
+	}
+
+	const totalChars = countCodePoints(markdown);
+	const truncated = totalChars > maxChars;
+	const bodyText = truncated
+		? `${truncateCodePoints(markdown, maxChars)}\n\n[Truncated: showing the first ${maxChars} of ${totalChars} characters.]`
+		: markdown;
+	const bodyMediaType = "text/markdown; charset=utf-8";
+	const body = {
+		blobHash: await ctx.saveBlob(
+			new TextEncoder().encode(bodyText),
+			bodyMediaType,
+		),
+		mediaType: bodyMediaType,
+	};
+	Object.assign(output, { fetchedAt, totalChars, truncated });
+	return { output, body, raw };
+}
+
+function failureResult(url: string, error: unknown): ToolResult {
+	const blocked = findBlockedAddressError(error);
+	const failure =
+		error instanceof WebFetchFailure
+			? error
+			: blocked !== undefined
+				? new WebFetchFailure("blocked_address", blocked.message)
+				: new WebFetchFailure(
+						"network_error",
+						error instanceof Error
+							? [error.message, causeMessage(error)]
+									.filter((m) => m !== undefined)
+									.join(": ")
+							: String(error),
+					);
+	const output: JsonObject = {
+		url,
+		error: failure.code,
+		message: failure.message,
+	};
+	if (failure.status !== undefined) output.status = failure.status;
+	const result: ToolResult = { output, isError: true };
+	if (failure.raw !== undefined) result.raw = failure.raw;
+	return result;
+}
+
+function causeMessage(error: Error): string | undefined {
+	return error.cause instanceof Error ? error.cause.message : undefined;
+}
+
+export function createWebFetchTool(
+	limits: WebFetchLimits = DEFAULT_WEB_FETCH_LIMITS,
+): Tool {
+	return defineTool({
+		name: "web_fetch",
+		description:
+			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML and plain text pages.",
+		inputSchema,
+		optionsSchema,
+		async execute(input, options, ctx) {
+			ctx.signal.throwIfAborted();
+			const controller = new AbortController();
+			let timedOut = false;
+			const timer = setTimeout(() => {
+				timedOut = true;
+				controller.abort(new Error("web_fetch timed out"));
+			}, limits.timeoutMs);
+			const onAbort = () => controller.abort(ctx.signal.reason);
+			ctx.signal.addEventListener("abort", onAbort);
+			try {
+				return await fetchPage(
+					input.url,
+					options.maxChars ?? WEB_FETCH_DEFAULT_MAX_CHARS,
+					limits,
+					ctx,
+					controller.signal,
+				);
+			} catch (error) {
+				if (ctx.signal.aborted) throw ctx.signal.reason;
+				if (timedOut) {
+					return failureResult(
+						input.url,
+						new WebFetchFailure(
+							"timeout",
+							`No complete response within ${limits.timeoutMs / 1000} seconds`,
+						),
+					);
+				}
+				return failureResult(input.url, error);
+			} finally {
+				clearTimeout(timer);
+				ctx.signal.removeEventListener("abort", onAbort);
+			}
+		},
+	});
+}
+
+export const webFetchTool = createWebFetchTool();

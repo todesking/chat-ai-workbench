@@ -2,7 +2,9 @@
 
 const encoder = new TextEncoder();
 
-export function concatBytes(parts: (string | Uint8Array)[]): Uint8Array {
+export function concatBytes(
+	parts: (string | Uint8Array)[],
+): Uint8Array<ArrayBuffer> {
 	const chunks = parts.map((part) =>
 		typeof part === "string" ? encoder.encode(part) : part,
 	);
@@ -17,7 +19,7 @@ export function concatBytes(parts: (string | Uint8Array)[]): Uint8Array {
 	return result;
 }
 
-function hex(value: string): Uint8Array {
+function hex(value: string): Uint8Array<ArrayBuffer> {
 	return Uint8Array.from(Buffer.from(value, "hex"));
 }
 
@@ -74,7 +76,7 @@ ${options.extra ?? ""}
 export function legacyArticleBytes(
 	encoding: "shift_jis" | "euc-jp",
 	head: string,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
 	const bytes = JAPANESE[encoding];
 	const html = articleHtml({
 		head,

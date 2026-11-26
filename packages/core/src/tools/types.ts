@@ -12,7 +12,7 @@ export type ToolFetchInit = {
 // both the global and undici's stream types fit).
 export type ByteStreamReader = {
 	read(): Promise<
-		{ done: false; value: Uint8Array } | { done: true; value?: undefined }
+		{ done: false; value: Uint8Array } | { done: true; value?: Uint8Array }
 	>;
 	cancel(reason?: unknown): Promise<void>;
 	releaseLock(): void;
