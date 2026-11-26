@@ -1,0 +1,162 @@
+import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
+import { errorMessage } from "../../lib/api.ts";
+import { toolsQuery } from "../../lib/queries.ts";
+import {
+	disableTool,
+	enableTool,
+	type FieldErrors,
+	type SettingsForm,
+	setToolOptions,
+	type ToolRow,
+	toolField,
+	toolRows,
+} from "../../lib/settings-form.ts";
+import { Input } from "../ui/input.tsx";
+import { Switch } from "../ui/switch.tsx";
+import { Textarea } from "../ui/textarea.tsx";
+import { Field, invalidProps } from "./field.tsx";
+
+function ToolItem({
+	row,
+	listed,
+	error,
+	onToggle,
+	onOptionsChange,
+}: {
+	row: ToolRow;
+	// Whether the list of available tools was loaded.
+	listed: boolean;
+	error: string | undefined;
+	onToggle: (enabled: boolean) => void;
+	onOptionsChange: (options: string) => void;
+}) {
+	const switchId = useId();
+	const optionsId = useId();
+	let description = row.description;
+	if (description === undefined && listed) {
+		description = "This tool is no longer available. Turn it off to remove it.";
+	}
+	return (
+		<div className="flex flex-col gap-3 rounded-md border border-border p-3">
+			<div className="flex items-start gap-3">
+				<Switch
+					id={switchId}
+					className="mt-0.5"
+					checked={row.enabled}
+					onCheckedChange={onToggle}
+				/>
+				<div className="flex min-w-0 flex-col gap-0.5">
+					<label htmlFor={switchId} className="font-mono text-xs font-medium">
+						{row.name}
+					</label>
+					{description !== undefined && (
+						<p
+							className={
+								row.description === undefined
+									? "text-xs text-warning"
+									: "text-xs text-muted-foreground"
+							}
+						>
+							{description}
+						</p>
+					)}
+				</div>
+			</div>
+			{row.enabled && (
+				<Field
+					id={optionsId}
+					label={`${row.name} options`}
+					error={error}
+					hint="Options as a JSON object; empty means {}"
+				>
+					<Textarea
+						id={optionsId}
+						className="min-h-16 font-mono text-xs md:text-xs"
+						spellCheck={false}
+						placeholder="{}"
+						value={row.options}
+						onChange={(event) => onOptionsChange(event.target.value)}
+						{...invalidProps(optionsId, error)}
+					/>
+				</Field>
+			)}
+		</div>
+	);
+}
+
+// The tools the model may call, with their options, and the step limit.
+export function ToolsField({
+	form,
+	errors,
+	onChange,
+}: {
+	form: SettingsForm;
+	errors: FieldErrors;
+	onChange: (form: SettingsForm) => void;
+}) {
+	const maxStepsId = useId();
+	const tools = useQuery(toolsQuery);
+	const rows = toolRows(tools.data ?? [], form.tools);
+
+	return (
+		<fieldset className="flex flex-col gap-3">
+			<legend className="mb-1 text-xs font-medium">Tools</legend>
+			<p className="text-xs text-muted-foreground">
+				Tools the model can call while writing a reply. The app runs them and
+				records the results.
+			</p>
+			{tools.isPending && (
+				<p className="text-xs text-muted-foreground">Loading tools...</p>
+			)}
+			{tools.isError && (
+				<p className="text-xs text-destructive">
+					Could not list the tools: {errorMessage(tools.error)}
+				</p>
+			)}
+			{tools.isSuccess && rows.length === 0 && (
+				<p className="text-xs text-muted-foreground">No tools are available.</p>
+			)}
+			{errors.tools !== undefined && (
+				<p className="text-xs text-destructive">{errors.tools}</p>
+			)}
+			{rows.map((row) => (
+				<ToolItem
+					key={row.name}
+					row={row}
+					listed={tools.isSuccess}
+					error={errors[toolField(row.name)]}
+					onToggle={(enabled) =>
+						onChange(
+							enabled
+								? enableTool(form, row.name)
+								: disableTool(form, row.name),
+						)
+					}
+					onOptionsChange={(options) =>
+						onChange(setToolOptions(form, row.name, options))
+					}
+				/>
+			))}
+			<Field
+				id={maxStepsId}
+				label="Max steps"
+				error={errors.maxSteps}
+				hint="The most model calls per reply when tools are on. Leave empty for the default (8)."
+			>
+				<Input
+					id={maxStepsId}
+					className="sm:w-32"
+					inputMode="numeric"
+					placeholder="8"
+					autoComplete="off"
+					value={form.maxSteps}
+					onChange={(event) =>
+						onChange({ ...form, maxSteps: event.target.value })
+					}
+					{...invalidProps(maxStepsId, errors.maxSteps)}
+				/>
+			</Field>
+		</fieldset>
+	);
+}

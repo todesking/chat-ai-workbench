@@ -44,6 +44,7 @@ const DEFAULT_ROUTES: ApiRoute[] = [
 		/^\/api\/config\/status$/,
 		() => ({ configPath: "/data/config.json", error: null }),
 	],
+	["GET", /^\/api\/tools$/, () => []],
 ];
 
 // Stubs fetch with handlers matched against the method and path; later routes
