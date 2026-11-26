@@ -104,6 +104,12 @@ function Part({ part }: { part: ContentPart }) {
 					Attachment: {part.filename ?? part.mediaType}
 				</p>
 			);
+		case "tool-call":
+			return (
+				<p className="text-xs text-muted-foreground">Tool: {part.toolName}</p>
+			);
+		case "tool-result":
+			return null;
 	}
 }
 

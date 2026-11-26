@@ -32,6 +32,8 @@ async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 		case "file":
 			return toFilePart(part, loadFile);
 		case "reasoning":
+		case "tool-call":
+		case "tool-result":
 			return undefined;
 	}
 }
@@ -54,6 +56,10 @@ async function toAssistantPart(
 					? {}
 					: { providerOptions: part.providerMetadata }),
 			};
+		case "tool-call":
+		case "tool-result":
+			// Not sent to the model yet.
+			return undefined;
 	}
 }
 

@@ -26,6 +26,18 @@ function OutputPart({ part }: { part: ContentPart }) {
 					</p>
 				</ContentItem>
 			);
+		case "tool-call":
+			return (
+				<ContentItem heading="Tool call">
+					<p className="text-sm break-words">{part.toolName}</p>
+				</ContentItem>
+			);
+		case "tool-result":
+			return (
+				<ContentItem heading={part.isError ? "Tool error" : "Tool result"}>
+					<p className="text-sm break-words">{part.toolName}</p>
+				</ContentItem>
+			);
 	}
 }
 

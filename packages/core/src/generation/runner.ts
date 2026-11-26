@@ -592,14 +592,16 @@ export class GenerationRunner {
 			return message === undefined ? [] : [message];
 		});
 		const isTitle = generation.purpose === "title";
-		// Earlier reasoning does not help to name the conversation and only
-		// costs input tokens. Empty messages (e.g. aborted before any output)
-		// are rejected by some providers.
+		// Earlier reasoning and tool calls do not help to name the conversation
+		// and only cost input tokens. Empty messages (e.g. aborted before any
+		// output) are rejected by some providers.
 		const input: LlmMessage[] = path
 			.map((m) => ({
 				role: m.role,
 				content: isTitle
-					? m.content.filter((part) => part.type !== "reasoning")
+					? m.content.filter(
+							(part) => part.type === "text" || part.type === "file",
+						)
 					: m.content,
 			}))
 			.filter((m) => m.content.length > 0);

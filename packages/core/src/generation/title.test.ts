@@ -7,7 +7,7 @@ import {
 } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getGeneration } from "../db/generations.ts";
-import { listMessages } from "../db/messages.ts";
+import { addMessage, listMessages } from "../db/messages.ts";
 import { type Generation, generations } from "../db/schema.ts";
 import { GenerationRunner } from "./runner.ts";
 import { type MockLlm, type MockLlmStream, mockLlm } from "./test-helpers.ts";
@@ -201,6 +201,54 @@ describe("title generation", () => {
 		const stream = await llm.next();
 		expect(stream.request.messages).toEqual([
 			{ role: "user", content: text("Question") },
+			{ role: "user", content: text(TITLE_REQUEST) },
+		]);
+	});
+
+	it("leaves tool parts out of the title request", async () => {
+		const question = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("Summarize https://example.com"),
+		});
+		const toolOnly = addMessage(db, {
+			conversationId,
+			parentId: question.id,
+			role: "assistant",
+			status: "aborted",
+			content: [
+				{
+					type: "tool-call",
+					toolCallId: "call_1",
+					toolName: "web_fetch",
+					input: { url: "https://example.com" },
+				},
+				{
+					type: "tool-result",
+					toolCallId: "call_1",
+					toolName: "web_fetch",
+					isError: false,
+					output: { title: "Example" },
+				},
+			],
+		});
+		const result = runner.postMessages({
+			conversationId,
+			parentId: toolOnly.id,
+			message: { role: "user", content: text("Again") },
+			generate: {},
+		});
+		const replyStream = await llm.next();
+		replyStream.text("Answer");
+		replyStream.finish();
+		await runner.wait(result.generation?.id ?? "");
+
+		const stream = await llm.next();
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("Summarize https://example.com") },
+			{ role: "user", content: text("Again") },
+			{ role: "assistant", content: text("Answer") },
 			{ role: "user", content: text(TITLE_REQUEST) },
 		]);
 	});

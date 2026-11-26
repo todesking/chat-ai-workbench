@@ -90,7 +90,7 @@ function appendDelta(
 		};
 	}
 	const content = state.content.map((part, i) =>
-		i === position && part.type !== "file"
+		i === position && (part.type === "text" || part.type === "reasoning")
 			? { ...part, text: part.text + text }
 			: part,
 	);
