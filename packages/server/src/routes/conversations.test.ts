@@ -1,4 +1,8 @@
-import { addMessage, createConversation } from "@caw/core";
+import {
+	addMessage,
+	createConversation,
+	softDeleteConversation,
+} from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	ConversationDetailSchema,
@@ -64,6 +68,42 @@ describe("GET /api/conversations", () => {
 		expect(all.items[1]?.deletedAt).toEqual(expect.any(Number));
 	});
 
+	it("lists only deleted conversations by deletion time with deletedOnly", async () => {
+		const [c1, c2, c3] = [1, 2, 3].map(
+			(now) => createConversation(t.db, { title: `c${now}`, now }).id,
+		);
+		softDeleteConversation(t.db, c3, 100);
+		softDeleteConversation(t.db, c1, 200);
+
+		const page1 = await expectJson(
+			t.request("/api/conversations?deletedOnly=true&limit=1"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(page1.items).toEqual([
+			{ id: c1, title: "c1", createdAt: 1, updatedAt: 1, deletedAt: 200 },
+		]);
+		expect(page1.nextCursor).toEqual(expect.any(String));
+
+		const page2 = await expectJson(
+			t.request(
+				`/api/conversations?deletedOnly=true&limit=1&cursor=${page1.nextCursor}`,
+			),
+			200,
+			ConversationPageSchema,
+		);
+		expect(ids(page2.items)).toEqual([c3]);
+		expect(page2.nextCursor).toBeNull();
+
+		const withIncludeDeleted = await expectJson(
+			t.request("/api/conversations?deletedOnly=true&includeDeleted=false"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(ids(withIncludeDeleted.items)).toEqual([c1, c3]);
+		expect(ids(withIncludeDeleted.items)).not.toContain(c2);
+	});
+
 	it("rejects invalid query parameters and cursors", async () => {
 		const error = await expectError(
 			t.request("/api/conversations?limit=0"),
@@ -75,6 +115,11 @@ describe("GET /api/conversations", () => {
 
 		await expectError(
 			t.request("/api/conversations?includeDeleted=yes"),
+			400,
+			"validation_error",
+		);
+		await expectError(
+			t.request("/api/conversations?deletedOnly=yes"),
 			400,
 			"validation_error",
 		);
