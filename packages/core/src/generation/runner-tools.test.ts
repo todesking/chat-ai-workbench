@@ -1,0 +1,653 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
+import type { Config } from "../config/schema.ts";
+import { getBlob } from "../db/blobs.ts";
+import { createConversation } from "../db/conversations.ts";
+import { type Db, openMemoryDatabase } from "../db/database.ts";
+import { getGeneration, getGenerationRaw } from "../db/generations.ts";
+import type {
+	MessageContent,
+	ToolCallPart,
+	ToolResultPart,
+} from "../db/json.ts";
+import { getMessage } from "../db/messages.ts";
+import { generations } from "../db/schema.ts";
+import type { LlmMessage } from "../llm/types.ts";
+import type { JsonObject } from "../settings.ts";
+import { createToolRegistry } from "../tools/registry.ts";
+import { defineTool, type ToolResult } from "../tools/types.ts";
+import { parseGenerationError } from "./errors.ts";
+import type { GenerationEvent } from "./events.ts";
+import {
+	GenerationRunner,
+	type PostMessagesInput,
+	sumUsage,
+} from "./runner.ts";
+import {
+	type MockLlm,
+	type MockLlmStream,
+	mockLlm,
+	settle,
+} from "./test-helpers.ts";
+import { TITLE_REQUEST } from "./title.ts";
+
+const config: Config = {
+	providers: {
+		mock: { type: "openai-compatible", baseURL: "http://llm.test/v1" },
+	},
+	presets: [
+		{
+			id: "preset-1",
+			name: "Default",
+			settings: { provider: "mock", model: "model-1" },
+		},
+		{
+			id: "title-preset",
+			name: "Titles",
+			settings: { provider: "mock", model: "small", tools: { echo: {} } },
+		},
+	],
+	defaultPresetId: "preset-1",
+	titleGeneration: { presetId: "title-preset" },
+};
+
+const echoTool = defineTool({
+	name: "echo",
+	description: "Echoes the text.",
+	inputSchema: z.strictObject({ text: z.string() }),
+	optionsSchema: z.strictObject({ prefix: z.string().optional() }),
+	async execute(input, options, ctx) {
+		const body = `Body of ${input.text}`;
+		const blobHash = await ctx.saveBlob(
+			new TextEncoder().encode(body),
+			"text/markdown",
+		);
+		return {
+			output: { echo: `${options.prefix ?? ""}${input.text}` },
+			body: { blobHash, mediaType: "text/markdown" },
+		};
+	},
+});
+
+// Waits until the test opens its gate; never settles otherwise.
+let gates: Map<string, (result: ToolResult) => void>;
+let gateStarts: string[];
+const gateTool = defineTool({
+	name: "gate",
+	description: "Waits for the test.",
+	inputSchema: z.strictObject({ id: z.string() }),
+	optionsSchema: z.strictObject({}),
+	execute(input) {
+		gateStarts.push(input.id);
+		return new Promise((resolve) => gates.set(input.id, resolve));
+	},
+});
+
+const failTool = defineTool({
+	name: "fail",
+	description: "Always fails.",
+	inputSchema: z.strictObject({}),
+	optionsSchema: z.strictObject({}),
+	async execute() {
+		throw new Error("boom");
+	},
+});
+
+const registry = createToolRegistry([echoTool, gateTool, failTool]);
+
+let db: Db;
+let llm: MockLlm;
+let runner: GenerationRunner;
+let clock: number;
+let conversationId: string;
+
+function text(value: string) {
+	return [{ type: "text" as const, text: value }];
+}
+
+function post(settings: JsonObject) {
+	const input: PostMessagesInput = {
+		conversationId,
+		message: { role: "user", content: text("Q") },
+		generate: { settings },
+	};
+	const result = runner.postMessages(input);
+	if (result.generation === undefined) throw new Error("no generation");
+	return result.generation;
+}
+
+async function collect(
+	iterator: AsyncIterable<GenerationEvent>,
+): Promise<GenerationEvent[]> {
+	const events: GenerationEvent[] = [];
+	for await (const event of iterator) events.push(event);
+	return events;
+}
+
+function openGate(id: string, result: ToolResult = { output: { id } }) {
+	const resolve = gates.get(id);
+	if (resolve === undefined) throw new Error(`Gate ${id} did not start`);
+	resolve(result);
+}
+
+function setRaw(stream: MockLlmStream, step: number) {
+	stream.rawData.requestBody = JSON.stringify({ step });
+	stream.rawData.attempts = [
+		{ startedAt: step * 10, finishedAt: step * 10 + 1, status: 200 },
+	];
+}
+
+beforeEach(() => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	db = openMemoryDatabase();
+	llm = mockLlm();
+	gates = new Map();
+	gateStarts = [];
+	clock = 1000;
+	runner = new GenerationRunner({
+		db,
+		config: {
+			getConfig: () => structuredClone(config),
+			resolveApiKey: async () => undefined,
+			invalidateApiKey: () => {},
+		},
+		streamLlm: llm.streamLlm,
+		tools: registry,
+		now: () => ++clock,
+		logger: { warn: () => {} },
+	});
+	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
+});
+
+afterEach(async () => {
+	await runner.close();
+	db.$client.close();
+	vi.useRealTimers();
+});
+
+describe("sumUsage", () => {
+	it("sums numeric fields and leaves raw out", () => {
+		expect(sumUsage([])).toBeNull();
+		expect(sumUsage([undefined])).toBeNull();
+		expect(
+			sumUsage([
+				{ inputTokens: 1, outputTokens: 2, raw: { a: 1 } },
+				undefined,
+				{ inputTokens: 3, cacheWriteInputTokens: 4 },
+			]),
+		).toEqual({ inputTokens: 4, outputTokens: 2, cacheWriteInputTokens: 4 });
+	});
+});
+
+describe("tool steps", () => {
+	it("runs the tool calls and continues with the next step", async () => {
+		const { id, assistantMessageId } = post({
+			tools: { echo: { prefix: "> " } },
+		});
+		const events = collect(runner.events(id));
+		const first = await llm.next();
+		setRaw(first, 0);
+		expect(first.request.tools).toEqual([
+			{
+				name: "echo",
+				description: "Echoes the text.",
+				inputSchema: expect.objectContaining({ type: "object" }),
+			},
+		]);
+		expect(first.request.toolChoice).toBe("auto");
+		expect(first.request.messages).toEqual([
+			{ role: "user", content: text("Q") },
+		]);
+		first.text("Let me ", "check");
+		first.toolCall("call_1", "echo", { text: "hi" }, { mock: { id: "item" } });
+		first.finish("tool-calls", {
+			inputTokens: 10,
+			outputTokens: 5,
+			raw: { step: 0 },
+		});
+
+		const second = await llm.next();
+		setRaw(second, 1);
+		const sentResult = second.request.messages.at(-1)?.content.at(2);
+		const blobHash =
+			sentResult?.type === "tool-result"
+				? sentResult.body?.blobHash
+				: undefined;
+		expect(blobHash).toMatch(/^[0-9a-f]{64}$/);
+		const toolCall: ToolCallPart = {
+			type: "tool-call",
+			toolCallId: "call_1",
+			toolName: "echo",
+			input: { text: "hi" },
+			providerMetadata: { mock: { id: "item" } },
+		};
+		const toolResult: ToolResultPart = {
+			type: "tool-result",
+			toolCallId: "call_1",
+			toolName: "echo",
+			isError: false,
+			output: { echo: "> hi" },
+			body: { blobHash: blobHash ?? "", mediaType: "text/markdown" },
+		};
+		expect(second.request.messages).toEqual<LlmMessage[]>([
+			{ role: "user", content: text("Q") },
+			{
+				role: "assistant",
+				content: [{ type: "text", text: "Let me check" }, toolCall, toolResult],
+			},
+		]);
+		expect(second.request.toolChoice).toBe("auto");
+		expect(second.request.tools).toEqual(first.request.tools);
+		expect(second.request.loadBlob?.(blobHash ?? "")).toEqual(
+			new TextEncoder().encode("Body of hi"),
+		);
+		expect(getBlob(db, blobHash ?? "")?.mediaType).toBe("text/markdown");
+
+		second.text("Done");
+		second.finish("stop", { inputTokens: 20, outputTokens: 7 });
+		await runner.wait(id);
+
+		const content: MessageContent = [
+			{ type: "text", text: "Let me check" },
+			toolCall,
+			toolResult,
+			{ type: "text", text: "Done" },
+		];
+		expect(getMessage(db, assistantMessageId)).toMatchObject({
+			status: "complete",
+			content,
+		});
+		const generation = getGeneration(db, id);
+		expect(generation).toMatchObject({
+			status: "complete",
+			finishReason: "stop",
+			usage: { inputTokens: 30, outputTokens: 12 },
+			attempts: [
+				{ startedAt: 0, finishedAt: 1, status: 200 },
+				{ startedAt: 10, finishedAt: 11, status: 200 },
+			],
+			output: content,
+		});
+		const steps = generation?.steps ?? [];
+		expect(steps).toEqual([
+			{
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+				usage: { inputTokens: 10, outputTokens: 5, raw: { step: 0 } },
+				finishReason: "tool-calls",
+				toolRuns: [
+					{
+						toolCallId: "call_1",
+						toolName: "echo",
+						startedAt: expect.any(Number),
+						finishedAt: expect.any(Number),
+						isError: false,
+					},
+				],
+			},
+			{
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				attempts: [{ startedAt: 10, finishedAt: 11, status: 200 }],
+				usage: { inputTokens: 20, outputTokens: 7 },
+				finishReason: "stop",
+				toolRuns: [],
+			},
+		]);
+		const [step0, step1] = steps;
+		const run = step0?.toolRuns[0];
+		expect(step0?.startedAt).toBeLessThan(run?.startedAt ?? 0);
+		expect(run?.startedAt).toBeLessThan(run?.finishedAt ?? 0);
+		expect(run?.finishedAt).toBeLessThanOrEqual(step0?.finishedAt ?? 0);
+		expect(step0?.finishedAt).toBeLessThan(step1?.startedAt ?? 0);
+		expect(step1?.finishedAt).toBeLessThanOrEqual(generation?.finishedAt ?? 0);
+
+		expect(getGenerationRaw(db, id, 0)).toMatchObject({
+			requestBody: '{"step":0}',
+			responseChunks: first.rawData.responseChunks,
+		});
+		expect(getGenerationRaw(db, id, 1)).toMatchObject({
+			requestBody: '{"step":1}',
+			responseChunks: second.rawData.responseChunks,
+		});
+		expect(getGenerationRaw(db, id, 2)).toBeUndefined();
+
+		const all = await events;
+		expect(all.map((e) => e.type)).toEqual([
+			"started",
+			"step-start",
+			"part-start",
+			"delta",
+			"delta",
+			"part-end",
+			"part",
+			"usage",
+			"part",
+			"step-start",
+			"part-start",
+			"delta",
+			"part-end",
+			"usage",
+			"finished",
+		]);
+		const data = all.map(({ seq: _, ...event }) => event);
+		expect(data[1]).toEqual({ type: "step-start", step: 0 });
+		expect(data[2]).toEqual({ type: "part-start", index: 0, partType: "text" });
+		expect(data[6]).toEqual({ type: "part", index: 1, part: toolCall });
+		expect(data[7]).toEqual({
+			type: "usage",
+			usage: { inputTokens: 10, outputTokens: 5 },
+		});
+		expect(data[8]).toEqual({ type: "part", index: 2, part: toolResult });
+		expect(data[9]).toEqual({ type: "step-start", step: 1 });
+		// Part indices of the second step continue after the first step's.
+		expect(data[10]).toEqual({
+			type: "part-start",
+			index: 3,
+			partType: "text",
+		});
+		expect(data[11]).toEqual({ type: "delta", index: 3, text: "Done" });
+		expect(data[12]).toEqual({ type: "part-end", index: 3 });
+		expect(data[13]).toEqual({
+			type: "usage",
+			usage: { inputTokens: 30, outputTokens: 12 },
+		});
+		expect(data[14]).toEqual({
+			type: "finished",
+			finishReason: "stop",
+			usage: { inputTokens: 30, outputTokens: 12 },
+			content,
+		});
+	});
+
+	it("runs the calls of a step in parallel and keeps their order", async () => {
+		const { id, assistantMessageId } = post({ tools: { gate: {} } });
+		const first = await llm.next();
+		first.toolCall("call_a", "gate", { id: "a" });
+		first.toolCall("call_b", "gate", { id: "b" });
+		first.finish("tool-calls");
+		await settle();
+		expect(gateStarts).toEqual(["a", "b"]);
+
+		openGate("b");
+		await settle();
+		expect(llm.streams).toHaveLength(1);
+		openGate("a");
+		const second = await llm.next();
+		const results = second.request.messages
+			.at(-1)
+			?.content.filter((part) => part.type === "tool-result")
+			.map((part) => part.toolCallId);
+		expect(results).toEqual(["call_a", "call_b"]);
+		second.text("ok");
+		second.finish();
+		await runner.wait(id);
+
+		expect(
+			getMessage(db, assistantMessageId)?.content.map((part) =>
+				part.type === "tool-call" || part.type === "tool-result"
+					? `${part.type}:${part.toolCallId}`
+					: part.type,
+			),
+		).toEqual([
+			"tool-call:call_a",
+			"tool-call:call_b",
+			"tool-result:call_a",
+			"tool-result:call_b",
+			"text",
+		]);
+		const runs = getGeneration(db, id)?.steps?.[0]?.toolRuns ?? [];
+		expect(runs.map((r) => r.toolCallId)).toEqual(["call_a", "call_b"]);
+		const [runA, runB] = runs;
+		// Both started before either finished; b finished first.
+		expect(runB?.startedAt).toBeLessThan(runA?.finishedAt ?? 0);
+		expect(runB?.finishedAt).toBeLessThan(runA?.finishedAt ?? 0);
+	});
+
+	it("forbids tool calls in the last step", async () => {
+		const { id, assistantMessageId } = post({
+			tools: { echo: {} },
+			maxSteps: 2,
+		});
+		const first = await llm.next();
+		expect(first.request.toolChoice).toBe("auto");
+		first.toolCall("call_1", "echo", { text: "a" });
+		first.finish("tool-calls");
+		const second = await llm.next();
+		expect(second.request.toolChoice).toBe("none");
+		expect(second.request.tools).toHaveLength(1);
+		// A call made anyway is not run and ends the generation.
+		second.toolCall("call_2", "echo", { text: "b" });
+		second.finish("tool-calls");
+		await runner.wait(id);
+		expect(llm.streams).toHaveLength(2);
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "complete",
+			finishReason: "tool-calls",
+		});
+		expect(
+			getMessage(db, assistantMessageId)?.content.map((part) => part.type),
+		).toEqual(["tool-call", "tool-result", "tool-call"]);
+		expect(getGeneration(db, id)?.steps?.[1]?.toolRuns).toEqual([]);
+	});
+
+	it("allows 8 steps by default", async () => {
+		const { id } = post({ tools: { echo: {} } });
+		for (let step = 0; step < 8; step++) {
+			const stream = await llm.next();
+			expect(stream.request.toolChoice).toBe(step === 7 ? "none" : "auto");
+			if (step < 7) {
+				stream.toolCall(`call_${step}`, "echo", { text: String(step) });
+				stream.finish("tool-calls");
+			} else {
+				stream.text("done");
+				stream.finish();
+			}
+		}
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.steps).toHaveLength(8);
+		expect(llm.streams).toHaveLength(8);
+	});
+
+	it("aborts while tools run and keeps the parts so far", async () => {
+		const { id, assistantMessageId } = post({ tools: { gate: {} } });
+		const events = collect(runner.events(id));
+		const first = await llm.next();
+		first.text("Fetching");
+		first.toolCall("call_1", "gate", { id: "never" });
+		first.finish("tool-calls");
+		await settle();
+		expect(gateStarts).toEqual(["never"]);
+
+		// Progress is saved while the tool runs.
+		vi.advanceTimersByTime(1000);
+		expect(getMessage(db, assistantMessageId)?.content).toEqual([
+			{ type: "text", text: "Fetching" },
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "gate",
+				input: { id: "never" },
+			},
+		]);
+		expect(getGeneration(db, id)?.steps).toEqual([
+			expect.objectContaining({
+				finishReason: "tool-calls",
+				toolRuns: [
+					{
+						toolCallId: "call_1",
+						toolName: "gate",
+						startedAt: expect.any(Number),
+					},
+				],
+			}),
+		]);
+		expect(getGenerationRaw(db, id, 0)?.requestBody).toBe('{"mock":true}');
+
+		// The gate tool ignores the signal; the abort still ends the generation.
+		expect(runner.abort(id)).toBe(true);
+		await runner.wait(id);
+		const content = [
+			{ type: "text", text: "Fetching" },
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "gate",
+				input: { id: "never" },
+			},
+		];
+		expect(getMessage(db, assistantMessageId)).toMatchObject({
+			status: "aborted",
+			content,
+		});
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "aborted",
+			output: content,
+		});
+		expect(getGeneration(db, id)?.steps?.[0]?.finishedAt).toEqual(
+			expect.any(Number),
+		);
+		expect(llm.streams).toHaveLength(1);
+		expect((await events).at(-1)).toMatchObject({ type: "aborted", content });
+	});
+
+	it("passes tool failures to the model and fails on a stream error", async () => {
+		const { id, assistantMessageId } = post({ tools: { fail: {} } });
+		const events = collect(runner.events(id));
+		const first = await llm.next();
+		first.toolCall("call_1", "fail", {});
+		first.finish("tool-calls");
+		const second = await llm.next();
+		const result = {
+			type: "tool-result",
+			toolCallId: "call_1",
+			toolName: "fail",
+			isError: true,
+			output: { error: "tool_failed", message: "boom" },
+		};
+		expect(second.request.messages.at(-1)?.content.at(-1)).toEqual(result);
+		second.text("Partial");
+		second.fail({
+			code: "stream_error",
+			message: "Connection lost",
+			retryable: false,
+		});
+		await runner.wait(id);
+
+		const content = [
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "fail",
+				input: {},
+			},
+			result,
+			{ type: "text", text: "Partial" },
+		];
+		expect(getMessage(db, assistantMessageId)).toMatchObject({
+			status: "error",
+			content,
+		});
+		const generation = getGeneration(db, id);
+		expect(generation).toMatchObject({ status: "error", output: content });
+		expect(parseGenerationError(generation?.error ?? null)).toEqual({
+			code: "stream_error",
+			message: "Connection lost",
+		});
+		expect(generation?.steps?.[0]?.toolRuns).toEqual([
+			expect.objectContaining({ toolCallId: "call_1", isError: true }),
+		]);
+		expect(generation?.steps?.[1]?.finishReason).toBeUndefined();
+		expect(generation?.finishReason).toBeNull();
+		expect(getGenerationRaw(db, id, 1)).toBeDefined();
+		expect(llm.streams).toHaveLength(2);
+		expect((await events).at(-1)).toMatchObject({
+			type: "error",
+			error: { code: "stream_error" },
+			content,
+		});
+	});
+
+	it("fails with invalid_settings before calling the LLM", async () => {
+		const { id, assistantMessageId } = post({
+			tools: { missing: {}, echo: { prefix: 1 } },
+		});
+		await runner.wait(id);
+		expect(llm.streams).toHaveLength(0);
+		const generation = getGeneration(db, id);
+		expect(generation).toMatchObject({ status: "error", output: [] });
+		expect(parseGenerationError(generation?.error ?? null)).toEqual({
+			code: "invalid_settings",
+			message: expect.stringContaining("tools.missing: Unknown tool: missing"),
+			details: {
+				issues: [
+					{ path: ["tools", "missing"], message: "Unknown tool: missing" },
+					{ path: ["tools", "echo", "prefix"], message: expect.any(String) },
+				],
+			},
+		});
+		expect(getMessage(db, assistantMessageId)?.status).toBe("error");
+	});
+
+	it("records one step for a generation without tools", async () => {
+		const { id } = post({});
+		const events = collect(runner.events(id));
+		const stream = await llm.next();
+		expect(stream.request.tools).toBeUndefined();
+		expect(stream.request.toolChoice).toBeUndefined();
+		stream.text("Hi");
+		stream.finish();
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.steps).toEqual([
+			{
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+				usage: { inputTokens: 1, outputTokens: 2 },
+				finishReason: "stop",
+				toolRuns: [],
+			},
+		]);
+		expect((await events).map((e) => e.type)).not.toContain("step-start");
+	});
+});
+
+describe("title generation after a reply with tools", () => {
+	it("gets neither tools nor tool parts", async () => {
+		const untitled = createConversation(db, { now: 2 }).id;
+		const result = runner.postMessages({
+			conversationId: untitled,
+			message: { role: "user", content: text("Summarize") },
+			generate: { settings: { tools: { echo: {} } } },
+		});
+		const first = await llm.next();
+		first.toolCall("call_1", "echo", { text: "page" });
+		first.finish("tool-calls");
+		const second = await llm.next();
+		second.text("Summary");
+		second.finish();
+		await runner.wait(result.generation?.id ?? "");
+
+		const title = await llm.next();
+		expect(title.request.settings.tools).toEqual({ echo: {} });
+		expect(title.request.tools).toBeUndefined();
+		expect(title.request.toolChoice).toBeUndefined();
+		expect(title.request.messages).toEqual([
+			{ role: "user", content: text("Summarize") },
+			{ role: "assistant", content: text("Summary") },
+			{ role: "user", content: text(TITLE_REQUEST) },
+		]);
+		title.text("Title");
+		title.finish();
+		await runner.idle();
+		const titleGeneration = db
+			.select()
+			.from(generations)
+			.all()
+			.find((g) => g.purpose === "title");
+		expect(titleGeneration).toMatchObject({ status: "complete" });
+	});
+});

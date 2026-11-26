@@ -470,10 +470,7 @@ describe("GET /api/generations/:id", () => {
 	});
 
 	it("returns null steps until they are recorded, then the steps", async () => {
-		const { generationId, stream } = await send();
-		stream.text("hello");
-		stream.finish();
-		await t.runner.idle();
+		const generationId = addGeneration({ status: "complete" });
 		const generation = await expectJson(
 			t.request(`/api/generations/${generationId}`),
 			200,
