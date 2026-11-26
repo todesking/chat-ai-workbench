@@ -237,6 +237,34 @@ describe("title generation", () => {
 		expect(titleGenerations()).toHaveLength(0);
 	});
 
+	it("does not start after a reply whose result could not be saved", async () => {
+		const result = runner.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const stream = await llm.next();
+		stream.text("Answer");
+		// NaN is not JSON, so the content fails MessageContentSchema.
+		stream.emit(
+			{ type: "part-start", index: 1, partType: "reasoning" },
+			{
+				type: "part-end",
+				index: 1,
+				providerMetadata: { mock: { value: Number.NaN } },
+			},
+		);
+		stream.finish();
+		await runner.wait(result.generation?.id ?? "");
+		await runner.idle();
+
+		expect(getGeneration(db, result.generation?.id ?? "")?.status).toBe(
+			"error",
+		);
+		expect(llm.streams).toHaveLength(1);
+		expect(titleGenerations()).toHaveLength(0);
+	});
+
 	it("uses the configured title preset", async () => {
 		await runner.close();
 		runner = createRunner({

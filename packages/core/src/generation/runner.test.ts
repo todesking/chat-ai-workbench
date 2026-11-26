@@ -6,14 +6,23 @@ import { RepositoryError } from "../db/errors.ts";
 import { getGeneration, getGenerationRaw } from "../db/generations.ts";
 import { getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
-import { GenerationRequestError, parseGenerationError } from "./errors.ts";
+import {
+	GenerationRequestError,
+	parseGenerationError,
+	SAVE_FAILED_ERROR_CODE,
+} from "./errors.ts";
 import type { GenerationEvent } from "./events.ts";
 import {
 	type GenerationConfigSource,
 	GenerationRunner,
 	type PostMessagesInput,
 } from "./runner.ts";
-import { type MockLlm, mockLlm, settle } from "./test-helpers.ts";
+import {
+	type MockLlm,
+	type MockLlmStream,
+	mockLlm,
+	settle,
+} from "./test-helpers.ts";
 
 const config: Config = {
 	providers: {
@@ -31,6 +40,7 @@ const config: Config = {
 };
 
 let invalidatedKeys: string[];
+let warnings: string[];
 
 const configSource: GenerationConfigSource = {
 	getConfig: () => structuredClone(config),
@@ -95,13 +105,14 @@ beforeEach(() => {
 	db = openMemoryDatabase();
 	llm = mockLlm();
 	invalidatedKeys = [];
+	warnings = [];
 	clock = 1000;
 	runner = new GenerationRunner({
 		db,
 		config: configSource,
 		streamLlm: llm.streamLlm,
 		now: () => ++clock,
-		logger: { warn: () => {} },
+		logger: { warn: (message) => warnings.push(message) },
 	});
 	// Titled so that no title generation starts unless a test wants one.
 	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
@@ -778,6 +789,96 @@ describe("execution", () => {
 		expect(
 			parseGenerationError(getGeneration(db, id)?.error ?? null)?.code,
 		).toBe("stream_error");
+	});
+
+	describe("when the result cannot be saved", () => {
+		// NaN is not JSON, so the content fails MessageContentSchema.
+		function emitUnsavablePart(stream: MockLlmStream, index: number) {
+			stream.emit(
+				{ type: "part-start", index, partType: "reasoning" },
+				{
+					type: "part-end",
+					index,
+					providerMetadata: { mock: { value: Number.NaN } },
+				},
+			);
+		}
+
+		it("stores only the error status and reports save_failed", async () => {
+			const result = post({
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
+			const id = result.generation?.id ?? "";
+			const messageId = result.generation?.assistantMessageId ?? "";
+			const events = collect(runner.events(id));
+			const stream = await llm.next();
+			stream.text("Saved");
+			await settle();
+			vi.advanceTimersByTime(1000);
+			expect(getMessage(db, messageId)?.content).toEqual(text("Saved"));
+			emitUnsavablePart(stream, 1);
+			stream.finish();
+			await runner.wait(id);
+
+			expect(getMessage(db, messageId)).toMatchObject({
+				status: "error",
+				content: text("Saved"),
+			});
+			const generation = getGeneration(db, id);
+			expect(generation).toMatchObject({
+				status: "error",
+				usage: null,
+				finishReason: null,
+				attempts: [],
+				output: null,
+			});
+			expect(generation?.finishedAt).not.toBeNull();
+			const error = parseGenerationError(generation?.error ?? null);
+			expect(error?.code).toBe(SAVE_FAILED_ERROR_CODE);
+			expect(error?.message).toContain("Failed to save the result");
+			const last = (await events).at(-1);
+			expect(last).toEqual({
+				seq: expect.any(Number),
+				type: "error",
+				error,
+				content: text("Saved"),
+			});
+
+			vi.advanceTimersByTime(60_000);
+			expect(await collect(runner.events(id))).toEqual([
+				{ seq: 0, type: "error", error, content: text("Saved") },
+			]);
+		});
+
+		it("reports save_failed when even the status cannot be saved", async () => {
+			const result = post({
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
+			const id = result.generation?.id ?? "";
+			const events = collect(runner.events(id));
+			const stream = await llm.next();
+			stream.text("Lost");
+			await settle();
+			db.$client.close();
+			stream.finish();
+			await runner.wait(id);
+
+			expect((await events).at(-1)).toEqual({
+				seq: expect.any(Number),
+				type: "error",
+				error: {
+					code: SAVE_FAILED_ERROR_CODE,
+					message: expect.stringContaining("Failed to save the result"),
+				},
+				content: null,
+			});
+			expect(warnings).toEqual([
+				expect.stringContaining("Failed to save the result"),
+				expect.stringContaining("Failed to save the error status"),
+			]);
+		});
 	});
 
 	it("runs generations in parallel", async () => {
