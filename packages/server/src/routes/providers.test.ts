@@ -1,7 +1,7 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigSchema, type FetchFunction } from "@caw/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	ConversationSchema,
 	GenerationSchema,
@@ -370,6 +370,7 @@ describe("GET /api/providers/:name/models", () => {
 			),
 		);
 		await setUp(fetch, ["manual-1"]);
+		const invalidate = vi.spyOn(t.store, "invalidateApiKey");
 
 		const res = await t.request("/api/providers/oa/models");
 		expect(await res.clone().text()).not.toContain(SECRET);
@@ -386,17 +387,61 @@ describe("GET /api/providers/:name/models", () => {
 			},
 			models: [{ id: "manual-1", manual: true }],
 		});
+		expect(invalidate).toHaveBeenCalledWith("oa");
+	});
+
+	it("runs a key command again after the key is rejected", async () => {
+		const fetch = mockFetch((call) =>
+			call.headers.get("authorization") === "Bearer key-1"
+				? jsonResponse({ error: { message: "expired" } }, 401)
+				: jsonResponse({ data: [{ id: "remote-1" }] }),
+		);
+		await t.close();
+		t = createTestContext({ app: { fetch } });
+		await t.json("PUT", "/api/providers/oa", {
+			type: "openai-compatible",
+			baseURL: "http://llm.test/v1",
+			apiKey: {
+				command: [
+					process.execPath,
+					"-e",
+					`const fs = require("node:fs"); const p = process.argv[1];
+					 const n = Number(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "0") + 1;
+					 fs.writeFileSync(p, String(n)); console.log("key-" + n);`,
+					join(t.dataDir, "key-count"),
+				],
+			},
+		});
+
+		await expectError(
+			t.request("/api/providers/oa/models"),
+			502,
+			"authentication_failed",
+		);
+		expect(
+			await expectJson(
+				t.request("/api/providers/oa/models"),
+				200,
+				ModelListSchema,
+			),
+		).toEqual({ models: [{ id: "remote-1", manual: false }] });
+		expect(fetch.calls.map((c) => c.headers.get("authorization"))).toEqual([
+			"Bearer key-1",
+			"Bearer key-2",
+		]);
 	});
 
 	it("reports network failures", async () => {
 		await setUp(async () => {
 			throw new TypeError("fetch failed");
 		});
+		const invalidate = vi.spyOn(t.store, "invalidateApiKey");
 		await expectError(
 			t.request("/api/providers/oa/models"),
 			502,
 			"network_error",
 		);
+		expect(invalidate).not.toHaveBeenCalled();
 	});
 
 	it("reports unknown providers, missing keys and invalid configs", async () => {

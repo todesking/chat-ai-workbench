@@ -16,6 +16,7 @@ export type ConfigSource = Pick<
 	| "getLoadError"
 	| "reload"
 	| "resolveApiKey"
+	| "invalidateApiKey"
 	| "putProvider"
 	| "deleteProvider"
 	| "addPreset"

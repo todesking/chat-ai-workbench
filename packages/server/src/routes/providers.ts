@@ -197,6 +197,10 @@ export function providerRoutes(deps: AppDeps) {
 				...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
 			});
 			if (result.error !== undefined) {
+				// A key from a command may have expired.
+				if (result.error.code === "authentication_failed") {
+					config.invalidateApiKey(name);
+				}
 				throw modelListError(result.error, result.models, resolved.apiKey);
 			}
 			return c.json({ models: result.models }, 200);
