@@ -208,6 +208,13 @@ export class GenerationRunner {
 				input.parentId === undefined
 					? conversation.activeLeafId
 					: input.parentId;
+			const parent = parentId === null ? undefined : getMessage(db, parentId);
+			if (parent?.status === "streaming") {
+				throw new GenerationRequestError(
+					"parent_streaming",
+					`Message ${parent.id} is still being generated`,
+				);
+			}
 			const created: Message[] = [];
 			const message =
 				input.message === undefined

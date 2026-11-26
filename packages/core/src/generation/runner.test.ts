@@ -874,4 +874,57 @@ describe("close", () => {
 		expect(generationCount()).toBe(0);
 		expect(listMessages(db, conversationId)).toEqual([]);
 	});
+
+	describe("under a streaming message", () => {
+		function startReply() {
+			const result = post({
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
+			const assistantId = result.generation?.assistantMessageId ?? "";
+			return { assistantId };
+		}
+
+		function expectParentStreaming(fn: () => unknown) {
+			let error: unknown;
+			try {
+				fn();
+			} catch (e) {
+				error = e;
+			}
+			expect(error).toBeInstanceOf(GenerationRequestError);
+			expect(error).toMatchObject({ code: "parent_streaming" });
+		}
+
+		it("rejects a message, a generation and both", async () => {
+			const { assistantId } = startReply();
+			await llm.next();
+			const messages = listMessages(db, conversationId).length;
+			const generations = generationCount();
+			for (const input of [
+				{ message: { role: "user" as const, content: text("x") } },
+				{ generate: {} },
+				{
+					message: { role: "user" as const, content: text("x") },
+					generate: {},
+				},
+			]) {
+				expectParentStreaming(() => post({ parentId: assistantId, ...input }));
+			}
+			expect(listMessages(db, conversationId)).toHaveLength(messages);
+			expect(generationCount()).toBe(generations);
+			expect(llm.streams).toHaveLength(1);
+		});
+
+		it("rejects when the active leaf is streaming and the parent is omitted", async () => {
+			startReply();
+			await llm.next();
+			const messages = listMessages(db, conversationId).length;
+			expectParentStreaming(() =>
+				post({ message: { role: "user", content: text("x") } }),
+			);
+			expect(listMessages(db, conversationId)).toHaveLength(messages);
+			expect(generationCount()).toBe(1);
+		});
+	});
 });

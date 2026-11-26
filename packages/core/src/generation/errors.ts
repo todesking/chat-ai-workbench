@@ -8,6 +8,8 @@ export type GenerationRequestErrorCode =
 	// The node right before the generation position is not a user message.
 	| "invalid_generation_position"
 	| "provider_not_found"
+	// The parent message is still being generated.
+	| "parent_streaming"
 	// The runner is closing and starts no generations.
 	| "shutting_down";
 
