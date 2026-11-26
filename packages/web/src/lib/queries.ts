@@ -52,7 +52,6 @@ export const conversationListQuery = infiniteQueryOptions({
 	getNextPageParam: (page) => page.nextCursor ?? undefined,
 });
 
-// The list includes live conversations too; the trash shows the deleted ones.
 export const trashQuery = infiniteQueryOptions({
 	queryKey: queryKeys.trash,
 	queryFn: ({ pageParam }) =>
@@ -60,7 +59,7 @@ export const trashQuery = infiniteQueryOptions({
 			client.api.conversations.$get({
 				query: {
 					limit: String(TRASH_PAGE_SIZE),
-					includeDeleted: "true",
+					deletedOnly: "true",
 					...(pageParam === "" ? {} : { cursor: pageParam }),
 				},
 			}),

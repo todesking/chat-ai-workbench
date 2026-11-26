@@ -79,10 +79,7 @@ export function TrashPage() {
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations }),
 	});
-	const deleted =
-		trash.data?.pages.flatMap((page) =>
-			page.items.filter((conversation) => conversation.deletedAt !== null),
-		) ?? [];
+	const deleted = trash.data?.pages.flatMap((page) => page.items) ?? [];
 
 	let body: ReactNode;
 	if (trash.isPending) body = <Placeholder>Loading...</Placeholder>;

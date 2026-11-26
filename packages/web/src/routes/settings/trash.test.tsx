@@ -28,10 +28,11 @@ describe("trash page", () => {
 				"GET",
 				/^\/api\/conversations$/,
 				({ url }) => ({
-					items:
-						url.searchParams.get("includeDeleted") === "true"
-							? all
-							: all.filter((c) => c.deletedAt === null),
+					items: all.filter(
+						(c) =>
+							(c.deletedAt !== null) ===
+							(url.searchParams.get("deletedOnly") === "true"),
+					),
 					nextCursor: null,
 				}),
 			],
@@ -54,6 +55,14 @@ describe("trash page", () => {
 			"Deleted chat",
 			"New conversation",
 		]);
+		const trashRequest = api.requests.find(
+			(r) =>
+				r.method === "GET" &&
+				r.path === "/api/conversations" &&
+				r.url.searchParams.has("deletedOnly"),
+		);
+		expect(trashRequest?.url.searchParams.get("deletedOnly")).toBe("true");
+		expect(trashRequest?.url.searchParams.has("includeDeleted")).toBe(false);
 
 		await userEvent.click(
 			within(list.getByRole("listitem", { name: "Deleted chat" })).getByRole(
