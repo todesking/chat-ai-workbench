@@ -9,6 +9,8 @@ import {
 	formatElapsed,
 	formatTimestamp,
 	presetLabel,
+	type StepRow,
+	stepRows,
 	usageEntries,
 } from "../../lib/generation-details.ts";
 import { presetsQuery } from "../../lib/queries.ts";
@@ -83,6 +85,57 @@ function Attempts({ attempts }: { attempts: GenerationData["attempts"] }) {
 	);
 }
 
+function Steps({ rows }: { rows: StepRow[] }) {
+	return (
+		<Table aria-label="Steps">
+			<TableHeader>
+				<TableRow>
+					<TableHead>#</TableHead>
+					<TableHead>Started</TableHead>
+					<TableHead>Duration</TableHead>
+					<TableHead>Finish reason</TableHead>
+					<TableHead>Tokens (in / out)</TableHead>
+					<TableHead>Attempts</TableHead>
+					<TableHead>Tools</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{rows.map((row) => (
+					<TableRow key={row.number}>
+						<TableCell>{row.number}</TableCell>
+						<TableCell>{row.started}</TableCell>
+						<TableCell>{row.duration}</TableCell>
+						<TableCell>{row.finishReason}</TableCell>
+						<TableCell>{row.tokens}</TableCell>
+						<TableCell>{row.attempts}</TableCell>
+						<TableCell>
+							{row.tools.length === 0 ? (
+								"-"
+							) : (
+								<ul aria-label={`Tools of step ${row.number}`}>
+									{row.tools.map((tool) => (
+										<li key={tool.key} className="flex items-center gap-2">
+											<span className="font-mono text-xs">{tool.name}</span>
+											{tool.isError && (
+												<span className="text-xs font-medium text-destructive">
+													Error
+												</span>
+											)}
+											<span className="text-xs text-muted-foreground">
+												{tool.duration}
+											</span>
+										</li>
+									))}
+								</ul>
+							)}
+						</TableCell>
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
+	);
+}
+
 export function GenerationOverview({
 	generation: g,
 }: {
@@ -92,6 +145,7 @@ export function GenerationOverview({
 	const usage = usageEntries(g.usage);
 	const link = conversationLink(g);
 	const settings = displayedSettings(g.settings);
+	const steps = stepRows(g.steps, g.startedAt);
 	const errorFields: Field[] =
 		g.error === null
 			? []
@@ -145,6 +199,11 @@ export function GenerationOverview({
 					{g.error.details !== undefined && (
 						<CollapsibleJson label="Error details" value={g.error.details} />
 					)}
+				</Block>
+			)}
+			{steps !== null && (
+				<Block title="Steps">
+					<Steps rows={steps} />
 				</Block>
 			)}
 			{g.attempts.length > 0 && (

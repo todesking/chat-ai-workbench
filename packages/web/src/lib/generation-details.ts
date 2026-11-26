@@ -1,5 +1,5 @@
 import type { GenerationSettings } from "@caw/core/settings";
-import type { GenerationUsage } from "./api-types.ts";
+import type { GenerationStep, GenerationUsage } from "./api-types.ts";
 
 // How often a running generation's snapshot is fetched again.
 export const RUNNING_REFETCH_MS = 2000;
@@ -95,4 +95,54 @@ export function prettyJson(value: unknown): string {
 		}
 	}
 	return JSON.stringify(value, null, 2);
+}
+
+export type StepToolRun = {
+	key: string;
+	name: string;
+	isError: boolean;
+	duration: string;
+};
+
+export type StepRow = {
+	number: number;
+	started: string;
+	duration: string;
+	finishReason: string;
+	tokens: string;
+	attempts: number;
+	tools: StepToolRun[];
+};
+
+function formatCount(value: number | undefined): string {
+	return value === undefined ? "-" : value.toLocaleString();
+}
+
+// Input and output tokens as "input / output".
+export function stepTokens(usage: GenerationStep["usage"]): string {
+	if (usage === undefined) return "-";
+	return `${formatCount(usage.inputTokens)} / ${formatCount(usage.outputTokens)}`;
+}
+
+// The rows of the step table, or null when there is nothing to tabulate: the
+// generation was recorded before steps were stored or made a single LLM call.
+export function stepRows(
+	steps: readonly GenerationStep[] | null,
+	generationStartedAt: number,
+): StepRow[] | null {
+	if (steps === null || steps.length < 2) return null;
+	return steps.map((step, index) => ({
+		number: index + 1,
+		started: `+${formatDuration(step.startedAt - generationStartedAt)}`,
+		duration: formatElapsed(step.startedAt, step.finishedAt),
+		finishReason: step.finishReason ?? "-",
+		tokens: stepTokens(step.usage),
+		attempts: step.attempts.length,
+		tools: step.toolRuns.map((run) => ({
+			key: run.toolCallId,
+			name: run.toolName,
+			isError: run.isError === true,
+			duration: formatElapsed(run.startedAt, run.finishedAt),
+		})),
+	}));
 }
