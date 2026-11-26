@@ -82,8 +82,15 @@ describe("displayedSettings", () => {
 				system: "Be brief",
 				params: { temperature: 0.5 },
 				extraBody: { x: 1 },
+				tools: { web_fetch: {} },
+				maxSteps: 3,
 			}),
-		).toEqual({ params: { temperature: 0.5 }, extraBody: { x: 1 } });
+		).toEqual({
+			params: { temperature: 0.5 },
+			extraBody: { x: 1 },
+			tools: { web_fetch: {} },
+			maxSteps: 3,
+		});
 	});
 });
 

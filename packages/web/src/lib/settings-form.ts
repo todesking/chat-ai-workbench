@@ -50,6 +50,9 @@ export type SettingsForm = {
 	stopSequences: string;
 	providerOptions: string;
 	extraBody: string;
+	// A JSON object keyed by tool name.
+	tools: string;
+	maxSteps: string;
 	// The settings the texts were made from (replaced when a preset is chosen).
 	source: GenerationSettings;
 };
@@ -63,7 +66,9 @@ export type SettingsField =
 	| "reasoning"
 	| "stopSequences"
 	| "providerOptions"
-	| "extraBody";
+	| "extraBody"
+	| "tools"
+	| "maxSteps";
 
 export type FieldErrors = Partial<Record<SettingsField, string>>;
 
@@ -98,6 +103,8 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 				: JSON.stringify(params.stopSequences),
 		providerOptions: jsonText(settings.providerOptions),
 		extraBody: jsonText(settings.extraBody),
+		tools: jsonText(settings.tools),
+		maxSteps: numberText(settings.maxSteps),
 		source: settings,
 	};
 }
@@ -112,6 +119,8 @@ const FIELDS = new Set<string>([
 	"stopSequences",
 	"providerOptions",
 	"extraBody",
+	"tools",
+	"maxSteps",
 ]);
 
 function isField(value: unknown): value is SettingsField {
@@ -245,6 +254,14 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			before.extraBody,
 			original.extraBody,
 			parseJson,
+		),
+		tools: read("tools", form.tools, before.tools, original.tools, parseJson),
+		maxSteps: read(
+			"maxSteps",
+			form.maxSteps,
+			before.maxSteps,
+			original.maxSteps,
+			parseNumber,
 		),
 	};
 

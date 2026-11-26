@@ -34,6 +34,8 @@ describe("GenerationSettingsSchema", () => {
 			},
 			providerOptions: { anthropic: { thinking: { type: "enabled" } } },
 			extraBody: { metadata: { user_id: "x" }, list: [1, null, "a"] },
+			tools: { web_fetch: { maxChars: 1000 }, other: {} },
+			maxSteps: 8,
 		};
 		expect(GenerationSettingsSchema.parse(settings)).toEqual(settings);
 	});
@@ -66,6 +68,52 @@ describe("GenerationSettingsSchema", () => {
 				params: { topK: 1.5 },
 			}).success,
 		).toBe(false);
+	});
+});
+
+describe("GenerationSettingsSchema tools and maxSteps", () => {
+	const parse = (extra: Record<string, unknown>) =>
+		GenerationSettingsSchema.safeParse({ provider: "p", model: "m", ...extra });
+
+	it("accepts tool options keyed by tool name", () => {
+		expect(parse({ tools: {} }).success).toBe(true);
+		expect(parse({ tools: { web_fetch: { maxChars: 10 } } }).success).toBe(
+			true,
+		);
+	});
+
+	it.each([
+		{ tools: { web_fetch: true } },
+		{ tools: { web_fetch: null } },
+		{ tools: { web_fetch: [1] } },
+		{ tools: { "": {} } },
+		{ tools: [] },
+	])("rejects tools %j", (extra) => {
+		expect(parse(extra).success).toBe(false);
+	});
+
+	it.each([1, 8, 100])("accepts maxSteps %j", (maxSteps) => {
+		expect(parse({ maxSteps }).success).toBe(true);
+	});
+
+	it.each([0, -1, 1.5, "8", null])("rejects maxSteps %j", (maxSteps) => {
+		expect(parse({ maxSteps }).success).toBe(false);
+	});
+
+	it("is part of the preset settings", () => {
+		expect(
+			PresetSettingsSchema.parse({
+				provider: "p",
+				model: "m",
+				tools: { web_fetch: {} },
+				maxSteps: 3,
+			}),
+		).toEqual({
+			provider: "p",
+			model: "m",
+			tools: { web_fetch: {} },
+			maxSteps: 3,
+		});
 	});
 });
 
@@ -131,6 +179,35 @@ describe("applySettingsChanges", () => {
 			params: { temperature: 1, maxOutputTokens: 100 },
 		});
 		expect(base.model).toBe("claude-a");
+	});
+
+	it("adds and removes individual tools", () => {
+		const withTools = applySettingsChanges(base, {
+			tools: { web_fetch: { maxChars: 100 }, other: {} },
+			maxSteps: 4,
+		});
+		expect(withTools.tools).toEqual({
+			web_fetch: { maxChars: 100 },
+			other: {},
+		});
+		expect(withTools.maxSteps).toBe(4);
+
+		const removed = applySettingsChanges(withTools, {
+			tools: { web_fetch: null },
+		});
+		expect(removed.tools).toEqual({ other: {} });
+		expect(removed.maxSteps).toBe(4);
+
+		const added = applySettingsChanges(removed, {
+			tools: { web_fetch: { maxChars: 5 } },
+		});
+		expect(added.tools).toEqual({ other: {}, web_fetch: { maxChars: 5 } });
+
+		const cleared = applySettingsChanges(added, {
+			tools: null,
+			maxSteps: null,
+		});
+		expect(cleared).toEqual(base);
 	});
 
 	it("fails with invalid_settings when the result violates the schema", () => {

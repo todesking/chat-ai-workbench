@@ -59,6 +59,9 @@ export const GenerationSettingsSchema = z.strictObject({
 		.record(z.string(), z.record(z.string(), JsonValueSchema))
 		.optional(),
 	extraBody: JsonObjectSchema.optional(),
+	// Keyed by tool name; the value holds the tool's options.
+	tools: z.record(z.string().min(1), JsonObjectSchema).optional(),
+	maxSteps: z.number().int().positive().optional(),
 });
 export type GenerationSettings = z.infer<typeof GenerationSettingsSchema>;
 

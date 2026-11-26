@@ -81,13 +81,9 @@ export function presetLabel(
 // and the provider and model are shown on their own.
 export function displayedSettings(
 	settings: GenerationSettings,
-): Pick<GenerationSettings, "params" | "providerOptions" | "extraBody"> {
-	const { params, providerOptions, extraBody } = settings;
-	return {
-		...(params === undefined ? {} : { params }),
-		...(providerOptions === undefined ? {} : { providerOptions }),
-		...(extraBody === undefined ? {} : { extraBody }),
-	};
+): Omit<GenerationSettings, "provider" | "model" | "presetId" | "system"> {
+	const { provider, model, presetId, system, ...rest } = settings;
+	return rest;
 }
 
 export function prettyJson(value: unknown): string {
