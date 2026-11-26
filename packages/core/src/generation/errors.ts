@@ -23,6 +23,9 @@ export class GenerationRequestError extends Error {
 	}
 }
 
+// The result of a generation could not be saved; only its status was.
+export const SAVE_FAILED_ERROR_CODE = "save_failed";
+
 const GenerationErrorInfoSchema = z.object({
 	code: z.string(),
 	message: z.string(),

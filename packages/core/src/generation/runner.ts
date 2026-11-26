@@ -41,6 +41,7 @@ import { resolveGenerationSettings } from "../settings-resolution.ts";
 import {
 	GenerationRequestError,
 	parseGenerationError,
+	SAVE_FAILED_ERROR_CODE,
 	serializeGenerationError,
 } from "./errors.ts";
 import {
@@ -698,6 +699,8 @@ export class GenerationRunner {
 			this.#logger.warn(
 				`Failed to save the result of generation ${generation.id}: ${errorMessage(error)}`,
 			);
+			this.#finalizeSaveFailure(job, error);
+			return;
 		}
 		const finalContent = messageId === null ? null : content;
 		switch (outcome.status) {
@@ -723,5 +726,36 @@ export class GenerationRunner {
 				});
 				break;
 		}
+	}
+
+	// Stores only the error status, so that the event matches what the
+	// database holds. If even that fails, recovery at the next startup marks
+	// the rows as interrupted.
+	#finalizeSaveFailure(job: Job, cause: unknown): void {
+		const { generation, messageId } = job;
+		const error: GenerationErrorInfo = {
+			code: SAVE_FAILED_ERROR_CODE,
+			message: `Failed to save the result of the generation: ${errorMessage(cause)}`,
+		};
+		let content: MessageContent | null = null;
+		try {
+			content = this.#db.transaction(() => {
+				const message =
+					messageId === null
+						? undefined
+						: updateStreamingMessage(this.#db, messageId, { status: "error" });
+				updateGeneration(this.#db, generation.id, {
+					status: "error",
+					error: serializeGenerationError(error),
+					finishedAt: this.#now(),
+				});
+				return message?.content ?? null;
+			});
+		} catch (minimalError) {
+			this.#logger.warn(
+				`Failed to save the error status of generation ${generation.id}: ${errorMessage(minimalError)}`,
+			);
+		}
+		job.buffer.push({ type: "error", error, content });
 	}
 }
