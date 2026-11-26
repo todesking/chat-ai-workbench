@@ -79,6 +79,24 @@ describe("subscribeGeneration", () => {
 		expect(onEvent).toHaveBeenCalledTimes(2);
 	});
 
+	it("delivers the step and tool part events", () => {
+		const onEvent = vi.fn();
+		subscribeGeneration("g", { onEvent, onEnd: vi.fn() });
+		const source = latest();
+		source.emit("step-start", { type: "step-start", step: 0, seq: 1 }, 1);
+		const part = {
+			type: "tool-call",
+			toolCallId: "c",
+			toolName: "t",
+			input: {},
+		};
+		source.emit("part", { type: "part", index: 0, part, seq: 2 }, 2);
+		expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual([
+			"step-start",
+			"part",
+		]);
+	});
+
 	it("lets EventSource reconnect after a dropped connection", () => {
 		const onEvent = vi.fn();
 		const onEnd = vi.fn();
