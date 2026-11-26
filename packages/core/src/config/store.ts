@@ -14,6 +14,7 @@ import {
 	resolveDataPaths,
 } from "./paths.ts";
 import {
+	type ApiKeySource,
 	type Config,
 	ConfigSchema,
 	configJsonSchema,
@@ -111,6 +112,12 @@ function readIfExists(path: string): string | undefined {
 		if (isErrnoException(error) && error.code === "ENOENT") return undefined;
 		throw error;
 	}
+}
+
+function providerIn(config: Config, name: string): ProviderConfig | undefined {
+	return Object.hasOwn(config.providers, name)
+		? config.providers[name]
+		: undefined;
 }
 
 export class ConfigStore {
@@ -226,16 +233,24 @@ export class ConfigStore {
 		if (name === "__proto__") {
 			throw new ConfigStoreError("validation", "Invalid provider name");
 		}
+		const out: { previous?: ApiKeySource } = {};
 		this.#mutate((config) => {
+			out.previous = providerIn(config, name)?.apiKey;
 			config.providers[name] = provider;
 		});
+		this.#clearCommandCache(out.previous);
+		this.#clearCommandCache(provider.apiKey);
 	}
 
 	deleteProvider(name: string): boolean {
-		return this.#mutate((config) => {
+		const out: { previous?: ApiKeySource } = {};
+		const deleted = this.#mutate((config) => {
 			if (!Object.hasOwn(config.providers, name)) return false;
+			out.previous = config.providers[name]?.apiKey;
 			delete config.providers[name];
 		});
+		this.#clearCommandCache(out.previous);
+		return deleted;
 	}
 
 	addPreset(input: { name: string; settings: PresetSettings }): Preset {
@@ -315,8 +330,11 @@ export class ConfigStore {
 		return this.#apiKeys.resolve(provider.apiKey);
 	}
 
-	clearApiKeyCache(command?: string[]): void {
-		this.#apiKeys.clearCommandCache(command);
+	// Drops the cached key of a provider whose key comes from a command, so
+	// that the command runs again on the next request (e.g. after the key was
+	// rejected). Other key sources are not cached.
+	invalidateApiKey(providerName: string): void {
+		this.#clearCommandCache(providerIn(this.#config, providerName)?.apiKey);
 	}
 
 	close(): void {
@@ -360,6 +378,12 @@ export class ConfigStore {
 		this.#error = null;
 		this.#emit({ type: "change", config: this.getConfig() });
 		return true;
+	}
+
+	#clearCommandCache(source: ApiKeySource | undefined): void {
+		if (source !== undefined && "command" in source) {
+			this.#apiKeys.clearCommandCache(source.command);
+		}
 	}
 
 	#writeSchema(): void {

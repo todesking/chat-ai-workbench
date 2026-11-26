@@ -58,6 +58,7 @@ function createRunner(config: Config): GenerationRunner {
 		config: {
 			getConfig: () => structuredClone(config),
 			resolveApiKey: async () => undefined,
+			invalidateApiKey: () => {},
 		},
 		streamLlm: llm.streamLlm,
 		logger: { warn: () => {} },
