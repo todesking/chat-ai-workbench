@@ -154,7 +154,9 @@ export function generationRawQuery(id: string) {
 	return queryOptions({
 		queryKey: queryKeys.generationRaw(id),
 		queryFn: () =>
-			apiCall(client.api.generations[":id"].raw.$get({ param: { id } })),
+			apiCall(
+				client.api.generations[":id"].raw.$get({ param: { id }, query: {} }),
+			),
 	});
 }
 
