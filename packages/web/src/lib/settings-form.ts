@@ -37,6 +37,9 @@ export const REASONING_OPTIONS = [
 	{ value: "max", label: "Max" },
 ] as const satisfies readonly { value: ReasoningLevel; label: string }[];
 
+// An enabled tool with its options as JSON text (empty means {}).
+export type ToolForm = { name: string; options: string };
+
 // The editor's state. Empty text means "not set" (the provider's default).
 export type SettingsForm = {
 	presetId: string | undefined;
@@ -50,8 +53,8 @@ export type SettingsForm = {
 	stopSequences: string;
 	providerOptions: string;
 	extraBody: string;
-	// A JSON object keyed by tool name.
-	tools: string;
+	// The enabled tools, in the order of the settings.
+	tools: ToolForm[];
 	maxSteps: string;
 	// The settings the texts were made from (replaced when a preset is chosen).
 	source: GenerationSettings;
@@ -68,7 +71,15 @@ export type SettingsField =
 	| "providerOptions"
 	| "extraBody"
 	| "tools"
+	| ToolField
 	| "maxSteps";
+
+// The options of one tool.
+export type ToolField = `tools.${string}`;
+
+export function toolField(name: string): ToolField {
+	return `tools.${name}`;
+}
 
 export type FieldErrors = Partial<Record<SettingsField, string>>;
 
@@ -78,6 +89,10 @@ function jsonText(value: JsonValue | undefined): string {
 
 function numberText(value: number | undefined): string {
 	return value === undefined ? "" : String(value);
+}
+
+function toolOptionsText(options: JsonObject): string {
+	return Object.keys(options).length === 0 ? "" : jsonText(options);
 }
 
 export function formFromSettings(settings: GenerationSettings): SettingsForm {
@@ -103,7 +118,10 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 				: JSON.stringify(params.stopSequences),
 		providerOptions: jsonText(settings.providerOptions),
 		extraBody: jsonText(settings.extraBody),
-		tools: jsonText(settings.tools),
+		tools: Object.entries(settings.tools ?? {}).map(([name, options]) => ({
+			name,
+			options: toolOptionsText(options),
+		})),
 		maxSteps: numberText(settings.maxSteps),
 		source: settings,
 	};
@@ -130,6 +148,7 @@ function isField(value: unknown): value is SettingsField {
 // The editor field a settings path belongs to.
 export function fieldOf(path: readonly PropertyKey[]): SettingsField | null {
 	const [first, second] = path;
+	if (first === "tools" && typeof second === "string") return toolField(second);
 	const field = first === "params" ? second : first;
 	return isField(field) ? field : null;
 }
@@ -166,6 +185,97 @@ function parseStopSequences(text: string): Parsed<string[]> {
 		return { ok: true, value };
 	}
 	return { ok: false, error: "Enter a JSON array of strings" };
+}
+
+function sameTools(a: readonly ToolForm[], b: readonly ToolForm[]): boolean {
+	return (
+		a.length === b.length &&
+		a.every(
+			(tool, i) => tool.name === b[i]?.name && tool.options === b[i]?.options,
+		)
+	);
+}
+
+// Like `read` in `settingsFromForm`, per tool. Turning off every tool
+// removes `tools`.
+function readTools(
+	tools: readonly ToolForm[],
+	beforeTools: readonly ToolForm[],
+	originalTools: Record<string, JsonObject> | undefined,
+	errors: FieldErrors,
+): Record<string, JsonValue> | undefined {
+	if (sameTools(tools, beforeTools)) return originalTools;
+	if (tools.length === 0) return undefined;
+	const entries = tools.flatMap(({ name, options }): [string, JsonValue][] => {
+		const before = beforeTools.find((tool) => tool.name === name);
+		const original =
+			originalTools !== undefined && Object.hasOwn(originalTools, name)
+				? originalTools[name]
+				: undefined;
+		if (before?.options === options && original !== undefined) {
+			return [[name, original]];
+		}
+		if (options.trim() === "") return [[name, {}]];
+		const parsed = parseJson(options.trim());
+		if (parsed.ok) return [[name, parsed.value]];
+		errors[toolField(name)] = parsed.error;
+		return [];
+	});
+	return Object.fromEntries(entries);
+}
+
+export function enableTool(form: SettingsForm, name: string): SettingsForm {
+	if (form.tools.some((tool) => tool.name === name)) return form;
+	return { ...form, tools: [...form.tools, { name, options: "" }] };
+}
+
+export function disableTool(form: SettingsForm, name: string): SettingsForm {
+	return { ...form, tools: form.tools.filter((tool) => tool.name !== name) };
+}
+
+export function setToolOptions(
+	form: SettingsForm,
+	name: string,
+	options: string,
+): SettingsForm {
+	return {
+		...form,
+		tools: form.tools.map((tool) =>
+			tool.name === name ? { name, options } : tool,
+		),
+	};
+}
+
+export type ToolInfo = { name: string; description: string };
+
+export type ToolRow = {
+	name: string;
+	// Undefined for a tool that is not available (any more).
+	description: string | undefined;
+	enabled: boolean;
+	options: string;
+};
+
+// The available tools, followed by the enabled tools that are not available
+// so that they can be turned off.
+export function toolRows(
+	available: readonly ToolInfo[],
+	tools: readonly ToolForm[],
+): ToolRow[] {
+	const rows: ToolRow[] = available.map(({ name, description }) => {
+		const enabled = tools.find((tool) => tool.name === name);
+		return {
+			name,
+			description,
+			enabled: enabled !== undefined,
+			options: enabled?.options ?? "",
+		};
+	});
+	for (const { name, options } of tools) {
+		if (available.some((tool) => tool.name === name)) continue;
+		rows.push({ name, description: undefined, enabled: true, options });
+	}
+	return rows;
 }
 
 export type SettingsResult =
@@ -255,7 +365,7 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			original.extraBody,
 			parseJson,
 		),
-		tools: read("tools", form.tools, before.tools, original.tools, parseJson),
+		tools: readTools(form.tools, before.tools, original.tools, errors),
 		maxSteps: read(
 			"maxSteps",
 			form.maxSteps,

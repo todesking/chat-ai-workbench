@@ -7,12 +7,16 @@ import {
 import { describe, expect, it } from "vitest";
 import {
 	applyPatch,
+	disableTool,
+	enableTool,
 	formFromSettings,
 	generateRequest,
 	type SettingsForm,
 	sameSettingsRequest,
+	setToolOptions,
 	settingsFromForm,
 	settingsPatch,
+	toolRows,
 } from "./settings-form.ts";
 
 const base: GenerationSettings = {
@@ -186,9 +190,21 @@ describe("tools and maxSteps", () => {
 		maxSteps: 4,
 	};
 
+	function toolPatch(
+		settings: GenerationSettings,
+		change: (form: SettingsForm) => SettingsForm,
+	) {
+		const result = edit(settings, change);
+		if (!result.ok) throw new Error(JSON.stringify(result.errors));
+		return settingsPatch(settings, result.settings);
+	}
+
 	it("keeps them through an untouched form", () => {
 		const form = formFromSettings(withTools);
-		expect(JSON.parse(form.tools)).toEqual(withTools.tools);
+		expect(form.tools).toEqual([
+			{ name: "web_fetch", options: '{\n  "maxChars": 1000\n}' },
+			{ name: "other", options: "" },
+		]);
 		expect(form.maxSteps).toBe("4");
 		const result = settingsFromForm(form);
 		expect(result).toEqual({ ok: true, settings: withTools });
@@ -207,44 +223,152 @@ describe("tools and maxSteps", () => {
 		});
 	});
 
-	it("shows them as empty text when unset", () => {
+	it("shows them as unset when there are none", () => {
 		const form = formFromSettings(base);
-		expect(form.tools).toBe("");
+		expect(form.tools).toEqual([]);
 		expect(form.maxSteps).toBe("");
 		expect(settingsFromForm(form)).toEqual({ ok: true, settings: base });
 	});
 
-	it("sends edits as changes of individual tools", () => {
-		const result = edit(withTools, (form) => ({
-			...form,
-			tools: '{"other": {}}',
-			maxSteps: "",
-		}));
-		if (!result.ok) throw new Error(JSON.stringify(result.errors));
-		expect(settingsPatch(withTools, result.settings)).toEqual({
+	it("turns a tool on with empty options", () => {
+		expect(toolPatch(base, (form) => enableTool(form, "web_fetch"))).toEqual({
 			ok: true,
-			patch: { tools: { web_fetch: null }, maxSteps: null },
+			patch: { tools: { web_fetch: {} } },
+		});
+		expect(
+			toolPatch(withTools, (form) => enableTool(form, "web_fetch")),
+		).toEqual({ ok: true, patch: {} });
+	});
+
+	it("turns a tool off with null for its key", () => {
+		expect(
+			toolPatch(withTools, (form) => disableTool(form, "web_fetch")),
+		).toEqual({ ok: true, patch: { tools: { web_fetch: null } } });
+	});
+
+	it("removes the tools when the last one is turned off", () => {
+		const settings: GenerationSettings = { ...base, tools: { web_fetch: {} } };
+		const result = edit(settings, (form) => disableTool(form, "web_fetch"));
+		expect(result).toEqual({ ok: true, settings: base });
+		expect(
+			toolPatch(settings, (form) => disableTool(form, "web_fetch")),
+		).toEqual({ ok: true, patch: { tools: null } });
+	});
+
+	it("sends edited options as a patch of the tool's options", () => {
+		expect(
+			toolPatch(withTools, (form) =>
+				setToolOptions(
+					setToolOptions(form, "web_fetch", '{"maxChars": 50}'),
+					"other",
+					' {"a": 1} ',
+				),
+			),
+		).toEqual({
+			ok: true,
+			patch: { tools: { web_fetch: { maxChars: 50 }, other: { a: 1 } } },
+		});
+		expect(
+			toolPatch(withTools, (form) => setToolOptions(form, "web_fetch", "")),
+		).toEqual({
+			ok: true,
+			patch: { tools: { web_fetch: { maxChars: null } } },
 		});
 	});
 
-	it("reports invalid values on their fields", () => {
+	it("sends maxSteps and null when it is cleared", () => {
+		expect(toolPatch(base, (form) => ({ ...form, maxSteps: "3" }))).toEqual({
+			ok: true,
+			patch: { maxSteps: 3 },
+		});
+		expect(toolPatch(withTools, (form) => ({ ...form, maxSteps: "" }))).toEqual(
+			{ ok: true, patch: { maxSteps: null } },
+		);
+	});
+
+	it("reports invalid options on the tool and an invalid maxSteps", () => {
 		expect(
-			edit(base, (form) => ({
-				...form,
-				tools: '{"web_fetch": true}',
+			edit(withTools, (form) => ({
+				...setToolOptions(
+					setToolOptions(form, "web_fetch", "{"),
+					"other",
+					"true",
+				),
 				maxSteps: "0",
 			})),
 		).toEqual({
 			ok: false,
-			errors: { tools: expect.any(String), maxSteps: expect.any(String) },
+			errors: {
+				"tools.web_fetch": expect.stringMatching(/^Invalid JSON/),
+				"tools.other": expect.any(String),
+				maxSteps: expect.any(String),
+			},
 		});
-		expect(edit(base, (form) => ({ ...form, tools: "{" }))).toEqual({
+		expect(edit(base, (form) => ({ ...form, maxSteps: "1.5" }))).toEqual({
 			ok: false,
-			errors: { tools: expect.stringMatching(/^Invalid JSON/) },
+			errors: { maxSteps: expect.any(String) },
+		});
+	});
+
+	it("reports a null option that a patch cannot carry on the tool", () => {
+		const result = edit(withTools, (form) =>
+			setToolOptions(form, "other", '{"a": null}'),
+		);
+		if (!result.ok) throw new Error("invalid");
+		expect(settingsPatch(withTools, result.settings)).toEqual({
+			ok: false,
+			errors: { "tools.other": expect.stringContaining("tools.other.a") },
 		});
 	});
 });
 
+describe("toolRows", () => {
+	const available = [
+		{ name: "web_fetch", description: "Fetch a page" },
+		{ name: "search", description: "Search" },
+	];
+
+	it("lists the available tools, then enabled tools that are gone", () => {
+		expect(
+			toolRows(available, [
+				{ name: "gone", options: '{"x": 1}' },
+				{ name: "web_fetch", options: "" },
+			]),
+		).toEqual([
+			{
+				name: "web_fetch",
+				description: "Fetch a page",
+				enabled: true,
+				options: "",
+			},
+			{ name: "search", description: "Search", enabled: false, options: "" },
+			{
+				name: "gone",
+				description: undefined,
+				enabled: true,
+				options: '{"x": 1}',
+			},
+		]);
+	});
+
+	it("lets a tool that is gone be turned off", () => {
+		const settings: GenerationSettings = {
+			...base,
+			tools: { gone: {}, web_fetch: {} },
+		};
+		const result = edit(settings, (form) => disableTool(form, "gone"));
+		if (!result.ok) throw new Error("invalid");
+		expect(settingsPatch(settings, result.settings)).toEqual({
+			ok: true,
+			patch: { tools: { gone: null } },
+		});
+		const form = disableTool(formFromSettings(settings), "gone");
+		expect(toolRows(available, form.tools).map((row) => row.name)).toEqual([
+			"web_fetch",
+			"search",
+		]);
+	});
+});
 describe("choosing a preset in the form", () => {
 	const presetA: Preset = {
 		id: "a",
