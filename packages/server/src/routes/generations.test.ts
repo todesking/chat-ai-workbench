@@ -5,6 +5,7 @@ import {
 	createGeneration,
 	getMessage,
 	type MessageContent,
+	saveGenerationRaw,
 	softDeleteConversation,
 	updateGeneration,
 } from "@caw/core";
@@ -440,6 +441,74 @@ describe("GET /api/generations/:id", () => {
 		expect(generation.output).toEqual(output);
 	});
 
+	it("returns the tool parts of the output", async () => {
+		const id = addGeneration({ status: "complete" });
+		const output: MessageContent = [
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				input: { url: "https://example.com" },
+			},
+			{
+				type: "tool-result",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				isError: false,
+				output: { title: "Example" },
+				body: { blobHash: "a".repeat(64), mediaType: "text/markdown" },
+			},
+			{ type: "text", text: "answer" },
+		];
+		updateGeneration(t.db, id, { output });
+		const generation = await expectJson(
+			t.request(`/api/generations/${id}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.output).toEqual(output);
+	});
+
+	it("returns null steps until they are recorded, then the steps", async () => {
+		const { generationId, stream } = await send();
+		stream.text("hello");
+		stream.finish();
+		await t.runner.idle();
+		const generation = await expectJson(
+			t.request(`/api/generations/${generationId}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.steps).toBeNull();
+
+		const steps = [
+			{
+				startedAt: 1,
+				finishedAt: 5,
+				attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
+				usage: { inputTokens: 3 },
+				finishReason: "tool-calls",
+				toolRuns: [
+					{
+						toolCallId: "call_1",
+						toolName: "web_fetch",
+						startedAt: 2,
+						finishedAt: 4,
+						isError: false,
+					},
+				],
+			},
+			{ startedAt: 5, attempts: [{ startedAt: 5 }], toolRuns: [] },
+		];
+		updateGeneration(t.db, generationId, { steps });
+		const recorded = await expectJson(
+			t.request(`/api/generations/${generationId}`),
+			200,
+			GenerationSchema,
+		);
+		expect(recorded.steps).toEqual(steps);
+	});
+
 	it("returns 404 for unknown generations", async () => {
 		await expectError(t.request("/api/generations/missing"), 404, "not_found");
 		await expectError(
@@ -477,6 +546,30 @@ describe("GET /api/generations/:id/raw", () => {
 		expect(raw.responseChunks[0]).toEqual({
 			t: 0,
 			data: expect.stringContaining("part-start"),
+		});
+	});
+
+	it("returns the raw data of the first step", async () => {
+		const id = addGeneration({ status: "complete" });
+		saveGenerationRaw(t.db, id, {
+			step: 1,
+			requestBody: "second",
+			responseChunks: [],
+		});
+		saveGenerationRaw(t.db, id, {
+			step: 0,
+			requestBody: "first",
+			responseChunks: [{ t: 0, data: "x" }],
+		});
+		const raw = await expectJson(
+			t.request(`/api/generations/${id}/raw`),
+			200,
+			GenerationRawSchema,
+		);
+		expect(raw).toEqual({
+			generationId: id,
+			requestBody: "first",
+			responseChunks: [{ t: 0, data: "x" }],
 		});
 	});
 

@@ -105,6 +105,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,
 		output: row.output,
+		steps: row.steps,
 	};
 }
 

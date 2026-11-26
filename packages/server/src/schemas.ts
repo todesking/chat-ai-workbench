@@ -5,6 +5,7 @@ import {
 	GenerationPurposeSchema,
 	GenerationSettingsSchema,
 	GenerationStatusSchema,
+	GenerationStepSchema,
 	GenerationUsageSchema,
 	JsonValueSchema,
 	MessageContentSchema,
@@ -126,6 +127,10 @@ export const GenerationSchema = z
 		// Null while running and for generations recorded before outputs were
 		// stored. Title generations hold the output before normalization.
 		output: MessageContentSchema.nullable(),
+		steps: z.array(GenerationStepSchema).nullable().openapi({
+			description:
+				"One entry per LLM call (null for generations recorded before steps were stored)",
+		}),
 	})
 	.openapi("Generation");
 

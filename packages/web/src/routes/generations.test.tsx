@@ -436,6 +436,7 @@ function snapshot(): GenerationSnapshot {
 		finishedAt: 2500,
 		messageId: "a1",
 		output: null,
+		steps: null,
 	};
 }
 
