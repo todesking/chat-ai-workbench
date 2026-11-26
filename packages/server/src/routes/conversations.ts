@@ -157,7 +157,7 @@ const postMessagesRoute = createRoute({
 	tags,
 	summary: "Add a node and/or generate a reply",
 	description:
-		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. A generation must follow a user message.",
+		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. A generation must follow a user message. Nothing can be added under a message that is still streaming (409 parent_streaming).",
 	request: {
 		params: IdParamSchema,
 		body: {

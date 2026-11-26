@@ -281,4 +281,26 @@ describe("POST /api/conversations/:id/messages", () => {
 		expect(t.llm.streams).toEqual([]);
 		expect(activeLeaf()).toBeNull();
 	});
+
+	it("rejects additions under a streaming message", async () => {
+		const result = await postOk({
+			message: { role: "user", content: text("x") },
+			generate: {},
+		});
+		const assistantId = result.generation?.assistantMessageId;
+		await t.nextStream();
+		for (const body of [
+			{ parentId: assistantId, message: { role: "user", content: text("y") } },
+			{ parentId: assistantId, generate: {} },
+			{ message: { role: "user", content: text("y") }, generate: {} },
+		]) {
+			await expectError(post(body), 409, "parent_streaming");
+		}
+		const detail = await expectJson(
+			t.request(`/api/conversations/${conversationId}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(detail.messages).toHaveLength(2);
+	});
 });
