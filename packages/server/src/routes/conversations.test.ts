@@ -69,9 +69,11 @@ describe("GET /api/conversations", () => {
 	});
 
 	it("lists only deleted conversations by deletion time with deletedOnly", async () => {
-		const [c1, c2, c3] = [1, 2, 3].map(
-			(now) => createConversation(t.db, { title: `c${now}`, now }).id,
-		);
+		const create = (now: number) =>
+			createConversation(t.db, { title: `c${now}`, now }).id;
+		const c1 = create(1);
+		const c2 = create(2);
+		const c3 = create(3);
 		softDeleteConversation(t.db, c3, 100);
 		softDeleteConversation(t.db, c1, 200);
 
