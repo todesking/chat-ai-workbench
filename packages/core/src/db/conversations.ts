@@ -44,6 +44,9 @@ export type ListConversationsOptions = {
 	limit?: number;
 	cursor?: string;
 	includeDeleted?: boolean;
+	// Only deleted conversations, ordered by deleted_at instead of updated_at.
+	// includeDeleted is ignored when set.
+	deletedOnly?: boolean;
 };
 
 export type ConversationPage = {
@@ -53,7 +56,8 @@ export type ConversationPage = {
 
 export const DEFAULT_CONVERSATION_PAGE_SIZE = 50;
 
-// Ordered by updated_at descending, with id as the tie-breaker.
+// Ordered by updated_at (deleted_at with deletedOnly) descending, with id as
+// the tie-breaker.
 export function listConversations(
 	db: Db,
 	options: ListConversationsOptions = {},
@@ -62,24 +66,30 @@ export function listConversations(
 	checkPageSize(limit);
 	const after =
 		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+	const deletedOnly = options.deletedOnly === true;
+	const sortColumn = deletedOnly
+		? conversations.deletedAt
+		: conversations.updatedAt;
+	const filter = deletedOnly
+		? isNotNull(conversations.deletedAt)
+		: options.includeDeleted
+			? undefined
+			: isNull(conversations.deletedAt);
 	const rows = db
 		.select()
 		.from(conversations)
 		.where(
 			and(
-				options.includeDeleted ? undefined : isNull(conversations.deletedAt),
+				filter,
 				after === undefined
 					? undefined
 					: or(
-							lt(conversations.updatedAt, after.key),
-							and(
-								eq(conversations.updatedAt, after.key),
-								lt(conversations.id, after.id),
-							),
+							lt(sortColumn, after.key),
+							and(eq(sortColumn, after.key), lt(conversations.id, after.id)),
 						),
 			),
 		)
-		.orderBy(desc(conversations.updatedAt), desc(conversations.id))
+		.orderBy(desc(sortColumn), desc(conversations.id))
 		.limit(limit + 1)
 		.all();
 	const items = rows.slice(0, limit);
@@ -88,9 +98,17 @@ export function listConversations(
 		items,
 		nextCursor:
 			rows.length > limit && last !== undefined
-				? encodeCursor({ key: last.updatedAt, id: last.id })
+				? encodeCursor({ key: cursorKey(last, deletedOnly), id: last.id })
 				: undefined,
 	};
+}
+
+function cursorKey(row: Conversation, deletedOnly: boolean): number {
+	if (!deletedOnly) return row.updatedAt;
+	if (row.deletedAt === null) {
+		throw new Error(`conversation ${row.id} is not deleted`);
+	}
+	return row.deletedAt;
 }
 
 export type UpdateConversationInput = {

@@ -130,6 +130,41 @@ describe("soft delete and restore", () => {
 		]);
 	});
 
+	it("lists only deleted conversations by deleted_at with deletedOnly", () => {
+		const alive = createConversation(db, { now: 900 });
+		const a = createConversation(db, { now: 100 });
+		const b = createConversation(db, { now: 200 });
+		const c = createConversation(db, { now: 300 });
+		const d = createConversation(db, { now: 400 });
+		softDeleteConversation(db, d.id, 1000);
+		softDeleteConversation(db, a.id, 3000);
+		softDeleteConversation(db, c.id, 2000);
+		softDeleteConversation(db, b.id, 2000);
+		const expected = [a.id, ...[b.id, c.id].sort().reverse(), d.id];
+
+		const seen: string[] = [];
+		let cursor: string | undefined;
+		do {
+			const page = listConversations(db, {
+				limit: 2,
+				cursor,
+				deletedOnly: true,
+				includeDeleted: false,
+			});
+			seen.push(...page.items.map((conv) => conv.id));
+			cursor = page.nextCursor;
+		} while (cursor !== undefined);
+		expect(seen).toEqual(expected);
+		expect(seen).not.toContain(alive.id);
+
+		const first = listConversations(db, { limit: 2, deletedOnly: true });
+		expect(first.items.map((conv) => conv.id)).toEqual(expected.slice(0, 2));
+		expect(first.nextCursor).toBeDefined();
+		const last = listConversations(db, { limit: 4, deletedOnly: true });
+		expect(last.items.map((conv) => conv.id)).toEqual(expected);
+		expect(last.nextCursor).toBeUndefined();
+	});
+
 	it("returns undefined for unknown conversations", () => {
 		expect(softDeleteConversation(db, "missing")).toBeUndefined();
 		expect(restoreConversation(db, "missing")).toBeUndefined();
