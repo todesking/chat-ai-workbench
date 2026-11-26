@@ -154,6 +154,7 @@ export class GenerationRunner {
 	readonly #retentionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	readonly #loadFile: LoadFile;
 	readonly #titleConversations = new Set<string>();
+	#closing = false;
 
 	constructor(options: GenerationRunnerOptions) {
 		this.#db = options.db;
@@ -183,6 +184,12 @@ export class GenerationRunner {
 			throw new GenerationRequestError(
 				"empty_request",
 				"Either message or generate is required",
+			);
+		}
+		if (input.generate !== undefined && this.#closing) {
+			throw new GenerationRequestError(
+				"shutting_down",
+				"The server is shutting down",
 			);
 		}
 		const db = this.#db;
@@ -332,11 +339,15 @@ export class GenerationRunner {
 		);
 	}
 
-	// Aborts running generations, waits for them to be finalized and drops
-	// the retained event buffers.
+	// Stops starting generations, aborts running ones, waits for them to be
+	// finalized and drops the retained event buffers.
 	async close(): Promise<void> {
-		for (const job of this.#jobs.values()) job.controller.abort();
-		await this.idle();
+		this.#closing = true;
+		while (this.#jobs.size > 0) {
+			const jobs = [...this.#jobs.values()];
+			for (const job of jobs) job.controller.abort();
+			await Promise.all(jobs.map((job) => job.done));
+		}
 		for (const timer of this.#retentionTimers.values()) clearTimeout(timer);
 		this.#retentionTimers.clear();
 		this.#buffers.clear();
@@ -596,6 +607,7 @@ export class GenerationRunner {
 	// Starts a title generation after the first successful reply of an
 	// untitled conversation. Failures here never affect the reply.
 	#maybeStartTitleGeneration(reply: Generation, assistantMessageId: string) {
+		if (this.#closing) return;
 		const { conversationId } = reply;
 		if (this.#titleConversations.has(conversationId)) return;
 		try {

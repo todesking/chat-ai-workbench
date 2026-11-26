@@ -65,3 +65,7 @@ export const errorResponses = {
 export const conflictResponse = {
 	409: errorResponseSpec("The request conflicts with the current state"),
 } as const;
+
+export const shuttingDownResponse = {
+	503: errorResponseSpec("The server is shutting down"),
+} as const;

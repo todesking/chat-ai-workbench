@@ -833,4 +833,45 @@ describe("close", () => {
 			"aborted",
 		);
 	});
+
+	it("starts no title generation for a reply finishing while closing", async () => {
+		const untitledId = createConversation(db, { now: 2 }).id;
+		const result = runner.postMessages({
+			conversationId: untitledId,
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		const stream = await llm.next();
+		stream.text("A");
+		stream.finish();
+		await runner.close();
+		expect(getGeneration(db, result.generation?.id ?? "")?.status).toBe(
+			"complete",
+		);
+		expect(
+			db
+				.select()
+				.from(generations)
+				.all()
+				.filter((g) => g.purpose === "title"),
+		).toEqual([]);
+		expect(llm.streams).toHaveLength(1);
+		expect(getConversation(db, untitledId)?.title).toBeNull();
+	});
+
+	it("rejects generation requests after closing", async () => {
+		await runner.close();
+		let error: unknown;
+		try {
+			post({ message: { role: "user", content: text("Q") }, generate: {} });
+		} catch (e) {
+			error = e;
+		}
+		expect(error).toBeInstanceOf(GenerationRequestError);
+		expect(error).toMatchObject({ code: "shutting_down" });
+		await settle();
+		expect(llm.streams).toHaveLength(0);
+		expect(generationCount()).toBe(0);
+		expect(listMessages(db, conversationId)).toEqual([]);
+	});
 });

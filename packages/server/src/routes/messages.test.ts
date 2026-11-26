@@ -270,4 +270,15 @@ describe("POST /api/conversations/:id/messages", () => {
 		);
 		expect(detail.messages).toEqual([]);
 	});
+
+	it("rejects generations while the server is shutting down", async () => {
+		await t.runner.close();
+		await expectError(
+			post({ message: { role: "user", content: text("x") }, generate: {} }),
+			503,
+			"shutting_down",
+		);
+		expect(t.llm.streams).toEqual([]);
+		expect(activeLeaf()).toBeNull();
+	});
 });

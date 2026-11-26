@@ -7,7 +7,9 @@ export type GenerationRequestErrorCode =
 	| "empty_request"
 	// The node right before the generation position is not a user message.
 	| "invalid_generation_position"
-	| "provider_not_found";
+	| "provider_not_found"
+	// The runner is closing and starts no generations.
+	| "shutting_down";
 
 export class GenerationRequestError extends Error {
 	override name = "GenerationRequestError";
