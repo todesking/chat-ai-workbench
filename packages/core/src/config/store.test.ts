@@ -391,16 +391,21 @@ describe("ConfigStore secrets and API keys", () => {
 		expect(store.hasSecret("main")).toBe(false);
 	});
 
-	it("resolves API keys for configured providers", async () => {
-		const counter = join(tmp, "count");
-		const command = [
+	// Prints "<prefix><n>", where n counts the runs.
+	function countingCommand(prefix = "cmd-"): string[] {
+		return [
 			process.execPath,
 			"-e",
 			`const fs = require("node:fs"); const p = process.argv[1];
 			 const n = Number(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "0") + 1;
-			 fs.writeFileSync(p, String(n)); console.log("cmd-" + n);`,
-			counter,
+			 fs.writeFileSync(p, String(n)); console.log(process.argv[2] + n);`,
+			join(tmp, `count-${prefix}`),
+			prefix,
 		];
+	}
+
+	it("resolves API keys for configured providers", async () => {
+		const command = countingCommand();
 		const store = open({ env: { MY_KEY: "env-value" } });
 		store.setSecret("s", "secret-value");
 		store.putProvider("secret", { type: "anthropic", apiKey: { secret: "s" } });
@@ -412,7 +417,8 @@ describe("ConfigStore secrets and API keys", () => {
 		expect(await store.resolveApiKey("env")).toBe("env-value");
 		expect(await store.resolveApiKey("cmd")).toBe("cmd-1");
 		expect(await store.resolveApiKey("cmd")).toBe("cmd-1");
-		store.clearApiKeyCache();
+		store.invalidateApiKey("cmd");
+		expect(await store.resolveApiKey("cmd")).toBe("cmd-2");
 		expect(await store.resolveApiKey("cmd")).toBe("cmd-2");
 		expect(await store.resolveApiKey("local")).toBeUndefined();
 		await expect(store.resolveApiKey("missing")).rejects.toMatchObject({
@@ -422,5 +428,41 @@ describe("ConfigStore secrets and API keys", () => {
 		await expect(store.resolveApiKey("secret")).rejects.toMatchObject({
 			code: "secret-not-found",
 		});
+	});
+
+	it("runs the key command again after the provider is saved or deleted", async () => {
+		const command = countingCommand();
+		const store = open();
+		store.putProvider("cmd", { type: "google", apiKey: { command } });
+		// Shares the command (and so its cached key) with "cmd".
+		store.putProvider("same", { type: "google", apiKey: { command } });
+		expect(await store.resolveApiKey("same")).toBe("cmd-1");
+		expect(await store.resolveApiKey("cmd")).toBe("cmd-1");
+
+		// Saved again unchanged.
+		store.putProvider("cmd", { type: "google", apiKey: { command } });
+		expect(await store.resolveApiKey("same")).toBe("cmd-2");
+
+		// Switched away from the command.
+		store.putProvider("cmd", { type: "google", apiKey: { env: "NONE" } });
+		expect(await store.resolveApiKey("same")).toBe("cmd-3");
+
+		store.putProvider("cmd", { type: "google", apiKey: { command } });
+		expect(await store.resolveApiKey("same")).toBe("cmd-4");
+		store.deleteProvider("cmd");
+		expect(await store.resolveApiKey("same")).toBe("cmd-5");
+		expect(store.deleteProvider("cmd")).toBe(false);
+		expect(await store.resolveApiKey("same")).toBe("cmd-5");
+	});
+
+	it("ignores invalidation of providers without a key command", async () => {
+		const store = open({ env: { MY_KEY: "env-value" } });
+		store.putProvider("env", { type: "openai", apiKey: { env: "MY_KEY" } });
+		store.putProvider("local", { type: "openai-compatible" });
+		store.invalidateApiKey("env");
+		store.invalidateApiKey("local");
+		store.invalidateApiKey("missing");
+		store.invalidateApiKey("constructor");
+		expect(await store.resolveApiKey("env")).toBe("env-value");
 	});
 });
