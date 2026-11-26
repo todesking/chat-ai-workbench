@@ -9,4 +9,5 @@ export * from "./llm/index.ts";
 export * from "./logger.ts";
 export * from "./settings.ts";
 export * from "./settings-resolution.ts";
+export * from "./tools/index.ts";
 export * from "./uuid.ts";
