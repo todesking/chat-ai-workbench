@@ -1,7 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConversationDetail, Message } from "../lib/api-types.ts";
+import type {
+	ContentPart,
+	ConversationDetail,
+	Message,
+} from "../lib/api-types.ts";
 import type { GenerationEvent } from "../lib/generation-events.ts";
 import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
 import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
@@ -806,6 +810,19 @@ describe("ConversationPage", () => {
 						assistant("a1", "u1", 2, {
 							content: [
 								{ type: "reasoning", text: "Hidden" },
+								{
+									type: "tool-call",
+									toolCallId: "c1",
+									toolName: "web_fetch",
+									input: { url: "https://example.com" },
+								},
+								{
+									type: "tool-result",
+									toolCallId: "c1",
+									toolName: "web_fetch",
+									isError: false,
+									output: { title: "Example" },
+								},
 								{ type: "text", text: "**Bold** and `code`" },
 							],
 						}),
@@ -813,6 +830,10 @@ describe("ConversationPage", () => {
 				),
 			]);
 			await renderApp("/c/c1");
+			// Tool parts are shown but not copied.
+			expect(
+				await screen.findByRole("button", { name: /web_fetch/ }),
+			).toBeInTheDocument();
 			const reply = (await screen.findByText("Bold")).closest("article");
 			if (reply === null) throw new Error("no article");
 			await user_.click(
@@ -827,6 +848,149 @@ describe("ConversationPage", () => {
 			expect(
 				await screen.findByText("Copied to the clipboard"),
 			).toBeInTheDocument();
+		});
+	});
+
+	describe("tool calls", () => {
+		const hash = "b".repeat(64);
+		const rawHash = "c".repeat(64);
+		const fetchCall = {
+			type: "tool-call",
+			toolCallId: "t1",
+			toolName: "web_fetch",
+			input: { url: "https://example.com/a" },
+		} satisfies ContentPart;
+		const fetchResult = {
+			type: "tool-result",
+			toolCallId: "t1",
+			toolName: "web_fetch",
+			isError: false,
+			output: {
+				url: "https://example.com/a",
+				finalUrl: "https://example.com/b",
+				title: "Example article",
+			},
+			body: { blobHash: hash, mediaType: "text/markdown; charset=utf-8" },
+			raw: { blobHash: rawHash, mediaType: "text/html" },
+		} satisfies ContentPart;
+
+		it("shows each call collapsed with its status and loads the body when opened", async () => {
+			const user_ = userEvent.setup();
+			const api = mockApi([
+				detailRoute(() =>
+					conversation([
+						user("u1", null, "Question", 1),
+						assistant("a1", "u1", 2, {
+							content: [
+								fetchCall,
+								{
+									type: "tool-call",
+									toolCallId: "t2",
+									toolName: "lookup",
+									input: { q: "x" },
+								},
+								{
+									type: "tool-call",
+									toolCallId: "t3",
+									toolName: "web_fetch",
+									input: { url: "https://example.com/c" },
+								},
+								fetchResult,
+								{
+									type: "tool-result",
+									toolCallId: "t2",
+									toolName: "lookup",
+									isError: true,
+									output: { message: "No such entry" },
+								},
+								{ type: "text", text: "The summary" },
+							],
+							status: "aborted",
+						}),
+					]),
+				),
+				[
+					"GET",
+					/^\/api\/blobs\/(\w+)$/,
+					() =>
+						new Response("# Article\n\nThe fetched text", {
+							headers: { "Content-Type": "text/markdown; charset=utf-8" },
+						}),
+				],
+			]);
+			await renderApp("/c/c1");
+			const fetched = await screen.findByRole("button", {
+				name: /Example article/,
+			});
+			expect(fetched).toHaveTextContent("web_fetch");
+			expect(fetched).toHaveTextContent("https://example.com/b");
+			expect(fetched).toHaveTextContent("Done");
+			expect(fetched).toHaveAttribute("aria-expanded", "false");
+			expect(screen.getByRole("button", { name: /lookup/ })).toHaveTextContent(
+				"Error",
+			);
+			expect(
+				screen.getByRole("button", { name: /example\.com\/c/ }),
+			).toHaveTextContent("Aborted");
+			// Results are shown with their calls only.
+			expect(
+				screen.getAllByRole("button", { name: /web_fetch|lookup/ }),
+			).toHaveLength(3);
+			expect(screen.queryByText("The fetched text")).toBeNull();
+			expect(api.requests.some((r) => r.path.startsWith("/api/blobs/"))).toBe(
+				false,
+			);
+
+			await user_.click(fetched);
+			const body = await screen.findByRole("region", { name: "Body" });
+			expect(body).toHaveTextContent("# Article The fetched text");
+			expect(api.requests.map((r) => r.path)).toContain(`/api/blobs/${hash}`);
+			expect(screen.getByRole("region", { name: "Input" })).toHaveTextContent(
+				'"url": "https://example.com/a"',
+			);
+			expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
+				'"title": "Example article"',
+			);
+			const raw = screen.getByRole("link", { name: /raw response/ });
+			expect(raw).toHaveAttribute("href", `/api/blobs/${rawHash}`);
+			expect(raw).toHaveAttribute("target", "_blank");
+		});
+
+		it("shows a call as running until its result arrives", async () => {
+			mockApi([
+				detailRoute(() =>
+					conversation([
+						user("u1", null, "Question", 1),
+						assistant(
+							"a1",
+							"u1",
+							2,
+							{ content: [], status: "streaming" },
+							{ status: "running", usage: null },
+						),
+					]),
+				),
+			]);
+			await renderApp("/c/c1");
+			await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
+			emit(
+				"g-a1",
+				{
+					type: "started",
+					generationId: "g-a1",
+					conversationId: "c1",
+					messageId: "a1",
+				},
+				{ type: "step-start", step: 0 },
+				{ type: "part", index: 0, part: fetchCall },
+			);
+			const call = await screen.findByRole("button", {
+				name: /example\.com\/a/,
+			});
+			expect(call).toHaveTextContent("Running");
+			emit("g-a1", { type: "part", index: 1, part: fetchResult });
+			await waitFor(() => expect(call).toHaveTextContent("Done"));
+			expect(call).toHaveTextContent("Example article");
 		});
 	});
 

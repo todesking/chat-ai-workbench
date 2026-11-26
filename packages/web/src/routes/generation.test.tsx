@@ -320,6 +320,44 @@ describe("generation page", () => {
 		expect(file).toHaveTextContent("chart.png (image/png)");
 	});
 
+	it("shows a tool call with its result as one output item", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({
+					output: [
+						{
+							type: "tool-call",
+							toolCallId: "t1",
+							toolName: "web_fetch",
+							input: { url: "https://example.com/a" },
+						},
+						{
+							type: "tool-result",
+							toolCallId: "t1",
+							toolName: "web_fetch",
+							isError: true,
+							output: { error: "http_error", message: "HTTP 404" },
+						},
+						{ type: "text", text: "Could not fetch it" },
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		const list = await screen.findByRole("list", { name: "Output" });
+		const items = within(list).getAllByRole("listitem");
+		expect(items).toHaveLength(2);
+		const call = within(list).getByRole("button", { name: /web_fetch/ });
+		expect(call).toHaveTextContent("https://example.com/a");
+		expect(call).toHaveTextContent("Error");
+		await userEvent.click(call);
+		expect(
+			within(list).getByRole("region", { name: "Output" }),
+		).toHaveTextContent('"message": "HTTP 404"');
+	});
+
 	it("tells that the output of a running generation comes when it finishes", async () => {
 		mockApi(
 			routes(() =>

@@ -4,6 +4,7 @@ import {
 	type GenerationEvent,
 	initialLiveGeneration,
 	type LiveGeneration,
+	type ToolPart,
 } from "./generation-events.ts";
 
 type EventData = GenerationEvent extends infer E
@@ -47,14 +48,14 @@ describe("applyGenerationEvent", () => {
 	});
 
 	it("places tool parts at their index between streamed parts", () => {
-		const call = {
-			type: "tool-call" as const,
+		const call: ToolPart = {
+			type: "tool-call",
 			toolCallId: "c1",
 			toolName: "web_fetch",
 			input: { url: "https://example.com" },
 		};
-		const result = {
-			type: "tool-result" as const,
+		const result: ToolPart = {
+			type: "tool-result",
 			toolCallId: "c1",
 			toolName: "web_fetch",
 			isError: false,
@@ -81,8 +82,8 @@ describe("applyGenerationEvent", () => {
 	});
 
 	it("replaces the part already at a tool part's index", () => {
-		const call = {
-			type: "tool-call" as const,
+		const call: ToolPart = {
+			type: "tool-call",
 			toolCallId: "c1",
 			toolName: "t",
 			input: {},
