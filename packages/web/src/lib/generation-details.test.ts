@@ -8,6 +8,8 @@ import {
 	prettyJson,
 	RUNNING_REFETCH_MS,
 	refetchIntervalFor,
+	stepRows,
+	stepTokens,
 	usageEntries,
 } from "./generation-details.ts";
 
@@ -107,5 +109,95 @@ describe("prettyJson", () => {
 		expect(prettyJson({ a: 1 })).toBe('{\n  "a": 1\n}');
 		expect(prettyJson('{"a":1}')).toBe('{\n  "a": 1\n}');
 		expect(prettyJson("not json")).toBe("not json");
+	});
+});
+
+describe("stepTokens", () => {
+	it("shows input and output tokens", () => {
+		expect(stepTokens({ inputTokens: 1200, outputTokens: 30 })).toBe(
+			"1,200 / 30",
+		);
+		expect(stepTokens({ outputTokens: 30 })).toBe("- / 30");
+		expect(stepTokens({})).toBe("- / -");
+		expect(stepTokens(undefined)).toBe("-");
+	});
+});
+
+describe("stepRows", () => {
+	const step = {
+		startedAt: 1000,
+		finishedAt: 1500,
+		attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
+		toolRuns: [],
+	};
+
+	it("is null for generations without steps or with one step", () => {
+		expect(stepRows(null, 1000)).toBeNull();
+		expect(stepRows([], 1000)).toBeNull();
+		expect(stepRows([step], 1000)).toBeNull();
+	});
+
+	it("describes each step with its tool runs", () => {
+		expect(
+			stepRows(
+				[
+					{
+						...step,
+						usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+						finishReason: "tool-calls",
+						toolRuns: [
+							{
+								toolCallId: "t1",
+								toolName: "web_fetch",
+								startedAt: 1500,
+								finishedAt: 2700,
+							},
+							{
+								toolCallId: "t2",
+								toolName: "web_fetch",
+								startedAt: 1500,
+								finishedAt: 1600,
+								isError: true,
+							},
+						],
+					},
+					{
+						startedAt: 2800,
+						attempts: [
+							{ startedAt: 2800, finishedAt: 2900, status: 503 },
+							{ startedAt: 3000 },
+						],
+						toolRuns: [
+							{ toolCallId: "t3", toolName: "web_fetch", startedAt: 3500 },
+						],
+					},
+				],
+				1000,
+			),
+		).toEqual([
+			{
+				number: 1,
+				started: "+0 ms",
+				duration: "500 ms",
+				finishReason: "tool-calls",
+				tokens: "10 / 5",
+				attempts: 1,
+				tools: [
+					{ key: "t1", name: "web_fetch", isError: false, duration: "1.2 s" },
+					{ key: "t2", name: "web_fetch", isError: true, duration: "100 ms" },
+				],
+			},
+			{
+				number: 2,
+				started: "+1.8 s",
+				duration: "running",
+				finishReason: "-",
+				tokens: "-",
+				attempts: 2,
+				tools: [
+					{ key: "t3", name: "web_fetch", isError: false, duration: "running" },
+				],
+			},
+		]);
 	});
 });

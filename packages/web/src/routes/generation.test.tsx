@@ -229,6 +229,129 @@ describe("generation page", () => {
 		expect(panel.queryByRole("region", { name: "Attempts" })).toBeNull();
 	});
 
+	it("shows a table of the steps of a generation with several steps", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({
+					finishedAt: 4000,
+					steps: [
+						{
+							startedAt: 1000,
+							finishedAt: 1500,
+							attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
+							usage: { inputTokens: 1200, outputTokens: 30 },
+							finishReason: "tool-calls",
+							toolRuns: [
+								{
+									toolCallId: "t1",
+									toolName: "web_fetch",
+									startedAt: 1500,
+									finishedAt: 2700,
+								},
+								{
+									toolCallId: "t2",
+									toolName: "web_fetch",
+									startedAt: 1500,
+									finishedAt: 1600,
+									isError: true,
+								},
+							],
+						},
+						{
+							startedAt: 2800,
+							finishedAt: 4000,
+							attempts: [
+								{ startedAt: 2800, finishedAt: 2900, status: 503 },
+								{ startedAt: 3000, finishedAt: 4000, status: 200 },
+							],
+							usage: { inputTokens: 3000, outputTokens: 200 },
+							finishReason: "stop",
+							toolRuns: [],
+						},
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		const table = panel.getByRole("table", { name: "Steps" });
+		expect(
+			within(table)
+				.getAllByRole("columnheader")
+				.map((cell) => cell.textContent),
+		).toEqual([
+			"#",
+			"Started",
+			"Duration",
+			"Finish reason",
+			"Tokens (in / out)",
+			"Attempts",
+			"Tools",
+		]);
+		const rows = within(table).getAllByRole("row").slice(1);
+		expect(rows).toHaveLength(2);
+		const cells = (row: HTMLElement) =>
+			within(row)
+				.getAllByRole("cell")
+				.map((cell) => cell.textContent);
+		const [first, second] = rows;
+		if (!first || !second) throw new Error("missing rows");
+		expect(cells(first).slice(0, 6)).toEqual([
+			"1",
+			"+0 ms",
+			"500 ms",
+			"tool-calls",
+			"1,200 / 30",
+			"1",
+		]);
+		const tools = within(
+			within(first).getByRole("list", { name: "Tools of step 1" }),
+		).getAllByRole("listitem");
+		expect(tools.map((tool) => tool.textContent)).toEqual([
+			"web_fetch1.2 s",
+			"web_fetchError100 ms",
+		]);
+		expect(cells(second)).toEqual([
+			"2",
+			"+1.8 s",
+			"1.2 s",
+			"stop",
+			"3,000 / 200",
+			"2",
+			"-",
+		]);
+	});
+
+	it("leaves out the step table for one step or no recorded steps", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({
+					steps: [
+						{
+							startedAt: 1000,
+							finishedAt: 2500,
+							attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
+							finishReason: "stop",
+							toolRuns: [],
+						},
+					],
+				}),
+			),
+		);
+		const { unmount } = await renderApp("/generations/g1");
+		let panel = await overview();
+		expect(panel.getByRole("table", { name: "Attempts" })).toBeInTheDocument();
+		expect(panel.queryByRole("table", { name: "Steps" })).toBeNull();
+		expect(panel.queryByRole("region", { name: "Steps" })).toBeNull();
+		unmount();
+
+		mockApi(routes(() => snapshot({ steps: null })));
+		await renderApp("/generations/g1");
+		panel = await overview();
+		expect(panel.getByRole("table", { name: "Attempts" })).toBeInTheDocument();
+		expect(panel.queryByRole("table", { name: "Steps" })).toBeNull();
+	});
+
 	it("shows the input messages in order when the tab is opened", async () => {
 		const api = mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
@@ -423,6 +546,41 @@ describe("generation page", () => {
 		expect(loads()).toBe(3);
 	});
 
+	it("adds steps to the table as a running generation is fetched again", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const step = (startedAt: number, finished: boolean) => ({
+			startedAt,
+			...(finished ? { finishedAt: startedAt + 500 } : {}),
+			attempts: [{ startedAt }],
+			...(finished ? { finishReason: "tool-calls" } : {}),
+			toolRuns: [],
+		});
+		const running = (steps: GenerationSnapshot["steps"]) =>
+			snapshot({
+				status: "running",
+				usage: null,
+				finishReason: null,
+				finishedAt: null,
+				steps,
+			});
+		let current = running([step(1000, true), step(2000, false)]);
+		mockApi(routes(() => current));
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		const rows = () =>
+			within(panel.getByRole("table", { name: "Steps" }))
+				.getAllByRole("row")
+				.slice(1);
+		expect(rows()).toHaveLength(2);
+		expect(rows()[1]).toHaveTextContent("running");
+
+		current = running([step(1000, true), step(2000, true), step(3000, false)]);
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
+		await waitFor(() => expect(rows()).toHaveLength(3));
+		expect(rows()[1]).not.toHaveTextContent("running");
+		expect(rows()[2]).toHaveTextContent("running");
+	});
+
 	it("does not poll a finished generation", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const api = mockApi(routes(() => snapshot()));
@@ -432,6 +590,73 @@ describe("generation page", () => {
 		expect(
 			api.requests.filter((r) => r.path === "/api/generations/g1"),
 		).toHaveLength(1);
+	});
+
+	it("fetches the raw data of the step chosen in the raw data tab", async () => {
+		const step = (startedAt: number) => ({
+			startedAt,
+			finishedAt: startedAt + 500,
+			attempts: [{ startedAt, finishedAt: startedAt + 500, status: 200 }],
+			toolRuns: [],
+		});
+		const api = mockApi([
+			...routes(() => snapshot({ steps: [step(1000), step(2000)] })),
+			[
+				"GET",
+				/^\/api\/generations\/g1\/raw$/,
+				({ url }) => {
+					const n = url.searchParams.get("step") ?? "0";
+					return {
+						generationId: "g1",
+						requestBody: JSON.stringify({ step: Number(n) }),
+						responseChunks: [{ t: 5, data: `data: step ${n}\n\n` }],
+					};
+				},
+			],
+		]);
+		const rawSteps = () =>
+			api.requests
+				.filter((r) => r.path === "/api/generations/g1/raw")
+				.map((r) => r.url.searchParams.get("step"));
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		const body = await screen.findByRole("region", { name: "Request body" });
+		expect(body.textContent).toBe(JSON.stringify({ step: 0 }, null, 2));
+		expect(screen.getByRole("region", { name: "Response" }).textContent).toBe(
+			"data: step 0\n\n",
+		);
+		expect(rawSteps()).toEqual(["0"]);
+		const select = screen.getByRole("combobox", { name: "Step" });
+		expect(select).toHaveTextContent("Step 1 of 2");
+
+		await userEvent.click(select);
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Step 2 of 2" }),
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("region", { name: "Response" }).textContent).toBe(
+				"data: step 1\n\n",
+			),
+		);
+		expect(
+			screen.getByRole("region", { name: "Request body" }).textContent,
+		).toBe(JSON.stringify({ step: 1 }, null, 2));
+		expect(rawSteps()).toEqual(["0", "1"]);
+	});
+
+	it("has no step choice in the raw data tab for a single step", async () => {
+		const api = mockApi(routes(() => snapshot({ steps: null })));
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		await screen.findByText("Not recorded.");
+		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
+		expect(
+			api.requests
+				.filter((r) => r.path === "/api/generations/g1/raw")
+				.map((r) => r.url.searchParams.get("step")),
+		).toEqual(["0"]);
 	});
 
 	it("tells when the generation does not exist", async () => {
