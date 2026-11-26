@@ -1,7 +1,24 @@
-import type { ModelMessage } from "ai";
-import type { ContentPart, FilePart } from "../db/json.ts";
+import type {
+	AssistantContent,
+	ModelMessage,
+	ToolResultPart as ModelToolResultPart,
+	ToolContent,
+} from "ai";
+import type {
+	ContentPart,
+	FilePart,
+	MessageContent,
+	ToolCallPart,
+	ToolResultPart,
+} from "../db/json.ts";
+import type { JsonObject, JsonValue } from "../settings.ts";
 import { LlmConfigError } from "./errors.ts";
-import type { LlmMessage, LoadFile } from "./types.ts";
+import type { LlmMessage, LoadBlob, LoadFile } from "./types.ts";
+
+export type ToModelMessagesOptions = {
+	loadFile?: LoadFile | undefined;
+	loadBlob?: LoadBlob | undefined;
+};
 
 type ModelFilePart = {
 	type: "file";
@@ -9,6 +26,8 @@ type ModelFilePart = {
 	mediaType: string;
 	filename?: string;
 };
+
+type AssistantPart = Exclude<AssistantContent, string>[number];
 
 async function toFilePart(
 	part: FilePart,
@@ -38,29 +57,126 @@ async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 	}
 }
 
+function isJsonObject(value: JsonValue): value is JsonObject {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toToolCallPart(part: ToolCallPart): AssistantPart {
+	return {
+		type: "tool-call",
+		toolCallId: part.toolCallId,
+		toolName: part.toolName,
+		// Inputs the model sent as unparsable text are kept as a string, which
+		// providers reject in a tool call; send an empty input instead.
+		input: isJsonObject(part.input) ? part.input : {},
+		...(part.providerMetadata === undefined
+			? {}
+			: { providerOptions: part.providerMetadata }),
+	};
+}
+
 async function toAssistantPart(
-	part: ContentPart,
+	part: Exclude<ContentPart, ToolResultPart>,
 	loadFile: LoadFile | undefined,
-) {
+): Promise<AssistantPart> {
 	switch (part.type) {
 		case "text":
-			return { type: "text" as const, text: part.text };
+			return { type: "text", text: part.text };
 		case "file":
 			return toFilePart(part, loadFile);
 		case "reasoning":
 			// Sent back as is so providers can verify e.g. thinking signatures.
 			return {
-				type: "reasoning" as const,
+				type: "reasoning",
 				text: part.text,
 				...(part.providerMetadata === undefined
 					? {}
 					: { providerOptions: part.providerMetadata }),
 			};
 		case "tool-call":
-		case "tool-result":
-			// Not sent to the model yet.
-			return undefined;
+			return toToolCallPart(part);
 	}
+}
+
+// The output JSON as text, followed by the body text when there is one. The
+// raw blob is never sent.
+async function toToolResultPart(
+	part: ToolResultPart,
+	loadBlob: LoadBlob | undefined,
+): Promise<ModelToolResultPart> {
+	const texts = [JSON.stringify(part.output)];
+	if (part.body !== undefined) {
+		if (loadBlob === undefined) {
+			throw new LlmConfigError(
+				"A blob loader is required for tool results with a body",
+			);
+		}
+		texts.push(new TextDecoder().decode(await loadBlob(part.body.blobHash)));
+	}
+	return {
+		type: "tool-result",
+		toolCallId: part.toolCallId,
+		toolName: part.toolName,
+		// error-text lets providers flag the result as an error (Anthropic's
+		// is_error); the text is the same as for a successful result.
+		output: part.isError
+			? { type: "error-text", value: texts.join("\n\n") }
+			: {
+					type: "content",
+					value: texts.map((text) => ({ type: "text" as const, text })),
+				},
+	};
+}
+
+// Tool calls whose result follows them in the same message. Calls without a
+// result (an interrupted reply) and results without a call are not sent.
+function pairedToolCallIds(content: MessageContent): Set<string> {
+	const calls = new Set<string>();
+	const paired = new Set<string>();
+	for (const part of content) {
+		if (part.type === "tool-call") calls.add(part.toolCallId);
+		else if (part.type === "tool-result" && calls.has(part.toolCallId)) {
+			paired.add(part.toolCallId);
+		}
+	}
+	return paired;
+}
+
+// Splits an assistant message at its tool results:
+// [reasoning, text, call A, result A, text] becomes
+// assistant [reasoning, text, call A], tool [result A], assistant [text].
+async function toAssistantMessages(
+	content: MessageContent,
+	options: ToModelMessagesOptions,
+): Promise<ModelMessage[]> {
+	const paired = pairedToolCallIds(content);
+	const sentResults = new Set<string>();
+	const result: ModelMessage[] = [];
+	let assistant: AssistantPart[] = [];
+	let tool: ToolContent = [];
+	const flush = () => {
+		if (assistant.length > 0) {
+			result.push({ role: "assistant", content: assistant });
+		}
+		if (tool.length > 0) result.push({ role: "tool", content: tool });
+		assistant = [];
+		tool = [];
+	};
+	for (const part of content) {
+		if (part.type === "tool-result") {
+			if (!paired.has(part.toolCallId) || sentResults.has(part.toolCallId)) {
+				continue;
+			}
+			sentResults.add(part.toolCallId);
+			tool.push(await toToolResultPart(part, options.loadBlob));
+			continue;
+		}
+		if (part.type === "tool-call" && !paired.has(part.toolCallId)) continue;
+		if (tool.length > 0) flush();
+		assistant.push(await toAssistantPart(part, options.loadFile));
+	}
+	flush();
+	return result;
 }
 
 function isDefined<T>(value: T | undefined): value is T {
@@ -69,20 +185,17 @@ function isDefined<T>(value: T | undefined): value is T {
 
 export async function toModelMessages(
 	messages: readonly LlmMessage[],
-	loadFile?: LoadFile,
+	options: ToModelMessagesOptions = {},
 ): Promise<ModelMessage[]> {
 	const result: ModelMessage[] = [];
 	for (const message of messages) {
 		if (message.role === "user") {
 			const content = await Promise.all(
-				message.content.map((part) => toUserPart(part, loadFile)),
+				message.content.map((part) => toUserPart(part, options.loadFile)),
 			);
 			result.push({ role: "user", content: content.filter(isDefined) });
 		} else {
-			const content = await Promise.all(
-				message.content.map((part) => toAssistantPart(part, loadFile)),
-			);
-			result.push({ role: "assistant", content: content.filter(isDefined) });
+			result.push(...(await toAssistantMessages(message.content, options)));
 		}
 	}
 	return result;
