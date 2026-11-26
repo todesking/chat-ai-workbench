@@ -726,9 +726,12 @@ describe("ConversationPage", () => {
 			expect(api.requests.some((r) => r.method === "POST")).toBe(false);
 		});
 
-		it("regenerates a reply after its user message", async () => {
+		it("regenerates a reply without a generation after its user message", async () => {
+			const manual = branched().map((m) =>
+				m.id === "a2" ? { ...m, generationId: null, generation: null } : m,
+			);
 			const api = mockApi([
-				detailRoute(() => conversation(branched(), { activeLeafId: "a2" })),
+				detailRoute(() => conversation(manual, { activeLeafId: "a2" })),
 				[
 					"POST",
 					/^\/api\/conversations\/c1\/messages$/,
@@ -746,10 +749,18 @@ describe("ConversationPage", () => {
 				await screen.findByRole("menuitem", { name: "Regenerate" }),
 			);
 			await waitFor(() => expect(streams.handlers.has("g-a2b")).toBe(true));
+			// Without a generation there are no settings of its own to send.
 			expect(api.requests.find((r) => r.method === "POST")?.body).toEqual({
 				parentId: "u2",
 				generate: {},
 			});
+			expect(
+				api.requests.some(
+					(r) =>
+						r.path.startsWith("/api/generations/") ||
+						r.url.searchParams.get("parentId") === "u2",
+				),
+			).toBe(false);
 			expect(screen.queryByText("Reply a2")).toBeNull();
 			expect(screen.getByText("Generating...")).toBeInTheDocument();
 			expect(screen.getByText("2/2")).toBeInTheDocument();

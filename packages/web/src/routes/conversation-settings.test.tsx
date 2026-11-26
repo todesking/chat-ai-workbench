@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationDetail, Message } from "../lib/api-types.ts";
-import { type ApiRoute, mockApi, renderApp } from "../test-utils.tsx";
+import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
@@ -363,6 +363,109 @@ describe("generation settings in a conversation", () => {
 
 		await userEvent.paste("false}");
 		expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
+	});
+
+	it("regenerates with the reply's own settings", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		await openMenuOf("Reply a2");
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate" }),
+		);
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		// a2 used model-a2 while the base under u2 (a1's settings) uses
+		// model-a1, so the patch turns the base into a2's settings.
+		expect(posts(api)[0]).toEqual({
+			parentId: "u2",
+			generate: {
+				settings: {
+					model: "model-a2",
+					system: null,
+					params: { temperature: 0.5 },
+				},
+			},
+		});
+		expect(await screen.findByText("3/3")).toBeInTheDocument();
+	});
+
+	it("regenerates without changes when the reply used the effective settings", async () => {
+		const api = mockApi([
+			...routes(),
+			[
+				"GET",
+				/^\/api\/conversations\/c1\/effective-settings$/,
+				() => ({
+					settings: a2Settings,
+					source: { type: "generation", generationId: "g", messageId: "m" },
+				}),
+			],
+		]);
+		await renderApp("/c/c1");
+		await openMenuOf("Reply a2");
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate" }),
+		);
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(posts(api)[0]).toEqual({ parentId: "u2", generate: {} });
+	});
+
+	it("does not regenerate when the reply's settings cannot be loaded", async () => {
+		const api = mockApi([
+			...routes(),
+			[
+				"GET",
+				/^\/api\/generations\/g-a2$/,
+				() =>
+					new Reply(404, {
+						error: { code: "not_found", message: "Generation not found" },
+					}),
+			],
+		]);
+		await renderApp("/c/c1");
+		await openMenuOf("Reply a2");
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate" }),
+		);
+		expect(await screen.findByText("Generation not found")).toBeInTheDocument();
+		expect(posts(api)).toHaveLength(0);
+	});
+
+	it("does not regenerate when the settings cannot be sent as changes", async () => {
+		const api = mockApi([
+			...routes(),
+			[
+				"GET",
+				/^\/api\/generations\/g-a2$/,
+				() => ({
+					id: "g-a2",
+					conversationId: "c1",
+					purpose: "reply",
+					presetId: "p1",
+					provider: "p",
+					model: "model-a2",
+					settings: { ...a2Settings, extraBody: { stream: null } },
+					providerSnapshot: { type: "openai" },
+					inputMessageIds: ["u1", "a1", "u2"],
+					status: "complete",
+					usage: null,
+					finishReason: "stop",
+					error: null,
+					attempts: [],
+					startedAt: 1,
+					finishedAt: 2,
+					messageId: "a2",
+				}),
+			],
+		]);
+		await renderApp("/c/c1");
+		await openMenuOf("Reply a2");
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate" }),
+		);
+		expect(
+			await screen.findByText(/^Cannot regenerate with the same settings/),
+		).toBeInTheDocument();
+		expect(posts(api)).toHaveLength(0);
 	});
 
 	it("regenerates with changes relative to the parent's effective settings", async () => {
