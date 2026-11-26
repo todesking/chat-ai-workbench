@@ -9,6 +9,7 @@ import {
 	GenerationRunner,
 	openMemoryDatabase,
 	TITLE_REQUEST,
+	type ToolRegistry,
 } from "@caw/core";
 import { type MockLlm, type MockLlmStream, mockLlm } from "@caw/core/testing";
 import { expect } from "vitest";
@@ -58,6 +59,8 @@ export function createTestContext(
 	options: {
 		config?: Config;
 		eventRetentionMs?: number;
+		// The runner's tools (defaults to the built-in ones).
+		tools?: ToolRegistry;
 		app?: Partial<CreateAppOptions>;
 	} = {},
 ): TestContext {
@@ -85,6 +88,7 @@ export function createTestContext(
 		config: store,
 		streamLlm: llm.streamLlm,
 		logger: { warn: () => {} },
+		...(options.tools === undefined ? {} : { tools: options.tools }),
 		...(options.eventRetentionMs === undefined
 			? {}
 			: { eventRetentionMs: options.eventRetentionMs }),

@@ -75,6 +75,8 @@ describe("GET /api/openapi.json", () => {
 				"PATCH /api/presets/{id}",
 				"DELETE /api/presets/{id}",
 				"POST /api/backup",
+				"GET /api/blobs/{hash}",
+				"GET /api/tools",
 			].sort(),
 		);
 		expect(Object.keys(doc.components.schemas)).toEqual(
@@ -86,6 +88,7 @@ describe("GET /api/openapi.json", () => {
 				"GenerationSummary",
 				"GenerationPage",
 				"GenerationInput",
+				"ToolInfo",
 				"PostMessagesBody",
 				"Provider",
 				"Preset",

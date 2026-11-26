@@ -348,6 +348,11 @@ export class GenerationRunner {
 		};
 	}
 
+	// The tools generations may enable.
+	get tools(): ToolRegistry {
+		return this.#tools;
+	}
+
 	isRunning(generationId: string): boolean {
 		return this.#jobs.has(generationId);
 	}
