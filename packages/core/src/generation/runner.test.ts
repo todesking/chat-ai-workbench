@@ -30,9 +30,14 @@ const config: Config = {
 	defaultPresetId: "preset-1",
 };
 
+let invalidatedKeys: string[];
+
 const configSource: GenerationConfigSource = {
 	getConfig: () => structuredClone(config),
 	resolveApiKey: async () => "test-key",
+	invalidateApiKey: (name) => {
+		invalidatedKeys.push(name);
+	},
 };
 
 let db: Db;
@@ -89,6 +94,7 @@ beforeEach(() => {
 	});
 	db = openMemoryDatabase();
 	llm = mockLlm();
+	invalidatedKeys = [];
 	clock = 1000;
 	runner = new GenerationRunner({
 		db,
@@ -605,6 +611,7 @@ describe("execution", () => {
 			db,
 			config: {
 				getConfig: configSource.getConfig,
+				invalidateApiKey: configSource.invalidateApiKey,
 				resolveApiKey: () =>
 					new Promise((resolve) => {
 						release = () => resolve("key");
@@ -672,11 +679,62 @@ describe("execution", () => {
 		});
 	});
 
+	it("invalidates the API key after an authentication failure", async () => {
+		const result = post({
+			message: { role: "user", content: text("Q") },
+			generate: { settings: { provider: "other", model: "m" } },
+		});
+		const id = result.generation?.id ?? "";
+		const stream = await llm.next();
+		stream.rawData.attempts = [
+			{ startedAt: 0, finishedAt: 1, status: 503, error: "unavailable" },
+			{ startedAt: 2, finishedAt: 3, status: 401, error: "unauthorized" },
+		];
+		stream.fail({
+			code: "authentication_failed",
+			message: "Invalid API key",
+			status: 401,
+			retryable: false,
+		});
+		const events = collect(runner.events(id));
+		await runner.wait(id);
+		expect(invalidatedKeys).toEqual(["other"]);
+		expect(getGeneration(db, id)?.status).toBe("error");
+		expect((await events).at(-1)).toMatchObject({
+			type: "error",
+			error: { code: "authentication_failed" },
+		});
+		// The generation is not retried.
+		expect(llm.streams).toHaveLength(1);
+	});
+
+	it("keeps the API key after other failures", async () => {
+		for (const code of ["rate_limited", "stream_error"] as const) {
+			const result = post({
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
+			const stream = await llm.next();
+			stream.fail({ code, message: "failed", retryable: false });
+			await runner.wait(result.generation?.id ?? "");
+		}
+		const aborted = post({
+			message: { role: "user", content: text("Q") },
+			generate: {},
+		});
+		await llm.next();
+		runner.abort(aborted.generation?.id ?? "");
+		await runner.wait(aborted.generation?.id ?? "");
+		await exchange(undefined, "Q", "A");
+		expect(invalidatedKeys).toEqual([]);
+	});
+
 	it("fails when the API key cannot be resolved", async () => {
 		const failing = new GenerationRunner({
 			db,
 			config: {
 				getConfig: configSource.getConfig,
+				invalidateApiKey: configSource.invalidateApiKey,
 				resolveApiKey: async () => {
 					throw new Error("command failed");
 				},

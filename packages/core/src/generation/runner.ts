@@ -60,7 +60,7 @@ import {
 
 export type GenerationConfigSource = Pick<
 	ConfigStore,
-	"getConfig" | "resolveApiKey"
+	"getConfig" | "resolveApiKey" | "invalidateApiKey"
 >;
 
 export type StreamLlmFunction = (request: LlmRequest) => LlmStream;
@@ -462,6 +462,20 @@ export class GenerationRunner {
 			};
 		} finally {
 			clearInterval(timer);
+		}
+		if (
+			outcome.status === "error" &&
+			outcome.error.code === "authentication_failed"
+		) {
+			// A key from a command may have expired; the next generation runs
+			// the command again.
+			try {
+				this.#config.invalidateApiKey(job.generation.provider);
+			} catch (error) {
+				this.#logger.warn(
+					`Failed to invalidate the API key of provider ${job.generation.provider}: ${errorMessage(error)}`,
+				);
+			}
 		}
 		this.#finalize(job, outcome);
 	}
