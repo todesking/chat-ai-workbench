@@ -7,6 +7,11 @@ import type {
 
 type PartType = "text" | "reasoning";
 
+export type ToolPart = Extract<
+	ContentPart,
+	{ type: "tool-call" | "tool-result" }
+>;
+
 // Mirrors the server's SSE payloads (`GET /api/generations/:id/events`).
 export type GenerationEvent = { seq: number } & (
 	| {
@@ -15,9 +20,14 @@ export type GenerationEvent = { seq: number } & (
 			conversationId: string;
 			messageId: string | null;
 	  }
+	// Sent before each step (LLM call) of a generation with tools.
+	| { type: "step-start"; step: number }
+	// Part indices are positions in the reply's content, across steps.
 	| { type: "part-start"; index: number; partType: PartType }
 	| { type: "delta"; index: number; text: string }
 	| { type: "part-end"; index: number }
+	// A part that is not streamed (tool calls and results), complete.
+	| { type: "part"; index: number; part: ToolPart }
 	| { type: "usage"; usage: GenerationUsage }
 	| { type: "retrying"; attempt: number; delayMs: number; reason: string }
 	| {
@@ -34,9 +44,11 @@ export type GenerationEventType = GenerationEvent["type"];
 
 export const GENERATION_EVENT_TYPES: readonly GenerationEventType[] = [
 	"started",
+	"step-start",
 	"part-start",
 	"delta",
 	"part-end",
+	"part",
 	"usage",
 	"retrying",
 	"finished",
@@ -57,7 +69,7 @@ export type LiveStatus = "streaming" | "complete" | "error" | "aborted";
 export type LiveGeneration = {
 	status: LiveStatus;
 	content: MessageContent;
-	// Provider part index -> position in `content`.
+	// Event part index -> position in `content`.
 	partIndex: Record<number, number>;
 	usage: GenerationUsage | null;
 	error: GenerationError | null;
@@ -97,6 +109,26 @@ function appendDelta(
 	return { ...state, content };
 }
 
+// Puts a complete part at its index; an index past the end appends it.
+function placePart(
+	state: LiveGeneration,
+	index: number,
+	part: ToolPart,
+): LiveGeneration {
+	const known = state.partIndex[index];
+	const position = known ?? Math.min(index, state.content.length);
+	const content =
+		position < state.content.length
+			? state.content.map((existing, i) => (i === position ? part : existing))
+			: [...state.content, part];
+	return {
+		...state,
+		retrying: null,
+		content,
+		partIndex: { ...state.partIndex, [index]: position },
+	};
+}
+
 export function applyGenerationEvent(
 	state: LiveGeneration,
 	event: GenerationEvent,
@@ -115,7 +147,10 @@ export function applyGenerationEvent(
 		case "delta":
 			return { ...appendDelta(state, event.index, event.text), retrying: null };
 		case "part-end":
+		case "step-start":
 			return state;
+		case "part":
+			return placePart(state, event.index, event.part);
 		case "usage":
 			return { ...state, usage: event.usage };
 		case "retrying":

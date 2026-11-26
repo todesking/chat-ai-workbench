@@ -4,6 +4,7 @@ import {
 	type GenerationEvent,
 	initialLiveGeneration,
 	type LiveGeneration,
+	type ToolPart,
 } from "./generation-events.ts";
 
 type EventData = GenerationEvent extends infer E
@@ -44,6 +45,55 @@ describe("applyGenerationEvent", () => {
 			{ type: "text", text: "Hello" },
 		]);
 		expect(state.usage).toEqual({ totalTokens: 12 });
+	});
+
+	it("places tool parts at their index between streamed parts", () => {
+		const call: ToolPart = {
+			type: "tool-call",
+			toolCallId: "c1",
+			toolName: "web_fetch",
+			input: { url: "https://example.com" },
+		};
+		const result: ToolPart = {
+			type: "tool-result",
+			toolCallId: "c1",
+			toolName: "web_fetch",
+			isError: false,
+			output: { title: "Example" },
+		};
+		const state = run([
+			started,
+			{ type: "step-start", step: 0 },
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Let me look." },
+			{ type: "part-end", index: 0 },
+			{ type: "part", index: 1, part: call },
+			{ type: "part", index: 2, part: result },
+			{ type: "step-start", step: 1 },
+			{ type: "part-start", index: 3, partType: "text" },
+			{ type: "delta", index: 3, text: "Done" },
+		]);
+		expect(state.content).toEqual([
+			{ type: "text", text: "Let me look." },
+			call,
+			result,
+			{ type: "text", text: "Done" },
+		]);
+	});
+
+	it("replaces the part already at a tool part's index", () => {
+		const call: ToolPart = {
+			type: "tool-call",
+			toolCallId: "c1",
+			toolName: "t",
+			input: {},
+		};
+		const state = run([
+			started,
+			{ type: "part", index: 0, part: call },
+			{ type: "part", index: 0, part: { ...call, input: { a: 1 } } },
+		]);
+		expect(state.content).toEqual([{ ...call, input: { a: 1 } }]);
 	});
 
 	it("resets on a replayed started event", () => {

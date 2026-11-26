@@ -26,6 +26,7 @@ import {
 } from "../ui/select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { Field, invalidProps } from "./field.tsx";
+import { ToolsField } from "./tools-field.tsx";
 
 // Form state for editing `original`; `result` is the edited settings or the
 // field errors. Choosing a preset makes the form start over from it.
@@ -353,6 +354,7 @@ export function GenerationSettingsEditor({
 					/>
 				</Field>
 			</fieldset>
+			<ToolsField form={form} errors={errors} onChange={onChange} />
 			<JsonField
 				label="Provider options"
 				hint="Provider-specific options as JSON, keyed by provider"

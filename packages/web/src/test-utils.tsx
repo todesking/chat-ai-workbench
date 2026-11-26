@@ -44,10 +44,12 @@ const DEFAULT_ROUTES: ApiRoute[] = [
 		/^\/api\/config\/status$/,
 		() => ({ configPath: "/data/config.json", error: null }),
 	],
+	["GET", /^\/api\/tools$/, () => []],
 ];
 
 // Stubs fetch with handlers matched against the method and path; later routes
-// take precedence over earlier ones and over the defaults.
+// take precedence over earlier ones and over the defaults. A handler's value
+// is sent as JSON, except for a Response, which is sent as is.
 export function mockApi(routes: ApiRoute[] = []) {
 	const all = [...routes].reverse().concat(DEFAULT_ROUTES);
 	const requests: ApiRequest[] = [];
@@ -73,6 +75,7 @@ export function mockApi(routes: ApiRoute[] = []) {
 				const result = await handler(apiRequest);
 				// undefined stands for 204 No Content.
 				if (result === undefined) return new Response(null, { status: 204 });
+				if (result instanceof Response) return result;
 				if (result instanceof Reply) {
 					return Response.json(result.body, { status: result.status });
 				}

@@ -150,4 +150,118 @@ describe("GenerationSettingsEditor", () => {
 			screen.getByRole("combobox", { name: "Reasoning" }),
 		).toHaveTextContent("Default");
 	});
+
+	describe("tools", () => {
+		const routes = () =>
+			mockApi([
+				["GET", /^\/api\/providers$/, () => []],
+				["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
+				[
+					"GET",
+					/^\/api\/tools$/,
+					() => [
+						{ name: "web_fetch", description: "Fetch a web page" },
+						{ name: "search", description: "Search the web" },
+					],
+				],
+			]);
+
+		it("turns tools on and off and edits their options", async () => {
+			routes();
+			const original: GenerationSettings = {
+				provider: "p",
+				model: "m",
+				tools: { search: {} },
+			};
+			const latest = renderEditor(original);
+			const patch = () => {
+				const result = latest();
+				if (result?.ok !== true) throw new Error("invalid");
+				return settingsPatch(original, result.settings);
+			};
+			const webFetch = await screen.findByRole("switch", { name: "web_fetch" });
+			expect(screen.getByText("Fetch a web page")).toBeInTheDocument();
+			expect(webFetch).toHaveAttribute("aria-checked", "false");
+			expect(screen.getByRole("switch", { name: "search" })).toHaveAttribute(
+				"aria-checked",
+				"true",
+			);
+			expect(screen.queryByLabelText("web_fetch options")).toBeNull();
+
+			await userEvent.click(webFetch);
+			const options = screen.getByLabelText("web_fetch options");
+			expect(options).toHaveValue("");
+			expect(patch()).toEqual({
+				ok: true,
+				patch: { tools: { web_fetch: {} } },
+			});
+
+			await userEvent.type(options, "{{");
+			expect(options).toHaveAttribute("aria-invalid", "true");
+			expect(screen.getByText(/^Invalid JSON/)).toBeInTheDocument();
+			expect(latest()?.ok).toBe(false);
+
+			await userEvent.clear(options);
+			await userEvent.type(options, '{{"maxChars": 500}');
+			await waitFor(() =>
+				expect(patch()).toEqual({
+					ok: true,
+					patch: { tools: { web_fetch: { maxChars: 500 } } },
+				}),
+			);
+
+			await userEvent.click(screen.getByRole("switch", { name: "search" }));
+			expect(screen.queryByLabelText("search options")).toBeNull();
+			expect(patch()).toEqual({
+				ok: true,
+				patch: { tools: { web_fetch: { maxChars: 500 }, search: null } },
+			});
+		});
+
+		it("shows a tool that is no longer available so that it can be turned off", async () => {
+			routes();
+			const original: GenerationSettings = {
+				provider: "p",
+				model: "m",
+				tools: { removed: { a: 1 }, web_fetch: {} },
+			};
+			const latest = renderEditor(original);
+			expect(
+				await screen.findByText(/This tool is no longer available/),
+			).toBeInTheDocument();
+			const removed = screen.getByRole("switch", { name: "removed" });
+			expect(screen.getByLabelText("removed options")).toHaveValue(
+				'{\n  "a": 1\n}',
+			);
+
+			await userEvent.click(removed);
+			expect(screen.queryByRole("switch", { name: "removed" })).toBeNull();
+			const result = latest();
+			if (result?.ok !== true) throw new Error("invalid");
+			expect(settingsPatch(original, result.settings)).toEqual({
+				ok: true,
+				patch: { tools: { removed: null } },
+			});
+		});
+
+		it("edits the step limit", async () => {
+			routes();
+			const latest = renderEditor({ provider: "p", model: "m" });
+			const maxSteps = screen.getByLabelText("Max steps");
+			expect(maxSteps).toHaveAttribute("placeholder", "8");
+
+			await userEvent.type(maxSteps, "0");
+			expect(maxSteps).toHaveAttribute("aria-invalid", "true");
+			expect(latest()?.ok).toBe(false);
+
+			await userEvent.clear(maxSteps);
+			await userEvent.type(maxSteps, "3");
+			await waitFor(() =>
+				expect(latest()).toEqual({
+					ok: true,
+					settings: { provider: "p", model: "m", maxSteps: 3 },
+				}),
+			);
+		});
+	});
 });

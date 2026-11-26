@@ -1,4 +1,6 @@
 import type { ContentPart, GenerationSnapshot } from "../../lib/api-types.ts";
+import { displayItems } from "../../lib/tool-parts.ts";
+import { ToolCall } from "../tools/tool-call.tsx";
 import { ContentItem, PlainText } from "./content-item.tsx";
 import { Status } from "./json-view.tsx";
 
@@ -26,18 +28,10 @@ function OutputPart({ part }: { part: ContentPart }) {
 					</p>
 				</ContentItem>
 			);
+		// Shown through `ToolCall` (see `displayItems`).
 		case "tool-call":
-			return (
-				<ContentItem heading="Tool call">
-					<p className="text-sm break-words">{part.toolName}</p>
-				</ContentItem>
-			);
 		case "tool-result":
-			return (
-				<ContentItem heading={part.isError ? "Tool error" : "Tool result"}>
-					<p className="text-sm break-words">{part.toolName}</p>
-				</ContentItem>
-			);
+			return null;
 	}
 }
 
@@ -66,11 +60,20 @@ export function GenerationOutput({
 	if (output.length === 0) return <Status>The output is empty.</Status>;
 	return (
 		<ol aria-label="Output" className="flex flex-col gap-2">
-			{output.map((part, index) => (
-				// Parts never change order.
-				// biome-ignore lint/suspicious/noArrayIndexKey: see above
-				<OutputPart key={index} part={part} />
-			))}
+			{/* Parts never change order, so indices are stable. */}
+			{displayItems(output).map((item) =>
+				item.kind === "tool" ? (
+					<li key={item.index}>
+						<ToolCall
+							call={item.call}
+							result={item.result}
+							generating={false}
+						/>
+					</li>
+				) : (
+					<OutputPart key={item.index} part={item.part} />
+				),
+			)}
 		</ol>
 	);
 }

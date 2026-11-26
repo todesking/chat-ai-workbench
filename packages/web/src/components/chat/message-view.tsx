@@ -8,7 +8,9 @@ import type {
 } from "../../lib/api-types.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
+import { displayItems } from "../../lib/tool-parts.ts";
 import { Markdown } from "../markdown/markdown.tsx";
+import { ToolCall } from "../tools/tool-call.tsx";
 import { type MessageAction, MessageMenu } from "./message-menu.tsx";
 import { SiblingSwitcher } from "./sibling-switcher.tsx";
 
@@ -87,6 +89,7 @@ function UserMessage({
 	);
 }
 
+// Tool parts are shown through `ToolCall` (see `displayItems`).
 function Part({ part }: { part: ContentPart }) {
 	switch (part.type) {
 		case "text":
@@ -105,9 +108,6 @@ function Part({ part }: { part: ContentPart }) {
 				</p>
 			);
 		case "tool-call":
-			return (
-				<p className="text-xs text-muted-foreground">Tool: {part.toolName}</p>
-			);
 		case "tool-result":
 			return null;
 	}
@@ -154,11 +154,19 @@ function AssistantMessage({
 			aria-busy={status === "streaming"}
 			className="flex flex-col gap-2"
 		>
-			{content.map((part, index) => (
-				// Parts are only appended while streaming.
-				// biome-ignore lint/suspicious/noArrayIndexKey: see above
-				<Part key={index} part={part} />
-			))}
+			{/* Parts are only appended while streaming, so indices are stable. */}
+			{displayItems(content).map((item) =>
+				item.kind === "tool" ? (
+					<ToolCall
+						key={item.index}
+						call={item.call}
+						result={item.result}
+						generating={status === "streaming"}
+					/>
+				) : (
+					<Part key={item.index} part={item.part} />
+				),
+			)}
 			{status === "streaming" && (
 				<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
 					<LoaderCircle className="size-3 animate-spin" />

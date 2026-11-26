@@ -4,7 +4,7 @@ import {
 	PresetSettingsSchema,
 } from "@caw/core/settings";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { apiCall, client } from "./api.ts";
+import { ApiError, apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
 import {
 	type GenerationListSearch,
@@ -34,6 +34,8 @@ export const queryKeys = {
 	providers: ["providers"] as const,
 	providerModels: (name: string) => ["providers", name, "models"] as const,
 	presets: ["presets"] as const,
+	tools: ["tools"] as const,
+	blobText: (hash: string) => ["blobs", hash, "text"] as const,
 };
 
 export const conversationListQuery = infiniteQueryOptions({
@@ -196,3 +198,26 @@ export const presetsQuery = queryOptions({
 	},
 	staleTime: 60_000,
 });
+
+export const toolsQuery = queryOptions({
+	queryKey: queryKeys.tools,
+	queryFn: () => apiCall(client.api.tools.$get()),
+	staleTime: 5 * 60_000,
+});
+
+// Blobs never change, so the text is kept for good.
+export function blobTextQuery(hash: string) {
+	return queryOptions({
+		queryKey: queryKeys.blobText(hash),
+		queryFn: async () => {
+			const response = await client.api.blobs[":hash"].$get({
+				param: { hash },
+			});
+			// Read as text whatever the media type (apiCall parses JSON).
+			if (response.ok) return response.text();
+			await apiCall(response);
+			throw new ApiError(response.status, "http_error", response.statusText);
+		},
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+}
