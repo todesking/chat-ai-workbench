@@ -419,6 +419,52 @@ describe("ConversationPage", () => {
 		expect(details).toHaveTextContent('"type": "invalid_request"');
 	});
 
+	it.each([
+		[
+			"the usage page on a ChatGPT usage limit",
+			{
+				code: "quota_exceeded",
+				message:
+					"The ChatGPT usage limit was reached. See https://chatgpt.com/settings/usage",
+				status: 429,
+			},
+			"Check your ChatGPT usage",
+			"https://chatgpt.com/settings/usage",
+		],
+		[
+			"the provider settings on a failed ChatGPT sign-in",
+			{
+				code: "authentication_failed",
+				message: "Sign in to ChatGPT again",
+			},
+			"Open provider settings",
+			"/settings/providers",
+		],
+	])("links to %s", async (_, error, label, href) => {
+		mockApi([
+			["GET", /^\/api\/providers$/, () => [{ name: "p", type: "chatgpt" }]],
+			detailRoute(() =>
+				conversation([
+					user("u1", null, "Question", 1),
+					assistant(
+						"a1",
+						"u1",
+						2,
+						{ content: [], status: "error" },
+						{ status: "error", error },
+					),
+				]),
+			),
+		]);
+		await renderApp("/c/c1");
+		const reply = await screen.findByRole("article", {
+			name: "Assistant message",
+		});
+		expect(
+			await within(reply).findByRole("link", { name: label }),
+		).toHaveAttribute("href", href);
+	});
+
 	it("shows a live error event", async () => {
 		mockApi([
 			detailRoute(() =>

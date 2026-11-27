@@ -2,13 +2,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Page, Placeholder } from "../../components/layout/page.tsx";
+import { ChatGptSignIn } from "../../components/settings/chatgpt-sign-in.tsx";
 import { ConfirmDialog } from "../../components/settings/confirm-dialog.tsx";
 import { ProviderDialog } from "../../components/settings/provider-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { type ApiError, apiCall, client } from "../../lib/api.ts";
 import type { Provider } from "../../lib/api-types.ts";
-import { describeApiKey, providerTypeLabel } from "../../lib/provider-form.ts";
 import {
+	describeApiKey,
+	hasConnectionFields,
+	providerTypeLabel,
+} from "../../lib/provider-form.ts";
+import {
+	chatgptStatusQuery,
 	providerModelsQuery,
 	providersQuery,
 	queryKeys,
@@ -93,12 +99,18 @@ function ProviderItem({
 	provider,
 	onEdit,
 	onDelete,
+	onSignedIn,
+	onSignedOut,
 }: {
 	provider: Provider;
 	onEdit: () => void;
 	onDelete: () => void;
+	onSignedIn: () => void;
+	onSignedOut: () => void;
 }) {
 	const headers = Object.keys(provider.headers ?? {});
+	const chatgpt = !hasConnectionFields(provider.type);
+	const models = provider.models ?? [];
 	return (
 		<li
 			aria-label={provider.name}
@@ -126,24 +138,35 @@ function ProviderItem({
 					</Button>
 				</div>
 			</div>
-			<dl className="grid grid-cols-4 gap-x-3 gap-y-1 text-xs">
-				<dt className="text-muted-foreground">API key</dt>
-				<dd className="col-span-3">{describeApiKey(provider)}</dd>
-				{provider.models !== undefined && provider.models.length > 0 && (
-					<>
-						<dt className="text-muted-foreground">Models</dt>
-						<dd className="col-span-3 break-all">
-							{provider.models.join(", ")}
-						</dd>
-					</>
-				)}
-				{headers.length > 0 && (
-					<>
-						<dt className="text-muted-foreground">Headers</dt>
-						<dd className="col-span-3 break-all">{headers.join(", ")}</dd>
-					</>
-				)}
-			</dl>
+			{(!chatgpt || models.length > 0) && (
+				<dl className="grid grid-cols-4 gap-x-3 gap-y-1 text-xs">
+					{!chatgpt && (
+						<>
+							<dt className="text-muted-foreground">API key</dt>
+							<dd className="col-span-3">{describeApiKey(provider)}</dd>
+						</>
+					)}
+					{models.length > 0 && (
+						<>
+							<dt className="text-muted-foreground">Models</dt>
+							<dd className="col-span-3 break-all">{models.join(", ")}</dd>
+						</>
+					)}
+					{headers.length > 0 && (
+						<>
+							<dt className="text-muted-foreground">Headers</dt>
+							<dd className="col-span-3 break-all">{headers.join(", ")}</dd>
+						</>
+					)}
+				</dl>
+			)}
+			{chatgpt && (
+				<ChatGptSignIn
+					name={provider.name}
+					onSignedIn={onSignedIn}
+					onSignedOut={onSignedOut}
+				/>
+			)}
 			<ConnectionStatus name={provider.name} />
 		</li>
 	);
@@ -167,12 +190,32 @@ export function ProvidersPage() {
 			.catch(() => undefined);
 	};
 
-	const onSaved = (saved: Provider) => {
+	const forgetConnection = (name: string) => {
+		void queryClient.resetQueries({
+			queryKey: queryKeys.providerModels(name),
+			exact: true,
+		});
+	};
+
+	const onSaved = async (saved: Provider) => {
 		void queryClient.invalidateQueries({
 			queryKey: queryKeys.providers,
 			exact: true,
 		});
-		void checkConnection(saved.name);
+		const statusKey = queryKeys.chatgptStatus(saved.name);
+		if (hasConnectionFields(saved.type)) {
+			queryClient.removeQueries({ queryKey: statusKey, exact: true });
+		} else {
+			// The model list needs a sign-in; the sign-in checks the connection.
+			const status = await queryClient
+				.fetchQuery({ ...chatgptStatusQuery(saved.name), staleTime: 0 })
+				.catch(() => undefined);
+			if (status?.status !== "signed-in") {
+				forgetConnection(saved.name);
+				return;
+			}
+		}
+		await checkConnection(saved.name);
 	};
 
 	const deleteProvider = async (provider: Provider) => {
@@ -183,6 +226,9 @@ export function ProvidersPage() {
 		);
 		queryClient.removeQueries({
 			queryKey: queryKeys.providerModels(provider.name),
+		});
+		queryClient.removeQueries({
+			queryKey: queryKeys.chatgptStatus(provider.name),
 		});
 		await queryClient.invalidateQueries({
 			queryKey: queryKeys.providers,
@@ -217,6 +263,8 @@ export function ProvidersPage() {
 							provider={provider}
 							onEdit={() => setEditing({ kind: "edit", provider })}
 							onDelete={() => setDeleting(provider)}
+							onSignedIn={() => void checkConnection(provider.name)}
+							onSignedOut={() => forgetConnection(provider.name)}
 						/>
 					))}
 				</ul>
@@ -225,7 +273,7 @@ export function ProvidersPage() {
 				<ProviderDialog
 					existing={editing.kind === "edit" ? editing.provider : undefined}
 					takenNames={list.map((p) => p.name)}
-					onSaved={onSaved}
+					onSaved={(saved) => void onSaved(saved)}
 					onOpenChange={(open) => {
 						if (!open) setEditing(null);
 					}}

@@ -56,6 +56,9 @@ export type ModelList = InferResponseType<
 	(typeof client.api.providers)[":name"]["models"]["$get"],
 	200
 >;
+type ChatGptApi = (typeof client.api.providers)[":name"]["chatgpt"];
+export type ChatGptStatus = InferResponseType<ChatGptApi["$get"], 200>;
+export type ChatGptLogin = InferResponseType<ChatGptApi["login"]["$post"], 200>;
 export type Preset = InferResponseType<
 	typeof client.api.presets.$get,
 	200
