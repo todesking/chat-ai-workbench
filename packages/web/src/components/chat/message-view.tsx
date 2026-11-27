@@ -1,4 +1,7 @@
-import { LoaderCircle } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
+import { ExternalLink, LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import type {
 	ContentPart,
@@ -6,8 +9,10 @@ import type {
 	GenerationUsage,
 	Message,
 } from "../../lib/api-types.ts";
+import { generationErrorLinks } from "../../lib/chatgpt.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
+import { providersQuery } from "../../lib/queries.ts";
 import { displayItems } from "../../lib/tool-parts.ts";
 import { Markdown } from "../markdown/markdown.tsx";
 import { ToolCall } from "../tools/tool-call.tsx";
@@ -113,10 +118,59 @@ function Part({ part }: { part: ContentPart }) {
 	}
 }
 
-function ErrorBox({ error }: { error: GenerationError | null }) {
+const LINKED_ERROR_CODES = new Set(["quota_exceeded", "authentication_failed"]);
+
+function ErrorLinks({
+	error,
+	providerName,
+}: {
+	error: GenerationError;
+	providerName: string | undefined;
+}) {
+	const providers = useQuery(providersQuery);
+	const providerType = providers.data?.find(
+		(p) => p.name === providerName,
+	)?.type;
+	const links = generationErrorLinks(error, providerType);
+	if (links.length === 0) return null;
+	const className = "text-primary underline underline-offset-4";
+	return (
+		<p className="flex flex-wrap gap-3 text-xs">
+			{links.map((link) =>
+				link.kind === "external" ? (
+					<a
+						key={link.label}
+						href={link.href}
+						target="_blank"
+						rel="noopener noreferrer"
+						className={cn(className, "inline-flex items-center gap-1")}
+					>
+						{link.label}
+						<ExternalLink className="size-3" />
+					</a>
+				) : (
+					<Link key={link.label} to="/settings/providers" className={className}>
+						{link.label}
+					</Link>
+				),
+			)}
+		</p>
+	);
+}
+
+function ErrorBox({
+	error,
+	providerName,
+}: {
+	error: GenerationError | null;
+	providerName: string | undefined;
+}) {
 	return (
 		<div className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive">
 			<p>{error?.message ?? "The generation failed"}</p>
+			{error !== null && LINKED_ERROR_CODES.has(error.code) && (
+				<ErrorLinks error={error} providerName={providerName} />
+			)}
 			{error?.details !== undefined && (
 				<details>
 					<summary className="cursor-pointer text-xs select-none">
@@ -178,7 +232,9 @@ function AssistantMessage({
 			{status === "aborted" && (
 				<p className="text-xs font-medium text-warning">Aborted</p>
 			)}
-			{status === "error" && <ErrorBox error={error} />}
+			{status === "error" && (
+				<ErrorBox error={error} providerName={message.generation?.provider} />
+			)}
 			<div className="flex items-center justify-between gap-2">
 				<p className="text-xs text-muted-foreground">
 					{[model, tokens].filter((value) => value != null).join(" · ")}
