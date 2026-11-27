@@ -54,7 +54,7 @@ export type ChatGptSignedInAccount = z.infer<
 export type ChatGptAccount = z.infer<typeof ChatGptAccountSchema>;
 export type ChatGptAuthState = z.infer<typeof ChatGptAuthStateSchema>;
 
-export function newHostId(): string {
+function newHostId(): string {
 	return `urn:uuid:${randomUUID()}`;
 }
 
