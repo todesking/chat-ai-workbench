@@ -3,12 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	backupDatabase,
+	ChatGptAuth,
 	type ChatGptAuthSource,
 	type Config,
 	ConfigStore,
 	type Db,
 	GenerationRunner,
 	openMemoryDatabase,
+	resolveDataPaths,
 	TITLE_REQUEST,
 	type ToolRegistry,
 } from "@caw/core";
@@ -49,6 +51,7 @@ export type TestContext = {
 	// The next reply stream; title generations are answered automatically.
 	nextStream(): Promise<MockLlmStream>;
 	runner: GenerationRunner;
+	chatgptAuth: ChatGptAuth;
 	config: Config;
 	app: ReturnType<typeof createApp>;
 	request(path: string, init?: RequestInit): Promise<Response>;
@@ -63,7 +66,10 @@ export function createTestContext(
 		// The runner's tools (defaults to the built-in ones).
 		tools?: ToolRegistry;
 		app?: Partial<CreateAppOptions>;
+		// Replaces the ChatGPT sign-in as the config store's token source.
 		chatgptAuth?: ChatGptAuthSource;
+		// The OAuth requests of the ChatGPT sign-in (token, revoke, JWKS).
+		chatgptFetch?: typeof fetch;
 	} = {},
 ): TestContext {
 	const dataDir = mkdtempSync(join(tmpdir(), "caw-server-"));
@@ -72,14 +78,22 @@ export function createTestContext(
 		join(dataDir, "config.json"),
 		`${JSON.stringify(config, null, 2)}\n`,
 	);
+	const chatgptAuth = new ChatGptAuth({
+		path: resolveDataPaths({ dataDir, env: {} }).chatgptAuthPath,
+		logger: { warn: () => {} },
+		fetch:
+			options.chatgptFetch ??
+			(async (input) => {
+				throw new Error(`unexpected request to ${String(input)}`);
+			}),
+		sleep: async () => {},
+	});
 	const store = ConfigStore.open({
 		dataDir,
 		env: {},
 		watch: false,
 		logger: { warn: () => {} },
-		...(options.chatgptAuth === undefined
-			? {}
-			: { chatgptAuth: options.chatgptAuth }),
+		chatgptAuth: options.chatgptAuth ?? chatgptAuth,
 	});
 	const db = openMemoryDatabase();
 	const llm = mockLlm((stream) => {
@@ -102,6 +116,7 @@ export function createTestContext(
 		db,
 		config: store,
 		runner,
+		chatgptAuth,
 		backup: () => backupDatabase(db, { backupsDir: join(dataDir, "backups") }),
 		port: TEST_PORT,
 		logger: { warn: () => {} },
@@ -124,6 +139,7 @@ export function createTestContext(
 			}
 		},
 		runner,
+		chatgptAuth,
 		config,
 		app,
 		request,

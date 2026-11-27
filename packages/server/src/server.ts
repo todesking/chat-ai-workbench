@@ -83,6 +83,7 @@ export async function startServer(
 		db,
 		config,
 		runner,
+		chatgptAuth,
 		backup: database.backup,
 		logger,
 		port: () => listeningPort,

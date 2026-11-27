@@ -1,10 +1,12 @@
 import { consoleLogger } from "@caw/core";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type MiddlewareHandler } from "hono";
+import { chatgptCallback } from "./chatgpt-callback.ts";
 import { ApiError, errorResponse, toApiError } from "./errors.ts";
 import { protection } from "./protection.ts";
 import { type AppDeps, createRouter } from "./router.ts";
 import { blobRoutes } from "./routes/blobs.ts";
+import { CHATGPT_CALLBACK_PATH, chatgptRoutes } from "./routes/chatgpt.ts";
 import { configRoutes } from "./routes/config.ts";
 import { conversationRoutes } from "./routes/conversations.ts";
 import { generationRoutes } from "./routes/generations.ts";
@@ -22,6 +24,7 @@ export function createApiApp(deps: AppDeps) {
 		.route("/", conversationRoutes(deps))
 		.route("/", generationRoutes(deps))
 		.route("/", providerRoutes(deps))
+		.route("/", chatgptRoutes(deps))
 		.route("/", presetRoutes(deps))
 		.route("/", configRoutes(deps))
 		.route("/", blobRoutes(deps))
@@ -36,8 +39,6 @@ export function createApiApp(deps: AppDeps) {
 export type AppType = ReturnType<typeof createApiApp>;
 
 export type CreateAppOptions = AppDeps & {
-	// The listening port, used to validate Host and Origin.
-	port: number | (() => number);
 	// Directory of the built web app; served with an index.html fallback.
 	webRoot?: string;
 };
@@ -67,6 +68,8 @@ export function createApp(options: CreateAppOptions) {
 		}),
 	);
 	app.route("/", createApiApp(options));
+	// Registered before the web app's index.html fallback.
+	app.get(CHATGPT_CALLBACK_PATH, chatgptCallback(options.chatgptAuth, logger));
 	if (options.webRoot !== undefined) {
 		const root = options.webRoot;
 		app.get(

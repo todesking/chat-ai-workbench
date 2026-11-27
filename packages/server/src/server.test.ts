@@ -18,7 +18,7 @@ import {
 import { mockLlm } from "@caw/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as z from "zod";
-import { GenerationSchema } from "./schemas.ts";
+import { ChatGptLoginSchema, GenerationSchema } from "./schemas.ts";
 import { type RunningServer, startServer } from "./server.ts";
 import { expectError, expectJson } from "./test-helpers.ts";
 
@@ -165,6 +165,23 @@ describe("startServer", () => {
 		});
 		stream.text("Hello");
 		stream.finish();
+	});
+
+	it("redirects the ChatGPT sign-in to the port it listens on", async () => {
+		server = await start();
+		await fetch(`${server.url}/api/providers/g`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ type: "chatgpt" }),
+		});
+		const { authorizeUrl } = await expectJson(
+			fetch(`${server.url}/api/providers/g/chatgpt/login`, { method: "POST" }),
+			200,
+			ChatGptLoginSchema,
+		);
+		expect(new URL(authorizeUrl).searchParams.get("redirect_uri")).toBe(
+			`http://127.0.0.1:${server.port}/auth/callback`,
+		);
 	});
 
 	it("rejects requests with a foreign Host", async () => {
