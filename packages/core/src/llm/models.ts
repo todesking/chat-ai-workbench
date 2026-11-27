@@ -1,6 +1,7 @@
 import * as z from "zod";
 import {
 	codeForStatus,
+	errorMessageWithHint,
 	isRetryableStatus,
 	normalizeError,
 	parseErrorBody,
@@ -121,7 +122,10 @@ async function getJson<T>(
 		const details = parseErrorBody(text);
 		throw new ModelListError({
 			code: codeForStatus(response.status, text),
-			message: `Model list request failed with HTTP ${response.status}`,
+			message: errorMessageWithHint(
+				`Model list request failed with HTTP ${response.status}`,
+				text,
+			),
 			status: response.status,
 			...(details === undefined ? {} : { details }),
 			retryable: isRetryableStatus(response.status, text),

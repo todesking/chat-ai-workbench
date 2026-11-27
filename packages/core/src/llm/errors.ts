@@ -9,6 +9,7 @@ import type { JsonValue } from "../settings.ts";
 import {
 	isAbortError,
 	isQuotaError,
+	providerErrorCode,
 	RETRYABLE_STATUSES,
 } from "./recording-fetch.ts";
 import type { LlmError, LlmErrorCode } from "./types.ts";
@@ -39,8 +40,31 @@ export function parseErrorBody(
 	}
 }
 
+export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
+
+// Points to the usage page when the ChatGPT plan's usage limit was reached.
+export function errorMessageWithHint(
+	message: string,
+	body: string | undefined,
+): string {
+	if (body?.includes("subscription_sharing_usage_limit_exceeded") !== true) {
+		return message;
+	}
+	const sentence = /[.!?]$/.test(message) ? message : `${message}.`;
+	return `${sentence} Check your ChatGPT plan usage at ${CHATGPT_USAGE_URL}`;
+}
+
+// Some error bodies have the form {"detail": "..."} instead of {"error": ...}.
+function detailMessage(details: JsonValue | undefined): string | undefined {
+	if (typeof details !== "object" || details === null) return undefined;
+	if (Array.isArray(details) || "error" in details) return undefined;
+	const detail = details.detail;
+	return typeof detail === "string" && detail !== "" ? detail : undefined;
+}
+
 export function codeForStatus(status: number, body?: string): LlmErrorCode {
-	if (body !== undefined && isQuotaError(body)) return "quota_exceeded";
+	const known = body === undefined ? undefined : providerErrorCode(body);
+	if (known !== undefined) return known;
 	if (status === 429) return "rate_limited";
 	if (status === 401 || status === 403) return "authentication_failed";
 	if (status >= 500 || status === 529) return "server_error";
@@ -92,9 +116,12 @@ export function normalizeError(error: unknown, signal?: AbortSignal): LlmError {
 				retryable: true,
 			};
 		}
+		const message =
+			detailMessage(details) ??
+			(error.message === "" ? `HTTP ${status}` : error.message);
 		return {
 			code: codeForStatus(status, error.responseBody),
-			message: error.message,
+			message: errorMessageWithHint(message, error.responseBody),
 			status,
 			...(details === undefined ? {} : { details }),
 			retryable: isRetryableStatus(status, error.responseBody),
@@ -102,12 +129,15 @@ export function normalizeError(error: unknown, signal?: AbortSignal): LlmError {
 	}
 	if (StreamProviderError.isInstance(error)) {
 		const details = toJson(error.data);
+		const body = details === undefined ? undefined : JSON.stringify(details);
+		// e.g. the ChatGPT plan's usage limit in a response.failed event.
+		const known = body === undefined ? undefined : providerErrorCode(body);
 		return {
-			code: "stream_error",
-			message: error.message,
+			code: known ?? "stream_error",
+			message: errorMessageWithHint(error.message, body),
 			...(error.statusCode === undefined ? {} : { status: error.statusCode }),
 			...(details === undefined ? {} : { details }),
-			retryable: error.isRetryable,
+			retryable: known === undefined ? error.isRetryable : false,
 		};
 	}
 	if (

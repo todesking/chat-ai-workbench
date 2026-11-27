@@ -12,6 +12,7 @@ import {
 	openaiReasoningToolCallStream,
 	openaiResponsesStream,
 	openaiToolCallStream,
+	type SseEvent,
 	sseChunks,
 } from "./test-helpers.ts";
 import type {
@@ -1243,5 +1244,194 @@ describe("streamLlm chatgpt", () => {
 				},
 			],
 		});
+	});
+});
+
+describe("streamLlm chatgpt errors", () => {
+	const usageLimit = {
+		message: "You've hit your usage limit.",
+		type: "usage_limit_reached",
+		code: "subscription_sharing_usage_limit_exceeded",
+		param: null,
+	};
+	const usageHint =
+		" Check your ChatGPT plan usage at https://chatgpt.com/settings/usage";
+
+	it("does not retry a 429 caused by the plan's usage limit", async () => {
+		const body = JSON.stringify({ error: usageLimit });
+		const { stream, calls } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+			{ kind: "body", status: 429, body, headers: { "retry-after": "1" } },
+			{ kind: "stream", chunks: sseChunks(openaiResponsesStream) },
+		]);
+		expect(await collect(stream)).toEqual([
+			{
+				type: "error",
+				code: "quota_exceeded",
+				message: `You've hit your usage limit.${usageHint}`,
+				status: 429,
+				details: { error: usageLimit },
+				retryable: false,
+			},
+		]);
+		expect(calls).toHaveLength(1);
+	});
+
+	function responseFailed(sequence: number): SseEvent {
+		return {
+			event: "response.failed",
+			data: {
+				type: "response.failed",
+				sequence_number: sequence,
+				response: {
+					id: "resp_1",
+					status: "failed",
+					error: { code: usageLimit.code, message: usageLimit.message },
+					incomplete_details: null,
+				},
+			},
+		};
+	}
+
+	it("reports the usage limit in a response.failed event before any output", async () => {
+		const { stream, calls } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+			{
+				kind: "stream",
+				chunks: sseChunks([
+					...openaiResponsesStream.slice(0, 1),
+					responseFailed(1),
+				]),
+			},
+			{ kind: "stream", chunks: sseChunks(openaiResponsesStream) },
+		]);
+		const events = await collect(stream);
+		expect(events).toEqual([
+			expect.objectContaining({
+				type: "error",
+				code: "quota_exceeded",
+				message: `You've hit your usage limit.${usageHint}`,
+				retryable: false,
+			}),
+		]);
+		expect(calls).toHaveLength(1);
+	});
+
+	it("reports the usage limit in a response.failed event during the output", async () => {
+		const { stream, calls } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+			{
+				kind: "stream",
+				chunks: sseChunks([
+					...openaiResponsesStream.slice(0, 1),
+					...openaiResponsesStream.slice(6, 8),
+					responseFailed(8),
+				]),
+			},
+		]);
+		const events = await collect(stream);
+		expect(events.slice(0, 2)).toEqual([
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Hi" },
+		]);
+		expect(events.at(-1)).toMatchObject({
+			type: "error",
+			code: "quota_exceeded",
+			message: `You've hit your usage limit.${usageHint}`,
+			details: {
+				type: "response.failed",
+				response: {
+					error: { code: usageLimit.code, message: usageLimit.message },
+				},
+			},
+			retryable: false,
+		});
+		expect(calls).toHaveLength(1);
+	});
+
+	it("keeps the parameter of an unsupported capability in details", async () => {
+		const body = {
+			error: {
+				message: "Hosted tools are not supported.",
+				type: "invalid_request_error",
+				code: "subscription_sharing_unsupported_capability",
+				param: "tools[0].type",
+			},
+		};
+		const { stream } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+			{ kind: "body", status: 400, body: JSON.stringify(body) },
+		]);
+		expect(await collect(stream)).toEqual([
+			{
+				type: "error",
+				code: "invalid_request",
+				message: "Hosted tools are not supported.",
+				status: 400,
+				details: body,
+				retryable: false,
+			},
+		]);
+	});
+
+	it("treats invalid users and unauthorized contexts as authentication failures", async () => {
+		for (const [status, code] of [
+			[401, "subscription_sharing_invalid_user"],
+			[403, "chatpass_v2_scope_not_authorized"],
+			[403, "chatpass_v2_invalid_authorization_context"],
+		] as const) {
+			const body = {
+				error: { message: "Not allowed", type: "invalid_request_error", code },
+			};
+			const { stream } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+				{ kind: "body", status, body: JSON.stringify(body) },
+			]);
+			expect(await collect(stream), code).toEqual([
+				{
+					type: "error",
+					code: "authentication_failed",
+					message: "Not allowed",
+					status,
+					details: body,
+					retryable: false,
+				},
+			]);
+		}
+	});
+
+	it("takes the message from a {detail} error body", async () => {
+		const body = { detail: "Unsupported parameter: temperature" };
+		const { stream } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+			{ kind: "body", status: 400, body: JSON.stringify(body) },
+		]);
+		expect(await collect(stream)).toEqual([
+			{
+				type: "error",
+				code: "invalid_request",
+				message: "Unsupported parameter: temperature",
+				status: 400,
+				details: body,
+				retryable: false,
+			},
+		]);
+	});
+
+	it("retries while the plan's usage is unavailable", async () => {
+		const body = JSON.stringify({
+			error: {
+				message: "Usage is temporarily unavailable.",
+				type: "server_error",
+				code: "subscription_sharing_usage_unavailable",
+			},
+		});
+		const { stream, calls } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+			{ kind: "body", status: 503, body, headers: { "retry-after": "0" } },
+			{ kind: "stream", chunks: sseChunks(openaiResponsesStream) },
+		]);
+		const events = await collect(stream);
+		expect(events[0]).toEqual({
+			type: "retrying",
+			attempt: 1,
+			delayMs: 0,
+			reason: "HTTP 503",
+		});
+		expect(events.at(-1)).toMatchObject({ type: "finish" });
+		expect(calls).toHaveLength(2);
 	});
 });
