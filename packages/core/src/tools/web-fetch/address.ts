@@ -30,7 +30,60 @@ for (const [network, prefix] of [
 export function isBlockedAddress(address: string): boolean {
 	const family = isIP(address);
 	if (family === 0) return true;
-	return blockList.check(address, family === 4 ? "ipv4" : "ipv6");
+	if (family === 4) return blockList.check(address, "ipv4");
+	if (blockList.check(address, "ipv6")) return true;
+	const groups = ipv6Groups(address);
+	return groups === undefined || isBlockedIpv6Groups(groups);
+}
+
+// The eight 16-bit groups of an IPv6 address (zone ID ignored).
+function ipv6Groups(address: string): number[] | undefined {
+	const zoneless = address.split("%", 1)[0] ?? "";
+	let host: string;
+	try {
+		// URL normalizes the address to hex groups, including a dotted tail.
+		host = new URL(`http://[${zoneless}]/`).hostname.slice(1, -1);
+	} catch {
+		return undefined;
+	}
+	const parse = (text: string | undefined) =>
+		text ? text.split(":").map((group) => Number.parseInt(group, 16)) : [];
+	const [left, right] = host.split("::");
+	const head = parse(left);
+	if (right === undefined) return head;
+	const tail = parse(right);
+	const zeros = Array<number>(8 - head.length - tail.length).fill(0);
+	return [...head, ...zeros, ...tail];
+}
+
+function ipv4FromGroups(high: number, low: number): string {
+	return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
+// IPv6 forms that embed or route to an IPv4 address.
+function isBlockedIpv6Groups(groups: number[]): boolean {
+	const [g0, g1, g2, g3, g4, g5, g6 = 0, g7 = 0] = groups;
+	const zeroUpTo = (end: number) => groups.slice(0, end).every((g) => g === 0);
+	const embedded = () => blockList.check(ipv4FromGroups(g6, g7), "ipv4");
+	// ::/96, IPv4-compatible (deprecated, never a public destination)
+	if (zeroUpTo(6)) return true;
+	// ::ffff:0:0/96, IPv4-mapped
+	if (zeroUpTo(5) && g5 === 0xffff) return embedded();
+	// ::ffff:0:0:0/96, IPv4-translated (SIIT)
+	if (zeroUpTo(4) && g4 === 0xffff && g5 === 0) return embedded();
+	if (g0 === 0x64 && g1 === 0xff9b) {
+		// 64:ff9b::/96, well-known NAT64 prefix
+		if (g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return embedded();
+		// 64:ff9b:1::/48, local-use NAT64 prefix
+		if (g2 === 1) return true;
+	}
+	// 2002::/16, 6to4 (IPv4 in the second and third groups)
+	if (g0 === 0x2002) {
+		return blockList.check(ipv4FromGroups(g1 ?? 0, g2 ?? 0), "ipv4");
+	}
+	// 2001::/32, Teredo (the client address is obfuscated)
+	if (g0 === 0x2001 && g1 === 0) return true;
+	return false;
 }
 
 // The IP address of a URL hostname that is an IP literal (IPv6 literals

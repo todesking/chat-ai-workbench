@@ -220,6 +220,10 @@ describe("web_fetch", () => {
 		"http://[fd00::1]/",
 		"http://0.0.0.0/",
 		"http://2130706433/",
+		"http://[::7f00:1]/",
+		"http://[64:ff9b::7f00:1]/",
+		"http://[64:ff9b::169.254.169.254]/",
+		"http://[2002:7f00:1::]/",
 	])("refuses the blocked IP literal %s", async (url) => {
 		const fetch = vi.fn<ToolFetch>();
 		const result = await run(testToolContext({ fetch }), url);
