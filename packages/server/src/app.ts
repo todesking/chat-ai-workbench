@@ -36,8 +36,6 @@ export function createApiApp(deps: AppDeps) {
 export type AppType = ReturnType<typeof createApiApp>;
 
 export type CreateAppOptions = AppDeps & {
-	// The listening port, used to validate Host and Origin.
-	port: number | (() => number);
 	// Directory of the built web app; served with an index.html fallback.
 	webRoot?: string;
 };

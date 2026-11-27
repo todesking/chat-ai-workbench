@@ -1,4 +1,5 @@
 import type {
+	ChatGptAuth,
 	ConfigStore,
 	Db,
 	FetchFunction,
@@ -28,10 +29,20 @@ export type ConfigSource = Pick<
 	| "deleteSecret"
 >;
 
+export type ChatGptAuthApi = Pick<
+	ChatGptAuth,
+	"startLogin" | "handleCallback" | "logout" | "remove" | "status"
+>;
+
 export type AppDeps = {
 	db: Db;
 	config: ConfigSource;
 	runner: GenerationRunner;
+	// Sign in with ChatGPT for chatgpt providers.
+	chatgptAuth: ChatGptAuthApi;
+	// The listening port, used to validate Host and Origin and to build the
+	// ChatGPT sign-in's redirect URI.
+	port: number | (() => number);
 	// Writes a database backup and returns its path.
 	backup: () => string;
 	// Used for model list requests (defaults to the global fetch).
