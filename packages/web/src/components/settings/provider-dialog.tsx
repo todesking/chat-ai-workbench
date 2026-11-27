@@ -7,6 +7,7 @@ import {
 	type ApiKeyMode,
 	emptyProviderForm,
 	formFromProvider,
+	hasConnectionFields,
 	hasStoredSecret,
 	PROVIDER_TYPES,
 	type ProviderErrors,
@@ -207,6 +208,7 @@ function ProviderFormBody({
 	const result = providerRequests(form, existing, takenNames);
 	const errors: ProviderErrors = submitted && !result.ok ? result.errors : {};
 	const stored = hasStoredSecret(form, existing);
+	const connectionFields = hasConnectionFields(form.type);
 
 	const submit = async () => {
 		setSubmitted(true);
@@ -277,52 +279,62 @@ function ProviderFormBody({
 						</Select>
 					</Field>
 				</div>
-				<Field
-					id={baseUrlId}
-					label="Base URL"
-					error={errors.baseURL}
-					hint={
-						form.type === "openai-compatible"
-							? "The API endpoint, e.g. http://localhost:11434/v1"
-							: "Leave empty for the provider's default endpoint"
-					}
-				>
-					<Input
-						id={baseUrlId}
-						autoComplete="off"
-						spellCheck={false}
-						value={form.baseURL}
-						onChange={(event) =>
-							setForm({ ...form, baseURL: event.target.value })
-						}
-						{...invalidProps(baseUrlId, errors.baseURL)}
-					/>
-				</Field>
-				<Field id={keyModeId} label="API key source" error={undefined}>
-					<Select
-						value={form.apiKeyMode}
-						onValueChange={(apiKeyMode) => {
-							if (isApiKeyMode(apiKeyMode)) setForm({ ...form, apiKeyMode });
-						}}
-					>
-						<SelectTrigger id={keyModeId} className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{API_KEY_MODES.map((mode) => (
-								<SelectItem key={mode.value} value={mode.value}>
-									{mode.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</Field>
-				<ApiKeyFields
-					form={form}
-					errors={errors}
-					stored={stored}
-					onChange={setForm}
-				/>
+				{connectionFields ? (
+					<>
+						<Field
+							id={baseUrlId}
+							label="Base URL"
+							error={errors.baseURL}
+							hint={
+								form.type === "openai-compatible"
+									? "The API endpoint, e.g. http://localhost:11434/v1"
+									: "Leave empty for the provider's default endpoint"
+							}
+						>
+							<Input
+								id={baseUrlId}
+								autoComplete="off"
+								spellCheck={false}
+								value={form.baseURL}
+								onChange={(event) =>
+									setForm({ ...form, baseURL: event.target.value })
+								}
+								{...invalidProps(baseUrlId, errors.baseURL)}
+							/>
+						</Field>
+						<Field id={keyModeId} label="API key source" error={undefined}>
+							<Select
+								value={form.apiKeyMode}
+								onValueChange={(apiKeyMode) => {
+									if (isApiKeyMode(apiKeyMode))
+										setForm({ ...form, apiKeyMode });
+								}}
+							>
+								<SelectTrigger id={keyModeId} className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{API_KEY_MODES.map((mode) => (
+										<SelectItem key={mode.value} value={mode.value}>
+											{mode.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</Field>
+						<ApiKeyFields
+							form={form}
+							errors={errors}
+							stored={stored}
+							onChange={setForm}
+						/>
+					</>
+				) : (
+					<p className="text-sm text-muted-foreground">
+						Uses your ChatGPT plan instead of an API key. After saving, sign in
+						with ChatGPT from the provider list.
+					</p>
+				)}
 				<Field
 					id={modelsId}
 					label="Models"
@@ -339,23 +351,25 @@ function ProviderFormBody({
 						}
 					/>
 				</Field>
-				<Field
-					id={headersId}
-					label="Headers"
-					error={errors.headers}
-					hint="Extra request headers, one Name: value per line"
-				>
-					<Textarea
+				{connectionFields && (
+					<Field
 						id={headersId}
-						className="min-h-16 font-mono text-xs md:text-xs"
-						spellCheck={false}
-						value={form.headers}
-						onChange={(event) =>
-							setForm({ ...form, headers: event.target.value })
-						}
-						{...invalidProps(headersId, errors.headers)}
-					/>
-				</Field>
+						label="Headers"
+						error={errors.headers}
+						hint="Extra request headers, one Name: value per line"
+					>
+						<Textarea
+							id={headersId}
+							className="min-h-16 font-mono text-xs md:text-xs"
+							spellCheck={false}
+							value={form.headers}
+							onChange={(event) =>
+								setForm({ ...form, headers: event.target.value })
+							}
+							{...invalidProps(headersId, errors.headers)}
+						/>
+					</Field>
+				)}
 			</div>
 			<DialogFooter className="mb-0 items-center">
 				{saveError !== null ? (

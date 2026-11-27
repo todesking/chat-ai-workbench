@@ -198,6 +198,42 @@ describe("providerRequests", () => {
 		});
 	});
 
+	it("sends only the type and models for a ChatGPT provider", () => {
+		// Values left over from another type are dropped, typed key included.
+		expect(
+			providerRequests(
+				form({
+					type: "chatgpt",
+					apiKeyMode: "secret",
+					secretValue: "sk-1",
+					baseURL: "not a url",
+					headers: "no colon",
+					models: "gpt-x\n",
+				}),
+				undefined,
+				[],
+			),
+		).toEqual({
+			ok: true,
+			requests: {
+				name: "p",
+				secret: undefined,
+				body: { type: "chatgpt", models: ["gpt-x"] },
+			},
+		});
+		expect(
+			providerRequests(form({ type: "chatgpt", name: "" }), undefined, []),
+		).toEqual({ ok: false, errors: { name: "Required" } });
+
+		const existing: Provider = { name: "p", type: "chatgpt" };
+		expect(providerRequests(formFromProvider(existing), existing, [])).toEqual(
+			{
+				ok: true,
+				requests: { name: "p", secret: undefined, body: { type: "chatgpt" } },
+			},
+		);
+	});
+
 	it("keeps the name of the provider being edited", () => {
 		const existing: Provider = { name: "p", type: "google" };
 		expect(
