@@ -9,6 +9,7 @@ import {
 	type MockResponse,
 	mockFetch,
 	openaiCompatibleStream,
+	openaiReasoningToolCallStream,
 	openaiResponsesStream,
 	openaiToolCallStream,
 	sseChunks,
@@ -24,6 +25,11 @@ import type {
 
 const anthropic: ResolvedProvider = { type: "anthropic", apiKey: "sk-ant" };
 const openai: ResolvedProvider = { type: "openai", apiKey: "sk-openai" };
+const chatgpt: ResolvedProvider = {
+	type: "chatgpt",
+	baseURL: "https://api.openai.com/v1",
+	apiKey: "chatgpt-access-token",
+};
 
 const userHi: LlmMessage[] = [
 	{ role: "user", content: [{ type: "text", text: "Hi" }] },
@@ -1079,5 +1085,163 @@ describe("streamLlm mid-stream errors", () => {
 			},
 		]);
 		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("streamLlm chatgpt", () => {
+	it("sends store: false and encrypted reasoning without unsupported params", async () => {
+		const { stream, calls } = start(
+			chatgpt,
+			{
+				model: "gpt-6.2-sol",
+				params: {
+					temperature: 0.5,
+					topP: 0.9,
+					maxOutputTokens: 100,
+					reasoning: "high",
+				},
+				providerOptions: {
+					openai: {
+						store: true,
+						include: ["file_search_call.results"],
+						textVerbosity: "low",
+					},
+				},
+				extraBody: { prompt_cache_key: "conv-1" },
+			},
+			[{ kind: "stream", chunks: sseChunks(openaiResponsesStream) }],
+		);
+		await collect(stream);
+		expect(calls[0]?.url).toBe("https://api.openai.com/v1/responses");
+		expect(calls[0]?.headers.authorization).toBe("Bearer chatgpt-access-token");
+		const body = bodyOf(calls);
+		expect(body).toMatchObject({
+			model: "gpt-6.2-sol",
+			store: false,
+			stream: true,
+			include: ["file_search_call.results", "reasoning.encrypted_content"],
+			reasoning: { effort: "high" },
+			text: { verbosity: "low" },
+			prompt_cache_key: "conv-1",
+		});
+		expect(body).not.toHaveProperty("temperature");
+		expect(body).not.toHaveProperty("top_p");
+		expect(body).not.toHaveProperty("max_output_tokens");
+	});
+
+	it("adds the encrypted reasoning when no providerOptions are set", async () => {
+		const { stream, calls } = start(chatgpt, { model: "gpt-5.6-sol" }, [
+			{ kind: "stream", chunks: sseChunks(openaiResponsesStream) },
+		]);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			store: false,
+			include: ["reasoning.encrypted_content"],
+		});
+		expect(bodyOf(calls)).not.toHaveProperty("max_output_tokens");
+	});
+
+	it("reads a stream that has no Content-Type", async () => {
+		const { stream } = start(chatgpt, { model: "gpt-6.2-sol" }, [
+			{
+				kind: "stream",
+				chunks: sseChunks(openaiResponsesStream),
+				headers: {},
+			},
+		]);
+		const events = await collect(stream);
+		expect(events.map((event) => event.type)).toEqual([
+			"part-start",
+			"delta",
+			"part-end",
+			"part-start",
+			"delta",
+			"delta",
+			"part-end",
+			"usage",
+			"finish",
+		]);
+		expect(events.at(-1)).toMatchObject({ finishReason: "stop" });
+	});
+
+	it("sends encrypted reasoning and tool calls back in the next step", async () => {
+		const first = start(
+			chatgpt,
+			{ model: "gpt-6.2-sol" },
+			[{ kind: "stream", chunks: sseChunks(openaiReasoningToolCallStream) }],
+			{ tools: [webFetch] },
+		);
+		const events = await collect(first.stream);
+		const reasoningEnd = events.find((event) => event.type === "part-end");
+		const call = events.find((event) => event.type === "tool-call");
+		if (reasoningEnd?.type !== "part-end" || call?.type !== "tool-call") {
+			throw new Error("missing reasoning or tool call");
+		}
+		expect(reasoningEnd.providerMetadata).toEqual({
+			openai: { itemId: "rs_3", reasoningEncryptedContent: "enc-reasoning-3" },
+		});
+
+		const second = start(
+			chatgpt,
+			{ model: "gpt-6.2-sol" },
+			[{ kind: "stream", chunks: sseChunks(openaiResponsesStream) }],
+			{
+				tools: [webFetch],
+				messages: [
+					...userHi,
+					{
+						role: "assistant",
+						content: [
+							{
+								type: "reasoning",
+								text: "Need the page",
+								...(reasoningEnd.providerMetadata === undefined
+									? {}
+									: { providerMetadata: reasoningEnd.providerMetadata }),
+							},
+							{
+								type: "tool-call",
+								toolCallId: call.toolCallId,
+								toolName: call.toolName,
+								input: call.input,
+								...(call.providerMetadata === undefined
+									? {}
+									: { providerMetadata: call.providerMetadata }),
+							},
+							{
+								type: "tool-result",
+								toolCallId: call.toolCallId,
+								toolName: call.toolName,
+								isError: false,
+								output: { title: "Example" },
+							},
+						],
+					},
+				],
+			},
+		);
+		await collect(second.stream);
+		expect(bodyOf(second.calls)).toMatchObject({
+			store: false,
+			input: [
+				{ role: "user", content: [{ type: "input_text", text: "Hi" }] },
+				{
+					type: "reasoning",
+					id: "rs_3",
+					encrypted_content: "enc-reasoning-3",
+					summary: [{ type: "summary_text", text: "Need the page" }],
+				},
+				{
+					type: "function_call",
+					call_id: "call_3",
+					name: "web_fetch",
+					arguments: '{"url":"https://example.com"}',
+				},
+				{
+					type: "function_call_output",
+					call_id: "call_3",
+				},
+			],
+		});
 	});
 });

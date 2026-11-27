@@ -11,7 +11,11 @@ import {
 	type ProviderMetadata,
 	ProviderMetadataSchema,
 } from "../db/json.ts";
-import { type JsonValue, JsonValueSchema } from "../settings.ts";
+import {
+	type GenerationSettings,
+	type JsonValue,
+	JsonValueSchema,
+} from "../settings.ts";
 import { normalizeError } from "./errors.ts";
 import { toModelMessages } from "./messages.ts";
 import { createLanguageModel } from "./providers.ts";
@@ -121,6 +125,35 @@ function toToolInput(input: unknown): JsonValue {
 	return result.success ? result.data : null;
 }
 
+const ENCRYPTED_REASONING = "reasoning.encrypted_content";
+
+// The ChatGPT plan route requires store: false, so reasoning is sent back
+// encrypted; these settings override the configured ones.
+function chatgptProviderOptions(
+	options: GenerationSettings["providerOptions"],
+): NonNullable<GenerationSettings["providerOptions"]> {
+	const openai = options?.openai ?? {};
+	const include = Array.isArray(openai.include)
+		? openai.include.filter((value) => value !== ENCRYPTED_REASONING)
+		: [];
+	return {
+		...options,
+		openai: {
+			...openai,
+			store: false,
+			include: [...include, ENCRYPTED_REASONING],
+		},
+	};
+}
+
+// The plan route rejects temperature, top_p and max_output_tokens; the
+// other common params are not sent by the Responses API anyway.
+function chatgptParams(
+	params: GenerationSettings["params"],
+): GenerationSettings["params"] {
+	return params?.reasoning === undefined ? {} : { reasoning: params.reasoning };
+}
+
 type OpenPart = {
 	index: number;
 	providerMetadata: ProviderMetadata | undefined;
@@ -133,6 +166,7 @@ async function run(
 	emit: (event: LlmEvent) => void,
 ): Promise<void> {
 	const { settings } = request;
+	const chatgpt = request.provider.type === "chatgpt";
 	const model = createLanguageModel(
 		request.provider,
 		settings.model,
@@ -155,8 +189,10 @@ async function run(
 			: { tools, toolChoice: request.toolChoice ?? "auto" }),
 		// One LLM call per stream; GenerationRunner runs the tool loop.
 		stopWhen: isStepCount(1),
-		...settings.params,
-		providerOptions: settings.providerOptions,
+		...(chatgpt ? chatgptParams(settings.params) : settings.params),
+		providerOptions: chatgpt
+			? chatgptProviderOptions(settings.providerOptions)
+			: settings.providerOptions,
 		// Retries happen in RecordingFetch, before the response starts only;
 		// streamRetries is left unset, which disables retries after it starts.
 		maxRetries: 0,

@@ -12,7 +12,14 @@ export function sseChunks(events: SseEvent[]): string[] {
 }
 
 export type MockResponse =
-	| { kind: "stream"; chunks: string[]; status?: number; error?: Error }
+	| {
+			kind: "stream";
+			chunks: string[];
+			status?: number;
+			error?: Error;
+			// Replaces the default `content-type: text/event-stream`.
+			headers?: Record<string, string>;
+	  }
 	| {
 			kind: "body";
 			status: number;
@@ -76,7 +83,9 @@ export function mockFetch(responses: MockResponse[]): {
 				});
 				return new Response(body, {
 					status: response.status ?? 200,
-					headers: { "content-type": "text/event-stream" },
+					headers: response.headers ?? {
+						"content-type": "text/event-stream",
+					},
 				});
 			}
 		}
@@ -586,6 +595,107 @@ export const openaiToolCallStream: SseEvent[] = [
 					output_tokens: 20,
 					output_tokens_details: { reasoning_tokens: 0 },
 					total_tokens: 80,
+				},
+			},
+		},
+	},
+];
+
+// A reasoning item with encrypted content followed by a function call, as
+// returned with `include: ["reasoning.encrypted_content"]`.
+export const openaiReasoningToolCallStream: SseEvent[] = [
+	{
+		event: "response.created",
+		data: {
+			type: "response.created",
+			sequence_number: 0,
+			response: { id: "resp_3", created_at: 1700000000, model: "gpt-test" },
+		},
+	},
+	{
+		event: "response.output_item.added",
+		data: {
+			type: "response.output_item.added",
+			sequence_number: 1,
+			output_index: 0,
+			item: {
+				type: "reasoning",
+				id: "rs_3",
+				summary: [],
+				encrypted_content: "enc-partial",
+			},
+		},
+	},
+	{
+		event: "response.reasoning_summary_part.added",
+		data: {
+			type: "response.reasoning_summary_part.added",
+			sequence_number: 2,
+			item_id: "rs_3",
+			output_index: 0,
+			summary_index: 0,
+			part: { type: "summary_text", text: "" },
+		},
+	},
+	{
+		event: "response.reasoning_summary_text.delta",
+		data: {
+			type: "response.reasoning_summary_text.delta",
+			sequence_number: 3,
+			item_id: "rs_3",
+			output_index: 0,
+			summary_index: 0,
+			delta: "Need the page",
+		},
+	},
+	{
+		event: "response.reasoning_summary_part.done",
+		data: {
+			type: "response.reasoning_summary_part.done",
+			sequence_number: 4,
+			item_id: "rs_3",
+			output_index: 0,
+			summary_index: 0,
+			part: { type: "summary_text", text: "Need the page" },
+		},
+	},
+	{
+		event: "response.output_item.done",
+		data: {
+			type: "response.output_item.done",
+			sequence_number: 5,
+			output_index: 0,
+			item: {
+				type: "reasoning",
+				id: "rs_3",
+				encrypted_content: "enc-reasoning-3",
+				summary: [{ type: "summary_text", text: "Need the page" }],
+			},
+		},
+	},
+	...openaiFunctionCallEvents(6, 1, {
+		id: "fc_3",
+		callId: "call_3",
+		name: "web_fetch",
+		arguments: '{"url":"https://example.com"}',
+	}),
+	{
+		event: "response.completed",
+		data: {
+			type: "response.completed",
+			sequence_number: 10,
+			response: {
+				id: "resp_3",
+				created_at: 1700000000,
+				model: "gpt-test",
+				status: "completed",
+				incomplete_details: null,
+				usage: {
+					input_tokens: 20,
+					input_tokens_details: { cached_tokens: 0 },
+					output_tokens: 30,
+					output_tokens_details: { reasoning_tokens: 10 },
+					total_tokens: 50,
 				},
 			},
 		},
