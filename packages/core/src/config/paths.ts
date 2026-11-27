@@ -8,6 +8,7 @@ export type DataPathOptions = {
 	dataDir?: string;
 	configPath?: string;
 	secretsPath?: string;
+	chatgptAuthPath?: string;
 	env?: Record<string, string | undefined>;
 	homeDir?: string;
 };
@@ -16,6 +17,7 @@ export type DataPaths = {
 	dataDir: string;
 	configPath: string;
 	secretsPath: string;
+	chatgptAuthPath: string;
 	schemaPath: string;
 };
 
@@ -43,10 +45,16 @@ export function resolveDataPaths(options: DataPathOptions = {}): DataPaths {
 			nonEmpty(env.CAW_SECRETS) ??
 			join(dataDir, "secrets.json"),
 	);
+	const chatgptAuthPath = resolve(
+		nonEmpty(options.chatgptAuthPath) ??
+			nonEmpty(env.CAW_CHATGPT_AUTH) ??
+			join(dataDir, "chatgpt-auth.json"),
+	);
 	return {
 		dataDir,
 		configPath,
 		secretsPath,
+		chatgptAuthPath,
 		schemaPath: join(dataDir, "config.schema.json"),
 	};
 }
@@ -55,4 +63,5 @@ export function ensureDataDirs(paths: DataPaths): void {
 	mkdirSync(paths.dataDir, { recursive: true });
 	mkdirSync(dirname(paths.configPath), { recursive: true });
 	mkdirSync(dirname(paths.secretsPath), { recursive: true });
+	mkdirSync(dirname(paths.chatgptAuthPath), { recursive: true });
 }

@@ -25,6 +25,7 @@ describe("resolveDataPaths", () => {
 			dataDir: join(tmp, "arg"),
 			configPath: join(tmp, "arg", "config.json"),
 			secretsPath: join(tmp, "arg", "secrets.json"),
+			chatgptAuthPath: join(tmp, "arg", "chatgpt-auth.json"),
 			schemaPath: join(tmp, "arg", "config.schema.json"),
 		});
 	});
@@ -58,16 +59,18 @@ describe("resolveDataPaths", () => {
 		).toBe(expected);
 	});
 
-	it("overrides config and secrets paths by option, then env", () => {
+	it("overrides config, secrets and ChatGPT auth paths by option, then env", () => {
 		const env = {
 			CAW_DATA_DIR: join(tmp, "data"),
 			CAW_CONFIG: join(tmp, "env-config.json"),
 			CAW_SECRETS: join(tmp, "env-secrets.json"),
+			CAW_CHATGPT_AUTH: join(tmp, "env-chatgpt-auth.json"),
 		};
 		expect(resolveDataPaths({ env, homeDir: tmp })).toMatchObject({
 			dataDir: join(tmp, "data"),
 			configPath: join(tmp, "env-config.json"),
 			secretsPath: join(tmp, "env-secrets.json"),
+			chatgptAuthPath: join(tmp, "env-chatgpt-auth.json"),
 			schemaPath: join(tmp, "data", "config.schema.json"),
 		});
 		expect(
@@ -76,10 +79,12 @@ describe("resolveDataPaths", () => {
 				homeDir: tmp,
 				configPath: join(tmp, "arg-config.json"),
 				secretsPath: join(tmp, "arg-secrets.json"),
+				chatgptAuthPath: join(tmp, "arg-chatgpt-auth.json"),
 			}),
 		).toMatchObject({
 			configPath: join(tmp, "arg-config.json"),
 			secretsPath: join(tmp, "arg-secrets.json"),
+			chatgptAuthPath: join(tmp, "arg-chatgpt-auth.json"),
 		});
 	});
 });
