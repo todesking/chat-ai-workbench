@@ -383,6 +383,31 @@ export const ModelListSchema = z
 	})
 	.openapi("ModelList");
 
+export const ChatGptStatusSchema = z
+	.object({
+		status: z.enum(["signed-out", "signed-in", "needs-sign-in"]).openapi({
+			description:
+				"`needs-sign-in`: the sign-in is no longer valid (e.g. the refresh token expired)",
+		}),
+		email: z.string().nullable(),
+		expiresAt: Timestamp.nullable().openapi({
+			description:
+				"When the current access token expires (it is refreshed automatically)",
+		}),
+	})
+	.openapi("ChatGptStatus");
+
+export const ChatGptLoginSchema = z
+	.object({
+		authorizeUrl: z.string().openapi({
+			description: "The ChatGPT authorization page to open in the browser",
+		}),
+		expiresAt: Timestamp.openapi({
+			description: "When the sign-in request expires",
+		}),
+	})
+	.openapi("ChatGptLogin");
+
 export const PresetSchema = CorePresetSchema.extend({}).openapi("Preset");
 
 export const CreatePresetBodySchema = z

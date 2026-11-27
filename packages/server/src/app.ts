@@ -5,6 +5,7 @@ import { ApiError, errorResponse, toApiError } from "./errors.ts";
 import { protection } from "./protection.ts";
 import { type AppDeps, createRouter } from "./router.ts";
 import { blobRoutes } from "./routes/blobs.ts";
+import { chatgptRoutes } from "./routes/chatgpt.ts";
 import { configRoutes } from "./routes/config.ts";
 import { conversationRoutes } from "./routes/conversations.ts";
 import { generationRoutes } from "./routes/generations.ts";
@@ -22,6 +23,7 @@ export function createApiApp(deps: AppDeps) {
 		.route("/", conversationRoutes(deps))
 		.route("/", generationRoutes(deps))
 		.route("/", providerRoutes(deps))
+		.route("/", chatgptRoutes(deps))
 		.route("/", presetRoutes(deps))
 		.route("/", configRoutes(deps))
 		.route("/", blobRoutes(deps))
