@@ -1,4 +1,5 @@
 import {
+	consoleLogger,
 	type JsonValue,
 	type LlmError,
 	listModels,
@@ -45,6 +46,8 @@ const putRoute = createRoute({
 	path: "/providers/{name}",
 	tags: ["providers"],
 	summary: "Create or replace a provider",
+	description:
+		"Changing the type of a chatgpt provider revokes and removes its ChatGPT sign-in.",
 	request: {
 		params: NameParamSchema,
 		body: {
@@ -68,7 +71,7 @@ const deleteRoute = createRoute({
 	tags: ["providers"],
 	summary: "Delete a provider",
 	description:
-		"Presets and conversations that still refer to it are kept; generating with them fails.",
+		"Presets and conversations that still refer to it are kept; generating with them fails. Deleting a chatgpt provider revokes and removes its ChatGPT sign-in (a failed revocation does not fail the deletion).",
 	request: { params: NameParamSchema },
 	responses: {
 		204: { description: "Deleted" },
@@ -162,7 +165,23 @@ function modelListError(
 }
 
 export function providerRoutes(deps: AppDeps) {
-	const { config } = deps;
+	const { config, chatgptAuth } = deps;
+	const logger = deps.logger ?? consoleLogger;
+	const providerType = (name: string) => {
+		const { providers } = config.getConfig();
+		return Object.hasOwn(providers, name) ? providers[name]?.type : undefined;
+	};
+	// Revocation failures are logged by ChatGptAuth; they never fail the
+	// change to the provider.
+	const removeChatGptSignIn = async (name: string) => {
+		try {
+			await chatgptAuth.remove(name);
+		} catch (error) {
+			logger.warn(
+				`Failed to remove the ChatGPT sign-in of provider "${name}": ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+	};
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const providers = Object.entries(config.getConfig().providers).map(
@@ -170,18 +189,24 @@ export function providerRoutes(deps: AppDeps) {
 			);
 			return c.json(providers, 200);
 		})
-		.openapi(putRoute, (c) => {
+		.openapi(putRoute, async (c) => {
 			const { name } = c.req.valid("param");
 			const body = c.req.valid("json");
+			const previousType = providerType(name);
 			config.putProvider(name, body);
+			if (previousType === "chatgpt" && body.type !== "chatgpt") {
+				await removeChatGptSignIn(name);
+			}
 			const saved = config.getConfig().providers[name] ?? body;
 			return c.json(providerView(config, name, saved), 200);
 		})
-		.openapi(deleteRoute, (c) => {
+		.openapi(deleteRoute, async (c) => {
 			const { name } = c.req.valid("param");
+			const previousType = providerType(name);
 			if (!config.deleteProvider(name)) {
 				throw notFound(`provider ${name} not found`);
 			}
+			if (previousType === "chatgpt") await removeChatGptSignIn(name);
 			return c.body(null, 204);
 		})
 		.openapi(modelsRoute, async (c) => {

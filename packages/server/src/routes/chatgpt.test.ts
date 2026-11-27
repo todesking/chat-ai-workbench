@@ -10,7 +10,11 @@ import {
 	type Config,
 } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ChatGptLoginSchema, ChatGptStatusSchema } from "../schemas.ts";
+import {
+	ChatGptLoginSchema,
+	ChatGptStatusSchema,
+	ProviderSchema,
+} from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,
@@ -398,5 +402,61 @@ describe("GET /auth/callback", () => {
 			"forbidden_origin",
 		);
 		expect(calls).toEqual([]);
+	});
+});
+
+describe("provider changes", () => {
+	function savedProviders(): Record<string, unknown> {
+		return JSON.parse(readFileSync(authFile(), "utf8")).providers;
+	}
+
+	it("revokes and removes the sign-in when a chatgpt provider is deleted", async () => {
+		await signIn();
+		const res = await t.request("/api/providers/g", { method: "DELETE" });
+		expect(res.status).toBe(204);
+		expect(calls.map((c) => c.url)).toEqual([CHATGPT_REVOKE_URL]);
+		expect(calls[0]?.form.get("token")).toBe("refresh-secret-new");
+		expect(savedProviders()).toEqual({});
+		expect(t.store.getConfig().providers).not.toHaveProperty("g");
+	});
+
+	it("deletes the provider even if the revocation fails", async () => {
+		await signIn();
+		revokeStatus = 500;
+		const res = await t.request("/api/providers/g", { method: "DELETE" });
+		expect(res.status).toBe(204);
+		expect(calls.length).toBeGreaterThan(0);
+		expect(savedProviders()).toEqual({});
+		expect(t.store.getConfig().providers).not.toHaveProperty("g");
+	});
+
+	it("revokes and removes the sign-in when the type changes from chatgpt", async () => {
+		await signIn();
+		await expectJson(
+			t.json("PUT", "/api/providers/g", { type: "chatgpt", models: ["x"] }),
+			200,
+			ProviderSchema,
+		);
+		expect(calls).toEqual([]);
+		expect(t.chatgptAuth.status("g").status).toBe("signed-in");
+
+		await expectJson(
+			t.json("PUT", "/api/providers/g", {
+				type: "openai",
+				apiKey: { env: "OPENAI_API_KEY" },
+			}),
+			200,
+			ProviderSchema,
+		);
+		expect(calls.map((c) => c.url)).toEqual([CHATGPT_REVOKE_URL]);
+		expect(savedProviders()).toEqual({});
+	});
+
+	it("leaves the sign-in alone when another provider is deleted", async () => {
+		await signIn();
+		const res = await t.request("/api/providers/mock", { method: "DELETE" });
+		expect(res.status).toBe(204);
+		expect(calls).toEqual([]);
+		expect(t.chatgptAuth.status("g").status).toBe("signed-in");
 	});
 });
