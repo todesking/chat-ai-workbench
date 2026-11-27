@@ -1,9 +1,12 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { createSign, generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	CHATGPT_AUTHORIZE_URL,
 	CHATGPT_JWKS_URL,
 	CHATGPT_REVOKE_URL,
+	CHATGPT_TOKEN_URL,
 	type Config,
 } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -18,13 +21,40 @@ import {
 
 const FULL_SCOPE =
 	"openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
-const SECRETS = ["access-secret", "refresh-secret", "id-secret"];
+const SECRETS = [
+	"access-secret",
+	"refresh-secret",
+	"id-secret",
+	"auth-code-secret",
+];
+
+const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const publicJwk = {
+	...keys.publicKey.export({ format: "jwk" }),
+	kid: "k1",
+	alg: "RS256",
+	use: "sig",
+};
+
+function signIdToken(claims: Record<string, unknown>): string {
+	const encode = (value: unknown) =>
+		Buffer.from(JSON.stringify(value)).toString("base64url");
+	const input = `${encode({ alg: "RS256", kid: "k1", typ: "JWT" })}.${encode(claims)}`;
+	const signature = createSign("RSA-SHA256")
+		.update(input)
+		.sign(keys.privateKey)
+		.toString("base64url");
+	return `${input}.${signature}`;
+}
 
 type OAuthCall = { url: string; form: URLSearchParams };
 
 let t: TestContext;
 let calls: OAuthCall[];
 let revokeStatus: number;
+// The nonce of the sign-in whose code the token endpoint exchanges.
+let nonce: string;
+let idTokens: string[];
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -35,8 +65,30 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 const chatgptFetch: typeof fetch = async (input, init) => {
 	const url = String(input);
-	if (url === CHATGPT_JWKS_URL) return jsonResponse({ keys: [] });
-	calls.push({ url, form: new URLSearchParams(String(init?.body ?? "")) });
+	if (url === CHATGPT_JWKS_URL) return jsonResponse({ keys: [publicJwk] });
+	const form = new URLSearchParams(String(init?.body ?? ""));
+	calls.push({ url, form });
+	if (url === CHATGPT_TOKEN_URL) {
+		const now = Math.floor(Date.now() / 1000);
+		const idToken = signIdToken({
+			iss: "https://auth.openai.com",
+			aud: form.get("client_id"),
+			sub: "user-123",
+			email: "user@example.com",
+			nonce,
+			iat: now,
+			exp: now + 3600,
+		});
+		idTokens.push(idToken);
+		return jsonResponse({
+			access_token: "access-secret-new",
+			refresh_token: "refresh-secret-new",
+			id_token: idToken,
+			token_type: "Bearer",
+			expires_in: 3600,
+			scope: FULL_SCOPE,
+		});
+	}
 	if (url === CHATGPT_REVOKE_URL) {
 		return revokeStatus === 200
 			? new Response(null, { status: 200 })
@@ -83,12 +135,44 @@ function seedSignIn(provider = "g"): void {
 }
 
 function expectNoSecrets(text: string): void {
-	for (const secret of SECRETS) expect(text).not.toContain(secret);
+	for (const secret of [...SECRETS, ...idTokens]) {
+		expect(text).not.toContain(secret);
+	}
+}
+
+// Starts a sign-in and returns its state.
+async function startLogin(provider = "g"): Promise<string> {
+	const login = await expectJson(
+		t.request(`/api/providers/${provider}/chatgpt/login`, { method: "POST" }),
+		200,
+		ChatGptLoginSchema,
+	);
+	const params = new URL(login.authorizeUrl).searchParams;
+	nonce = params.get("nonce") ?? "";
+	return params.get("state") ?? "";
+}
+
+function callback(params: Record<string, string>): Promise<Response> {
+	return t.request(`/auth/callback?${new URLSearchParams(params)}`);
+}
+
+async function signIn(provider = "g"): Promise<void> {
+	const state = await startLogin(provider);
+	const res = await callback({
+		code: "auth-code-secret",
+		state,
+		client_id: "oaiapp_new",
+		scope: FULL_SCOPE,
+	});
+	expect(res.status).toBe(200);
+	calls = [];
 }
 
 beforeEach(() => {
 	calls = [];
 	revokeStatus = 200;
+	nonce = "";
+	idTokens = [];
 	t = createTestContext({ config: chatgptConfig(), chatgptFetch });
 });
 
@@ -138,7 +222,7 @@ describe("POST /api/providers/:name/chatgpt/login", () => {
 
 describe("POST /api/providers/:name/chatgpt/logout", () => {
 	it("revokes the refresh token and returns the signed-out state", async () => {
-		seedSignIn();
+		await signIn();
 		const res = await t.request("/api/providers/g/chatgpt/logout", {
 			method: "POST",
 		});
@@ -149,7 +233,7 @@ describe("POST /api/providers/:name/chatgpt/logout", () => {
 			expiresAt: null,
 		});
 		expect(calls.map((c) => c.url)).toEqual([CHATGPT_REVOKE_URL]);
-		expect(calls[0]?.form.get("token")).toBe("refresh-secret");
+		expect(calls[0]?.form.get("token")).toBe("refresh-secret-new");
 		expectNoSecrets(readFileSync(authFile(), "utf8"));
 	});
 
@@ -186,6 +270,133 @@ describe("ChatGPT routes on other providers", () => {
 				"invalid_provider_type",
 			);
 		}
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("GET /auth/callback", () => {
+	it("completes the sign-in and returns a page without codes or tokens", async () => {
+		const state = await startLogin();
+		const res = await callback({
+			code: "auth-code-secret",
+			state,
+			client_id: "oaiapp_new",
+			scope: FULL_SCOPE,
+		});
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+		expect(res.headers.get("cache-control")).toBe("no-store");
+		const html = await res.text();
+		expect(html).toContain("Signed in to ChatGPT. You can close this tab.");
+		expectNoSecrets(html);
+
+		expect(calls.map((c) => c.url)).toEqual([CHATGPT_TOKEN_URL]);
+		expect(calls[0]?.form.get("code")).toBe("auth-code-secret");
+		expect(calls[0]?.form.get("redirect_uri")).toBe(
+			"http://127.0.0.1:8787/auth/callback",
+		);
+		expect(
+			await expectJson(
+				t.request("/api/providers/g/chatgpt"),
+				200,
+				ChatGptStatusSchema,
+			),
+		).toMatchObject({ status: "signed-in", email: "user@example.com" });
+		expect(JSON.parse(readFileSync(authFile(), "utf8"))).toMatchObject({
+			providers: {
+				g: {
+					clientId: "oaiapp_new",
+					status: "signed-in",
+					accessToken: "access-secret-new",
+					refreshToken: "refresh-secret-new",
+				},
+			},
+		});
+	});
+
+	it("fails without exchanging the code when the state does not match", async () => {
+		await startLogin();
+		const res = await callback({
+			code: "auth-code-secret",
+			state: "forged-state",
+			scope: FULL_SCOPE,
+		});
+		expect(res.status).toBe(400);
+		expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+		expect(res.headers.get("cache-control")).toBe("no-store");
+		const html = await res.text();
+		expect(html).toContain("ChatGPT sign-in failed");
+		expect(html).toContain("Unknown or already used sign-in request");
+		expectNoSecrets(html);
+		expect(calls).toEqual([]);
+		expect(t.chatgptAuth.status("g").status).toBe("signed-out");
+	});
+
+	it("fails without exchanging the code when access is denied", async () => {
+		const state = await startLogin();
+		const res = await callback({
+			state,
+			error: "access_denied",
+			error_description: "<script>alert(1)</script>",
+		});
+		expect(res.status).toBe(400);
+		expect(res.headers.get("cache-control")).toBe("no-store");
+		const html = await res.text();
+		expect(html).toContain("access_denied");
+		expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+		expect(html).not.toContain("<script>");
+		expect(calls).toEqual([]);
+		expect(t.chatgptAuth.status("g").status).toBe("signed-out");
+	});
+
+	it("is not shadowed by the web app's index.html fallback", async () => {
+		const webRoot = mkdtempSync(join(tmpdir(), "caw-web-"));
+		try {
+			writeFileSync(
+				join(webRoot, "index.html"),
+				"<!doctype html><title>app</title>",
+			);
+			await t.close();
+			t = createTestContext({
+				config: chatgptConfig(),
+				chatgptFetch,
+				app: { webRoot },
+			});
+			const state = await startLogin();
+			const res = await callback({
+				code: "auth-code-secret",
+				state,
+				client_id: "oaiapp_new",
+				scope: FULL_SCOPE,
+			});
+			expect(res.status).toBe(200);
+			const html = await res.text();
+			expect(html).toContain("Signed in to ChatGPT");
+			expect(html).not.toContain("<title>app</title>");
+			expect(await (await t.request("/settings")).text()).toContain(
+				"<title>app</title>",
+			);
+		} finally {
+			rmSync(webRoot, { recursive: true, force: true });
+		}
+	});
+
+	it("rejects foreign Hosts and Origins", async () => {
+		const state = await startLogin();
+		await expectError(
+			t.request(`/auth/callback?state=${state}`, {
+				headers: { host: "evil.example" },
+			}),
+			403,
+			"forbidden_host",
+		);
+		await expectError(
+			t.request(`/auth/callback?state=${state}`, {
+				headers: { origin: "http://evil.example" },
+			}),
+			403,
+			"forbidden_origin",
+		);
 		expect(calls).toEqual([]);
 	});
 });
