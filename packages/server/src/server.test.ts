@@ -106,6 +106,67 @@ describe("startServer", () => {
 		expect(existsSync(path)).toBe(true);
 	});
 
+	it("gives chatgpt providers the access token of their ChatGPT sign-in", async () => {
+		writeFileSync(
+			join(dataDir, "config.json"),
+			JSON.stringify({
+				providers: { g: { type: "chatgpt" } },
+				presets: [
+					{ id: "p", name: "P", settings: { provider: "g", model: "gpt-x" } },
+				],
+				defaultPresetId: "p",
+			}),
+		);
+		writeFileSync(
+			join(dataDir, "chatgpt-auth.json"),
+			JSON.stringify({
+				providers: {
+					g: {
+						clientId: "oaiapp_1",
+						subject: "user-1",
+						status: "signed-in",
+						idToken: "id-token",
+						accessToken: "access-1",
+						refreshToken: "refresh-1",
+						expiresAt: Date.now() + 3_600_000,
+						earliestRefreshAt: 0,
+						scopes: ["chatgpt.tokens.use.direct"],
+						savedAt: 0,
+					},
+				},
+			}),
+			{ mode: 0o600 },
+		);
+		const llm = mockLlm();
+		server = await start({ runner: { streamLlm: llm.streamLlm } });
+		const created = await fetch(`${server.url}/api/conversations`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ title: "Chat" }),
+		});
+		const { id } = z.object({ id: z.string() }).parse(await created.json());
+		const posted = await fetch(
+			`${server.url}/api/conversations/${id}/messages`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					message: { role: "user", content: [{ type: "text", text: "Hi" }] },
+					generate: {},
+				}),
+			},
+		);
+		expect(posted.status).toBe(201);
+		const stream = await llm.next();
+		expect(stream.request.provider).toEqual({
+			type: "chatgpt",
+			baseURL: "https://api.openai.com/v1",
+			apiKey: "access-1",
+		});
+		stream.text("Hello");
+		stream.finish();
+	});
+
 	it("rejects requests with a foreign Host", async () => {
 		server = await start();
 		const port = server.port;

@@ -2,11 +2,12 @@ import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as z from "zod";
+import { type ChatGptAuth, ChatGptAuthError } from "../chatgpt/oauth.ts";
 import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import type { PresetSettings } from "../settings.ts";
 import { uuidv7 } from "../uuid.ts";
-import { ApiKeyResolver } from "./api-key.ts";
+import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
 import {
 	type DataPathOptions,
 	type DataPaths,
@@ -60,11 +61,18 @@ export class ConfigStoreError extends Error {
 	}
 }
 
+export type ChatGptAuthSource = Pick<
+	ChatGptAuth,
+	"getAccessToken" | "requestRefresh"
+>;
+
 export type ConfigStoreOptions = DataPathOptions & {
 	watch?: boolean;
 	watchDebounceMs?: number;
 	commandTimeoutMs?: number;
 	logger?: Logger;
+	// Supplies the access tokens of chatgpt providers.
+	chatgptAuth?: ChatGptAuthSource;
 };
 
 export type AppSettingsPatch = {
@@ -125,6 +133,7 @@ export class ConfigStore {
 	readonly #logger: Logger;
 	readonly #secrets: SecretsFile;
 	readonly #apiKeys: ApiKeyResolver;
+	readonly #chatgptAuth: ChatGptAuthSource | undefined;
 	readonly #debounceMs: number;
 	readonly #listeners = new Set<(event: ConfigStoreEvent) => void>();
 	#config: Config;
@@ -152,6 +161,7 @@ export class ConfigStore {
 			env: options.env,
 			commandTimeoutMs: options.commandTimeoutMs,
 		});
+		this.#chatgptAuth = options.chatgptAuth;
 		ensureDataDirs(this.paths);
 		this.#writeSchema();
 		const defaults = createDefaultConfig(
@@ -327,14 +337,23 @@ export class ConfigStore {
 				`Provider ${providerName} not found`,
 			);
 		}
+		if (provider.type === "chatgpt") {
+			return this.#chatgptAccessToken(providerName);
+		}
 		return this.#apiKeys.resolve(provider.apiKey);
 	}
 
-	// Drops the cached key of a provider whose key comes from a command, so
-	// that the command runs again on the next request (e.g. after the key was
-	// rejected). Other key sources are not cached.
+	// Called after a key was rejected. Drops the cached key of a provider
+	// whose key comes from a command, so that the command runs again on the
+	// next request (other key sources are not cached), and makes a chatgpt
+	// provider refresh its access token before the next use.
 	invalidateApiKey(providerName: string): void {
-		this.#clearCommandCache(providerIn(this.#config, providerName)?.apiKey);
+		const provider = providerIn(this.#config, providerName);
+		if (provider?.type === "chatgpt") {
+			this.#chatgptAuth?.requestRefresh(providerName);
+			return;
+		}
+		this.#clearCommandCache(provider?.apiKey);
 	}
 
 	close(): void {
@@ -378,6 +397,34 @@ export class ConfigStore {
 		this.#error = null;
 		this.#emit({ type: "change", config: this.getConfig() });
 		return true;
+	}
+
+	async #chatgptAccessToken(providerName: string): Promise<string> {
+		if (this.#chatgptAuth === undefined) {
+			throw new ApiKeyError(
+				"chatgpt-unavailable",
+				"Sign in with ChatGPT is not available in this server",
+			);
+		}
+		try {
+			return await this.#chatgptAuth.getAccessToken(providerName);
+		} catch (error) {
+			if (!(error instanceof ChatGptAuthError)) throw error;
+			switch (error.code) {
+				case "signed-out":
+					throw new ApiKeyError(
+						"chatgpt-signed-out",
+						`Provider "${providerName}" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.`,
+					);
+				case "needs-sign-in":
+					throw new ApiKeyError(
+						"chatgpt-needs-sign-in",
+						`The ChatGPT sign-in of provider "${providerName}" is no longer valid. Sign in with ChatGPT again in Settings → Providers.`,
+					);
+				case "refresh-failed":
+					throw new ApiKeyError("chatgpt-refresh-failed", error.message);
+			}
+		}
 	}
 
 	#clearCommandCache(source: ApiKeySource | undefined): void {

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { isAuthenticationKeyError } from "../config/api-key.ts";
 import type { ConfigStore } from "../config/store.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import { getConversation, updateConversation } from "../db/conversations.ts";
@@ -634,7 +635,13 @@ export class GenerationRunner {
 			if (signal.aborted) return { status: "aborted" };
 			return {
 				status: "error",
-				error: { code: "invalid_config", message: errorMessage(error) },
+				error: {
+					// e.g. a chatgpt provider that is not signed in.
+					code: isAuthenticationKeyError(error)
+						? "authentication_failed"
+						: "invalid_config",
+					message: errorMessage(error),
+				},
 			};
 		}
 		const tools = this.#tools.llmTools(toolSettings);
