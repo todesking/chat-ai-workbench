@@ -35,6 +35,16 @@ const OpenAIModelsSchema = z.looseObject({
 	data: z.array(z.looseObject({ id: z.string() })),
 });
 
+const ChatGptModelsSchema = z.looseObject({
+	models: z.array(
+		z.looseObject({
+			slug: z.string(),
+			display_name: z.string().optional(),
+			visibility: z.string().optional(),
+		}),
+	),
+});
+
 const AnthropicModelsSchema = z.looseObject({
 	data: z.array(
 		z.looseObject({ id: z.string(), display_name: z.string().optional() }),
@@ -151,6 +161,22 @@ async function fetchRemoteModels(
 				options,
 			);
 			return body.data.map((model) => ({ id: model.id }));
+		}
+		case "chatgpt": {
+			const body = await getJson(
+				`${base}/models`,
+				headers,
+				ChatGptModelsSchema,
+				options,
+			);
+			return body.models
+				.filter((model) => model.visibility === "list")
+				.map((model) => ({
+					id: model.slug,
+					...(model.display_name === undefined
+						? {}
+						: { displayName: model.display_name }),
+				}));
 		}
 		case "anthropic": {
 			const models: RemoteModel[] = [];

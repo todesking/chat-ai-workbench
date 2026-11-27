@@ -128,6 +128,21 @@ describe("providers", () => {
 			400,
 			"validation_error",
 		);
+		const chatgpt = await expectError(
+			t.json("PUT", "/api/providers/bad", {
+				type: "chatgpt",
+				baseURL: "https://example.com/v1",
+			}),
+			400,
+			"validation_error",
+		);
+		expect(chatgpt.details?.issues).toEqual([
+			{
+				code: "custom",
+				path: ["baseURL"],
+				message: "chatgpt providers cannot have baseURL",
+			},
+		]);
 		expect(Object.keys(configFile().providers)).toEqual(["mock"]);
 	});
 });

@@ -9,6 +9,7 @@ export const ProviderTypeSchema = z.enum([
 	"openai",
 	"google",
 	"openai-compatible",
+	"chatgpt",
 ]);
 export type ProviderType = z.infer<typeof ProviderTypeSchema>;
 
@@ -19,13 +20,30 @@ export const ApiKeySourceSchema = z.union([
 ]);
 export type ApiKeySource = z.infer<typeof ApiKeySourceSchema>;
 
-export const ProviderConfigSchema = z.strictObject({
-	type: ProviderTypeSchema,
-	baseURL: z.string().optional(),
-	headers: z.record(z.string(), z.string()).optional(),
-	apiKey: ApiKeySourceSchema.optional(),
-	models: z.array(z.string()).optional(),
-});
+// chatgpt providers connect to a fixed endpoint with the ChatGPT sign-in, so
+// they take no connection settings.
+const CHATGPT_FORBIDDEN_KEYS = ["baseURL", "headers", "apiKey"] as const;
+
+export const ProviderConfigSchema = z
+	.strictObject({
+		type: ProviderTypeSchema,
+		baseURL: z.string().optional(),
+		headers: z.record(z.string(), z.string()).optional(),
+		apiKey: ApiKeySourceSchema.optional(),
+		models: z.array(z.string()).optional(),
+	})
+	.superRefine((provider, ctx) => {
+		if (provider.type !== "chatgpt") return;
+		for (const key of CHATGPT_FORBIDDEN_KEYS) {
+			if (provider[key] !== undefined) {
+				ctx.addIssue({
+					code: "custom",
+					message: `chatgpt providers cannot have ${key}`,
+					path: [key],
+				});
+			}
+		}
+	});
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
 
 export const PresetSchema = z.strictObject({
