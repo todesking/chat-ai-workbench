@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatGptAuth } from "../chatgpt/oauth.ts";
 import type { Config } from "../config/schema.ts";
+import { ConfigStore } from "../config/store.ts";
 import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
@@ -773,6 +778,69 @@ describe("execution", () => {
 			getMessage(db, result.generation?.assistantMessageId ?? "")?.status,
 		).toBe("error");
 		await failing.close();
+	});
+
+	it("fails with authentication_failed when a chatgpt provider is not signed in", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "caw-runner-"));
+		writeFileSync(
+			join(dataDir, "config.json"),
+			JSON.stringify({
+				providers: { g: { type: "chatgpt" } },
+				presets: [
+					{
+						id: "p",
+						name: "ChatGPT",
+						settings: { provider: "g", model: "gpt-x" },
+					},
+				],
+				defaultPresetId: "p",
+			}),
+		);
+		const logger = { warn: () => {} };
+		const auth = new ChatGptAuth({
+			path: join(dataDir, "chatgpt-auth.json"),
+			logger,
+			fetch: async () => {
+				throw new Error("unexpected request");
+			},
+		});
+		const requestRefresh = vi.spyOn(auth, "requestRefresh");
+		const store = ConfigStore.open({
+			dataDir,
+			env: {},
+			watch: false,
+			logger,
+			chatgptAuth: auth,
+		});
+		const signedOut = new GenerationRunner({
+			db,
+			config: store,
+			streamLlm: llm.streamLlm,
+			logger,
+		});
+		try {
+			const result = signedOut.postMessages({
+				conversationId,
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
+			const id = result.generation?.id ?? "";
+			await signedOut.wait(id);
+			expect(llm.streams).toHaveLength(0);
+			expect(getGeneration(db, id)?.status).toBe("error");
+			expect(
+				parseGenerationError(getGeneration(db, id)?.error ?? null),
+			).toEqual({
+				code: "authentication_failed",
+				message:
+					'Provider "g" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.',
+			});
+			expect(requestRefresh).toHaveBeenCalledWith("g");
+		} finally {
+			await signedOut.close();
+			store.close();
+			rmSync(dataDir, { recursive: true, force: true });
+		}
 	});
 
 	it("treats a stream that ends without finishing as an error", async () => {

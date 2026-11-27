@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CHATGPT_TOKEN_URL, ChatGptAuth } from "../chatgpt/oauth.ts";
 import type { Config } from "./schema.ts";
 import {
 	ConfigStore,
@@ -464,5 +465,99 @@ describe("ConfigStore secrets and API keys", () => {
 		store.invalidateApiKey("missing");
 		store.invalidateApiKey("constructor");
 		expect(await store.resolveApiKey("env")).toBe("env-value");
+	});
+
+	describe("chatgpt providers", () => {
+		function signedInAccount(accessToken: string) {
+			return {
+				clientId: "oaiapp_1",
+				subject: "user-1",
+				email: "user@example.com",
+				status: "signed-in",
+				idToken: "id-token",
+				accessToken,
+				refreshToken: "refresh-1",
+				expiresAt: Date.now() + 3_600_000,
+				earliestRefreshAt: 0,
+				scopes: ["chatgpt.tokens.use.direct"],
+				savedAt: 0,
+			};
+		}
+
+		function openWithAuth() {
+			const authPath = join(tmp, "chatgpt-auth.json");
+			writeFileSync(
+				authPath,
+				JSON.stringify({
+					hostId: "urn:uuid:host",
+					providers: {
+						g: signedInAccount("access-1"),
+						expired: { clientId: "oaiapp_2", status: "needs-sign-in" },
+					},
+				}),
+				{ mode: 0o600 },
+			);
+			const requests: string[] = [];
+			const auth = new ChatGptAuth({
+				path: authPath,
+				logger: { warn: (message) => warnings.push(message) },
+				fetch: async (input, init) => {
+					requests.push(`${String(input)} ${String(init?.body)}`);
+					return Response.json({
+						access_token: "access-2",
+						refresh_token: "refresh-2",
+						expires_in: 3600,
+					});
+				},
+			});
+			const store = open({ chatgptAuth: auth });
+			for (const name of ["g", "expired", "new"]) {
+				store.putProvider(name, { type: "chatgpt" });
+			}
+			return { store, requests };
+		}
+
+		it("resolves the access token from the ChatGPT sign-in", async () => {
+			const { store, requests } = openWithAuth();
+			expect(await store.resolveApiKey("g")).toBe("access-1");
+			expect(requests).toEqual([]);
+
+			// A rejected token is refreshed before the next use.
+			store.invalidateApiKey("g");
+			expect(await store.resolveApiKey("g")).toBe("access-2");
+			expect(requests).toEqual([
+				expect.stringMatching(
+					new RegExp(`^${CHATGPT_TOKEN_URL} .*grant_type=refresh_token`),
+				),
+			]);
+			expect(await store.resolveApiKey("g")).toBe("access-2");
+			expect(requests).toHaveLength(1);
+		});
+
+		it("asks to sign in when the provider has no valid sign-in", async () => {
+			const { store } = openWithAuth();
+			await expect(store.resolveApiKey("new")).rejects.toMatchObject({
+				name: "ApiKeyError",
+				code: "chatgpt-signed-out",
+				message:
+					'Provider "new" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.',
+			});
+			await expect(store.resolveApiKey("expired")).rejects.toMatchObject({
+				name: "ApiKeyError",
+				code: "chatgpt-needs-sign-in",
+				message:
+					'The ChatGPT sign-in of provider "expired" is no longer valid. Sign in with ChatGPT again in Settings → Providers.',
+			});
+		});
+
+		it("fails without a ChatGPT sign-in manager", async () => {
+			const store = open();
+			store.putProvider("g", { type: "chatgpt" });
+			await expect(store.resolveApiKey("g")).rejects.toMatchObject({
+				name: "ApiKeyError",
+				code: "chatgpt-unavailable",
+			});
+			store.invalidateApiKey("g");
+		});
 	});
 });

@@ -358,7 +358,7 @@ export const ProviderSchema = z
 	})
 	.openapi("Provider");
 
-export const ProviderBodySchema = ProviderConfigSchema.extend({
+export const ProviderBodySchema = ProviderConfigSchema.safeExtend({
 	apiKey: ApiKeySourceSchema.optional().openapi({
 		description:
 			"Where the API key comes from: a name in secrets.json, an environment variable or a command",

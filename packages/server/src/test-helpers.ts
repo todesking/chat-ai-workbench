@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	backupDatabase,
+	type ChatGptAuthSource,
 	type Config,
 	ConfigStore,
 	type Db,
@@ -62,6 +63,7 @@ export function createTestContext(
 		// The runner's tools (defaults to the built-in ones).
 		tools?: ToolRegistry;
 		app?: Partial<CreateAppOptions>;
+		chatgptAuth?: ChatGptAuthSource;
 	} = {},
 ): TestContext {
 	const dataDir = mkdtempSync(join(tmpdir(), "caw-server-"));
@@ -75,6 +77,9 @@ export function createTestContext(
 		env: {},
 		watch: false,
 		logger: { warn: () => {} },
+		...(options.chatgptAuth === undefined
+			? {}
+			: { chatgptAuth: options.chatgptAuth }),
 	});
 	const db = openMemoryDatabase();
 	const llm = mockLlm((stream) => {

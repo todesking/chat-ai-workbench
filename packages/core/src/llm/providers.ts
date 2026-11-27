@@ -14,6 +14,7 @@ export const DEFAULT_BASE_URLS = {
 	anthropic: "https://api.anthropic.com/v1",
 	openai: "https://api.openai.com/v1",
 	google: "https://generativelanguage.googleapis.com/v1beta",
+	chatgpt: "https://api.openai.com/v1",
 } as const;
 
 export function createLanguageModel(
@@ -36,6 +37,13 @@ export function createLanguageModel(
 			return createOpenAI(common)(modelId);
 		case "google":
 			return createGoogle(common)(modelId);
+		// The Responses API with the ChatGPT access token as the key.
+		case "chatgpt":
+			return createOpenAI({
+				baseURL: provider.baseURL ?? DEFAULT_BASE_URLS.chatgpt,
+				apiKey: provider.apiKey ?? "",
+				fetch,
+			})(modelId);
 		case "openai-compatible": {
 			const baseURL = provider.baseURL;
 			if (baseURL === undefined || baseURL === "") {
@@ -62,6 +70,13 @@ export async function resolveProvider(
 	const config = store.getConfig().providers[name];
 	if (config === undefined) {
 		throw new LlmConfigError(`Provider ${name} not found`);
+	}
+	if (config.type === "chatgpt") {
+		return {
+			type: "chatgpt",
+			baseURL: DEFAULT_BASE_URLS.chatgpt,
+			...(apiKey === undefined ? {} : { apiKey }),
+		};
 	}
 	return {
 		type: config.type,

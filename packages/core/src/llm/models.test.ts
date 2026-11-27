@@ -58,6 +58,41 @@ describe("listModels", () => {
 		expect(calls[0]?.url).toBe("https://api.openai.com/v1/models");
 	});
 
+	it("lists the ChatGPT plan's listed models with their display names", async () => {
+		const { fetch, calls } = mockFetch([
+			json({
+				models: [
+					{
+						slug: "gpt-6.2-sol",
+						display_name: "GPT 6.2 Sol",
+						visibility: "list",
+						context_window: 400000,
+					},
+					{ slug: "gpt-internal", display_name: "Hidden", visibility: "hide" },
+					{ slug: "gpt-5.6-sol", visibility: "list" },
+				],
+			}),
+		]);
+		const result = await listModels(
+			{
+				type: "chatgpt",
+				baseURL: "https://api.openai.com/v1",
+				apiKey: "access-token",
+			},
+			["gpt-manual", "gpt-5.6-sol"],
+			{ fetch },
+		);
+		expect(result).toEqual({
+			models: [
+				{ id: "gpt-manual", manual: true },
+				{ id: "gpt-5.6-sol", manual: true },
+				{ id: "gpt-6.2-sol", displayName: "GPT 6.2 Sol", manual: false },
+			],
+		});
+		expect(calls[0]?.url).toBe("https://api.openai.com/v1/models");
+		expect(calls[0]?.headers.authorization).toBe("Bearer access-token");
+	});
+
 	it("follows Anthropic pagination", async () => {
 		const { fetch, calls } = mockFetch([
 			json({

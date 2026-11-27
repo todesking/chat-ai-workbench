@@ -1,6 +1,7 @@
 import * as z from "zod";
 import {
 	codeForStatus,
+	errorMessageWithHint,
 	isRetryableStatus,
 	normalizeError,
 	parseErrorBody,
@@ -33,6 +34,16 @@ const MAX_PAGES = 20;
 
 const OpenAIModelsSchema = z.looseObject({
 	data: z.array(z.looseObject({ id: z.string() })),
+});
+
+const ChatGptModelsSchema = z.looseObject({
+	models: z.array(
+		z.looseObject({
+			slug: z.string(),
+			display_name: z.string().optional(),
+			visibility: z.string().optional(),
+		}),
+	),
 });
 
 const AnthropicModelsSchema = z.looseObject({
@@ -111,7 +122,10 @@ async function getJson<T>(
 		const details = parseErrorBody(text);
 		throw new ModelListError({
 			code: codeForStatus(response.status, text),
-			message: `Model list request failed with HTTP ${response.status}`,
+			message: errorMessageWithHint(
+				`Model list request failed with HTTP ${response.status}`,
+				text,
+			),
 			status: response.status,
 			...(details === undefined ? {} : { details }),
 			retryable: isRetryableStatus(response.status, text),
@@ -151,6 +165,22 @@ async function fetchRemoteModels(
 				options,
 			);
 			return body.data.map((model) => ({ id: model.id }));
+		}
+		case "chatgpt": {
+			const body = await getJson(
+				`${base}/models`,
+				headers,
+				ChatGptModelsSchema,
+				options,
+			);
+			return body.models
+				.filter((model) => model.visibility === "list")
+				.map((model) => ({
+					id: model.slug,
+					...(model.display_name === undefined
+						? {}
+						: { displayName: model.display_name }),
+				}));
 		}
 		case "anthropic": {
 			const models: RemoteModel[] = [];

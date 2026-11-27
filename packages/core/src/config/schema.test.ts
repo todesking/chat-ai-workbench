@@ -37,6 +37,7 @@ describe("ConfigSchema", () => {
 				},
 				e: { type: "openai", apiKey: { env: "OPENAI_API_KEY" } },
 				c: { type: "google", apiKey: { command: ["pass", "show", "g"] } },
+				g: { type: "chatgpt", models: ["gpt-manual"] },
 			},
 			presets: [preset("p1")],
 			defaultPresetId: "p1",
@@ -78,6 +79,40 @@ describe("ConfigSchema", () => {
 		}
 	});
 
+	it("rejects connection settings on chatgpt providers", () => {
+		const result = ConfigSchema.safeParse({
+			providers: {
+				g: {
+					type: "chatgpt",
+					baseURL: "https://example.com/v1",
+					headers: { "X-Test": "1" },
+					apiKey: { secret: "k" },
+				},
+			},
+			presets: [],
+		});
+		expect(result.success).toBe(false);
+		expect(
+			result.error?.issues.map((issue) => ({
+				path: issue.path,
+				message: issue.message,
+			})),
+		).toEqual([
+			{
+				path: ["providers", "g", "baseURL"],
+				message: "chatgpt providers cannot have baseURL",
+			},
+			{
+				path: ["providers", "g", "headers"],
+				message: "chatgpt providers cannot have headers",
+			},
+			{
+				path: ["providers", "g", "apiKey"],
+				message: "chatgpt providers cannot have apiKey",
+			},
+		]);
+	});
+
 	it("provides defaults for optional values", () => {
 		const config = createDefaultConfig();
 		expect(serverPort(config)).toBe(8787);
@@ -94,6 +129,12 @@ describe("configJsonSchema", () => {
 		expect(schema.required).toEqual(["providers", "presets"]);
 		expect(Object.keys(schema.properties as object)).toContain(
 			"defaultPresetId",
+		);
+	});
+
+	it("lists the chatgpt provider type", () => {
+		expect(JSON.stringify(configJsonSchema())).toContain(
+			'"enum":["anthropic","openai","google","openai-compatible","chatgpt"]',
 		);
 	});
 

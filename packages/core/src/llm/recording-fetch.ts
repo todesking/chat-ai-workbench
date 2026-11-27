@@ -1,7 +1,12 @@
 import type { GenerationAttempt, ResponseChunk } from "../db/json.ts";
 import { applyMergePatch } from "../merge-patch.ts";
 import type { JsonObject } from "../settings.ts";
-import type { FetchFunction, LlmRawData, RetryOptions } from "./types.ts";
+import type {
+	FetchFunction,
+	LlmErrorCode,
+	LlmRawData,
+	RetryOptions,
+} from "./types.ts";
 
 export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
 	408, 409, 429, 500, 502, 503, 504, 529,
@@ -11,10 +16,31 @@ export const DEFAULT_BASE_DELAY_MS = 1000;
 export const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
 
 const MAX_ERROR_TEXT = 2000;
-const QUOTA_ERROR_PATTERN = /"(?:code|type)"\s*:\s*"insufficient_quota"/;
+const ERROR_CODE_PATTERN = /"(?:code|type)"\s*:\s*"([\w.-]+)"/g;
+
+// Provider error codes whose meaning the HTTP status does not tell (or that
+// arrive inside a stream with no status of their own).
+const PROVIDER_ERROR_CODES: ReadonlyMap<string, LlmErrorCode> = new Map([
+	["insufficient_quota", "quota_exceeded"],
+	// The ChatGPT plan's usage limit.
+	["subscription_sharing_usage_limit_exceeded", "quota_exceeded"],
+	["subscription_sharing_unsupported_capability", "invalid_request"],
+	["subscription_sharing_invalid_user", "authentication_failed"],
+	["chatpass_v2_scope_not_authorized", "authentication_failed"],
+	["chatpass_v2_invalid_authorization_context", "authentication_failed"],
+]);
+
+// The error code for a known `code` / `type` in a provider's error body.
+export function providerErrorCode(body: string): LlmErrorCode | undefined {
+	for (const match of body.matchAll(ERROR_CODE_PATTERN)) {
+		const code = PROVIDER_ERROR_CODES.get(match[1] ?? "");
+		if (code !== undefined) return code;
+	}
+	return undefined;
+}
 
 export function isQuotaError(body: string): boolean {
-	return QUOTA_ERROR_PATTERN.test(body);
+	return providerErrorCode(body) === "quota_exceeded";
 }
 
 // Milliseconds requested by `retry-after-ms` / `retry-after`, if any.

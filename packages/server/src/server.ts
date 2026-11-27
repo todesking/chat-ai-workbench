@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
+	ChatGptAuth,
 	ConfigStore,
 	consoleLogger,
 	GenerationRunner,
@@ -9,6 +10,7 @@ import {
 	type Logger,
 	openDatabase,
 	recoverInterruptedGenerations,
+	resolveDataPaths,
 	serverPort,
 } from "@caw/core";
 import { serve } from "@hono/node-server";
@@ -43,11 +45,12 @@ export async function startServer(
 	options: StartServerOptions = {},
 ): Promise<RunningServer> {
 	const logger = options.logger ?? consoleLogger;
-	const config = ConfigStore.open({
-		dataDir: options.dataDir,
-		env: options.env,
+	const pathOptions = { dataDir: options.dataDir, env: options.env };
+	const chatgptAuth = new ChatGptAuth({
+		path: resolveDataPaths(pathOptions).chatgptAuthPath,
 		logger,
 	});
+	const config = ConfigStore.open({ ...pathOptions, logger, chatgptAuth });
 	const loadError = config.getLoadError();
 	if (loadError !== null) logger.warn(loadError.message);
 	let database: ReturnType<typeof openDatabase>;

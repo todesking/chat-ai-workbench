@@ -8,7 +8,22 @@ export type ApiKeyErrorCode =
 	| "env-not-set"
 	| "command-failed"
 	| "command-timeout"
-	| "command-empty-output";
+	| "command-empty-output"
+	| "chatgpt-unavailable"
+	| "chatgpt-signed-out"
+	| "chatgpt-needs-sign-in"
+	| "chatgpt-refresh-failed";
+
+// Key errors that mean the provider's credentials are missing or rejected
+// (rather than misconfigured); a generation fails with authentication_failed.
+export function isAuthenticationKeyError(error: unknown): boolean {
+	return (
+		error instanceof ApiKeyError &&
+		(error.code === "chatgpt-signed-out" ||
+			error.code === "chatgpt-needs-sign-in" ||
+			error.code === "chatgpt-refresh-failed")
+	);
+}
 
 export class ApiKeyError extends Error {
 	override name = "ApiKeyError";
