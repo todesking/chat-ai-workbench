@@ -446,6 +446,74 @@ describe("GET /api/providers/:name/models", () => {
 		]);
 	});
 
+	it("refreshes the ChatGPT access token after the list is rejected", async () => {
+		const fetch = mockFetch((call) =>
+			call.headers.get("authorization") === "Bearer access-1"
+				? jsonResponse(
+						{
+							error: {
+								message: "Invalid user",
+								type: "invalid_request_error",
+								code: "subscription_sharing_invalid_user",
+							},
+						},
+						401,
+					)
+				: jsonResponse({
+						models: [
+							{
+								slug: "gpt-6.2-sol",
+								display_name: "GPT 6.2 Sol",
+								visibility: "list",
+							},
+							{ slug: "gpt-hidden", visibility: "hide" },
+						],
+					}),
+		);
+		let token = "access-1";
+		const refreshes: string[] = [];
+		await t.close();
+		t = createTestContext({
+			app: { fetch },
+			chatgptAuth: {
+				getAccessToken: async () => token,
+				requestRefresh: (provider) => {
+					refreshes.push(provider);
+					token = "access-2";
+				},
+			},
+		});
+		await t.json("PUT", "/api/providers/g", {
+			type: "chatgpt",
+			models: ["gpt-manual"],
+		});
+
+		const res = await t.request("/api/providers/g/models");
+		expect(await res.clone().text()).not.toContain("access-1");
+		await expectError(Promise.resolve(res), 502, "authentication_failed");
+		expect(refreshes).toEqual(["g"]);
+		expect(
+			await expectJson(
+				t.request("/api/providers/g/models"),
+				200,
+				ModelListSchema,
+			),
+		).toEqual({
+			models: [
+				{ id: "gpt-manual", manual: true },
+				{ id: "gpt-6.2-sol", displayName: "GPT 6.2 Sol", manual: false },
+			],
+		});
+		expect(fetch.calls.map((c) => c.url)).toEqual([
+			"https://api.openai.com/v1/models",
+			"https://api.openai.com/v1/models",
+		]);
+		expect(fetch.calls.map((c) => c.headers.get("authorization"))).toEqual([
+			"Bearer access-1",
+			"Bearer access-2",
+		]);
+	});
+
 	it("reports network failures", async () => {
 		await setUp(async () => {
 			throw new TypeError("fetch failed");
