@@ -226,12 +226,10 @@ describe("providerRequests", () => {
 		).toEqual({ ok: false, errors: { name: "Required" } });
 
 		const existing: Provider = { name: "p", type: "chatgpt" };
-		expect(providerRequests(formFromProvider(existing), existing, [])).toEqual(
-			{
-				ok: true,
-				requests: { name: "p", secret: undefined, body: { type: "chatgpt" } },
-			},
-		);
+		expect(providerRequests(formFromProvider(existing), existing, [])).toEqual({
+			ok: true,
+			requests: { name: "p", secret: undefined, body: { type: "chatgpt" } },
+		});
 	});
 
 	it("keeps the name of the provider being edited", () => {

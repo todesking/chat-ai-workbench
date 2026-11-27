@@ -34,6 +34,7 @@ export const queryKeys = {
 	generationInput: (id: string) => ["generations", id, "input"] as const,
 	providers: ["providers"] as const,
 	providerModels: (name: string) => ["providers", name, "models"] as const,
+	chatgptStatus: (name: string) => ["providers", name, "chatgpt"] as const,
 	presets: ["presets"] as const,
 	tools: ["tools"] as const,
 	blobText: (hash: string) => ["blobs", hash, "text"] as const,
@@ -187,6 +188,14 @@ export function providerModelsQuery(name: string) {
 			apiCall(client.api.providers[":name"].models.$get({ param: { name } })),
 		staleTime: 5 * 60_000,
 		retry: false,
+	});
+}
+
+export function chatgptStatusQuery(name: string) {
+	return queryOptions({
+		queryKey: queryKeys.chatgptStatus(name),
+		queryFn: () =>
+			apiCall(client.api.providers[":name"].chatgpt.$get({ param: { name } })),
 	});
 }
 

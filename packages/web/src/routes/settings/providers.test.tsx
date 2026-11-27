@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Provider } from "../../lib/api-types.ts";
+import type { ChatGptStatus, Provider } from "../../lib/api-types.ts";
+import { CHATGPT_SIGN_IN_POLL_MS } from "../../lib/chatgpt.ts";
 import { mockApi, Reply, renderApp } from "../../test-utils.tsx";
 
 const KEY = "sk-very-secret-value";
@@ -10,8 +11,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }
 
-// A provider store behind the mocked API.
-function providerApi(initial: Provider[] = []) {
+const AUTHORIZE_URL = "https://auth.openai.com/oauth/authorize?state=s";
+const SIGNED_OUT: ChatGptStatus = {
+	status: "signed-out",
+	email: null,
+	expiresAt: null,
+};
+const SIGNED_IN: ChatGptStatus = {
+	status: "signed-in",
+	email: "me@example.com",
+	expiresAt: 9_999_999_999_999,
+};
+
+// A provider store behind the mocked API. `chatgpt` holds the sign-in state
+// of chatgpt providers (signed out when missing).
+function providerApi(
+	initial: Provider[] = [],
+	chatgpt = new Map<string, ChatGptStatus>(),
+	loginTtlMs = 10 * 60_000,
+) {
 	const providers = new Map<string, unknown>(initial.map((p) => [p.name, p]));
 	const secrets = new Set<string>(
 		initial.flatMap((p) =>
@@ -72,6 +90,28 @@ function providerApi(initial: Provider[] = []) {
 		],
 		[
 			"GET",
+			/^\/api\/providers\/([^/]+)\/chatgpt$/,
+			({ params }) => chatgpt.get(params[0] ?? "") ?? SIGNED_OUT,
+		],
+		[
+			"POST",
+			/^\/api\/providers\/([^/]+)\/chatgpt\/login$/,
+			() =>
+				new Reply(200, {
+					authorizeUrl: AUTHORIZE_URL,
+					expiresAt: Date.now() + loginTtlMs,
+				}),
+		],
+		[
+			"POST",
+			/^\/api\/providers\/([^/]+)\/chatgpt\/logout$/,
+			({ params }) => {
+				chatgpt.delete(params[0] ?? "");
+				return new Reply(200, SIGNED_OUT);
+			},
+		],
+		[
+			"GET",
 			/^\/api\/providers\/([^/]+)\/models$/,
 			() => ({
 				models: [
@@ -110,6 +150,8 @@ async function item(name: string) {
 describe("providers page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		vi.useRealTimers();
 	});
 
 	it("stores a directly entered key as a secret and never shows it again", async () => {
@@ -310,5 +352,240 @@ describe("providers page", () => {
 				.filter((r) => r.method !== "GET")
 				.map((r) => [r.method, r.path]),
 		).toEqual([["DELETE", "/api/providers/a"]]);
+	});
+
+	it("adds a ChatGPT provider without a base URL, API key or headers", async () => {
+		const api = providerApi();
+		await renderApp("/settings/providers");
+		const dialog = await openDialog("Add provider");
+		await userEvent.type(dialog.getByLabelText("Name"), "chat");
+		await chooseOption(
+			dialog.getByRole("combobox", { name: "Type" }),
+			"ChatGPT (plan usage)",
+		);
+		expect(dialog.queryByLabelText("Base URL")).toBeNull();
+		expect(dialog.queryByLabelText("API key")).toBeNull();
+		expect(
+			dialog.queryByRole("combobox", { name: "API key source" }),
+		).toBeNull();
+		expect(dialog.queryByLabelText("Headers")).toBeNull();
+		await userEvent.type(dialog.getByLabelText("Models"), "gpt-x");
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+		const chat = await item("chat");
+		expect(await chat.findByText("Not signed in")).toBeInTheDocument();
+		expect(chat.queryByText(/API key/)).toBeNull();
+		// Not signed in yet, so the connection is not checked.
+		expect(mutations(api)).toEqual([
+			{
+				method: "PUT",
+				path: "/api/providers/chat",
+				body: { type: "chatgpt", models: ["gpt-x"] },
+			},
+		]);
+	});
+
+	it("drops the connection fields when a provider becomes a ChatGPT one", async () => {
+		const api = providerApi([
+			{
+				name: "p",
+				type: "openai",
+				baseURL: "https://example.com/v1",
+				headers: { "X-Org": "acme" },
+				apiKey: { secret: "p", hasSecret: true },
+			},
+		]);
+		await renderApp("/settings/providers");
+		const dialog = await openDialog("Edit", await item("p"));
+		await chooseOption(
+			dialog.getByRole("combobox", { name: "Type" }),
+			"ChatGPT (plan usage)",
+		);
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		);
+		expect(
+			api.requests
+				.filter((r) => r.method === "PUT")
+				.map((r) => [r.path, r.body]),
+		).toEqual([["/api/providers/p", { type: "chatgpt" }]]);
+	});
+
+	it("shows the ChatGPT sign-in state of each chatgpt provider", async () => {
+		providerApi(
+			[
+				{ name: "out", type: "chatgpt" },
+				{ name: "in", type: "chatgpt" },
+				{ name: "expired", type: "chatgpt" },
+			],
+			new Map([
+				["in", SIGNED_IN],
+				[
+					"expired",
+					{ status: "needs-sign-in", email: "me@example.com", expiresAt: null },
+				],
+			]),
+		);
+		await renderApp("/settings/providers");
+		const state = async (name: string) =>
+			(await item(name)).findByRole("status", {
+				name: `ChatGPT sign-in of ${name}`,
+			});
+
+		const out = await item("out");
+		await waitFor(async () =>
+			expect(await state("out")).toHaveTextContent("Not signed in"),
+		);
+		expect(
+			out.getByRole("button", { name: "Continue with ChatGPT" }),
+		).toBeInTheDocument();
+
+		const signedIn = await item("in");
+		await waitFor(async () =>
+			expect(await state("in")).toHaveTextContent(
+				"Signed in as me@example.com",
+			),
+		);
+		expect(
+			signedIn.getByRole("button", { name: "Sign out" }),
+		).toBeInTheDocument();
+		expect(
+			signedIn.queryByRole("button", { name: "Continue with ChatGPT" }),
+		).toBeNull();
+
+		const expired = await item("expired");
+		await waitFor(async () =>
+			expect(await state("expired")).toHaveTextContent(
+				"Sign-in expired: sign in again",
+			),
+		);
+		expect(
+			expired.getByRole("button", { name: "Continue with ChatGPT" }),
+		).toBeInTheDocument();
+	});
+
+	it("opens the ChatGPT sign-in page and waits until signed in", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const open = vi.spyOn(window, "open").mockReturnValue(window);
+		const chatgpt = new Map<string, ChatGptStatus>();
+		const api = providerApi([{ name: "chat", type: "chatgpt" }], chatgpt);
+		const statusLoads = () =>
+			api.requests.filter((r) => r.path === "/api/providers/chat/chatgpt")
+				.length;
+		await renderApp("/settings/providers");
+		const chat = await item("chat");
+		await userEvent.click(
+			await chat.findByRole("button", { name: "Continue with ChatGPT" }),
+		);
+
+		expect(
+			await chat.findByText("Waiting for the sign-in in the new tab..."),
+		).toBeInTheDocument();
+		expect(open).toHaveBeenCalledWith(AUTHORIZE_URL, "_blank");
+		expect(
+			api.requests.filter((r) => r.path.endsWith("/chatgpt/login")),
+		).toHaveLength(1);
+		const before = statusLoads();
+		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS);
+		await waitFor(() => expect(statusLoads()).toBe(before + 1));
+
+		chatgpt.set("chat", SIGNED_IN);
+		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS);
+		expect(
+			await chat.findByText("Signed in as me@example.com"),
+		).toBeInTheDocument();
+		expect(chat.queryByText(/Waiting for the sign-in/)).toBeNull();
+		// Signing in checks the connection.
+		expect(
+			await chat.findByText("Connected: 2 models available"),
+		).toBeInTheDocument();
+
+		const after = statusLoads();
+		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS * 3);
+		expect(statusLoads()).toBe(after);
+	});
+
+	it("stops waiting for the ChatGPT sign-in when it expires or is canceled", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		vi.spyOn(window, "open").mockReturnValue(window);
+		const api = providerApi(
+			[{ name: "chat", type: "chatgpt" }],
+			new Map(),
+			5 * CHATGPT_SIGN_IN_POLL_MS,
+		);
+		const logins = () =>
+			api.requests.filter((r) => r.path.endsWith("/chatgpt/login")).length;
+		const statusLoads = () =>
+			api.requests.filter((r) => r.path === "/api/providers/chat/chatgpt")
+				.length;
+		await renderApp("/settings/providers");
+		const chat = await item("chat");
+		await userEvent.click(
+			await chat.findByRole("button", { name: "Continue with ChatGPT" }),
+		);
+		expect(
+			await chat.findByText(/Waiting for the sign-in/),
+		).toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(5 * CHATGPT_SIGN_IN_POLL_MS);
+		expect(
+			await chat.findByText(
+				"The sign-in was not completed in time. Try again.",
+			),
+		).toBeInTheDocument();
+		expect(chat.queryByText(/Waiting for the sign-in/)).toBeNull();
+		const loads = statusLoads();
+		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS * 3);
+		expect(statusLoads()).toBe(loads);
+
+		// It can be tried again, and canceled.
+		await userEvent.click(
+			chat.getByRole("button", { name: "Continue with ChatGPT" }),
+		);
+		expect(
+			await chat.findByText(/Waiting for the sign-in/),
+		).toBeInTheDocument();
+		expect(logins()).toBe(2);
+		await userEvent.click(chat.getByRole("button", { name: "Cancel" }));
+		expect(chat.queryByText(/Waiting for the sign-in/)).toBeNull();
+		expect(
+			chat.getByRole("button", { name: "Continue with ChatGPT" }),
+		).toBeInTheDocument();
+		const canceled = statusLoads();
+		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS * 3);
+		expect(statusLoads()).toBe(canceled);
+	});
+
+	it("links to the ChatGPT sign-in page when the new tab is blocked", async () => {
+		vi.spyOn(window, "open").mockReturnValue(null);
+		providerApi([{ name: "chat", type: "chatgpt" }]);
+		await renderApp("/settings/providers");
+		const chat = await item("chat");
+		await userEvent.click(
+			await chat.findByRole("button", { name: "Continue with ChatGPT" }),
+		);
+		const link = await chat.findByRole("link", {
+			name: "Open the ChatGPT sign-in page",
+		});
+		expect(link).toHaveAttribute("href", AUTHORIZE_URL);
+		expect(link).toHaveAttribute("target", "_blank");
+		expect(chat.getByText(/blocked the new tab/)).toBeInTheDocument();
+	});
+
+	it("signs out of ChatGPT after confirmation", async () => {
+		const api = providerApi(
+			[{ name: "chat", type: "chatgpt" }],
+			new Map([["chat", SIGNED_IN]]),
+		);
+		await renderApp("/settings/providers");
+		const chat = await item("chat");
+		const confirm = await openDialog("Sign out", chat);
+		expect(api.requests.some((r) => r.path.endsWith("/logout"))).toBe(false);
+		await userEvent.click(confirm.getByRole("button", { name: "Sign out" }));
+		expect(await chat.findByText("Not signed in")).toBeInTheDocument();
+		expect(
+			api.requests.filter((r) => r.method === "POST").map((r) => r.path),
+		).toEqual(["/api/providers/chat/chatgpt/logout"]);
 	});
 });
