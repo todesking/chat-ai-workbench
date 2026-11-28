@@ -1,6 +1,6 @@
+import type { GenerationEvent } from "@caw/core/shared";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GenerationEvent } from "../../lib/generation-events.ts";
 import type { GenerationStreamHandlers } from "../../lib/generation-stream.ts";
 import {
 	type GenerationEndHandler,
@@ -52,6 +52,7 @@ const started: GenerationEvent = {
 	type: "started",
 	generationId: "g1",
 	conversationId: "c1",
+	purpose: "reply",
 	messageId: "m1",
 };
 const partStart: GenerationEvent = {

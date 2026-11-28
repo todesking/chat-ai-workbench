@@ -1,17 +1,11 @@
+import type { GenerationEventData as EventData } from "@caw/core/shared";
 import { describe, expect, it } from "vitest";
 import {
 	applyGenerationEvent,
-	type GenerationEvent,
 	initialLiveGeneration,
 	type LiveGeneration,
 	type ToolPart,
 } from "./generation-events.ts";
-
-type EventData = GenerationEvent extends infer E
-	? E extends GenerationEvent
-		? Omit<E, "seq">
-		: never
-	: never;
 
 function run(events: EventData[], start = initialLiveGeneration()) {
 	return events.reduce<LiveGeneration>(
@@ -24,6 +18,7 @@ const started: EventData = {
 	type: "started",
 	generationId: "g",
 	conversationId: "c",
+	purpose: "reply",
 	messageId: "m",
 };
 

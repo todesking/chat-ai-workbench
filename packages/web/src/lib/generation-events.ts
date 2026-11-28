@@ -1,68 +1,16 @@
 import type {
+	GenerationEvent,
+	GenerationUsage,
+	ToolCallPart,
+	ToolResultPart,
+} from "@caw/core/shared";
+import type {
 	ContentPart,
 	GenerationError,
-	GenerationUsage,
 	MessageContent,
 } from "./api-types.ts";
 
-type PartType = "text" | "reasoning";
-
-export type ToolPart = Extract<
-	ContentPart,
-	{ type: "tool-call" | "tool-result" }
->;
-
-// Mirrors the server's SSE payloads (`GET /api/generations/:id/events`).
-export type GenerationEvent = { seq: number } & (
-	| {
-			type: "started";
-			generationId: string;
-			conversationId: string;
-			messageId: string | null;
-	  }
-	// Sent before each step (LLM call) of a generation with tools.
-	| { type: "step-start"; step: number }
-	// Part indices are positions in the reply's content, across steps.
-	| { type: "part-start"; index: number; partType: PartType }
-	| { type: "delta"; index: number; text: string }
-	| { type: "part-end"; index: number }
-	// A part that is not streamed (tool calls and results), complete.
-	| { type: "part"; index: number; part: ToolPart }
-	| { type: "usage"; usage: GenerationUsage }
-	| { type: "retrying"; attempt: number; delayMs: number; reason: string }
-	| {
-			type: "finished";
-			finishReason: string | null;
-			usage: GenerationUsage | null;
-			content: MessageContent | null;
-	  }
-	| { type: "error"; error: GenerationError; content: MessageContent | null }
-	| { type: "aborted"; content: MessageContent | null }
-);
-
-export type GenerationEventType = GenerationEvent["type"];
-
-export const GENERATION_EVENT_TYPES: readonly GenerationEventType[] = [
-	"started",
-	"step-start",
-	"part-start",
-	"delta",
-	"part-end",
-	"part",
-	"usage",
-	"retrying",
-	"finished",
-	"error",
-	"aborted",
-];
-
-export function isTerminalEvent(event: GenerationEvent): boolean {
-	return (
-		event.type === "finished" ||
-		event.type === "error" ||
-		event.type === "aborted"
-	);
-}
+export type ToolPart = ToolCallPart | ToolResultPart;
 
 export type LiveStatus = "streaming" | "complete" | "error" | "aborted";
 

@@ -1,8 +1,9 @@
 import {
 	GENERATION_EVENT_TYPES,
 	type GenerationEvent,
+	GenerationEventSchema,
 	isTerminalEvent,
-} from "./generation-events.ts";
+} from "@caw/core/shared";
 
 export type GenerationStreamEnd = "terminal" | "failed";
 
@@ -15,21 +16,11 @@ export type GenerationStreamHandlers = {
 
 const EVENT_SOURCE_CLOSED = 2;
 
-function isGenerationEvent(value: unknown): value is GenerationEvent {
-	if (typeof value !== "object" || value === null) return false;
-	if (!("type" in value) || !("seq" in value)) return false;
-	const { type, seq } = value;
-	return (
-		typeof seq === "number" &&
-		GENERATION_EVENT_TYPES.some((eventType) => eventType === type)
-	);
-}
-
 function parseEvent(data: unknown): GenerationEvent | undefined {
 	if (typeof data !== "string") return undefined;
 	try {
-		const value: unknown = JSON.parse(data);
-		return isGenerationEvent(value) ? value : undefined;
+		const result = GenerationEventSchema.safeParse(JSON.parse(data));
+		return result.success ? result.data : undefined;
 	} catch {
 		return undefined;
 	}
