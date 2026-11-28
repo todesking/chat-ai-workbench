@@ -34,6 +34,8 @@ describe("toolSummary", () => {
 		expect(toolSummary(fetchCall, fetchResult)).toEqual({
 			title: "Example article",
 			url: "https://example.com/b",
+			cached: false,
+			fetchedAt: null,
 		});
 	});
 
@@ -41,6 +43,8 @@ describe("toolSummary", () => {
 		expect(toolSummary(fetchCall, undefined)).toEqual({
 			title: null,
 			url: "https://example.com/a",
+			cached: false,
+			fetchedAt: null,
 		});
 	});
 
@@ -59,6 +63,8 @@ describe("toolSummary", () => {
 		expect(toolSummary(fetchCall, failed)).toEqual({
 			title: null,
 			url: "https://example.com/a",
+			cached: false,
+			fetchedAt: null,
 		});
 	});
 
@@ -68,7 +74,33 @@ describe("toolSummary", () => {
 				...fetchResult,
 				output: { finalUrl: "https://example.com/b", title: null },
 			}),
-		).toEqual({ title: null, url: "https://example.com/b" });
+		).toEqual({
+			title: null,
+			url: "https://example.com/b",
+			cached: false,
+			fetchedAt: null,
+		});
+	});
+
+	it("reads cached and fetchedAt from the output", () => {
+		const withOutput = (extra: Record<string, unknown>): ToolResultPart => ({
+			...fetchResult,
+			output: { finalUrl: "https://example.com/b", title: "T", ...extra },
+		});
+		const cachedAt = "2026-11-29T00:00:00.000Z";
+		expect(
+			toolSummary(fetchCall, withOutput({ cached: true, fetchedAt: cachedAt })),
+		).toMatchObject({ cached: true, fetchedAt: cachedAt });
+		expect(toolSummary(fetchCall, withOutput({ cached: false }))).toMatchObject(
+			{ cached: false },
+		);
+		expect(toolSummary(fetchCall, withOutput({}))).toMatchObject({
+			cached: false,
+		});
+		expect(
+			toolSummary(fetchCall, withOutput({ cached: "true" })),
+		).toMatchObject({ cached: false });
+		expect(toolSummary(fetchCall, undefined)).toMatchObject({ cached: false });
 	});
 
 	it("has no summary for other tools or unreadable input", () => {
