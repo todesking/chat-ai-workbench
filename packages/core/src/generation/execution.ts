@@ -1,0 +1,411 @@
+import { isAuthenticationKeyError } from "../config/api-key.ts";
+import { getBlob, putBlob } from "../db/blobs.ts";
+import type { Db } from "../db/database.ts";
+import { getMessage } from "../db/messages.ts";
+import type { Generation } from "../db/schema.ts";
+import { getToolCache, putToolCache } from "../db/tool-cache.ts";
+import { errorMessage } from "../error-message.ts";
+import { LlmConfigError } from "../llm/errors.ts";
+import { resolveProvider } from "../llm/providers.ts";
+import type {
+	LlmMessage,
+	LlmRequest,
+	LoadBlob,
+	LoadFile,
+} from "../llm/types.ts";
+import { formatIssues, type JsonObject } from "../settings.ts";
+import type {
+	GenerationErrorInfo,
+	GenerationEventData,
+} from "../shared/generation-events.ts";
+import type {
+	ContentPart,
+	ReasoningPart,
+	TextPart,
+	ToolCallPart,
+	ToolResultPart,
+	ToolRun,
+} from "../shared/json.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
+import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
+import type { GenerationEventBuffer } from "./events.ts";
+import {
+	type GenerationProgress,
+	type GenerationRecorder,
+	type RecordedStep,
+	sumUsage,
+} from "./recorder.ts";
+import type { GenerationConfigSource, StreamLlmFunction } from "./runner.ts";
+import { TITLE_REQUEST } from "./title.ts";
+
+export const DEFAULT_MAX_STEPS = 8;
+
+export type Outcome =
+	| { status: "complete" }
+	| { status: "aborted" }
+	| { status: "error"; error: GenerationErrorInfo };
+
+// What every execution shares.
+export type ExecutionEnvironment = {
+	db: Db;
+	config: GenerationConfigSource;
+	streamLlm: StreamLlmFunction;
+	tools: ToolRegistry;
+	toolFetch: ToolFetch;
+	now: () => number;
+};
+
+type StreamedPart = TextPart | ReasoningPart;
+
+type Step = RecordedStep & {
+	// The position of the step's first part in the reply.
+	firstPart: number;
+};
+
+function abortPromise(signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		if (signal.aborted) resolve();
+		else signal.addEventListener("abort", () => resolve(), { once: true });
+	});
+}
+
+// Runs one generation: the steps (one LLM call each, then the tool calls it
+// made), sending events to `buffer` and changes to `recorder`.
+export class GenerationExecution implements GenerationProgress {
+	readonly parts: ContentPart[] = [];
+	readonly steps: Step[] = [];
+	readonly #env: ExecutionEnvironment;
+	readonly #generation: Generation;
+	readonly #buffer: GenerationEventBuffer;
+	readonly #recorder: GenerationRecorder;
+	readonly #signal: AbortSignal;
+	readonly #loadBlob: LoadBlob;
+	readonly #loadFile: LoadFile;
+
+	constructor(
+		env: ExecutionEnvironment,
+		generation: Generation,
+		targets: {
+			buffer: GenerationEventBuffer;
+			recorder: GenerationRecorder;
+			signal: AbortSignal;
+		},
+	) {
+		this.#env = env;
+		this.#generation = generation;
+		this.#buffer = targets.buffer;
+		this.#recorder = targets.recorder;
+		this.#signal = targets.signal;
+		this.#loadBlob = (hash) => {
+			const blob = getBlob(env.db, hash);
+			if (blob === undefined) {
+				throw new LlmConfigError(`Blob ${hash} not found`);
+			}
+			return new Uint8Array(blob.data);
+		};
+		this.#loadFile = (part) => this.#loadBlob(part.blobHash);
+	}
+
+	async run(): Promise<Outcome> {
+		const generation = this.#generation;
+		const signal = this.#signal;
+		// Title generations never use tools, whatever their settings.
+		const toolSettings =
+			generation.purpose === "title" ? undefined : generation.settings.tools;
+		const issues = this.#env.tools.validateSettings(toolSettings);
+		if (issues.length > 0) {
+			return {
+				status: "error",
+				error: {
+					code: "invalid_settings",
+					message: `Invalid generation settings: ${formatIssues(issues)}`,
+					details: {
+						issues: issues.map((issue) => ({
+							path: issue.path,
+							message: issue.message,
+						})),
+					},
+				},
+			};
+		}
+		let provider: LlmRequest["provider"];
+		try {
+			provider = await resolveProvider(this.#env.config, generation.provider);
+		} catch (error) {
+			if (signal.aborted) return { status: "aborted" };
+			return {
+				status: "error",
+				error: {
+					// e.g. a chatgpt provider that is not signed in.
+					code: isAuthenticationKeyError(error)
+						? "authentication_failed"
+						: "invalid_config",
+					message: errorMessage(error),
+				},
+			};
+		}
+		const tools = this.#env.tools.llmTools(toolSettings);
+		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
+		const input = this.#inputMessages();
+		for (let index = 0; ; index++) {
+			if (signal.aborted) return { status: "aborted" };
+			const last = index >= maxSteps - 1;
+			const outcome = await this.#runStep(index, {
+				provider,
+				settings: generation.settings,
+				messages:
+					this.parts.length === 0
+						? input
+						: [
+								...input,
+								{ role: "assistant", content: structuredClone(this.parts) },
+							],
+				signal,
+				loadFile: this.#loadFile,
+				loadBlob: this.#loadBlob,
+				...(tools.length === 0
+					? {}
+					: { tools, toolChoice: last ? "none" : "auto" }),
+			});
+			if (outcome !== undefined) return outcome;
+			const step = this.steps[index];
+			if (step === undefined) throw new Error(`Step ${index} is missing`);
+			const calls = this.parts
+				.slice(step.firstPart)
+				.filter((part) => part.type === "tool-call");
+			// Calls are not run without tools, nor after the last step (where
+			// they would get no reply); unanswered calls are not sent back.
+			if (calls.length === 0 || tools.length === 0 || last) {
+				step.record.finishedAt = this.#env.now();
+				this.#recorder.stepsChanged();
+				return { status: "complete" };
+			}
+			this.#recorder.closeStep(this, index);
+			const completed = await this.#runTools(step, calls, toolSettings);
+			if (!completed) return { status: "aborted" };
+			step.record.finishedAt = this.#env.now();
+			this.#recorder.stepsChanged();
+		}
+	}
+
+	#addPart(part: ToolCallPart | ToolResultPart): void {
+		const index = this.parts.length;
+		this.parts.push(part);
+		this.#recorder.contentChanged();
+		this.#buffer.push({ type: "part", index, part: structuredClone(part) });
+	}
+
+	// Streams one LLM call into the reply. Returns the outcome when the
+	// generation ends here (abort or error), undefined when the step finished.
+	async #runStep(
+		index: number,
+		request: LlmRequest,
+	): Promise<Outcome | undefined> {
+		const parts = this.parts;
+		const recorder = this.#recorder;
+		const step: Step = {
+			record: { startedAt: this.#env.now(), attempts: [], toolRuns: [] },
+			stream: undefined,
+			firstPart: parts.length,
+		};
+		this.steps.push(step);
+		recorder.stepsChanged();
+		const push = (event: GenerationEventData) => this.#buffer.push(event);
+		if (request.tools !== undefined) push({ type: "step-start", step: index });
+		const stream = this.#env.streamLlm(request);
+		step.stream = stream;
+		const totalUsage = () =>
+			sumUsage(this.steps.map((s) => s.record.usage)) ?? {};
+		// Adapter part indices start at 0 in each step.
+		const positions = new Map<number, number>();
+		const streamed = (adapterIndex: number) => {
+			const position = positions.get(adapterIndex);
+			const part = position === undefined ? undefined : parts[position];
+			return position === undefined ||
+				(part?.type !== "text" && part?.type !== "reasoning")
+				? undefined
+				: { position, part };
+		};
+		for await (const event of stream) {
+			switch (event.type) {
+				case "part-start": {
+					const part: StreamedPart = { type: event.partType, text: "" };
+					const position = parts.length;
+					positions.set(event.index, position);
+					parts.push(part);
+					recorder.contentChanged();
+					push({ ...event, index: position });
+					break;
+				}
+				case "delta": {
+					const target = streamed(event.index);
+					if (target === undefined) break;
+					target.part.text += event.text;
+					recorder.contentChanged();
+					push({ ...event, index: target.position });
+					break;
+				}
+				case "part-end": {
+					const target = streamed(event.index);
+					if (target === undefined) break;
+					if (target.part.type === "reasoning" && event.providerMetadata) {
+						target.part.providerMetadata = event.providerMetadata;
+						recorder.contentChanged();
+					}
+					push({ ...event, index: target.position });
+					break;
+				}
+				case "tool-call": {
+					const { toolCallId, toolName, input, providerMetadata } = event;
+					positions.set(event.index, parts.length);
+					this.#addPart({
+						type: "tool-call",
+						toolCallId,
+						toolName,
+						input,
+						...(providerMetadata === undefined ? {} : { providerMetadata }),
+					});
+					break;
+				}
+				case "usage":
+					step.record.usage = event.usage;
+					recorder.stepsChanged();
+					push({ type: "usage", usage: totalUsage() });
+					break;
+				case "retrying":
+					push(event);
+					break;
+				case "finish":
+					step.record.finishReason = event.finishReason;
+					recorder.stepsChanged();
+					break;
+				case "error": {
+					if (event.code === "aborted") return { status: "aborted" };
+					const { code, message, status, details } = event;
+					return {
+						status: "error",
+						error: {
+							code,
+							message,
+							...(status === undefined ? {} : { status }),
+							...(details === undefined ? {} : { details }),
+						},
+					};
+				}
+			}
+		}
+		if (step.record.finishReason !== undefined) return undefined;
+		if (this.#signal.aborted) return { status: "aborted" };
+		return {
+			status: "error",
+			error: {
+				code: "stream_error",
+				message: "The response ended without finishing",
+			},
+		};
+	}
+
+	// Runs the calls of a step in parallel and adds their results to the
+	// reply in the order of the calls. Returns false when the generation was
+	// aborted meanwhile.
+	async #runTools(
+		step: Step,
+		calls: ToolCallPart[],
+		toolSettings: Record<string, JsonObject> | undefined,
+	): Promise<boolean> {
+		const { db, now, tools } = this.#env;
+		const signal = this.#signal;
+		const ctx: ToolExecutionContext = {
+			signal,
+			saveBlob: (data, mediaType) => putBlob(db, { data, mediaType }),
+			readBlob: (hash) => {
+				const blob = getBlob(db, hash);
+				return blob === undefined
+					? undefined
+					: { data: blob.data, mediaType: blob.mediaType };
+			},
+			fetch: this.#env.toolFetch,
+			now: () => new Date(now()),
+			cache: {
+				get: (tool, key) => getToolCache(db, tool, key),
+				set: (tool, key, value) => putToolCache(db, tool, key, value, now()),
+			},
+		};
+		const running = Promise.all(
+			calls.map(async (call) => {
+				const run: ToolRun = {
+					toolCallId: call.toolCallId,
+					toolName: call.toolName,
+					startedAt: now(),
+				};
+				step.record.toolRuns.push(run);
+				this.#recorder.stepsChanged();
+				const result = await tools.execute(
+					{ toolName: call.toolName, input: call.input },
+					toolSettings,
+					ctx,
+				);
+				run.finishedAt = now();
+				run.isError = result.isError ?? false;
+				this.#recorder.stepsChanged();
+				return result;
+			}),
+		);
+		// Tools that ignore the signal must not keep the generation running.
+		running.catch(() => {});
+		let results: Awaited<typeof running> | undefined;
+		try {
+			results = await Promise.race([
+				running,
+				abortPromise(signal).then(() => undefined),
+			]);
+		} catch (error) {
+			if (signal.aborted) return false;
+			throw error;
+		}
+		if (signal.aborted || results === undefined) return false;
+		calls.forEach((call, i) => {
+			const result = results[i];
+			if (result === undefined) return;
+			this.#addPart({
+				type: "tool-result",
+				toolCallId: call.toolCallId,
+				toolName: call.toolName,
+				isError: result.isError ?? false,
+				output: result.output,
+				...(result.body === undefined ? {} : { body: result.body }),
+				...(result.raw === undefined ? {} : { raw: result.raw }),
+			});
+		});
+		return true;
+	}
+
+	#inputMessages(): LlmMessage[] {
+		const generation = this.#generation;
+		const path = generation.inputMessageIds.flatMap((id) => {
+			const message = getMessage(this.#env.db, id);
+			return message === undefined ? [] : [message];
+		});
+		const isTitle = generation.purpose === "title";
+		// Earlier reasoning and tool calls do not help to name the conversation
+		// and only cost input tokens. Empty messages (e.g. aborted before any
+		// output) are rejected by some providers.
+		const input: LlmMessage[] = path
+			.map((m) => ({
+				role: m.role,
+				content: isTitle
+					? m.content.filter(
+							(part) => part.type === "text" || part.type === "file",
+						)
+					: m.content,
+			}))
+			.filter((m) => m.content.length > 0);
+		if (isTitle) {
+			input.push({
+				role: "user",
+				content: [{ type: "text", text: TITLE_REQUEST }],
+			});
+		}
+		return input;
+	}
+}

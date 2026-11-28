@@ -16,12 +16,8 @@ import type {
 	MessageContent,
 } from "../shared/json.ts";
 import { SAVE_FAILED_ERROR_CODE, serializeGenerationError } from "./errors.ts";
+import type { Outcome } from "./execution.ts";
 import { saveTitle } from "./title.ts";
-
-export type Outcome =
-	| { status: "complete" }
-	| { status: "aborted" }
-	| { status: "error"; error: GenerationErrorInfo };
 
 export type RecordedStep = {
 	record: GenerationStep;
