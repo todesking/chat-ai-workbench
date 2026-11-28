@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { ToolResultBlob } from "../../db/json.ts";
 import type { JsonObject } from "../../settings.ts";
 import {
 	type ByteStreamReader,
@@ -22,6 +23,7 @@ import {
 } from "./guarded-fetch.ts";
 
 export const WEB_FETCH_DEFAULT_MAX_CHARS = 100_000;
+export const WEB_FETCH_DEFAULT_CACHE_MAX_AGE = 86_400;
 
 export type WebFetchLimits = {
 	timeoutMs: number;
@@ -91,7 +93,28 @@ const inputSchema = z.strictObject({
 const optionsSchema = z.strictObject({
 	// Upper limit of the body sent to the model, in code points.
 	maxChars: z.number().int().positive().optional(),
+	// How long a fetched response is reused for the same URL, in seconds.
+	// 0 neither reads nor writes the cache.
+	cacheMaxAge: z.number().int().nonnegative().optional(),
 });
+
+const CachedResponseSchema = z.object({
+	finalUrl: z.string(),
+	status: z.number().int(),
+	// The Content-Type header, kept apart from the blob's media type because
+	// blobs are deduplicated by content.
+	contentType: z.string(),
+	rawBlobHash: z.string(),
+	fetchedAt: z.iso.datetime(),
+});
+type CachedResponse = z.infer<typeof CachedResponseSchema>;
+
+// The URL without its fragment.
+function cacheKey(url: string): string {
+	const parsed = new URL(url);
+	parsed.hash = "";
+	return parsed.href;
+}
 
 function checkDestination(url: string): void {
 	if (!isHttpUrl(url)) {
@@ -229,13 +252,22 @@ function acceptedContentType(header: string | null): ContentType | undefined {
 		: undefined;
 }
 
+type PageResponse = {
+	finalUrl: string;
+	status: number;
+	contentType: ContentType;
+	bytes: Uint8Array;
+	raw: ToolResultBlob;
+	fetchedAt: string;
+	cached: boolean;
+};
+
 async function fetchPage(
 	url: string,
-	maxChars: number,
 	limits: WebFetchLimits,
 	ctx: ToolContext,
 	signal: AbortSignal,
-): Promise<ToolResult> {
+): Promise<PageResponse> {
 	const fetchedAt = ctx.now().toISOString();
 	const { finalUrl, response } = await fetchFollowingRedirects(
 		url,
@@ -276,7 +308,75 @@ async function fetchPage(
 		blobHash: await ctx.saveBlob(bytes, rawMediaType),
 		mediaType: rawMediaType,
 	};
-	const text = decodeBody(bytes, contentType);
+	return {
+		finalUrl,
+		status,
+		contentType,
+		bytes,
+		raw,
+		fetchedAt,
+		cached: false,
+	};
+}
+
+function cachedPage(
+	url: string,
+	maxAge: number,
+	ctx: ToolContext,
+): PageResponse | undefined {
+	const parsed = CachedResponseSchema.safeParse(ctx.cache.get(cacheKey(url)));
+	if (!parsed.success) return undefined;
+	const value = parsed.data;
+	const age = ctx.now().getTime() - Date.parse(value.fetchedAt);
+	if (!(age < maxAge * 1000)) return undefined;
+	const contentType = acceptedContentType(value.contentType);
+	if (contentType === undefined) return undefined;
+	const blob = ctx.readBlob(value.rawBlobHash);
+	if (blob === undefined) return undefined;
+	return {
+		finalUrl: value.finalUrl,
+		status: value.status,
+		contentType,
+		bytes: blob.data,
+		raw: { blobHash: value.rawBlobHash, mediaType: value.contentType },
+		fetchedAt: value.fetchedAt,
+		cached: true,
+	};
+}
+
+async function loadPage(
+	url: string,
+	maxAge: number,
+	limits: WebFetchLimits,
+	ctx: ToolContext,
+	signal: AbortSignal,
+): Promise<PageResponse> {
+	if (maxAge > 0) {
+		const cached = cachedPage(url, maxAge, ctx);
+		if (cached !== undefined) return cached;
+	}
+	const page = await fetchPage(url, limits, ctx, signal);
+	if (maxAge > 0) {
+		const value: CachedResponse = {
+			finalUrl: page.finalUrl,
+			status: page.status,
+			contentType: page.raw.mediaType,
+			rawBlobHash: page.raw.blobHash,
+			fetchedAt: page.fetchedAt,
+		};
+		ctx.cache.set(cacheKey(url), value);
+	}
+	return page;
+}
+
+async function pageResult(
+	url: string,
+	page: PageResponse,
+	maxChars: number,
+	ctx: ToolContext,
+): Promise<ToolResult> {
+	const { finalUrl, status, contentType, raw } = page;
+	const text = decodeBody(page.bytes, contentType);
 
 	const output: JsonObject = { url, finalUrl, status, title: null };
 	let markdown = text;
@@ -312,7 +412,12 @@ async function fetchPage(
 		),
 		mediaType: bodyMediaType,
 	};
-	Object.assign(output, { fetchedAt, totalChars, truncated });
+	Object.assign(output, {
+		fetchedAt: page.fetchedAt,
+		totalChars,
+		truncated,
+		cached: page.cached,
+	});
 	return { output, body, raw };
 }
 
@@ -366,12 +471,18 @@ export function createWebFetchTool(
 			const onAbort = () => controller.abort(ctx.signal.reason);
 			ctx.signal.addEventListener("abort", onAbort);
 			try {
-				return await fetchPage(
+				const page = await loadPage(
 					input.url,
-					options.maxChars ?? WEB_FETCH_DEFAULT_MAX_CHARS,
+					options.cacheMaxAge ?? WEB_FETCH_DEFAULT_CACHE_MAX_AGE,
 					limits,
 					ctx,
 					controller.signal,
+				);
+				return await pageResult(
+					input.url,
+					page,
+					options.maxChars ?? WEB_FETCH_DEFAULT_MAX_CHARS,
+					ctx,
 				);
 			} catch (error) {
 				if (ctx.signal.aborted) throw ctx.signal.reason;
