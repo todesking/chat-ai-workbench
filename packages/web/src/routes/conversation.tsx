@@ -2,15 +2,7 @@ import type { JsonObject } from "@caw/core/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { Activity } from "lucide-react";
-import {
-	Suspense,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../components/chat/composer.tsx";
 import { ComposerSettings } from "../components/chat/composer-settings.tsx";
 import { messageActions } from "../components/chat/message-actions.ts";
@@ -21,6 +13,7 @@ import {
 	type GenerationEndHandler,
 	useGenerationStreams,
 } from "../components/chat/use-generation-streams.ts";
+import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
@@ -74,38 +67,6 @@ export function ConversationRoute() {
 			messageId={m}
 		/>
 	);
-}
-
-// Scrolls to the end when messages are added, and while content streams in
-// as long as the end is in view.
-function useScrollToEnd(messageCount: number, contentVersion: unknown) {
-	const end = useRef<HTMLDivElement | null>(null);
-	const atEnd = useRef(true);
-	const lastCount = useRef(0);
-
-	const endRef = useCallback((element: HTMLDivElement | null) => {
-		end.current = element;
-		if (element === null || typeof IntersectionObserver === "undefined") {
-			return;
-		}
-		const observer = new IntersectionObserver((entries) => {
-			atEnd.current = entries.some((entry) => entry.isIntersecting);
-		});
-		observer.observe(element);
-		return () => {
-			observer.disconnect();
-			end.current = null;
-		};
-	}, []);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: contentVersion only triggers the effect
-	useLayoutEffect(() => {
-		const added = messageCount !== lastCount.current;
-		lastCount.current = messageCount;
-		if (added || atEnd.current) end.current?.scrollIntoView({ block: "end" });
-	}, [messageCount, contentVersion]);
-
-	return endRef;
 }
 
 export function ConversationPage({
