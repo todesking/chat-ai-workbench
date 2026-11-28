@@ -121,6 +121,18 @@ export function ToolCall({
 						</span>
 					)}
 					<span className="ml-auto" />
+					{summary?.cached && (
+						<span
+							className="shrink-0 text-xs text-muted-foreground"
+							title={
+								summary.fetchedAt === null
+									? "Used a cached fetch result"
+									: `Used a cached fetch result from ${summary.fetchedAt}`
+							}
+						>
+							Cached
+						</span>
+					)}
 					<StatusLabel status={status} />
 				</Button>
 			</CollapsibleTrigger>

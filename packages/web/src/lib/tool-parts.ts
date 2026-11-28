@@ -48,7 +48,12 @@ export function toolStatus(
 	return result.isError ? "error" : "complete";
 }
 
-export type ToolSummary = { title: string | null; url: string | null };
+export type ToolSummary = {
+	title: string | null;
+	url: string | null;
+	cached: boolean;
+	fetchedAt: string | null;
+};
 
 function stringMember(value: unknown, key: string): string | null {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -56,6 +61,13 @@ function stringMember(value: unknown, key: string): string | null {
 	}
 	const member: unknown = Object.getOwnPropertyDescriptor(value, key)?.value;
 	return typeof member === "string" && member !== "" ? member : null;
+}
+
+function booleanMember(value: unknown, key: string): boolean {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		return false;
+	}
+	return Object.getOwnPropertyDescriptor(value, key)?.value === true;
 }
 
 function webFetchSummary(
@@ -66,6 +78,8 @@ function webFetchSummary(
 	return {
 		title: stringMember(output, "title"),
 		url: stringMember(output, "finalUrl") ?? stringMember(call.input, "url"),
+		cached: booleanMember(output, "cached"),
+		fetchedAt: stringMember(output, "fetchedAt"),
 	};
 }
 
