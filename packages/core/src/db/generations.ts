@@ -3,9 +3,6 @@ import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
 } from "../settings.ts";
-import { uuidv7 } from "../uuid.ts";
-import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
-import type { Db } from "./database.ts";
 import {
 	type GenerationAttempt,
 	GenerationAttemptsSchema,
@@ -23,7 +20,10 @@ import {
 	type ResponseChunk,
 	ResponseChunksSchema,
 	StepIndexSchema,
-} from "./json.ts";
+} from "../shared/json.ts";
+import { uuidv7 } from "../uuid.ts";
+import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
+import type { Db } from "./database.ts";
 import {
 	conversations,
 	type Generation,

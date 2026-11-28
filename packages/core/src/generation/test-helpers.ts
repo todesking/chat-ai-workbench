@@ -1,4 +1,3 @@
-import type { GenerationUsage, ProviderMetadata } from "../db/json.ts";
 import type {
 	LlmError,
 	LlmEvent,
@@ -7,6 +6,7 @@ import type {
 	LlmStream,
 } from "../llm/types.ts";
 import type { JsonValue } from "../settings.ts";
+import type { GenerationUsage, ProviderMetadata } from "../shared/json.ts";
 import type { StreamLlmFunction } from "./runner.ts";
 
 // A hand-driven LlmStream: tests push events and the runner consumes them.

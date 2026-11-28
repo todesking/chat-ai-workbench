@@ -15,7 +15,7 @@ import type {
 	MessageContent,
 	ProviderSnapshot,
 	ResponseChunk,
-} from "./json.ts";
+} from "../shared/json.ts";
 
 export const conversations = sqliteTable(
 	"conversations",

@@ -1,4 +1,5 @@
 import type { ProviderType } from "../config/schema.ts";
+import type { GenerationSettings, JsonObject, JsonValue } from "../settings.ts";
 import type {
 	FilePart,
 	GenerationAttempt,
@@ -7,8 +8,7 @@ import type {
 	MessageRole,
 	ProviderMetadata,
 	ResponseChunk,
-} from "../db/json.ts";
-import type { GenerationSettings, JsonObject, JsonValue } from "../settings.ts";
+} from "../shared/json.ts";
 
 export type FetchFunction = (
 	input: string | URL | Request,

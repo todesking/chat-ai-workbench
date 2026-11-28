@@ -1,3 +1,5 @@
+import type { LlmPartType } from "../llm/types.ts";
+import type { JsonValue } from "../settings.ts";
 import type {
 	GenerationPurpose,
 	GenerationUsage,
@@ -5,9 +7,7 @@ import type {
 	ProviderMetadata,
 	ToolCallPart,
 	ToolResultPart,
-} from "../db/json.ts";
-import type { LlmPartType } from "../llm/types.ts";
-import type { JsonValue } from "../settings.ts";
+} from "../shared/json.ts";
 
 // Stored as JSON in generations.error.
 export type GenerationErrorInfo = {

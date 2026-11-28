@@ -3,7 +3,6 @@ import type { Preset } from "./config/schema.ts";
 import { createConversation, updateConversation } from "./db/conversations.ts";
 import { type Db, openMemoryDatabase } from "./db/database.ts";
 import { createGeneration } from "./db/generations.ts";
-import type { MessageRole } from "./db/json.ts";
 import { addMessage } from "./db/messages.ts";
 import type { GenerationSettings } from "./settings.ts";
 import {
@@ -11,6 +10,7 @@ import {
 	resolveGenerationSettings,
 	type SettingsContext,
 } from "./settings-resolution.ts";
+import type { MessageRole } from "./shared/json.ts";
 
 const preset: Preset = {
 	id: "preset-1",
