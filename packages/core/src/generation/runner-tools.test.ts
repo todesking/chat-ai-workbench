@@ -15,7 +15,8 @@ import { generations } from "../db/schema.ts";
 import type { LlmMessage } from "../llm/types.ts";
 import type { JsonObject } from "../settings.ts";
 import { createToolRegistry } from "../tools/registry.ts";
-import { defineTool, type ToolResult } from "../tools/types.ts";
+import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
+import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
 import { parseGenerationError } from "./errors.ts";
 import type { GenerationEvent } from "./events.ts";
 import {
@@ -137,16 +138,10 @@ function setRaw(stream: MockLlmStream, step: number) {
 	];
 }
 
-beforeEach(() => {
-	vi.useFakeTimers({
-		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
-	});
-	db = openMemoryDatabase();
-	llm = mockLlm();
-	gates = new Map();
-	gateStarts = [];
-	clock = 1000;
-	runner = new GenerationRunner({
+function createRunner(
+	options: Partial<ConstructorParameters<typeof GenerationRunner>[0]> = {},
+) {
+	return new GenerationRunner({
 		db,
 		config: {
 			getConfig: () => structuredClone(config),
@@ -157,7 +152,20 @@ beforeEach(() => {
 		tools: registry,
 		now: () => ++clock,
 		logger: { warn: () => {} },
+		...options,
 	});
+}
+
+beforeEach(() => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	db = openMemoryDatabase();
+	llm = mockLlm();
+	gates = new Map();
+	gateStarts = [];
+	clock = 1000;
+	runner = createRunner();
 	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
 });
 
@@ -649,5 +657,46 @@ describe("title generation after a reply with tools", () => {
 			.all()
 			.find((g) => g.purpose === "title");
 		expect(titleGeneration).toMatchObject({ status: "complete" });
+	});
+});
+
+describe("tool cache", () => {
+	it("lets a later generation reuse a page fetched by an earlier one", async () => {
+		const toolFetch = vi.fn<ToolFetch>(
+			async () =>
+				new Response("page text", {
+					status: 200,
+					headers: { "content-type": "text/plain" },
+				}),
+		);
+		const fetching = createRunner({
+			tools: createToolRegistry([createWebFetchTool()]),
+			toolFetch,
+		});
+		const fetchPage = async () => {
+			const result = fetching.postMessages({
+				conversationId,
+				message: { role: "user", content: text("Q") },
+				generate: { settings: { tools: { web_fetch: {} } } },
+			});
+			const id = result.generation?.id ?? "";
+			const first = await llm.next();
+			first.toolCall("call_1", "web_fetch", { url: "https://example.com/" });
+			first.finish("tool-calls");
+			const second = await llm.next();
+			const sent = second.request.messages.at(-1)?.content.at(-1);
+			second.text("Done");
+			second.finish();
+			await fetching.wait(id);
+			return sent?.type === "tool-result" ? sent.output : undefined;
+		};
+
+		try {
+			expect(await fetchPage()).toMatchObject({ cached: false });
+			expect(await fetchPage()).toMatchObject({ cached: true });
+			expect(toolFetch).toHaveBeenCalledTimes(1);
+		} finally {
+			await fetching.close();
+		}
 	});
 });
