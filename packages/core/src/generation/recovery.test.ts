@@ -11,7 +11,6 @@ import {
 	getMessage,
 	updateStreamingMessage,
 } from "../db/messages.ts";
-import { parseGenerationError, serializeGenerationError } from "./errors.ts";
 import { recoverInterruptedGenerations } from "./recovery.ts";
 
 let db: Db;
@@ -72,33 +71,12 @@ describe("recoverInterruptedGenerations", () => {
 		expect(recovered?.finishedAt).toBe(100);
 		// The partial content stays on the message only.
 		expect(recovered?.output).toBeNull();
-		expect(parseGenerationError(recovered?.error ?? null)?.code).toBe(
-			"interrupted",
-		);
+		expect(recovered?.error?.code).toBe("interrupted");
 		expect(getGeneration(db, finished.id)?.status).toBe("complete");
 		expect(getMessage(db, user.id)?.status).toBe("complete");
 		expect(recoverInterruptedGenerations(db, 200)).toEqual({
 			messages: 0,
 			generations: 0,
 		});
-	});
-});
-
-describe("parseGenerationError", () => {
-	it("round-trips serialized errors and wraps plain text", () => {
-		const error = {
-			code: "rate_limited",
-			message: "slow down",
-			status: 429,
-			details: { error: { type: "rate_limit" } },
-		};
-		expect(parseGenerationError(serializeGenerationError(error))).toEqual(
-			error,
-		);
-		expect(parseGenerationError("boom")).toEqual({
-			code: "unknown",
-			message: "boom",
-		});
-		expect(parseGenerationError(null)).toBeNull();
 	});
 });

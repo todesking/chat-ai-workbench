@@ -4,6 +4,10 @@ import {
 	GenerationSettingsSchema,
 } from "../settings.ts";
 import {
+	type GenerationErrorInfo,
+	GenerationErrorInfoSchema,
+} from "../shared/generation-events.ts";
+import {
 	type GenerationAttempt,
 	GenerationAttemptsSchema,
 	type GenerationPurpose,
@@ -215,7 +219,7 @@ export type UpdateGenerationInput = {
 	status?: GenerationStatus;
 	usage?: GenerationUsage | null;
 	finishReason?: string | null;
-	error?: string | null;
+	error?: GenerationErrorInfo | null;
 	attempts?: GenerationAttempt[];
 	finishedAt?: number | null;
 	output?: MessageContent | null;
@@ -235,7 +239,12 @@ export function updateGeneration(
 	}
 	if (input.finishReason !== undefined)
 		values.finishReason = input.finishReason;
-	if (input.error !== undefined) values.error = input.error;
+	if (input.error !== undefined) {
+		values.error =
+			input.error === null
+				? null
+				: GenerationErrorInfoSchema.parse(input.error);
+	}
 	if (input.attempts !== undefined) {
 		values.attempts = GenerationAttemptsSchema.parse(input.attempts);
 	}

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/database.ts";
 import { generations, messages } from "../db/schema.ts";
-import { serializeGenerationError } from "./errors.ts";
+import type { GenerationErrorInfo } from "../shared/generation-events.ts";
 
 export const INTERRUPTED_ERROR_CODE = "interrupted";
 
@@ -13,10 +13,10 @@ export function recoverInterruptedGenerations(
 	db: Db,
 	now: number = Date.now(),
 ): RecoveryResult {
-	const error = serializeGenerationError({
+	const error: GenerationErrorInfo = {
 		code: INTERRUPTED_ERROR_CODE,
 		message: "The generation was interrupted by a server shutdown",
-	});
+	};
 	return db.transaction((tx) => {
 		const recoveredMessages = tx
 			.update(messages)

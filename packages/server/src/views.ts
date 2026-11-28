@@ -9,7 +9,6 @@ import {
 	type Message,
 	type MessageContent,
 	type ProviderConfig,
-	parseGenerationError,
 	submitKey,
 } from "@caw/core";
 import type { z } from "@hono/zod-openapi";
@@ -67,7 +66,7 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 			status: g.status,
 			usage: g.usage,
 			finishReason: g.finishReason,
-			error: parseGenerationError(g.error),
+			error: g.error,
 		});
 	}
 	return rows.map((m) => ({
@@ -99,7 +98,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		status: row.status,
 		usage: row.usage,
 		finishReason: row.finishReason,
-		error: parseGenerationError(row.error),
+		error: row.error,
 		attempts: row.attempts,
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
@@ -139,7 +138,7 @@ export function generationSummaryView(
 		status: row.status,
 		usage: row.usage,
 		finishReason: row.finishReason,
-		error: parseGenerationError(row.error),
+		error: row.error,
 		attemptCount: row.attemptCount,
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,

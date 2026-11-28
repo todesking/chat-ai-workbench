@@ -1,8 +1,3 @@
-import {
-	type GenerationErrorInfo,
-	GenerationErrorInfoSchema,
-} from "../shared/generation-events.ts";
-
 export type GenerationRequestErrorCode =
 	// Neither a message nor a generation was requested.
 	| "empty_request"
@@ -26,27 +21,3 @@ export class GenerationRequestError extends Error {
 
 // The result of a generation could not be saved; only its status was.
 export const SAVE_FAILED_ERROR_CODE = "save_failed";
-
-export function serializeGenerationError(error: GenerationErrorInfo): string {
-	return JSON.stringify(error);
-}
-
-// Reads generations.error; plain (non-JSON) text becomes an `unknown` error.
-export function parseGenerationError(
-	text: string | null,
-): GenerationErrorInfo | null {
-	if (text === null) return null;
-	try {
-		const result = GenerationErrorInfoSchema.safeParse(JSON.parse(text));
-		if (result.success) {
-			const { code, message, status, details } = result.data;
-			return {
-				code,
-				message,
-				...(status === undefined ? {} : { status }),
-				...(details === undefined ? {} : { details }),
-			};
-		}
-	} catch {}
-	return { code: "unknown", message: text };
-}

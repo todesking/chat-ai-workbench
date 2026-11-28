@@ -18,7 +18,6 @@ import type {
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
-import { parseGenerationError } from "./errors.ts";
 import {
 	GenerationRunner,
 	type PostMessagesInput,
@@ -559,7 +558,7 @@ describe("tool steps", () => {
 		});
 		const generation = getGeneration(db, id);
 		expect(generation).toMatchObject({ status: "error", output: content });
-		expect(parseGenerationError(generation?.error ?? null)).toEqual({
+		expect(generation?.error).toEqual({
 			code: "stream_error",
 			message: "Connection lost",
 		});
@@ -585,7 +584,7 @@ describe("tool steps", () => {
 		expect(llm.streams).toHaveLength(0);
 		const generation = getGeneration(db, id);
 		expect(generation).toMatchObject({ status: "error", output: [] });
-		expect(parseGenerationError(generation?.error ?? null)).toEqual({
+		expect(generation?.error).toEqual({
 			code: "invalid_settings",
 			message: expect.stringContaining("tools.missing: Unknown tool: missing"),
 			details: {
