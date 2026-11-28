@@ -36,6 +36,11 @@ import { consoleLogger, type Logger } from "../logger.ts";
 import { formatIssues, type JsonObject, type JsonValue } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import type {
+	GenerationErrorInfo,
+	GenerationEvent,
+	GenerationEventData,
+} from "../shared/generation-events.ts";
+import type {
 	ContentPart,
 	GenerationStep,
 	GenerationUsage,
@@ -63,10 +68,7 @@ import {
 	serializeGenerationError,
 } from "./errors.ts";
 import {
-	type GenerationErrorInfo,
-	type GenerationEvent,
 	GenerationEventBuffer,
-	type GenerationEventData,
 	type GenerationEventObserver,
 	toEventIterator,
 } from "./events.ts";

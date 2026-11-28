@@ -11,12 +11,12 @@ import { RepositoryError } from "../db/errors.ts";
 import { getGeneration, getGenerationRaw } from "../db/generations.ts";
 import { getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
+import type { GenerationEvent } from "../shared/generation-events.ts";
 import {
 	GenerationRequestError,
 	parseGenerationError,
 	SAVE_FAILED_ERROR_CODE,
 } from "./errors.ts";
-import type { GenerationEvent } from "./events.ts";
 import {
 	type GenerationConfigSource,
 	GenerationRunner,

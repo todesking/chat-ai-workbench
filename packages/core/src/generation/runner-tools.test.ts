@@ -9,6 +9,7 @@ import { getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import type { LlmMessage } from "../llm/types.ts";
 import type { JsonObject } from "../settings.ts";
+import type { GenerationEvent } from "../shared/generation-events.ts";
 import type {
 	MessageContent,
 	ToolCallPart,
@@ -18,7 +19,6 @@ import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
 import { parseGenerationError } from "./errors.ts";
-import type { GenerationEvent } from "./events.ts";
 import {
 	GenerationRunner,
 	type PostMessagesInput,

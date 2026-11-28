@@ -2,6 +2,7 @@ import {
 	createConversation,
 	createToolRegistry,
 	defineTool,
+	GenerationEventSchema,
 	putBlob,
 	webFetchTool,
 } from "@caw/core";
@@ -126,6 +127,11 @@ describe("generations with tools", () => {
 
 		const res = await ctx.request(`/api/generations/${id}/events`);
 		const events = parseSse(await res.text());
+		for (const event of events) {
+			expect(
+				GenerationEventSchema.safeParse(JSON.parse(event.data)).error,
+			).toBeUndefined();
+		}
 		expect(events.map((e) => e.event)).toEqual([
 			"started",
 			"step-start",

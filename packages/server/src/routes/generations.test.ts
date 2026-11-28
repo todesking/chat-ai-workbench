@@ -3,6 +3,7 @@ import {
 	type CreateGenerationInput,
 	createConversation,
 	createGeneration,
+	GenerationEventSchema,
 	getMessage,
 	type MessageContent,
 	saveGenerationRaw,
@@ -68,10 +69,11 @@ async function readEvents(response: Response | Promise<Response>) {
 	const res = await response;
 	expect(res.status).toBe(200);
 	expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
-	return parseSse(await res.text()).map((event) => ({
-		...event,
-		json: JSON.parse(event.data),
-	}));
+	return parseSse(await res.text()).map((event) => {
+		const json = JSON.parse(event.data);
+		expect(GenerationEventSchema.safeParse(json).error).toBeUndefined();
+		return { ...event, json };
+	});
 }
 
 function addGeneration(

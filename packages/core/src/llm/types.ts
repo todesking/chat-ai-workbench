@@ -1,5 +1,9 @@
 import type { ProviderType } from "../config/schema.ts";
 import type { GenerationSettings, JsonObject, JsonValue } from "../settings.ts";
+import type { LlmPartType } from "../shared/generation-events.ts";
+
+export type { LlmPartType } from "../shared/generation-events.ts";
+
 import type {
 	FilePart,
 	GenerationAttempt,
@@ -56,8 +60,6 @@ export type LlmRequest = {
 	// Defaults to "auto".
 	toolChoice?: LlmToolChoice;
 };
-
-export type LlmPartType = "text" | "reasoning";
 
 export type LlmErrorCode =
 	| "aborted"
