@@ -10,6 +10,7 @@ import {
 	type Db,
 	GenerationRunner,
 	openMemoryDatabase,
+	Providers,
 	resolveDataPaths,
 	TITLE_REQUEST,
 	type ToolRegistry,
@@ -46,6 +47,7 @@ function isTitleStream(stream: MockLlmStream): boolean {
 export type TestContext = {
 	dataDir: string;
 	store: ConfigStore;
+	providers: Providers;
 	db: Db;
 	llm: MockLlm;
 	// The next reply stream; title generations are answered automatically.
@@ -66,8 +68,8 @@ export function createTestContext(
 		// The runner's tools (defaults to the built-in ones).
 		tools?: ToolRegistry;
 		app?: Partial<CreateAppOptions>;
-		// Replaces the ChatGPT sign-in as the config store's token source.
-		chatgptAuth?: ChatGptAuthSource;
+		// Replaces the ChatGPT sign-in as the providers' token source.
+		chatgptAuth?: Pick<ChatGptAuthSource, "getAccessToken" | "requestRefresh">;
 		// The OAuth requests of the ChatGPT sign-in (token, revoke, JWKS).
 		chatgptFetch?: typeof fetch;
 	} = {},
@@ -93,7 +95,20 @@ export function createTestContext(
 		env: {},
 		watch: false,
 		logger: { warn: () => {} },
-		chatgptAuth: options.chatgptAuth ?? chatgptAuth,
+	});
+	const tokens = options.chatgptAuth;
+	const providers = new Providers({
+		config: store,
+		chatgptAuth:
+			tokens === undefined
+				? chatgptAuth
+				: {
+						getAccessToken: (name) => tokens.getAccessToken(name),
+						requestRefresh: (name) => tokens.requestRefresh(name),
+						remove: (name) => chatgptAuth.remove(name),
+					},
+		env: {},
+		logger: { warn: () => {} },
 	});
 	const db = openMemoryDatabase();
 	const llm = mockLlm((stream) => {
@@ -105,6 +120,7 @@ export function createTestContext(
 	const runner = new GenerationRunner({
 		db,
 		config: store,
+		providers,
 		streamLlm: llm.streamLlm,
 		logger: { warn: () => {} },
 		...(options.tools === undefined ? {} : { tools: options.tools }),
@@ -115,6 +131,7 @@ export function createTestContext(
 	const app = createApp({
 		db,
 		config: store,
+		providers,
 		runner,
 		chatgptAuth,
 		backup: () => backupDatabase(db, { backupsDir: join(dataDir, "backups") }),
@@ -130,6 +147,7 @@ export function createTestContext(
 	return {
 		dataDir,
 		store,
+		providers,
 		db,
 		llm,
 		async nextStream() {

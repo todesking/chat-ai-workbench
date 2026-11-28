@@ -5,6 +5,7 @@ import type {
 	FetchFunction,
 	GenerationRunner,
 	Logger,
+	Providers,
 } from "@caw/core";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { errorResponse, validationError } from "./errors.ts";
@@ -16,14 +17,18 @@ export type ConfigSource = Pick<
 	| "getConfig"
 	| "getLoadError"
 	| "reload"
-	| "resolveApiKey"
-	| "invalidateApiKey"
-	| "putProvider"
-	| "deleteProvider"
 	| "addPreset"
 	| "updatePreset"
 	| "deletePreset"
 	| "updateAppSettings"
+>;
+
+export type ProvidersApi = Pick<
+	Providers,
+	| "get"
+	| "put"
+	| "delete"
+	| "listModels"
 	| "hasSecret"
 	| "setSecret"
 	| "deleteSecret"
@@ -31,12 +36,14 @@ export type ConfigSource = Pick<
 
 export type ChatGptAuthApi = Pick<
 	ChatGptAuth,
-	"startLogin" | "handleCallback" | "logout" | "remove" | "status"
+	"startLogin" | "handleCallback" | "logout" | "status"
 >;
 
 export type AppDeps = {
 	db: Db;
 	config: ConfigSource;
+	// Providers with their credentials; changes to providers go through it.
+	providers: ProvidersApi;
 	runner: GenerationRunner;
 	// Sign in with ChatGPT for chatgpt providers.
 	chatgptAuth: ChatGptAuthApi;

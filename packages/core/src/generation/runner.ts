@@ -1,3 +1,4 @@
+import type { Providers } from "../config/providers.ts";
 import type { ConfigStore } from "../config/store.ts";
 import type { Db } from "../db/database.ts";
 import type { Generation, Message } from "../db/schema.ts";
@@ -28,9 +29,11 @@ import { prepareMessages } from "./prepare.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { TitleGenerations } from "./title.ts";
 
-export type GenerationConfigSource = Pick<
-	ConfigStore,
-	"getConfig" | "resolveApiKey" | "invalidateApiKey"
+export type GenerationConfigSource = Pick<ConfigStore, "getConfig">;
+
+export type GenerationProviderSource = Pick<
+	Providers,
+	"resolve" | "invalidate"
 >;
 
 export type StreamLlmFunction = (request: LlmRequest) => LlmStream;
@@ -41,6 +44,7 @@ export const DEFAULT_EVENT_RETENTION_MS = 60_000;
 export type GenerationRunnerOptions = {
 	db: Db;
 	config: GenerationConfigSource;
+	providers: GenerationProviderSource;
 	// Defaults to the AI SDK adapter with `adapterOptions`.
 	streamLlm?: StreamLlmFunction;
 	adapterOptions?: LlmAdapterOptions;
@@ -86,6 +90,7 @@ export { sumUsage } from "./recorder.ts";
 export class GenerationRunner {
 	readonly #db: Db;
 	readonly #config: GenerationConfigSource;
+	readonly #providers: GenerationProviderSource;
 	readonly #env: ExecutionEnvironment;
 	readonly #now: () => number;
 	readonly #flushIntervalMs: number;
@@ -99,6 +104,7 @@ export class GenerationRunner {
 	constructor(options: GenerationRunnerOptions) {
 		this.#db = options.db;
 		this.#config = options.config;
+		this.#providers = options.providers;
 		const adapterOptions = options.adapterOptions;
 		this.#now = options.now ?? Date.now;
 		this.#flushIntervalMs =
@@ -111,7 +117,7 @@ export class GenerationRunner {
 		this.#tools = options.tools ?? defaultToolRegistry;
 		this.#env = {
 			db: this.#db,
-			config: this.#config,
+			providers: this.#providers,
 			streamLlm:
 				options.streamLlm ??
 				((request) => defaultStreamLlm(request, adapterOptions)),
@@ -276,7 +282,7 @@ export class GenerationRunner {
 			// A key from a command may have expired; the next generation runs
 			// the command again.
 			try {
-				this.#config.invalidateApiKey(generation.provider);
+				this.#providers.invalidate(generation.provider);
 			} catch (error) {
 				this.#logger.warn(
 					`Failed to invalidate the API key of provider ${generation.provider}: ${errorMessage(error)}`,

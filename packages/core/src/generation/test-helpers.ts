@@ -1,3 +1,5 @@
+import { resolvedProvider } from "../config/providers.ts";
+import type { Config } from "../config/schema.ts";
 import type {
 	LlmError,
 	LlmEvent,
@@ -7,7 +9,7 @@ import type {
 } from "../llm/types.ts";
 import type { JsonValue } from "../settings.ts";
 import type { GenerationUsage, ProviderMetadata } from "../shared/json.ts";
-import type { StreamLlmFunction } from "./runner.ts";
+import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
 // A hand-driven LlmStream: tests push events and the runner consumes them.
 // Aborting the request signal ends it with `error {code: "aborted"}`, like
@@ -159,5 +161,26 @@ export function mockLlm(respond?: (stream: MockLlmStream) => void): MockLlm {
 			}
 			throw new Error("The runner did not open a stream");
 		},
+	};
+}
+
+// Resolves the providers of the config with the key from `apiKey`.
+export function testProviders(
+	getConfig: () => Config,
+	options: {
+		apiKey?: (name: string) => Promise<string | undefined>;
+		invalidate?: (name: string) => void;
+	} = {},
+): GenerationProviderSource {
+	return {
+		resolve: async (name) => {
+			const { providers } = getConfig();
+			const provider = Object.hasOwn(providers, name)
+				? providers[name]
+				: undefined;
+			if (provider === undefined) throw new Error(`Provider ${name} not found`);
+			return resolvedProvider(provider, await options.apiKey?.(name));
+		},
+		invalidate: options.invalidate ?? (() => {}),
 	};
 }

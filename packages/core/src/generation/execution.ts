@@ -6,7 +6,6 @@ import type { Generation } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
-import { resolveProvider } from "../llm/providers.ts";
 import type {
 	LlmMessage,
 	LlmRequest,
@@ -35,7 +34,7 @@ import {
 	type RecordedStep,
 	sumUsage,
 } from "./recorder.ts";
-import type { GenerationConfigSource, StreamLlmFunction } from "./runner.ts";
+import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 import { TITLE_REQUEST } from "./title.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
@@ -48,7 +47,7 @@ export type Outcome =
 // What every execution shares.
 export type ExecutionEnvironment = {
 	db: Db;
-	config: GenerationConfigSource;
+	providers: GenerationProviderSource;
 	streamLlm: StreamLlmFunction;
 	tools: ToolRegistry;
 	toolFetch: ToolFetch;
@@ -130,7 +129,7 @@ export class GenerationExecution implements GenerationProgress {
 		}
 		let provider: LlmRequest["provider"];
 		try {
-			provider = await resolveProvider(this.#env.config, generation.provider);
+			provider = await this.#env.providers.resolve(generation.provider);
 		} catch (error) {
 			if (signal.aborted) return { status: "aborted" };
 			return {

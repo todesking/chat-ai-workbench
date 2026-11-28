@@ -385,7 +385,7 @@ describe("GET /api/providers/:name/models", () => {
 			),
 		);
 		await setUp(fetch, ["manual-1"]);
-		const invalidate = vi.spyOn(t.store, "invalidateApiKey");
+		const invalidate = vi.spyOn(t.providers, "invalidate");
 
 		const res = await t.request("/api/providers/oa/models");
 		expect(await res.clone().text()).not.toContain(SECRET);
@@ -518,7 +518,7 @@ describe("GET /api/providers/:name/models", () => {
 		await setUp(async () => {
 			throw new TypeError("fetch failed");
 		});
-		const invalidate = vi.spyOn(t.store, "invalidateApiKey");
+		const invalidate = vi.spyOn(t.providers, "invalidate");
 		await expectError(
 			t.request("/api/providers/oa/models"),
 			502,

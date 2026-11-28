@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatGptAuth } from "../chatgpt/oauth.ts";
+import { Providers } from "../config/providers.ts";
 import type { Config } from "../config/schema.ts";
 import { ConfigStore } from "../config/store.ts";
 import { createConversation, getConversation } from "../db/conversations.ts";
@@ -19,6 +20,7 @@ import {
 } from "./errors.ts";
 import {
 	type GenerationConfigSource,
+	type GenerationProviderSource,
 	GenerationRunner,
 	type PostMessagesInput,
 } from "./runner.ts";
@@ -27,6 +29,7 @@ import {
 	type MockLlmStream,
 	mockLlm,
 	settle,
+	testProviders,
 } from "./test-helpers.ts";
 
 const config: Config = {
@@ -49,11 +52,18 @@ let warnings: string[];
 
 const configSource: GenerationConfigSource = {
 	getConfig: () => structuredClone(config),
-	resolveApiKey: async () => "test-key",
-	invalidateApiKey: (name) => {
-		invalidatedKeys.push(name);
-	},
 };
+
+function providerSource(
+	apiKey: () => Promise<string | undefined> = async () => "test-key",
+): GenerationProviderSource {
+	return testProviders(configSource.getConfig, {
+		apiKey,
+		invalidate: (name) => {
+			invalidatedKeys.push(name);
+		},
+	});
+}
 
 let db: Db;
 let llm: MockLlm;
@@ -115,6 +125,7 @@ beforeEach(() => {
 	runner = new GenerationRunner({
 		db,
 		config: configSource,
+		providers: providerSource(),
 		streamLlm: llm.streamLlm,
 		now: () => ++clock,
 		logger: { warn: (message) => warnings.push(message) },
@@ -625,14 +636,13 @@ describe("execution", () => {
 		let release: (() => void) | undefined;
 		const slow = new GenerationRunner({
 			db,
-			config: {
-				getConfig: configSource.getConfig,
-				invalidateApiKey: configSource.invalidateApiKey,
-				resolveApiKey: () =>
+			config: configSource,
+			providers: providerSource(
+				() =>
 					new Promise((resolve) => {
 						release = () => resolve("key");
 					}),
-			},
+			),
 			streamLlm: llm.streamLlm,
 			logger: { warn: () => {} },
 		});
@@ -748,13 +758,10 @@ describe("execution", () => {
 	it("fails when the API key cannot be resolved", async () => {
 		const failing = new GenerationRunner({
 			db,
-			config: {
-				getConfig: configSource.getConfig,
-				invalidateApiKey: configSource.invalidateApiKey,
-				resolveApiKey: async () => {
-					throw new Error("command failed");
-				},
-			},
+			config: configSource,
+			providers: providerSource(async () => {
+				throw new Error("command failed");
+			}),
 			streamLlm: llm.streamLlm,
 			logger: { warn: () => {} },
 		});
@@ -810,11 +817,16 @@ describe("execution", () => {
 			env: {},
 			watch: false,
 			logger,
-			chatgptAuth: auth,
 		});
 		const signedOut = new GenerationRunner({
 			db,
 			config: store,
+			providers: new Providers({
+				config: store,
+				env: {},
+				logger,
+				chatgptAuth: auth,
+			}),
 			streamLlm: llm.streamLlm,
 			logger,
 		});
