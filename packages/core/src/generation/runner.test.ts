@@ -13,11 +13,7 @@ import { getGeneration, getGenerationRaw } from "../db/generations.ts";
 import { getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import type { GenerationEvent } from "../shared/generation-events.ts";
-import {
-	GenerationRequestError,
-	parseGenerationError,
-	SAVE_FAILED_ERROR_CODE,
-} from "./errors.ts";
+import { GenerationRequestError, SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import {
 	type GenerationConfigSource,
 	type GenerationProviderSource,
@@ -692,7 +688,7 @@ describe("execution", () => {
 		expect(generation?.status).toBe("error");
 		expect(generation?.output).toEqual(text("Some"));
 		expect(generation?.attempts).toHaveLength(2);
-		expect(parseGenerationError(generation?.error ?? null)).toEqual({
+		expect(generation?.error).toEqual({
 			code: "stream_error",
 			message: "Connection lost",
 			details: { type: "overloaded" },
@@ -777,7 +773,7 @@ describe("execution", () => {
 			status: "error",
 			output: [],
 		});
-		expect(parseGenerationError(getGeneration(db, id)?.error ?? null)).toEqual({
+		expect(getGeneration(db, id)?.error).toEqual({
 			code: "invalid_config",
 			message: "command failed",
 		});
@@ -840,9 +836,7 @@ describe("execution", () => {
 			await signedOut.wait(id);
 			expect(llm.streams).toHaveLength(0);
 			expect(getGeneration(db, id)?.status).toBe("error");
-			expect(
-				parseGenerationError(getGeneration(db, id)?.error ?? null),
-			).toEqual({
+			expect(getGeneration(db, id)?.error).toEqual({
 				code: "authentication_failed",
 				message:
 					'Provider "g" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.',
@@ -866,9 +860,7 @@ describe("execution", () => {
 		stream.close();
 		await runner.wait(id);
 		expect(getGeneration(db, id)?.status).toBe("error");
-		expect(
-			parseGenerationError(getGeneration(db, id)?.error ?? null)?.code,
-		).toBe("stream_error");
+		expect(getGeneration(db, id)?.error?.code).toBe("stream_error");
 	});
 
 	describe("when the result cannot be saved", () => {
@@ -914,7 +906,7 @@ describe("execution", () => {
 				output: null,
 			});
 			expect(generation?.finishedAt).not.toBeNull();
-			const error = parseGenerationError(generation?.error ?? null);
+			const error = generation?.error;
 			expect(error?.code).toBe(SAVE_FAILED_ERROR_CODE);
 			expect(error?.message).toContain("Failed to save the result");
 			const last = (await events).at(-1);

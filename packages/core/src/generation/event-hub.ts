@@ -4,7 +4,6 @@ import { getGeneration } from "../db/generations.ts";
 import { getMessageByGenerationId } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import type { GenerationEventData } from "../shared/generation-events.ts";
-import { parseGenerationError } from "./errors.ts";
 import {
 	GenerationEventBuffer,
 	type GenerationEventObserver,
@@ -96,7 +95,7 @@ function finalStateEvent(db: Db, generation: Generation): GenerationEventData {
 		case "error":
 			return {
 				type: "error",
-				error: parseGenerationError(generation.error) ?? {
+				error: generation.error ?? {
 					code: "unknown",
 					message: "Generation failed",
 				},

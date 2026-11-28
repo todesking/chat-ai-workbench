@@ -210,7 +210,7 @@ describe("GET /api/generations", () => {
 		await t.runner.idle();
 		const failed = addGeneration({ now: 1, status: "error" });
 		updateGeneration(t.db, failed, {
-			error: JSON.stringify({ code: "network", message: "offline" }),
+			error: { code: "network", message: "offline" },
 			finishedAt: 2,
 		});
 

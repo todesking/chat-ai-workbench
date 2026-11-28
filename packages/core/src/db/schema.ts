@@ -8,6 +8,7 @@ import {
 	text,
 } from "drizzle-orm/sqlite-core";
 import type { GenerationSettings, JsonValue } from "../settings.ts";
+import type { GenerationErrorInfo } from "../shared/generation-events.ts";
 import type {
 	GenerationAttempt,
 	GenerationStep,
@@ -90,7 +91,7 @@ export const generations = sqliteTable(
 		}).notNull(),
 		usage: text("usage", { mode: "json" }).$type<GenerationUsage>(),
 		finishReason: text("finish_reason"),
-		error: text("error"),
+		error: text("error", { mode: "json" }).$type<GenerationErrorInfo>(),
 		startedAt: integer("started_at").notNull(),
 		finishedAt: integer("finished_at"),
 		attempts: text("attempts", { mode: "json" })

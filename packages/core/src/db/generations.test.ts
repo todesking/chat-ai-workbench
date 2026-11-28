@@ -71,7 +71,7 @@ describe("generations", () => {
 			status: "error",
 			usage: { inputTokens: 3, outputTokens: 5 },
 			finishReason: "stop",
-			error: "boom",
+			error: { code: "unknown", message: "boom" },
 			attempts: [
 				{ startedAt: 100, finishedAt: 110, status: 503, error: "busy" },
 				{ startedAt: 120 },
@@ -83,7 +83,7 @@ describe("generations", () => {
 			status: "error",
 			usage: { inputTokens: 3, outputTokens: 5 },
 			finishReason: "stop",
-			error: "boom",
+			error: { code: "unknown", message: "boom" },
 			finishedAt: 200,
 			output: [{ type: "text", text: "partial" }],
 		});
@@ -103,6 +103,30 @@ describe("generations", () => {
 			}),
 		).toThrow();
 		expect(getGeneration(db, generation.id)?.output).toBeNull();
+	});
+
+	it("records an error with status and details and rejects an invalid one", () => {
+		const generation = create();
+		const error = {
+			code: "rate_limited",
+			message: "slow down",
+			status: 429,
+			details: { error: { type: "rate_limit" } },
+		};
+		expect(updateGeneration(db, generation.id, { error })?.error).toEqual(
+			error,
+		);
+		expect(getGeneration(db, generation.id)?.error).toEqual(error);
+		expect(
+			updateGeneration(db, generation.id, { error: null })?.error,
+		).toBeNull();
+		expect(() =>
+			updateGeneration(db, generation.id, {
+				// @ts-expect-error missing message
+				error: { code: "x" },
+			}),
+		).toThrow();
+		expect(getGeneration(db, generation.id)?.error).toBeNull();
 	});
 
 	it("starts without steps, then records and clears them", () => {
@@ -305,7 +329,7 @@ describe("listGenerations", () => {
 		const title = add({ conversationId: titled, now: 30, purpose: "title" });
 		updateGeneration(db, title.id, {
 			status: "error",
-			error: '{"code":"x"}',
+			error: { code: "x", message: "failed" },
 			output: [],
 		});
 
@@ -323,7 +347,7 @@ describe("listGenerations", () => {
 				status: "error",
 				usage: null,
 				finishReason: null,
-				error: '{"code":"x"}',
+				error: { code: "x", message: "failed" },
 				attemptCount: 0,
 				startedAt: 30,
 				finishedAt: null,

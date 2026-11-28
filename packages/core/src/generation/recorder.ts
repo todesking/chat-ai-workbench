@@ -15,7 +15,7 @@ import type {
 	GenerationUsage,
 	MessageContent,
 } from "../shared/json.ts";
-import { SAVE_FAILED_ERROR_CODE, serializeGenerationError } from "./errors.ts";
+import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import type { Outcome } from "./execution.ts";
 import { saveTitle } from "./title.ts";
 
@@ -198,10 +198,7 @@ export class GenerationRecorder {
 					status: outcome.status,
 					usage: sumUsage(steps.map((step) => step.usage)),
 					finishReason: steps.at(-1)?.finishReason ?? null,
-					error:
-						outcome.status === "error"
-							? serializeGenerationError(outcome.error)
-							: null,
+					error: outcome.status === "error" ? outcome.error : null,
 					attempts: steps.flatMap((step) => step.attempts),
 					finishedAt: now,
 					// Kept whatever the purpose, so that the generation record alone
@@ -279,7 +276,7 @@ export class GenerationRecorder {
 						: updateStreamingMessage(this.#db, messageId, { status: "error" });
 				updateGeneration(this.#db, generation.id, {
 					status: "error",
-					error: serializeGenerationError(error),
+					error,
 					finishedAt: this.#now(),
 				});
 				return message?.content ?? null;
