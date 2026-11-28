@@ -3,18 +3,8 @@ import type { ConfigStore } from "../config/store.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
-import { RepositoryError } from "../db/errors.ts";
-import {
-	createGeneration,
-	saveGenerationRaw,
-	updateGeneration,
-} from "../db/generations.ts";
-import {
-	addMessage,
-	getMessage,
-	getPathToRoot,
-	updateStreamingMessage,
-} from "../db/messages.ts";
+import { saveGenerationRaw, updateGeneration } from "../db/generations.ts";
+import { getMessage, updateStreamingMessage } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
@@ -32,7 +22,6 @@ import type {
 } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import { formatIssues, type JsonObject, type JsonValue } from "../settings.ts";
-import { resolveGenerationSettings } from "../settings-resolution.ts";
 import type {
 	GenerationErrorInfo,
 	GenerationEvent,
@@ -44,7 +33,6 @@ import type {
 	GenerationUsage,
 	MessageContent,
 	MessageRole,
-	ProviderSnapshot,
 	ReasoningPart,
 	TextPart,
 	ToolCallPart,
@@ -70,6 +58,7 @@ import {
 	type GenerationEventObserver,
 	toEventIterator,
 } from "./events.ts";
+import { createGenerationRecord, prepareMessages } from "./prepare.ts";
 import {
 	normalizeTitle,
 	TITLE_REQUEST,
@@ -179,23 +168,6 @@ function abortPromise(signal: AbortSignal): Promise<void> {
 	});
 }
 
-function providerSnapshot(
-	config: ReturnType<GenerationConfigSource["getConfig"]>,
-	providerName: string,
-): ProviderSnapshot {
-	const provider = config.providers[providerName];
-	if (provider === undefined) {
-		throw new GenerationRequestError(
-			"provider_not_found",
-			`Provider ${providerName} not found`,
-		);
-	}
-	return {
-		type: provider.type,
-		...(provider.baseURL === undefined ? {} : { baseURL: provider.baseURL }),
-	};
-}
-
 export class GenerationRunner {
 	readonly #db: Db;
 	readonly #config: GenerationConfigSource;
@@ -254,94 +226,9 @@ export class GenerationRunner {
 				"The server is shutting down",
 			);
 		}
-		const db = this.#db;
 		const now = this.#now();
 		const config = this.#config.getConfig();
-		const { conversationId } = input;
-		const result = db.transaction(() => {
-			const conversation = getConversation(db, conversationId);
-			if (conversation === undefined) {
-				throw new RepositoryError(
-					"not_found",
-					`conversation ${conversationId} not found`,
-				);
-			}
-			const parentId =
-				input.parentId === undefined
-					? conversation.activeLeafId
-					: input.parentId;
-			const parent = parentId === null ? undefined : getMessage(db, parentId);
-			if (parent?.status === "streaming") {
-				throw new GenerationRequestError(
-					"parent_streaming",
-					`Message ${parent.id} is still being generated`,
-				);
-			}
-			const created: Message[] = [];
-			const message =
-				input.message === undefined
-					? undefined
-					: addMessage(db, {
-							conversationId,
-							parentId,
-							role: input.message.role,
-							content: input.message.content,
-							now,
-						});
-			if (message !== undefined) created.push(message);
-			if (input.generate === undefined) {
-				if (message !== undefined) {
-					updateConversation(db, conversationId, { activeLeafId: message.id });
-				}
-				return { messages: created, generation: undefined };
-			}
-
-			const previous =
-				message ?? (parentId === null ? undefined : getMessage(db, parentId));
-			if (
-				parentId !== null &&
-				(previous === undefined || previous.conversationId !== conversationId)
-			) {
-				throw new RepositoryError(
-					"invalid_reference",
-					`parent ${parentId} does not belong to conversation ${conversationId}`,
-				);
-			}
-			if (previous?.role !== "user") {
-				throw new GenerationRequestError(
-					"invalid_generation_position",
-					previous === undefined
-						? "Cannot generate at the root: the generation must follow a user message"
-						: `Cannot generate after ${previous.role} message ${previous.id}: the generation must follow a user message`,
-				);
-			}
-			const settings = resolveGenerationSettings(
-				{ db, config },
-				conversationId,
-				previous.id,
-				input.generate.settings,
-			);
-			const generation = createGeneration(db, {
-				conversationId,
-				purpose: "reply",
-				settings,
-				providerSnapshot: providerSnapshot(config, settings.provider),
-				inputMessageIds: getPathToRoot(db, previous.id).map((m) => m.id),
-				now,
-			});
-			const assistant = addMessage(db, {
-				conversationId,
-				parentId: previous.id,
-				role: "assistant",
-				content: [],
-				status: "streaming",
-				generationId: generation.id,
-				now,
-			});
-			created.push(assistant);
-			updateConversation(db, conversationId, { activeLeafId: assistant.id });
-			return { messages: created, generation: { generation, assistant } };
-		});
+		const result = prepareMessages(this.#db, config, input, now);
 		if (result.generation === undefined) return { messages: result.messages };
 		const { generation, assistant } = result.generation;
 		this.#start(generation, assistant.id);
@@ -855,16 +742,12 @@ export class GenerationRunner {
 			if (conversation === undefined || conversation.title !== null) return;
 			const config = this.#config.getConfig();
 			const settings = titleGenerationSettings(reply.settings, config);
-			const now = this.#now();
-			const generation = createGeneration(this.#db, {
+			const generation = createGenerationRecord(this.#db, config, {
 				conversationId,
 				purpose: "title",
 				settings,
-				providerSnapshot: providerSnapshot(config, settings.provider),
-				inputMessageIds: getPathToRoot(this.#db, assistantMessageId).map(
-					(m) => m.id,
-				),
-				now,
+				lastMessageId: assistantMessageId,
+				now: this.#now(),
 			});
 			this.#titleConversations.add(conversationId);
 			this.#start(generation, null).done.finally(() => {
