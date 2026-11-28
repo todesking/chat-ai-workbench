@@ -1,5 +1,4 @@
 import type { ConfigStore } from "../config/store.ts";
-import { getConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
@@ -25,9 +24,9 @@ import {
 	GenerationExecution,
 	type Outcome,
 } from "./execution.ts";
-import { createGenerationRecord, prepareMessages } from "./prepare.ts";
+import { prepareMessages } from "./prepare.ts";
 import { GenerationRecorder } from "./recorder.ts";
-import { titleGenerationSettings } from "./title.ts";
+import { TitleGenerations } from "./title.ts";
 
 export type GenerationConfigSource = Pick<
 	ConfigStore,
@@ -94,7 +93,7 @@ export class GenerationRunner {
 	readonly #jobs = new Map<string, Job>();
 	readonly #events: GenerationEventHub;
 	readonly #tools: ToolRegistry;
-	readonly #titleConversations = new Set<string>();
+	readonly #titles: TitleGenerations;
 	#closing = false;
 
 	constructor(options: GenerationRunnerOptions) {
@@ -120,6 +119,13 @@ export class GenerationRunner {
 			toolFetch: options.toolFetch ?? defaultToolFetch,
 			now: this.#now,
 		};
+		this.#titles = new TitleGenerations({
+			db: this.#db,
+			config: this.#config,
+			now: this.#now,
+			logger: this.#logger,
+			start: (generation) => this.#start(generation, null),
+		});
 	}
 
 	// Adds the message and/or creates the generation in one transaction, then
@@ -212,7 +218,7 @@ export class GenerationRunner {
 		this.#events.clear();
 	}
 
-	#start(generation: Generation, messageId: string | null): Job {
+	#start(generation: Generation, messageId: string | null): Promise<void> {
 		const buffer = this.#events.open(generation, messageId);
 		const controller = new AbortController();
 		const job: Job = { controller, done: Promise.resolve() };
@@ -227,7 +233,7 @@ export class GenerationRunner {
 				this.#jobs.delete(generation.id);
 				this.#events.release(generation.id);
 			});
-		return job;
+		return job.done;
 	}
 
 	async #run(
@@ -282,38 +288,10 @@ export class GenerationRunner {
 		if (
 			event.type === "finished" &&
 			generation.purpose === "reply" &&
-			messageId !== null
+			messageId !== null &&
+			!this.#closing
 		) {
-			this.#maybeStartTitleGeneration(generation, messageId);
-		}
-	}
-
-	// Starts a title generation after the first successful reply of an
-	// untitled conversation. Failures here never affect the reply.
-	#maybeStartTitleGeneration(reply: Generation, assistantMessageId: string) {
-		if (this.#closing) return;
-		const { conversationId } = reply;
-		if (this.#titleConversations.has(conversationId)) return;
-		try {
-			const conversation = getConversation(this.#db, conversationId);
-			if (conversation === undefined || conversation.title !== null) return;
-			const config = this.#config.getConfig();
-			const settings = titleGenerationSettings(reply.settings, config);
-			const generation = createGenerationRecord(this.#db, config, {
-				conversationId,
-				purpose: "title",
-				settings,
-				lastMessageId: assistantMessageId,
-				now: this.#now(),
-			});
-			this.#titleConversations.add(conversationId);
-			this.#start(generation, null).done.finally(() => {
-				this.#titleConversations.delete(conversationId);
-			});
-		} catch (error) {
-			this.#logger.warn(
-				`Failed to start title generation for conversation ${conversationId}: ${errorMessage(error)}`,
-			);
+			this.#titles.startAfterReply(generation, messageId);
 		}
 	}
 }
