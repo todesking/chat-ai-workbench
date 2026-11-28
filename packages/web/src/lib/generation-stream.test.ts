@@ -113,6 +113,33 @@ describe("subscribeGeneration", () => {
 		expect(onEnd).toHaveBeenCalledWith("failed");
 	});
 
+	it("drops events that do not match the event schema", () => {
+		const onEvent = vi.fn();
+		const onEnd = vi.fn();
+		subscribeGeneration("g", { onEvent, onEnd });
+		const source = latest();
+		source.emit("delta", { type: "unknown", index: 0, text: "x", seq: 1 }, 1);
+		source.emit("delta", { type: "delta", index: 0, seq: 2 }, 2);
+		source.emit("delta", { type: "delta", index: 0, text: "x" }, 3);
+		source.emit(
+			"part",
+			{ type: "part", index: 0, part: { type: "tool-call" }, seq: 4 },
+			4,
+		);
+		source.emit("error", { type: "error", content: null, seq: 5 }, 5);
+		expect(onEvent).not.toHaveBeenCalled();
+		expect(onEnd).not.toHaveBeenCalled();
+		expect(source.readyState).toBe(0);
+
+		source.emit("delta", { type: "delta", index: 0, text: "ok", seq: 6 }, 6);
+		expect(onEvent).toHaveBeenCalledWith({
+			type: "delta",
+			index: 0,
+			text: "ok",
+			seq: 6,
+		});
+	});
+
 	it("ignores malformed data and stops after unsubscribing", () => {
 		const onEvent = vi.fn();
 		const unsubscribe = subscribeGeneration("g", { onEvent, onEnd: vi.fn() });

@@ -1,6 +1,6 @@
 import type * as z from "zod";
-import type { ToolResultBlob } from "../db/json.ts";
 import { type JsonValue, type SettingsIssue, zodIssues } from "../settings.ts";
+import type { ToolResultBlob } from "../shared/json.ts";
 
 export type ToolFetchInit = {
 	headers: Record<string, string>;

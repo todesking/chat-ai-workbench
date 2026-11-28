@@ -1,3 +1,4 @@
+import type { GenerationEvent } from "@caw/core/shared";
 import {
 	type Dispatch,
 	type SetStateAction,
@@ -7,7 +8,6 @@ import {
 } from "react";
 import {
 	applyGenerationEvent,
-	type GenerationEvent,
 	initialLiveGeneration,
 	type LiveGeneration,
 } from "../../lib/generation-events.ts";

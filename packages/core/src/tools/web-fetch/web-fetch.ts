@@ -1,6 +1,6 @@
 import * as z from "zod";
-import type { ToolResultBlob } from "../../db/json.ts";
 import type { JsonObject } from "../../settings.ts";
+import type { ToolResultBlob } from "../../shared/json.ts";
 import {
 	type ByteStreamReader,
 	defineTool,

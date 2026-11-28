@@ -7,15 +7,15 @@ import {
 	tool,
 } from "ai";
 import {
-	type GenerationUsage,
-	type ProviderMetadata,
-	ProviderMetadataSchema,
-} from "../db/json.ts";
-import {
 	type GenerationSettings,
 	type JsonValue,
 	JsonValueSchema,
 } from "../settings.ts";
+import {
+	type GenerationUsage,
+	type ProviderMetadata,
+	ProviderMetadataSchema,
+} from "../shared/json.ts";
 import { normalizeError } from "./errors.ts";
 import { toModelMessages } from "./messages.ts";
 import { createLanguageModel } from "./providers.ts";

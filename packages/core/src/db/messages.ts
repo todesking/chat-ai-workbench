@@ -1,13 +1,13 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { uuidv7 } from "../uuid.ts";
-import type { Db } from "./database.ts";
-import { RepositoryError } from "./errors.ts";
 import {
 	type MessageContent,
 	MessageContentSchema,
 	type MessageRole,
 	type MessageStatus,
-} from "./json.ts";
+} from "../shared/json.ts";
+import { uuidv7 } from "../uuid.ts";
+import type { Db } from "./database.ts";
+import { RepositoryError } from "./errors.ts";
 import {
 	conversations,
 	generations,

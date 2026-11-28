@@ -1,6 +1,6 @@
-import type { GenerationAttempt, ResponseChunk } from "../db/json.ts";
 import { applyMergePatch } from "../merge-patch.ts";
 import type { JsonObject } from "../settings.ts";
+import type { GenerationAttempt, ResponseChunk } from "../shared/json.ts";
 import type {
 	FetchFunction,
 	LlmErrorCode,

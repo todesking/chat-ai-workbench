@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { MessageRole } from "../shared/json.ts";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { createGeneration } from "./generations.ts";
-import type { MessageRole } from "./json.ts";
 import {
 	addMessage,
 	findLatestLeaf,

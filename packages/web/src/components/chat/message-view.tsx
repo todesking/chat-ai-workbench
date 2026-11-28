@@ -1,3 +1,4 @@
+import type { GenerationUsage } from "@caw/core/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -6,7 +7,6 @@ import type { ReactNode } from "react";
 import type {
 	ContentPart,
 	GenerationError,
-	GenerationUsage,
 	Message,
 } from "../../lib/api-types.ts";
 import { generationErrorLinks } from "../../lib/chatgpt.ts";

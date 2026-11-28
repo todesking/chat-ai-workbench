@@ -1,3 +1,4 @@
+import type { GenerationEventData } from "@caw/core/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +7,6 @@ import type {
 	ConversationDetail,
 	Message,
 } from "../lib/api-types.ts";
-import type { GenerationEvent } from "../lib/generation-events.ts";
 import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
 import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
 
@@ -36,14 +36,8 @@ vi.mock("../lib/generation-stream.ts", () => ({
 	},
 }));
 
-type EventData = GenerationEvent extends infer E
-	? E extends GenerationEvent
-		? Omit<E, "seq">
-		: never
-	: never;
-
 let seq = 0;
-function emit(generationId: string, ...events: EventData[]) {
+function emit(generationId: string, ...events: GenerationEventData[]) {
 	const handlers = streams.handlers.get(generationId);
 	if (handlers === undefined)
 		throw new Error(`not subscribed: ${generationId}`);
@@ -126,8 +120,14 @@ function detailRoute(get: () => ConversationDetail): ApiRoute {
 	return ["GET", /^\/api\/conversations\/c1$/, get];
 }
 
-const contentStart: EventData[] = [
-	{ type: "started", generationId: "g", conversationId: "c1", messageId: "m" },
+const contentStart: GenerationEventData[] = [
+	{
+		type: "started",
+		generationId: "g",
+		conversationId: "c1",
+		purpose: "reply",
+		messageId: "m",
+	},
 	{ type: "part-start", index: 0, partType: "text" },
 ];
 
@@ -1025,6 +1025,7 @@ describe("ConversationPage", () => {
 					type: "started",
 					generationId: "g-a1",
 					conversationId: "c1",
+					purpose: "reply",
 					messageId: "a1",
 				},
 				{ type: "step-start", step: 0 },

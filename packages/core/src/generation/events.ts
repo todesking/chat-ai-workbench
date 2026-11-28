@@ -1,71 +1,8 @@
-import type {
-	GenerationPurpose,
-	GenerationUsage,
-	MessageContent,
-	ProviderMetadata,
-	ToolCallPart,
-	ToolResultPart,
-} from "../db/json.ts";
-import type { LlmPartType } from "../llm/types.ts";
-import type { JsonValue } from "../settings.ts";
-
-// Stored as JSON in generations.error.
-export type GenerationErrorInfo = {
-	code: string;
-	message: string;
-	status?: number;
-	details?: JsonValue;
-};
-
-export type GenerationEventData =
-	| {
-			type: "started";
-			generationId: string;
-			conversationId: string;
-			purpose: GenerationPurpose;
-			// The assistant message being written (null for title generations).
-			messageId: string | null;
-	  }
-	// Sent before each step (LLM call) of a generation with tools, including
-	// the first.
-	| { type: "step-start"; step: number }
-	// Part indices are positions in the reply's content, across steps.
-	| { type: "part-start"; index: number; partType: LlmPartType }
-	| { type: "delta"; index: number; text: string }
-	| { type: "part-end"; index: number; providerMetadata?: ProviderMetadata }
-	// A part that is not streamed (tool calls and results), complete.
-	| { type: "part"; index: number; part: ToolCallPart | ToolResultPart }
-	// The generation's usage so far (summed over the steps).
-	| { type: "usage"; usage: GenerationUsage }
-	| { type: "retrying"; attempt: number; delayMs: number; reason: string }
-	| {
-			type: "finished";
-			finishReason: string | null;
-			usage: GenerationUsage | null;
-			content: MessageContent | null;
-	  }
-	| {
-			type: "error";
-			error: GenerationErrorInfo;
-			content: MessageContent | null;
-	  }
-	| { type: "aborted"; content: MessageContent | null };
-
-// `seq` starts at 1 and increases by one per generation. A snapshot of the
-// stored final state (sent once the buffer is gone) has seq 0.
-export type GenerationEvent = GenerationEventData & { seq: number };
-
-export type TerminalEventType = "finished" | "error" | "aborted";
-
-export function isTerminalEvent(
-	event: GenerationEventData,
-): event is Extract<GenerationEventData, { type: TerminalEventType }> {
-	return (
-		event.type === "finished" ||
-		event.type === "error" ||
-		event.type === "aborted"
-	);
-}
+import {
+	type GenerationEvent,
+	type GenerationEventData,
+	isTerminalEvent,
+} from "../shared/generation-events.ts";
 
 export type GenerationEventObserver = {
 	onEvent(event: GenerationEvent): void;

@@ -1,6 +1,7 @@
-import * as z from "zod";
-import { JsonValueSchema } from "../settings.ts";
-import type { GenerationErrorInfo } from "./events.ts";
+import {
+	type GenerationErrorInfo,
+	GenerationErrorInfoSchema,
+} from "../shared/generation-events.ts";
 
 export type GenerationRequestErrorCode =
 	// Neither a message nor a generation was requested.
@@ -25,13 +26,6 @@ export class GenerationRequestError extends Error {
 
 // The result of a generation could not be saved; only its status was.
 export const SAVE_FAILED_ERROR_CODE = "save_failed";
-
-const GenerationErrorInfoSchema = z.object({
-	code: z.string(),
-	message: z.string(),
-	status: z.number().optional(),
-	details: JsonValueSchema.optional(),
-});
 
 export function serializeGenerationError(error: GenerationErrorInfo): string {
 	return JSON.stringify(error);

@@ -11,19 +11,6 @@ import {
 	saveGenerationRaw,
 	updateGeneration,
 } from "../db/generations.ts";
-import type {
-	ContentPart,
-	GenerationStep,
-	GenerationUsage,
-	MessageContent,
-	MessageRole,
-	ProviderSnapshot,
-	ReasoningPart,
-	TextPart,
-	ToolCallPart,
-	ToolResultPart,
-	ToolRun,
-} from "../db/json.ts";
 import {
 	addMessage,
 	getMessage,
@@ -48,6 +35,24 @@ import type {
 import { consoleLogger, type Logger } from "../logger.ts";
 import { formatIssues, type JsonObject, type JsonValue } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
+import type {
+	GenerationErrorInfo,
+	GenerationEvent,
+	GenerationEventData,
+} from "../shared/generation-events.ts";
+import type {
+	ContentPart,
+	GenerationStep,
+	GenerationUsage,
+	MessageContent,
+	MessageRole,
+	ProviderSnapshot,
+	ReasoningPart,
+	TextPart,
+	ToolCallPart,
+	ToolResultPart,
+	ToolRun,
+} from "../shared/json.ts";
 import { defaultToolRegistry } from "../tools/builtin.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type {
@@ -63,10 +68,7 @@ import {
 	serializeGenerationError,
 } from "./errors.ts";
 import {
-	type GenerationErrorInfo,
-	type GenerationEvent,
 	GenerationEventBuffer,
-	type GenerationEventData,
 	type GenerationEventObserver,
 	toEventIterator,
 } from "./events.ts";

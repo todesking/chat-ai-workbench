@@ -6,6 +6,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./settings": "./src/settings.ts",
+		"./shared": "./src/shared/index.ts",
 		"./testing": "./src/generation/test-helpers.ts"
 	},
 	"scripts": {

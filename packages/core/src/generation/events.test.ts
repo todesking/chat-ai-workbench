@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	type GenerationEvent,
-	GenerationEventBuffer,
-	toEventIterator,
-} from "./events.ts";
+import type { GenerationEvent } from "../shared/generation-events.ts";
+import { GenerationEventBuffer, toEventIterator } from "./events.ts";
 
 async function collect(
 	iterator: AsyncIterable<GenerationEvent>,
