@@ -67,7 +67,7 @@ export function createTestContext(
 		tools?: ToolRegistry;
 		app?: Partial<CreateAppOptions>;
 		// Replaces the ChatGPT sign-in as the config store's token source.
-		chatgptAuth?: ChatGptAuthSource;
+		chatgptAuth?: Pick<ChatGptAuthSource, "getAccessToken" | "requestRefresh">;
 		// The OAuth requests of the ChatGPT sign-in (token, revoke, JWKS).
 		chatgptFetch?: typeof fetch;
 	} = {},

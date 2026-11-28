@@ -66,18 +66,13 @@ export class ConfigStoreError extends Error {
 	}
 }
 
-export type ChatGptAuthSource = Pick<
-	ChatGptAuth,
-	"getAccessToken" | "requestRefresh"
->;
-
 export type ConfigStoreOptions = DataPathOptions & {
 	watch?: boolean;
 	watchDebounceMs?: number;
 	commandTimeoutMs?: number;
 	logger?: Logger;
 	// Supplies the access tokens of chatgpt providers.
-	chatgptAuth?: ChatGptAuthSource;
+	chatgptAuth?: Pick<ChatGptAuth, "getAccessToken" | "requestRefresh">;
 };
 
 export type AppSettingsPatch = {
@@ -121,7 +116,7 @@ export class ConfigStore {
 	readonly #logger: Logger;
 	readonly #secrets: SecretsFile;
 	readonly #apiKeys: ApiKeyResolver;
-	readonly #chatgptAuth: ChatGptAuthSource | undefined;
+	readonly #chatgptAuth: ConfigStoreOptions["chatgptAuth"];
 	readonly #debounceMs: number;
 	readonly #listeners = new Set<(event: ConfigStoreEvent) => void>();
 	#config: Config;
@@ -227,28 +222,36 @@ export class ConfigStore {
 		this.#emit({ type: "change", config: this.getConfig() });
 	}
 
-	putProvider(name: string, provider: ProviderConfig): void {
+	// Returns the provider it replaced. Use Providers.put, which also cleans
+	// up the credentials of the replaced provider.
+	putProvider(
+		name: string,
+		provider: ProviderConfig,
+	): ProviderConfig | undefined {
 		if (name === "__proto__") {
 			throw new ConfigStoreError("validation", "Invalid provider name");
 		}
-		const out: { previous?: ApiKeySource } = {};
+		const out: { previous?: ProviderConfig } = {};
 		this.#mutate((config) => {
-			out.previous = providerIn(config, name)?.apiKey;
+			out.previous = providerIn(config, name);
 			config.providers[name] = provider;
 		});
-		this.#clearCommandCache(out.previous);
+		this.#clearCommandCache(out.previous?.apiKey);
 		this.#clearCommandCache(provider.apiKey);
+		return out.previous;
 	}
 
-	deleteProvider(name: string): boolean {
-		const out: { previous?: ApiKeySource } = {};
-		const deleted = this.#mutate((config) => {
-			if (!Object.hasOwn(config.providers, name)) return false;
-			out.previous = config.providers[name]?.apiKey;
+	// Returns the deleted provider (undefined if there was none). Use
+	// Providers.delete, which also cleans up its credentials.
+	deleteProvider(name: string): ProviderConfig | undefined {
+		const out: { previous?: ProviderConfig } = {};
+		this.#mutate((config) => {
+			out.previous = providerIn(config, name);
+			if (out.previous === undefined) return false;
 			delete config.providers[name];
 		});
-		this.#clearCommandCache(out.previous);
-		return deleted;
+		this.#clearCommandCache(out.previous?.apiKey);
+		return out.previous;
 	}
 
 	addPreset(input: { name: string; settings: PresetSettings }): Preset {

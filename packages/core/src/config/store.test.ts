@@ -300,13 +300,18 @@ describe("ConfigStore mutations", () => {
 
 	it("adds, updates and deletes providers", () => {
 		const store = open();
-		store.putProvider("a", { type: "anthropic" });
-		store.putProvider("a", { type: "anthropic", models: ["m"] });
+		expect(store.putProvider("a", { type: "anthropic" })).toBeUndefined();
+		expect(
+			store.putProvider("a", { type: "anthropic", models: ["m"] }),
+		).toEqual({ type: "anthropic" });
 		expect(store.getConfig().providers).toEqual({
 			a: { type: "anthropic", models: ["m"] },
 		});
-		expect(store.deleteProvider("a")).toBe(true);
-		expect(store.deleteProvider("a")).toBe(false);
+		expect(store.deleteProvider("a")).toEqual({
+			type: "anthropic",
+			models: ["m"],
+		});
+		expect(store.deleteProvider("a")).toBeUndefined();
 		expect(readJson(store.paths.configPath)).toMatchObject({ providers: {} });
 	});
 
@@ -452,7 +457,7 @@ describe("ConfigStore secrets and API keys", () => {
 		expect(await store.resolveApiKey("same")).toBe("cmd-4");
 		store.deleteProvider("cmd");
 		expect(await store.resolveApiKey("same")).toBe("cmd-5");
-		expect(store.deleteProvider("cmd")).toBe(false);
+		expect(store.deleteProvider("cmd")).toBeUndefined();
 		expect(await store.resolveApiKey("same")).toBe("cmd-5");
 	});
 
