@@ -1,10 +1,9 @@
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import type { ConfigStore } from "../config/store.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
-import { getConversation, updateConversation } from "../db/conversations.ts";
+import { getConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
-import { saveGenerationRaw, updateGeneration } from "../db/generations.ts";
-import { getMessage, updateStreamingMessage } from "../db/messages.ts";
+import { getMessage } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
@@ -14,7 +13,6 @@ import { resolveProvider } from "../llm/providers.ts";
 import type {
 	LlmAdapterOptions,
 	LlmMessage,
-	LlmRawData,
 	LlmRequest,
 	LlmStream,
 	LoadBlob,
@@ -23,14 +21,11 @@ import type {
 import { consoleLogger, type Logger } from "../logger.ts";
 import { formatIssues, type JsonObject, type JsonValue } from "../settings.ts";
 import type {
-	GenerationErrorInfo,
 	GenerationEvent,
 	GenerationEventData,
 } from "../shared/generation-events.ts";
 import type {
 	ContentPart,
-	GenerationStep,
-	GenerationUsage,
 	MessageContent,
 	MessageRole,
 	ReasoningPart,
@@ -47,11 +42,7 @@ import type {
 	ToolResult,
 } from "../tools/types.ts";
 import { defaultToolFetch } from "../tools/web-fetch/guarded-fetch.ts";
-import {
-	GenerationRequestError,
-	SAVE_FAILED_ERROR_CODE,
-	serializeGenerationError,
-} from "./errors.ts";
+import { GenerationRequestError } from "./errors.ts";
 import { GenerationEventHub } from "./event-hub.ts";
 import {
 	type GenerationEventBuffer,
@@ -60,10 +51,12 @@ import {
 } from "./events.ts";
 import { createGenerationRecord, prepareMessages } from "./prepare.ts";
 import {
-	normalizeTitle,
-	TITLE_REQUEST,
-	titleGenerationSettings,
-} from "./title.ts";
+	GenerationRecorder,
+	type Outcome,
+	type RecordedStep,
+	sumUsage,
+} from "./recorder.ts";
+import { TITLE_REQUEST, titleGenerationSettings } from "./title.ts";
 
 export type GenerationConfigSource = Pick<
 	ConfigStore,
@@ -115,18 +108,7 @@ export type SubscribeOptions = {
 
 type StreamedPart = TextPart | ReasoningPart;
 
-type Outcome =
-	| { status: "complete" }
-	| { status: "aborted" }
-	| { status: "error"; error: GenerationErrorInfo };
-
-type Step = {
-	record: GenerationStep;
-	stream: LlmStream | undefined;
-	// The number of response chunks last saved to generation_raw (-1: none).
-	savedChunks: number;
-	// The stream has ended and its raw data has been saved.
-	rawFinal: boolean;
+type Step = RecordedStep & {
 	// The position of the step's first part in the reply.
 	firstPart: number;
 };
@@ -136,30 +118,11 @@ type Job = {
 	messageId: string | null;
 	buffer: GenerationEventBuffer;
 	controller: AbortController;
+	recorder: GenerationRecorder;
 	parts: ContentPart[];
 	steps: Step[];
-	// Changes not yet written by the periodic flush.
-	contentDirty: boolean;
-	stepsDirty: boolean;
 	done: Promise<void>;
 };
-
-// Numeric fields are summed; `raw` and other non-numeric values are left
-// to the step records.
-export function sumUsage(
-	usages: readonly (GenerationUsage | undefined)[],
-): GenerationUsage | null {
-	let total: Record<string, number> | null = null;
-	for (const usage of usages) {
-		if (usage === undefined) continue;
-		total ??= {};
-		for (const [key, value] of Object.entries(usage)) {
-			if (key === "raw" || typeof value !== "number") continue;
-			total[key] = (total[key] ?? 0) + value;
-		}
-	}
-	return total;
-}
 
 function abortPromise(signal: AbortSignal): Promise<void> {
 	return new Promise((resolve) => {
@@ -167,6 +130,8 @@ function abortPromise(signal: AbortSignal): Promise<void> {
 		else signal.addEventListener("abort", () => resolve(), { once: true });
 	});
 }
+
+export { sumUsage };
 
 export class GenerationRunner {
 	readonly #db: Db;
@@ -308,10 +273,15 @@ export class GenerationRunner {
 			messageId,
 			buffer,
 			controller: new AbortController(),
+			recorder: new GenerationRecorder({
+				db: this.#db,
+				generation,
+				messageId,
+				now: this.#now,
+				logger: this.#logger,
+			}),
 			parts: [],
 			steps: [],
-			contentDirty: false,
-			stepsDirty: false,
 			done: Promise.resolve(),
 		};
 		this.#jobs.set(generation.id, job);
@@ -329,17 +299,10 @@ export class GenerationRunner {
 	}
 
 	async #run(job: Job): Promise<void> {
-		const flush = () => {
-			try {
-				this.#flush(job);
-			} catch (error) {
-				this.#logger.warn(
-					`Failed to save progress of generation ${job.generation.id}: ${errorMessage(error)}`,
-				);
-			}
-		};
-		const timer = setInterval(flush, this.#flushIntervalMs);
-		timer.unref?.();
+		const stopFlushing = job.recorder.flushPeriodically(
+			job,
+			this.#flushIntervalMs,
+		);
 		let outcome: Outcome;
 		try {
 			outcome = await this.#execute(job);
@@ -349,7 +312,7 @@ export class GenerationRunner {
 				error: { code: "internal_error", message: errorMessage(error) },
 			};
 		} finally {
-			clearInterval(timer);
+			stopFlushing();
 		}
 		if (
 			outcome.status === "error" &&
@@ -366,67 +329,6 @@ export class GenerationRunner {
 			}
 		}
 		this.#finalize(job, outcome);
-	}
-
-	// Writes the partial content, the step records and the raw data of the
-	// running step.
-	#flush(job: Job): void {
-		if (job.contentDirty && job.messageId !== null) {
-			updateStreamingMessage(this.#db, job.messageId, { content: job.parts });
-			job.contentDirty = false;
-		}
-		job.steps.forEach((step, index) => {
-			if (step.rawFinal || step.stream === undefined) return;
-			const raw = step.stream.raw();
-			if (raw.attempts.length !== step.record.attempts.length) {
-				job.stepsDirty = true;
-			}
-			step.record.attempts = raw.attempts;
-			if (
-				raw.requestBody !== undefined &&
-				raw.responseChunks.length !== step.savedChunks
-			) {
-				saveGenerationRaw(this.#db, job.generation.id, {
-					step: index,
-					requestBody: raw.requestBody,
-					responseChunks: raw.responseChunks,
-				});
-				step.savedChunks = raw.responseChunks.length;
-			}
-		});
-		if (job.stepsDirty) {
-			updateGeneration(this.#db, job.generation.id, {
-				steps: job.steps.map((step) => step.record),
-			});
-			job.stepsDirty = false;
-		}
-	}
-
-	// Records the final attempts of a step followed by another and saves its
-	// raw data (the last step is saved by #finalize).
-	#closeStep(job: Job, index: number): void {
-		const step = job.steps[index];
-		if (step?.stream === undefined || step.rawFinal) return;
-		const raw = step.stream.raw();
-		step.record.attempts = raw.attempts;
-		job.stepsDirty = true;
-		if (raw.requestBody === undefined) {
-			step.rawFinal = true;
-			return;
-		}
-		try {
-			saveGenerationRaw(this.#db, job.generation.id, {
-				step: index,
-				requestBody: raw.requestBody,
-				responseChunks: raw.responseChunks,
-			});
-			step.savedChunks = raw.responseChunks.length;
-			step.rawFinal = true;
-		} catch (error) {
-			this.#logger.warn(
-				`Failed to save the raw data of generation ${job.generation.id} step ${index}: ${errorMessage(error)}`,
-			);
-		}
 	}
 
 	async #execute(job: Job): Promise<Outcome> {
@@ -500,10 +402,10 @@ export class GenerationRunner {
 			// they would get no reply); unanswered calls are not sent back.
 			if (calls.length === 0 || tools.length === 0 || last) {
 				step.record.finishedAt = this.#now();
-				job.stepsDirty = true;
+				job.recorder.stepsChanged();
 				return { status: "complete" };
 			}
-			this.#closeStep(job, index);
+			job.recorder.closeStep(job, index);
 			const results = await this.#runTools(job, step, calls, toolSettings);
 			if (results === undefined) return { status: "aborted" };
 			calls.forEach((call, i) => {
@@ -521,14 +423,14 @@ export class GenerationRunner {
 				this.#addPart(job, part);
 			});
 			step.record.finishedAt = this.#now();
-			job.stepsDirty = true;
+			job.recorder.stepsChanged();
 		}
 	}
 
 	#addPart(job: Job, part: ToolCallPart | ToolResultPart): void {
 		const index = job.parts.length;
 		job.parts.push(part);
-		job.contentDirty = true;
+		job.recorder.contentChanged();
 		job.buffer.push({ type: "part", index, part: structuredClone(part) });
 	}
 
@@ -542,12 +444,10 @@ export class GenerationRunner {
 		const step: Step = {
 			record: { startedAt: this.#now(), attempts: [], toolRuns: [] },
 			stream: undefined,
-			savedChunks: -1,
-			rawFinal: false,
 			firstPart: job.parts.length,
 		};
 		job.steps.push(step);
-		job.stepsDirty = true;
+		job.recorder.stepsChanged();
 		const push = (event: GenerationEventData) => job.buffer.push(event);
 		if (request.tools !== undefined) push({ type: "step-start", step: index });
 		const stream = this.#streamLlm(request);
@@ -571,7 +471,7 @@ export class GenerationRunner {
 					const position = job.parts.length;
 					positions.set(event.index, position);
 					job.parts.push(part);
-					job.contentDirty = true;
+					job.recorder.contentChanged();
 					push({ ...event, index: position });
 					break;
 				}
@@ -579,7 +479,7 @@ export class GenerationRunner {
 					const target = streamed(event.index);
 					if (target === undefined) break;
 					target.part.text += event.text;
-					job.contentDirty = true;
+					job.recorder.contentChanged();
 					push({ ...event, index: target.position });
 					break;
 				}
@@ -588,7 +488,7 @@ export class GenerationRunner {
 					if (target === undefined) break;
 					if (target.part.type === "reasoning" && event.providerMetadata) {
 						target.part.providerMetadata = event.providerMetadata;
-						job.contentDirty = true;
+						job.recorder.contentChanged();
 					}
 					push({ ...event, index: target.position });
 					break;
@@ -607,7 +507,7 @@ export class GenerationRunner {
 				}
 				case "usage":
 					step.record.usage = event.usage;
-					job.stepsDirty = true;
+					job.recorder.stepsChanged();
 					push({ type: "usage", usage: totalUsage() });
 					break;
 				case "retrying":
@@ -615,7 +515,7 @@ export class GenerationRunner {
 					break;
 				case "finish":
 					step.record.finishReason = event.finishReason;
-					job.stepsDirty = true;
+					job.recorder.stepsChanged();
 					break;
 				case "error": {
 					if (event.code === "aborted") return { status: "aborted" };
@@ -677,7 +577,7 @@ export class GenerationRunner {
 					startedAt: this.#now(),
 				};
 				step.record.toolRuns.push(run);
-				job.stepsDirty = true;
+				job.recorder.stepsChanged();
 				const result = await this.#tools.execute(
 					{ toolName: call.toolName, input: call.input },
 					toolSettings,
@@ -685,7 +585,7 @@ export class GenerationRunner {
 				);
 				run.finishedAt = this.#now();
 				run.isError = result.isError ?? false;
-				job.stepsDirty = true;
+				job.recorder.stepsChanged();
 				return result;
 			}),
 		);
@@ -760,130 +660,16 @@ export class GenerationRunner {
 		}
 	}
 
-	#saveTitle(conversationId: string, parts: ContentPart[]): void {
-		const title = normalizeTitle(
-			parts
-				.flatMap((part) => (part.type === "text" ? [part.text] : []))
-				.join(""),
-		);
-		if (title === null) return;
-		const conversation = getConversation(this.#db, conversationId);
-		// The user may have named the conversation in the meantime.
-		if (conversation?.title !== null) return;
-		updateConversation(this.#db, conversationId, { title });
-	}
-
 	#finalize(job: Job, outcome: Outcome): void {
+		const event = job.recorder.finalize(job, outcome);
+		job.buffer.push(event);
 		const { generation, messageId } = job;
-		const content: MessageContent = structuredClone(job.parts);
-		const now = this.#now();
-		const pendingRaw: { step: number; requestBody: string; raw: LlmRawData }[] =
-			[];
-		job.steps.forEach((step, index) => {
-			step.record.finishedAt ??= now;
-			if (step.rawFinal || step.stream === undefined) return;
-			const raw = step.stream.raw();
-			step.record.attempts = raw.attempts;
-			if (raw.requestBody !== undefined) {
-				pendingRaw.push({ step: index, requestBody: raw.requestBody, raw });
-			}
-		});
-		const steps = job.steps.map((step) => step.record);
-		try {
-			this.#db.transaction(() => {
-				if (messageId !== null) {
-					updateStreamingMessage(this.#db, messageId, {
-						content,
-						status: outcome.status,
-					});
-				}
-				updateGeneration(this.#db, generation.id, {
-					status: outcome.status,
-					usage: sumUsage(steps.map((step) => step.usage)),
-					finishReason: steps.at(-1)?.finishReason ?? null,
-					error:
-						outcome.status === "error"
-							? serializeGenerationError(outcome.error)
-							: null,
-					attempts: steps.flatMap((step) => step.attempts),
-					finishedAt: now,
-					// Kept whatever the purpose, so that the generation record alone
-					// holds the output (title generations store it unnormalized).
-					output: content,
-					steps,
-				});
-				for (const { step, requestBody, raw } of pendingRaw) {
-					saveGenerationRaw(this.#db, generation.id, {
-						step,
-						requestBody,
-						responseChunks: raw.responseChunks,
-					});
-				}
-				if (generation.purpose === "title" && outcome.status === "complete") {
-					this.#saveTitle(generation.conversationId, job.parts);
-				}
-			});
-		} catch (error) {
-			this.#logger.warn(
-				`Failed to save the result of generation ${generation.id}: ${errorMessage(error)}`,
-			);
-			this.#finalizeSaveFailure(job, error);
-			return;
+		if (
+			event.type === "finished" &&
+			generation.purpose === "reply" &&
+			messageId !== null
+		) {
+			this.#maybeStartTitleGeneration(generation, messageId);
 		}
-		const finalContent = messageId === null ? null : content;
-		switch (outcome.status) {
-			case "complete":
-				job.buffer.push({
-					type: "finished",
-					finishReason: steps.at(-1)?.finishReason ?? null,
-					usage: sumUsage(steps.map((step) => step.usage)),
-					content: finalContent,
-				});
-				if (generation.purpose === "reply" && messageId !== null) {
-					this.#maybeStartTitleGeneration(generation, messageId);
-				}
-				break;
-			case "aborted":
-				job.buffer.push({ type: "aborted", content: finalContent });
-				break;
-			case "error":
-				job.buffer.push({
-					type: "error",
-					error: outcome.error,
-					content: finalContent,
-				});
-				break;
-		}
-	}
-
-	// Stores only the error status, so that the event matches what the
-	// database holds. If even that fails, recovery at the next startup marks
-	// the rows as interrupted.
-	#finalizeSaveFailure(job: Job, cause: unknown): void {
-		const { generation, messageId } = job;
-		const error: GenerationErrorInfo = {
-			code: SAVE_FAILED_ERROR_CODE,
-			message: `Failed to save the result of the generation: ${errorMessage(cause)}`,
-		};
-		let content: MessageContent | null = null;
-		try {
-			content = this.#db.transaction(() => {
-				const message =
-					messageId === null
-						? undefined
-						: updateStreamingMessage(this.#db, messageId, { status: "error" });
-				updateGeneration(this.#db, generation.id, {
-					status: "error",
-					error: serializeGenerationError(error),
-					finishedAt: this.#now(),
-				});
-				return message?.content ?? null;
-			});
-		} catch (minimalError) {
-			this.#logger.warn(
-				`Failed to save the error status of generation ${generation.id}: ${errorMessage(minimalError)}`,
-			);
-		}
-		job.buffer.push({ type: "error", error, content });
 	}
 }

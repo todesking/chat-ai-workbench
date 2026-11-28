@@ -1,5 +1,8 @@
 import type { Config } from "../config/schema.ts";
+import { getConversation, updateConversation } from "../db/conversations.ts";
+import type { Db } from "../db/database.ts";
 import { type GenerationSettings, presetToSettings } from "../settings.ts";
+import type { ContentPart } from "../shared/json.ts";
 
 export const TITLE_SYSTEM_PROMPT =
 	"You write titles for chat conversations. Reply with a short title (at most 8 words) that summarizes the conversation, in the language the user writes in. Reply with the title only: no quotes, no trailing punctuation, no explanation.";
@@ -57,4 +60,21 @@ export function normalizeTitle(text: string): string | null {
 	return title.length > TITLE_MAX_LENGTH
 		? title.slice(0, TITLE_MAX_LENGTH).trimEnd()
 		: title;
+}
+
+// Saves the title from a title generation's output, unless the conversation
+// has been named meanwhile.
+export function saveTitle(
+	db: Db,
+	conversationId: string,
+	parts: readonly ContentPart[],
+): void {
+	const title = normalizeTitle(
+		parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
+	);
+	if (title === null) return;
+	const conversation = getConversation(db, conversationId);
+	// The user may have named the conversation in the meantime.
+	if (conversation?.title !== null) return;
+	updateConversation(db, conversationId, { title });
 }
