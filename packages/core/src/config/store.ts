@@ -1,11 +1,16 @@
 import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type * as z from "zod";
 import { type ChatGptAuth, ChatGptAuthError } from "../chatgpt/oauth.ts";
+import { errorMessage } from "../error-message.ts";
 import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
-import type { PresetSettings } from "../settings.ts";
+import {
+	formatIssues,
+	type PresetSettings,
+	type SettingsIssue,
+	zodIssues,
+} from "../settings.ts";
 import { uuidv7 } from "../uuid.ts";
 import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
 import {
@@ -27,7 +32,7 @@ import {
 } from "./schema.ts";
 import { SecretsFile } from "./secrets.ts";
 
-export type ConfigIssue = { path: (string | number)[]; message: string };
+export type ConfigIssue = SettingsIssue;
 
 export type ConfigLoadError = {
 	kind: "missing" | "read" | "parse" | "schema";
@@ -87,23 +92,6 @@ const WATCH_SETTLE_MS = 200;
 
 function serialize(value: unknown): string {
 	return `${JSON.stringify(value, null, 2)}\n`;
-}
-
-function toIssues(error: z.ZodError): ConfigIssue[] {
-	return error.issues.map((issue) => ({
-		path: issue.path.filter((p): p is string | number => typeof p !== "symbol"),
-		message: issue.message,
-	}));
-}
-
-function formatIssues(issues: ConfigIssue[]): string {
-	return issues
-		.map((issue) =>
-			issue.path.length === 0
-				? issue.message
-				: `${issue.path.join(".")}: ${issue.message}`,
-		)
-		.join("; ");
 }
 
 function schemaRef(configPath: string, schemaPath: string): string {
@@ -200,7 +188,7 @@ export class ConfigStore {
 			this.#lastRaw = undefined;
 			this.#setError({
 				kind: "read",
-				message: `Failed to read ${this.paths.configPath}: ${error instanceof Error ? error.message : String(error)}`,
+				message: `Failed to read ${this.paths.configPath}: ${errorMessage(error)}`,
 			});
 			return;
 		}
@@ -220,13 +208,13 @@ export class ConfigStore {
 		} catch (error) {
 			this.#setError({
 				kind: "parse",
-				message: `Failed to parse ${this.paths.configPath}: ${error instanceof Error ? error.message : String(error)}`,
+				message: `Failed to parse ${this.paths.configPath}: ${errorMessage(error)}`,
 			});
 			return;
 		}
 		const result = ConfigSchema.safeParse(json);
 		if (!result.success) {
-			const issues = toIssues(result.error);
+			const issues = zodIssues(result.error);
 			this.#setError({
 				kind: "schema",
 				message: `Invalid ${this.paths.configPath}: ${formatIssues(issues)}`,
@@ -378,7 +366,7 @@ export class ConfigStore {
 		if (fn(draft) === false) return false;
 		const result = ConfigSchema.safeParse(draft);
 		if (!result.success) {
-			const issues = toIssues(result.error);
+			const issues = zodIssues(result.error);
 			throw new ConfigStoreError(
 				"validation",
 				`Invalid config: ${formatIssues(issues)}`,
@@ -456,9 +444,7 @@ export class ConfigStore {
 			try {
 				listener(event);
 			} catch (error) {
-				this.#logger.warn(
-					`Config listener failed: ${error instanceof Error ? error.message : String(error)}`,
-				);
+				this.#logger.warn(`Config listener failed: ${errorMessage(error)}`);
 			}
 		}
 	}

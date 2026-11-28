@@ -5,6 +5,7 @@ export * from "./config/schema.ts";
 export * from "./config/secrets.ts";
 export * from "./config/store.ts";
 export * from "./db/index.ts";
+export * from "./error-message.ts";
 export * from "./generation/index.ts";
 export * from "./llm/index.ts";
 export * from "./logger.ts";

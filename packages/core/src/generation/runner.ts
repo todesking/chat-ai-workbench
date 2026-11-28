@@ -32,6 +32,7 @@ import {
 } from "../db/messages.ts";
 import { type Generation, type Message, messages } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
+import { errorMessage } from "../error-message.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
 import { LlmConfigError } from "../llm/errors.ts";
 import { resolveProvider } from "../llm/providers.ts";
@@ -45,7 +46,7 @@ import type {
 	LoadFile,
 } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
-import type { JsonObject, JsonValue } from "../settings.ts";
+import { formatIssues, type JsonObject, type JsonValue } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import { defaultToolRegistry } from "../tools/builtin.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -154,10 +155,6 @@ type Job = {
 	stepsDirty: boolean;
 	done: Promise<void>;
 };
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 // Numeric fields are summed; `raw` and other non-numeric values are left
 // to the step records.
@@ -621,9 +618,7 @@ export class GenerationRunner {
 				status: "error",
 				error: {
 					code: "invalid_settings",
-					message: `Invalid generation settings: ${issues
-						.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-						.join("; ")}`,
+					message: `Invalid generation settings: ${formatIssues(issues)}`,
 					details: {
 						issues: issues.map((issue) => ({
 							path: issue.path,

@@ -1,17 +1,19 @@
 import * as z from "zod";
+import { errorMessage } from "../error-message.ts";
 import type { LlmTool } from "../llm/types.ts";
 import {
+	formatIssues,
 	type JsonObject,
 	JsonObjectSchema,
 	type JsonValue,
 	type SettingsIssue,
+	zodIssues,
 } from "../settings.ts";
 import {
 	type Tool,
 	type ToolExecutionContext,
 	type ToolResult,
 	toolCacheFor,
-	zodIssues,
 } from "./types.ts";
 
 export type ToolSettings = Record<string, JsonObject>;
@@ -44,16 +46,6 @@ function errorResult(output: JsonObject): ToolResult {
 
 function issuesJson(issues: SettingsIssue[]): JsonValue {
 	return issues.map((issue) => ({ path: issue.path, message: issue.message }));
-}
-
-function formatIssues(issues: SettingsIssue[]): string {
-	return issues
-		.map((issue) =>
-			issue.path.length === 0
-				? issue.message
-				: `${issue.path.join(".")}: ${issue.message}`,
-		)
-		.join("; ");
 }
 
 export function inputJsonSchema(tool: Tool): JsonObject {
@@ -151,7 +143,7 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 				if (ctx.signal.aborted) throw error;
 				return errorResult({
 					error: "tool_failed",
-					message: error instanceof Error ? error.message : String(error),
+					message: errorMessage(error),
 				});
 			}
 		},

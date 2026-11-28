@@ -1,6 +1,6 @@
 import type * as z from "zod";
 import type { ToolResultBlob } from "../db/json.ts";
-import type { JsonValue, SettingsIssue } from "../settings.ts";
+import { type JsonValue, type SettingsIssue, zodIssues } from "../settings.ts";
 
 export type ToolFetchInit = {
 	headers: Record<string, string>;
@@ -101,13 +101,6 @@ export type Tool = {
 	// Validates the input and options and returns a function that runs the tool.
 	bind(input: unknown, options: unknown): ToolBindResult;
 };
-
-export function zodIssues(error: z.ZodError): SettingsIssue[] {
-	return error.issues.map((issue) => ({
-		path: issue.path.filter((p): p is string | number => typeof p !== "symbol"),
-		message: issue.message,
-	}));
-}
 
 export function defineTool<Input, Options>(
 	definition: ToolDefinition<Input, Options>,
