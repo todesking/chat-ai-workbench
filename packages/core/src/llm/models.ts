@@ -1,4 +1,5 @@
-import * as z from "zod";
+import type * as z from "zod";
+import { type ProviderDriver, providerDriver } from "./drivers/index.ts";
 import {
 	codeForStatus,
 	errorMessageWithHint,
@@ -6,7 +7,6 @@ import {
 	normalizeError,
 	parseErrorBody,
 } from "./errors.ts";
-import { DEFAULT_BASE_URLS } from "./providers.ts";
 import type { FetchFunction, LlmError, ResolvedProvider } from "./types.ts";
 
 export type ModelInfo = {
@@ -28,44 +28,17 @@ export type ListModelsOptions = {
 	signal?: AbortSignal;
 };
 
-type RemoteModel = { id: string; displayName?: string };
+export type RemoteModel = { id: string; displayName?: string };
 
-const MAX_PAGES = 20;
-
-const OpenAIModelsSchema = z.looseObject({
-	data: z.array(z.looseObject({ id: z.string() })),
-});
-
-const ChatGptModelsSchema = z.looseObject({
-	models: z.array(
-		z.looseObject({
-			slug: z.string(),
-			display_name: z.string().optional(),
-			visibility: z.string().optional(),
-		}),
-	),
-});
-
-const AnthropicModelsSchema = z.looseObject({
-	data: z.array(
-		z.looseObject({ id: z.string(), display_name: z.string().optional() }),
-	),
-	has_more: z.boolean().optional(),
-	last_id: z.string().nullish(),
-});
-
-const GoogleModelsSchema = z.looseObject({
-	models: z
-		.array(
-			z.looseObject({
-				name: z.string(),
-				displayName: z.string().optional(),
-				supportedGenerationMethods: z.array(z.string()).optional(),
-			}),
-		)
-		.optional(),
-	nextPageToken: z.string().optional(),
-});
+// Model list requests to the provider's base URL, with its auth and
+// configured headers; `headers` go under them.
+export type ModelListClient = {
+	getJson<T>(
+		path: string,
+		schema: z.ZodType<T>,
+		headers?: Record<string, string>,
+	): Promise<T>;
+};
 
 class ModelListError extends Error {
 	readonly error: LlmError;
@@ -76,33 +49,27 @@ class ModelListError extends Error {
 	}
 }
 
-function baseURL(provider: ResolvedProvider): string {
-	const url =
-		provider.baseURL ??
-		(provider.type === "openai-compatible"
-			? undefined
-			: DEFAULT_BASE_URLS[provider.type]);
+function baseURL(provider: ResolvedProvider, driver: ProviderDriver): string {
+	const url = provider.baseURL ?? driver.defaultBaseURL;
 	if (url === undefined || url === "") {
 		throw new ModelListError({
 			code: "invalid_config",
-			message: "openai-compatible providers require a baseURL",
+			message: `${provider.type} providers require a baseURL`,
 			retryable: false,
 		});
 	}
 	return url.replace(/\/+$/, "");
 }
 
-function authHeaders(provider: ResolvedProvider): Record<string, string> {
+function authHeaders(
+	provider: ResolvedProvider,
+	driver: ProviderDriver,
+): Record<string, string> {
 	const key = provider.apiKey;
 	if (key === undefined || key === "") return {};
-	switch (provider.type) {
-		case "anthropic":
-			return { "x-api-key": key };
-		case "google":
-			return { "x-goog-api-key": key };
-		default:
-			return { authorization: `Bearer ${key}` };
-	}
+	return driver.apiKeyHeader === undefined
+		? { authorization: `Bearer ${key}` }
+		: { [driver.apiKeyHeader]: key };
 }
 
 async function getJson<T>(
@@ -153,92 +120,18 @@ async function fetchRemoteModels(
 	provider: ResolvedProvider,
 	options: ListModelsOptions,
 ): Promise<RemoteModel[]> {
-	const base = baseURL(provider);
-	const headers = { ...authHeaders(provider), ...provider.headers };
-	switch (provider.type) {
-		case "openai":
-		case "openai-compatible": {
-			const body = await getJson(
-				`${base}/models`,
-				headers,
-				OpenAIModelsSchema,
+	const driver = providerDriver(provider.type);
+	const base = baseURL(provider, driver);
+	const headers = { ...authHeaders(provider, driver), ...provider.headers };
+	return driver.listRemoteModels({
+		getJson: (path, schema, extraHeaders) =>
+			getJson(
+				`${base}${path}`,
+				{ ...extraHeaders, ...headers },
+				schema,
 				options,
-			);
-			return body.data.map((model) => ({ id: model.id }));
-		}
-		case "chatgpt": {
-			const body = await getJson(
-				`${base}/models`,
-				headers,
-				ChatGptModelsSchema,
-				options,
-			);
-			return body.models
-				.filter((model) => model.visibility === "list")
-				.map((model) => ({
-					id: model.slug,
-					...(model.display_name === undefined
-						? {}
-						: { displayName: model.display_name }),
-				}));
-		}
-		case "anthropic": {
-			const models: RemoteModel[] = [];
-			let after: string | undefined;
-			for (let page = 0; page < MAX_PAGES; page++) {
-				const params = new URLSearchParams({ limit: "1000" });
-				if (after !== undefined) params.set("after_id", after);
-				const body = await getJson(
-					`${base}/models?${params}`,
-					{ "anthropic-version": "2023-06-01", ...headers },
-					AnthropicModelsSchema,
-					options,
-				);
-				for (const model of body.data) {
-					models.push({
-						id: model.id,
-						...(model.display_name === undefined
-							? {}
-							: { displayName: model.display_name }),
-					});
-				}
-				if (!body.has_more || body.last_id == null) break;
-				after = body.last_id;
-			}
-			return models;
-		}
-		case "google": {
-			const models: RemoteModel[] = [];
-			let pageToken: string | undefined;
-			for (let page = 0; page < MAX_PAGES; page++) {
-				const params = new URLSearchParams({ pageSize: "1000" });
-				if (pageToken !== undefined) params.set("pageToken", pageToken);
-				const body = await getJson(
-					`${base}/models?${params}`,
-					headers,
-					GoogleModelsSchema,
-					options,
-				);
-				for (const model of body.models ?? []) {
-					const methods = model.supportedGenerationMethods;
-					if (methods !== undefined && !methods.includes("generateContent")) {
-						continue;
-					}
-					models.push({
-						id: model.name.replace(/^models\//, ""),
-						...(model.displayName === undefined
-							? {}
-							: { displayName: model.displayName }),
-					});
-				}
-				if (body.nextPageToken === undefined || body.nextPageToken === "") {
-					break;
-				}
-				pageToken = body.nextPageToken;
-			}
-			return models;
-		}
-	}
+			),
+	});
 }
 
 // Manual models come first in config order, followed by the listed ones.
