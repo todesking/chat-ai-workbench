@@ -1,0 +1,149 @@
+import type { Config } from "../config/schema.ts";
+import { getConversation, updateConversation } from "../db/conversations.ts";
+import type { Db } from "../db/database.ts";
+import { RepositoryError } from "../db/errors.ts";
+import { createGeneration } from "../db/generations.ts";
+import { addMessage, getMessage, getPathToRoot } from "../db/messages.ts";
+import type { Generation, Message } from "../db/schema.ts";
+import type { GenerationSettings } from "../settings.ts";
+import { resolveGenerationSettings } from "../settings-resolution.ts";
+import type { ProviderSnapshot } from "../shared/json.ts";
+import { GenerationRequestError } from "./errors.ts";
+import type { PostMessagesInput } from "./runner.ts";
+
+export type PreparedMessages = {
+	messages: Message[];
+	generation?: { generation: Generation; assistant: Message };
+};
+
+function providerSnapshot(
+	config: Config,
+	providerName: string,
+): ProviderSnapshot {
+	const provider = config.providers[providerName];
+	if (provider === undefined) {
+		throw new GenerationRequestError(
+			"provider_not_found",
+			`Provider ${providerName} not found`,
+		);
+	}
+	return {
+		type: provider.type,
+		...(provider.baseURL === undefined ? {} : { baseURL: provider.baseURL }),
+	};
+}
+
+// Creates a generation whose input is the path from the root to
+// `lastMessageId`.
+export function createGenerationRecord(
+	db: Db,
+	config: Config,
+	input: {
+		conversationId: string;
+		purpose: Generation["purpose"];
+		settings: GenerationSettings;
+		lastMessageId: string;
+		now: number;
+	},
+): Generation {
+	return createGeneration(db, {
+		conversationId: input.conversationId,
+		purpose: input.purpose,
+		settings: input.settings,
+		providerSnapshot: providerSnapshot(config, input.settings.provider),
+		inputMessageIds: getPathToRoot(db, input.lastMessageId).map((m) => m.id),
+		now: input.now,
+	});
+}
+
+// Adds the message and/or creates the reply generation with its streaming
+// assistant message, in one transaction.
+export function prepareMessages(
+	db: Db,
+	config: Config,
+	input: PostMessagesInput,
+	now: number,
+): PreparedMessages {
+	const { conversationId } = input;
+	return db.transaction(() => {
+		const conversation = getConversation(db, conversationId);
+		if (conversation === undefined) {
+			throw new RepositoryError(
+				"not_found",
+				`conversation ${conversationId} not found`,
+			);
+		}
+		const parentId =
+			input.parentId === undefined ? conversation.activeLeafId : input.parentId;
+		const parent = parentId === null ? undefined : getMessage(db, parentId);
+		if (parent?.status === "streaming") {
+			throw new GenerationRequestError(
+				"parent_streaming",
+				`Message ${parent.id} is still being generated`,
+			);
+		}
+		const created: Message[] = [];
+		const message =
+			input.message === undefined
+				? undefined
+				: addMessage(db, {
+						conversationId,
+						parentId,
+						role: input.message.role,
+						content: input.message.content,
+						now,
+					});
+		if (message !== undefined) created.push(message);
+		if (input.generate === undefined) {
+			if (message !== undefined) {
+				updateConversation(db, conversationId, { activeLeafId: message.id });
+			}
+			return { messages: created };
+		}
+
+		const previous =
+			message ?? (parentId === null ? undefined : getMessage(db, parentId));
+		if (
+			parentId !== null &&
+			(previous === undefined || previous.conversationId !== conversationId)
+		) {
+			throw new RepositoryError(
+				"invalid_reference",
+				`parent ${parentId} does not belong to conversation ${conversationId}`,
+			);
+		}
+		if (previous?.role !== "user") {
+			throw new GenerationRequestError(
+				"invalid_generation_position",
+				previous === undefined
+					? "Cannot generate at the root: the generation must follow a user message"
+					: `Cannot generate after ${previous.role} message ${previous.id}: the generation must follow a user message`,
+			);
+		}
+		const settings = resolveGenerationSettings(
+			{ db, config },
+			conversationId,
+			previous.id,
+			input.generate.settings,
+		);
+		const generation = createGenerationRecord(db, config, {
+			conversationId,
+			purpose: "reply",
+			settings,
+			lastMessageId: previous.id,
+			now,
+		});
+		const assistant = addMessage(db, {
+			conversationId,
+			parentId: previous.id,
+			role: "assistant",
+			content: [],
+			status: "streaming",
+			generationId: generation.id,
+			now,
+		});
+		created.push(assistant);
+		updateConversation(db, conversationId, { activeLeafId: assistant.id });
+		return { messages: created, generation: { generation, assistant } };
+	});
+}
