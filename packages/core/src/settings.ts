@@ -100,21 +100,29 @@ export function applySettingsChanges(
 	const merged = changes === undefined ? base : applyMergePatch(base, changes);
 	const result = GenerationSettingsSchema.safeParse(merged);
 	if (result.success) return result.data;
-	const issues = result.error.issues.map((issue) => ({
+	const issues = zodIssues(result.error);
+	throw new SettingsError(
+		"invalid_settings",
+		`Invalid generation settings: ${formatIssues(issues)}`,
+		issues,
+	);
+}
+
+export function zodIssues(error: z.ZodError): SettingsIssue[] {
+	return error.issues.map((issue) => ({
 		path: issue.path.filter((p): p is string | number => typeof p !== "symbol"),
 		message: issue.message,
 	}));
-	throw new SettingsError(
-		"invalid_settings",
-		`Invalid generation settings: ${issues
-			.map((issue) =>
-				issue.path.length === 0
-					? issue.message
-					: `${issue.path.join(".")}: ${issue.message}`,
-			)
-			.join("; ")}`,
-		issues,
-	);
+}
+
+export function formatIssues(issues: SettingsIssue[]): string {
+	return issues
+		.map((issue) =>
+			issue.path.length === 0
+				? issue.message
+				: `${issue.path.join(".")}: ${issue.message}`,
+		)
+		.join("; ");
 }
 
 export function presetToSettings(preset: Preset): GenerationSettings {

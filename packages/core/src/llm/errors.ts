@@ -5,6 +5,7 @@ import {
 	StreamProviderError,
 	TypeValidationError,
 } from "ai";
+import { errorMessage } from "../error-message.ts";
 import type { JsonValue } from "../settings.ts";
 import {
 	isAbortError,
@@ -81,10 +82,6 @@ export function isRetryableStatus(status: number, body?: string): boolean {
 	);
 }
 
-function messageOf(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 export function normalizeError(error: unknown, signal?: AbortSignal): LlmError {
 	if (isAbortError(error) || signal?.aborted) {
 		return { code: "aborted", message: "Generation aborted", retryable: false };
@@ -98,7 +95,7 @@ export function normalizeError(error: unknown, signal?: AbortSignal): LlmError {
 		if (status === undefined) {
 			return {
 				code: "network_error",
-				message: messageOf(error.cause ?? error),
+				message: errorMessage(error.cause ?? error),
 				...(details === undefined ? {} : { details }),
 				retryable: true,
 			};
@@ -111,7 +108,7 @@ export function normalizeError(error: unknown, signal?: AbortSignal): LlmError {
 				message:
 					cause === undefined
 						? error.message
-						: `${error.message}: ${messageOf(cause)}`,
+						: `${error.message}: ${errorMessage(cause)}`,
 				status,
 				retryable: true,
 			};
@@ -154,9 +151,9 @@ export function normalizeError(error: unknown, signal?: AbortSignal): LlmError {
 	if (error instanceof TypeError) {
 		return {
 			code: "network_error",
-			message: messageOf(error),
+			message: errorMessage(error),
 			retryable: true,
 		};
 	}
-	return { code: "unknown", message: messageOf(error), retryable: false };
+	return { code: "unknown", message: errorMessage(error), retryable: false };
 }

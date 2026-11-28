@@ -1,5 +1,6 @@
 import {
 	consoleLogger,
+	errorMessage,
 	type JsonValue,
 	type LlmError,
 	listModels,
@@ -178,7 +179,7 @@ export function providerRoutes(deps: AppDeps) {
 			await chatgptAuth.remove(name);
 		} catch (error) {
 			logger.warn(
-				`Failed to remove the ChatGPT sign-in of provider "${name}": ${error instanceof Error ? error.message : String(error)}`,
+				`Failed to remove the ChatGPT sign-in of provider "${name}": ${errorMessage(error)}`,
 			);
 		}
 	};

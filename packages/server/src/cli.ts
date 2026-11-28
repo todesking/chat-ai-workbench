@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { errorMessage } from "@caw/core";
 
 export type CliOptions = {
 	dataDir?: string;
@@ -25,7 +26,7 @@ export function parseCliArgs(args: string[]): CliOptions {
 	try {
 		values = parse(args).values;
 	} catch (error) {
-		throw new CliError(error instanceof Error ? error.message : String(error));
+		throw new CliError(errorMessage(error));
 	}
 	let port: number | undefined;
 	if (values.port !== undefined) {
