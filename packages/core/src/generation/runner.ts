@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import type { ConfigStore } from "../config/store.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
@@ -7,7 +6,6 @@ import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import {
 	createGeneration,
-	getGeneration,
 	saveGenerationRaw,
 	updateGeneration,
 } from "../db/generations.ts";
@@ -17,7 +15,7 @@ import {
 	getPathToRoot,
 	updateStreamingMessage,
 } from "../db/messages.ts";
-import { type Generation, type Message, messages } from "../db/schema.ts";
+import type { Generation, Message } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
@@ -63,16 +61,15 @@ import type {
 import { defaultToolFetch } from "../tools/web-fetch/guarded-fetch.ts";
 import {
 	GenerationRequestError,
-	parseGenerationError,
 	SAVE_FAILED_ERROR_CODE,
 	serializeGenerationError,
 } from "./errors.ts";
+import { GenerationEventHub } from "./event-hub.ts";
 import {
-	GenerationEventBuffer,
+	type GenerationEventBuffer,
 	type GenerationEventObserver,
 	toEventIterator,
 } from "./events.ts";
-import { INTERRUPTED_ERROR_CODE } from "./recovery.ts";
 import {
 	normalizeTitle,
 	TITLE_REQUEST,
@@ -205,11 +202,9 @@ export class GenerationRunner {
 	readonly #streamLlm: StreamLlmFunction;
 	readonly #now: () => number;
 	readonly #flushIntervalMs: number;
-	readonly #retentionMs: number;
 	readonly #logger: Logger;
 	readonly #jobs = new Map<string, Job>();
-	readonly #buffers = new Map<string, GenerationEventBuffer>();
-	readonly #retentionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+	readonly #events: GenerationEventHub;
 	readonly #loadFile: LoadFile;
 	readonly #loadBlob: LoadBlob;
 	readonly #tools: ToolRegistry;
@@ -227,7 +222,10 @@ export class GenerationRunner {
 		this.#now = options.now ?? Date.now;
 		this.#flushIntervalMs =
 			options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
-		this.#retentionMs = options.eventRetentionMs ?? DEFAULT_EVENT_RETENTION_MS;
+		this.#events = new GenerationEventHub(
+			this.#db,
+			options.eventRetentionMs ?? DEFAULT_EVENT_RETENTION_MS,
+		);
 		this.#logger = options.logger ?? consoleLogger;
 		this.#tools = options.tools ?? defaultToolRegistry;
 		this.#toolFetch = options.toolFetch ?? defaultToolFetch;
@@ -391,18 +389,7 @@ export class GenerationRunner {
 		observer: GenerationEventObserver,
 		after = 0,
 	): () => void {
-		const buffer = this.#buffers.get(generationId);
-		if (buffer !== undefined) return buffer.subscribe(observer, after);
-		const generation = getGeneration(this.#db, generationId);
-		if (generation === undefined) {
-			throw new RepositoryError(
-				"not_found",
-				`generation ${generationId} not found`,
-			);
-		}
-		observer.onEvent({ ...this.#finalStateEvent(generation), seq: 0 });
-		observer.onEnd();
-		return () => {};
+		return this.#events.subscribe(generationId, observer, after);
 	}
 
 	events(
@@ -424,59 +411,11 @@ export class GenerationRunner {
 			for (const job of jobs) job.controller.abort();
 			await Promise.all(jobs.map((job) => job.done));
 		}
-		for (const timer of this.#retentionTimers.values()) clearTimeout(timer);
-		this.#retentionTimers.clear();
-		this.#buffers.clear();
-	}
-
-	#finalStateEvent(generation: Generation): GenerationEventData {
-		const message = this.#db
-			.select()
-			.from(messages)
-			.where(eq(messages.generationId, generation.id))
-			.get();
-		const content = message?.content ?? null;
-		switch (generation.status) {
-			case "complete":
-				return {
-					type: "finished",
-					finishReason: generation.finishReason,
-					usage: generation.usage,
-					content,
-				};
-			case "aborted":
-				return { type: "aborted", content };
-			case "error":
-				return {
-					type: "error",
-					error: parseGenerationError(generation.error) ?? {
-						code: "unknown",
-						message: "Generation failed",
-					},
-					content,
-				};
-			case "running":
-				return {
-					type: "error",
-					error: {
-						code: INTERRUPTED_ERROR_CODE,
-						message: "The generation is not running in this server",
-					},
-					content,
-				};
-		}
+		this.#events.clear();
 	}
 
 	#start(generation: Generation, messageId: string | null): Job {
-		const buffer = new GenerationEventBuffer();
-		this.#buffers.set(generation.id, buffer);
-		buffer.push({
-			type: "started",
-			generationId: generation.id,
-			conversationId: generation.conversationId,
-			purpose: generation.purpose,
-			messageId,
-		});
+		const buffer = this.#events.open(generation, messageId);
 		const job: Job = {
 			generation,
 			messageId,
@@ -497,12 +436,7 @@ export class GenerationRunner {
 			})
 			.finally(() => {
 				this.#jobs.delete(generation.id);
-				const timer = setTimeout(() => {
-					this.#retentionTimers.delete(generation.id);
-					this.#buffers.delete(generation.id);
-				}, this.#retentionMs);
-				timer.unref?.();
-				this.#retentionTimers.set(generation.id, timer);
+				this.#events.release(generation.id);
 			});
 		return job;
 	}
