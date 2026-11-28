@@ -1,3 +1,4 @@
+import { hasConnectionFields } from "@caw/core/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -8,11 +9,7 @@ import { ProviderDialog } from "../../components/settings/provider-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { type ApiError, apiCall, client } from "../../lib/api.ts";
 import type { Provider } from "../../lib/api-types.ts";
-import {
-	describeApiKey,
-	hasConnectionFields,
-	providerTypeLabel,
-} from "../../lib/provider-form.ts";
+import { describeApiKey, providerTypeLabel } from "../../lib/provider-form.ts";
 import {
 	chatgptStatusQuery,
 	providerModelsQuery,
