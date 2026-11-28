@@ -8,8 +8,9 @@ import {
 } from "../settings.ts";
 import {
 	type Tool,
-	type ToolContext,
+	type ToolExecutionContext,
 	type ToolResult,
+	toolCacheFor,
 	zodIssues,
 } from "./types.ts";
 
@@ -33,7 +34,7 @@ export type ToolRegistry = {
 	execute(
 		call: ToolCallRequest,
 		tools: ToolSettings | undefined,
-		ctx: ToolContext,
+		ctx: ToolExecutionContext,
 	): Promise<ToolResult>;
 };
 
@@ -142,7 +143,10 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 				});
 			}
 			try {
-				return await bound.run(ctx);
+				return await bound.run({
+					...ctx,
+					cache: toolCacheFor(ctx.cache, tool.name),
+				});
 			} catch (error) {
 				if (ctx.signal.aborted) throw error;
 				return errorResult({

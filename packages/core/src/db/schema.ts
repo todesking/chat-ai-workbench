@@ -7,7 +7,7 @@ import {
 	sqliteTable,
 	text,
 } from "drizzle-orm/sqlite-core";
-import type { GenerationSettings } from "../settings.ts";
+import type { GenerationSettings, JsonValue } from "../settings.ts";
 import type {
 	GenerationAttempt,
 	GenerationStep,
@@ -134,6 +134,19 @@ export const blobs = sqliteTable("blobs", {
 	size: integer("size").notNull(),
 	data: blob("data", { mode: "buffer" }).notNull(),
 });
+
+// Values kept by tools across calls, namespaced by tool name.
+export const toolCache = sqliteTable(
+	"tool_cache",
+	{
+		tool: text("tool").notNull(),
+		key: text("key").notNull(),
+		// A JSON null is stored as SQL NULL.
+		value: text("value", { mode: "json" }).$type<JsonValue>(),
+		updatedAt: integer("updated_at").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.tool, t.key] })],
+);
 
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;

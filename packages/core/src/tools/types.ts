@@ -30,13 +30,41 @@ export type ToolFetch = (
 	init: ToolFetchInit,
 ) => Promise<ToolFetchResponse>;
 
+// A key-value store kept across calls, private to one tool.
+export type ToolCache = {
+	get(key: string): JsonValue | undefined;
+	set(key: string, value: JsonValue): void;
+};
+
+// The store behind every tool's cache, namespaced by tool name.
+export type ToolCacheStore = {
+	get(tool: string, key: string): JsonValue | undefined;
+	set(tool: string, key: string, value: JsonValue): void;
+};
+
 export type ToolContext = {
 	signal: AbortSignal;
 	// Stores the bytes as a blob and returns its hash.
 	saveBlob(data: Uint8Array, mediaType: string): string | Promise<string>;
+	// Returns undefined for unknown hashes.
+	readBlob(hash: string): { data: Uint8Array; mediaType: string } | undefined;
 	fetch: ToolFetch;
 	now(): Date;
+	cache: ToolCache;
 };
+
+// What a registry needs to run any of its tools; it gives each tool the part
+// of `cache` under the tool's name.
+export type ToolExecutionContext = Omit<ToolContext, "cache"> & {
+	cache: ToolCacheStore;
+};
+
+export function toolCacheFor(store: ToolCacheStore, tool: string): ToolCache {
+	return {
+		get: (key) => store.get(tool, key),
+		set: (key, value) => store.set(tool, key, value),
+	};
+}
 
 export type ToolResult = {
 	output: JsonValue;

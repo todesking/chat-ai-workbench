@@ -7,3 +7,4 @@ export * from "./generations.ts";
 export * from "./json.ts";
 export * from "./messages.ts";
 export * from "./schema.ts";
+export * from "./tool-cache.ts";
