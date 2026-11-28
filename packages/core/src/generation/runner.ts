@@ -31,6 +31,7 @@ import {
 	updateStreamingMessage,
 } from "../db/messages.ts";
 import { type Generation, type Message, messages } from "../db/schema.ts";
+import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
 import { LlmConfigError } from "../llm/errors.ts";
 import { resolveProvider } from "../llm/providers.ts";
@@ -48,7 +49,11 @@ import type { JsonObject, JsonValue } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import { defaultToolRegistry } from "../tools/builtin.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
-import type { ToolContext, ToolFetch, ToolResult } from "../tools/types.ts";
+import type {
+	ToolExecutionContext,
+	ToolFetch,
+	ToolResult,
+} from "../tools/types.ts";
 import { defaultToolFetch } from "../tools/web-fetch/guarded-fetch.ts";
 import {
 	GenerationRequestError,
@@ -829,11 +834,22 @@ export class GenerationRunner {
 		toolSettings: Record<string, JsonObject> | undefined,
 	): Promise<ToolResult[] | undefined> {
 		const signal = job.controller.signal;
-		const ctx: ToolContext = {
+		const ctx: ToolExecutionContext = {
 			signal,
 			saveBlob: (data, mediaType) => putBlob(this.#db, { data, mediaType }),
+			readBlob: (hash) => {
+				const blob = getBlob(this.#db, hash);
+				return blob === undefined
+					? undefined
+					: { data: blob.data, mediaType: blob.mediaType };
+			},
 			fetch: this.#toolFetch,
 			now: () => new Date(this.#now()),
+			cache: {
+				get: (tool, key) => getToolCache(this.#db, tool, key),
+				set: (tool, key, value) =>
+					putToolCache(this.#db, tool, key, value, this.#now()),
+			},
 		};
 		const running = Promise.all(
 			calls.map(async (call) => {

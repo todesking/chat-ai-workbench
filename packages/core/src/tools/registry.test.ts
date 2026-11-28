@@ -162,6 +162,32 @@ describe("execute", () => {
 		});
 	});
 
+	it("gives each tool a cache namespaced by its name", async () => {
+		const counter = (name: string) =>
+			defineTool({
+				name,
+				description: "Counts its calls.",
+				inputSchema: z.strictObject({}),
+				optionsSchema: z.strictObject({}),
+				async execute(_input, _options, toolCtx) {
+					const previous = toolCtx.cache.get("count");
+					const count = (typeof previous === "number" ? previous : 0) + 1;
+					toolCtx.cache.set("count", count);
+					return { output: count };
+				},
+			});
+		const tools = createToolRegistry([counter("a"), counter("b")]);
+		const cacheCtx = testToolContext();
+		const call = (toolName: string) =>
+			tools.execute({ toolName, input: {} }, { a: {}, b: {} }, cacheCtx);
+
+		await expect(call("a")).resolves.toEqual({ output: 1 });
+		await expect(call("a")).resolves.toEqual({ output: 2 });
+		await expect(call("b")).resolves.toEqual({ output: 1 });
+		expect(cacheCtx.caches.get("a")?.get("count")).toBe(2);
+		expect(cacheCtx.caches.get("b")?.get("count")).toBe(1);
+	});
+
 	it("rethrows when the call was aborted", async () => {
 		const controller = new AbortController();
 		const abortError = new DOMException("Aborted", "AbortError");
