@@ -1,3 +1,4 @@
+import { hasConnectionFields } from "@caw/core/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
@@ -7,7 +8,6 @@ import {
 	type ApiKeyMode,
 	emptyProviderForm,
 	formFromProvider,
-	hasConnectionFields,
 	hasStoredSecret,
 	PROVIDER_TYPES,
 	type ProviderErrors,

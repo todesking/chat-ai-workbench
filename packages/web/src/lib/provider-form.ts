@@ -1,3 +1,4 @@
+import { hasConnectionFields } from "@caw/core/shared";
 import type { Provider, ProviderBody, ProviderType } from "./api-types.ts";
 
 export const PROVIDER_TYPES = [
@@ -10,12 +11,6 @@ export const PROVIDER_TYPES = [
 
 export function providerTypeLabel(type: ProviderType): string {
 	return PROVIDER_TYPES.find((t) => t.value === type)?.label ?? type;
-}
-
-// ChatGPT providers have a fixed endpoint and sign in instead of using an API
-// key, so they take no base URL, headers or key.
-export function hasConnectionFields(type: ProviderType): boolean {
-	return type !== "chatgpt";
 }
 
 export type ApiKeyMode = "none" | "secret" | "env" | "command";

@@ -1,17 +1,15 @@
 import * as z from "zod";
 import { PresetSettingsSchema } from "../settings.ts";
+import {
+	CONNECTION_FIELDS,
+	hasConnectionFields,
+	ProviderTypeSchema,
+} from "../shared/providers.ts";
 
 export const DEFAULT_SERVER_PORT = 8787;
 export const DEFAULT_SUBMIT_KEY = "mod+enter";
 
-export const ProviderTypeSchema = z.enum([
-	"anthropic",
-	"openai",
-	"google",
-	"openai-compatible",
-	"chatgpt",
-]);
-export type ProviderType = z.infer<typeof ProviderTypeSchema>;
+export { type ProviderType, ProviderTypeSchema } from "../shared/providers.ts";
 
 export const ApiKeySourceSchema = z.union([
 	z.strictObject({ secret: z.string().min(1) }),
@@ -19,10 +17,6 @@ export const ApiKeySourceSchema = z.union([
 	z.strictObject({ command: z.array(z.string()).min(1) }),
 ]);
 export type ApiKeySource = z.infer<typeof ApiKeySourceSchema>;
-
-// chatgpt providers connect to a fixed endpoint with the ChatGPT sign-in, so
-// they take no connection settings.
-const CHATGPT_FORBIDDEN_KEYS = ["baseURL", "headers", "apiKey"] as const;
 
 export const ProviderConfigSchema = z
 	.strictObject({
@@ -33,12 +27,12 @@ export const ProviderConfigSchema = z
 		models: z.array(z.string()).optional(),
 	})
 	.superRefine((provider, ctx) => {
-		if (provider.type !== "chatgpt") return;
-		for (const key of CHATGPT_FORBIDDEN_KEYS) {
+		if (hasConnectionFields(provider.type)) return;
+		for (const key of CONNECTION_FIELDS) {
 			if (provider[key] !== undefined) {
 				ctx.addIssue({
 					code: "custom",
-					message: `chatgpt providers cannot have ${key}`,
+					message: `${provider.type} providers cannot have ${key}`,
 					path: [key],
 				});
 			}
