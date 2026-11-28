@@ -1,7 +1,6 @@
 import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type ChatGptAuth, ChatGptAuthError } from "../chatgpt/oauth.ts";
 import { errorMessage } from "../error-message.ts";
 import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
@@ -12,7 +11,6 @@ import {
 	zodIssues,
 } from "../settings.ts";
 import { uuidv7 } from "../uuid.ts";
-import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
 import {
 	type DataPathOptions,
 	type DataPaths,
@@ -20,7 +18,6 @@ import {
 	resolveDataPaths,
 } from "./paths.ts";
 import {
-	type ApiKeySource,
 	type Config,
 	ConfigSchema,
 	configJsonSchema,
@@ -30,7 +27,6 @@ import {
 	type TitleGenerationConfig,
 	type UiConfig,
 } from "./schema.ts";
-import { SecretsFile } from "./secrets.ts";
 
 export type ConfigIssue = SettingsIssue;
 
@@ -69,10 +65,7 @@ export class ConfigStoreError extends Error {
 export type ConfigStoreOptions = DataPathOptions & {
 	watch?: boolean;
 	watchDebounceMs?: number;
-	commandTimeoutMs?: number;
 	logger?: Logger;
-	// Supplies the access tokens of chatgpt providers.
-	chatgptAuth?: Pick<ChatGptAuth, "getAccessToken" | "requestRefresh">;
 };
 
 export type AppSettingsPatch = {
@@ -114,9 +107,6 @@ function providerIn(config: Config, name: string): ProviderConfig | undefined {
 export class ConfigStore {
 	readonly paths: DataPaths;
 	readonly #logger: Logger;
-	readonly #secrets: SecretsFile;
-	readonly #apiKeys: ApiKeyResolver;
-	readonly #chatgptAuth: ConfigStoreOptions["chatgptAuth"];
 	readonly #debounceMs: number;
 	readonly #listeners = new Set<(event: ConfigStoreEvent) => void>();
 	#config: Config;
@@ -138,13 +128,6 @@ export class ConfigStore {
 		this.paths = resolveDataPaths(options);
 		this.#logger = options.logger ?? consoleLogger;
 		this.#debounceMs = options.watchDebounceMs ?? DEFAULT_WATCH_DEBOUNCE_MS;
-		this.#secrets = new SecretsFile(this.paths.secretsPath, this.#logger);
-		this.#apiKeys = new ApiKeyResolver({
-			readSecret: (name) => this.#secrets.get(name),
-			env: options.env,
-			commandTimeoutMs: options.commandTimeoutMs,
-		});
-		this.#chatgptAuth = options.chatgptAuth;
 		ensureDataDirs(this.paths);
 		this.#writeSchema();
 		const defaults = createDefaultConfig(
@@ -153,7 +136,6 @@ export class ConfigStore {
 		if (readIfExists(this.paths.configPath) === undefined) {
 			writeFileAtomic(this.paths.configPath, serialize(defaults));
 		}
-		this.#secrets.ensure();
 		this.#config = defaults;
 		this.reload();
 	}
@@ -236,8 +218,6 @@ export class ConfigStore {
 			out.previous = providerIn(config, name);
 			config.providers[name] = provider;
 		});
-		this.#clearCommandCache(out.previous?.apiKey);
-		this.#clearCommandCache(provider.apiKey);
 		return out.previous;
 	}
 
@@ -250,7 +230,6 @@ export class ConfigStore {
 			if (out.previous === undefined) return false;
 			delete config.providers[name];
 		});
-		this.#clearCommandCache(out.previous?.apiKey);
 		return out.previous;
 	}
 
@@ -304,49 +283,6 @@ export class ConfigStore {
 		});
 	}
 
-	hasSecret(name: string): boolean {
-		return this.#secrets.has(name);
-	}
-
-	listSecretNames(): string[] {
-		return this.#secrets.names();
-	}
-
-	setSecret(name: string, value: string): void {
-		this.#secrets.set(name, value);
-	}
-
-	deleteSecret(name: string): boolean {
-		return this.#secrets.delete(name);
-	}
-
-	async resolveApiKey(providerName: string): Promise<string | undefined> {
-		const provider = this.#config.providers[providerName];
-		if (provider === undefined) {
-			throw new ConfigStoreError(
-				"provider-not-found",
-				`Provider ${providerName} not found`,
-			);
-		}
-		if (provider.type === "chatgpt") {
-			return this.#chatgptAccessToken(providerName);
-		}
-		return this.#apiKeys.resolve(provider.apiKey);
-	}
-
-	// Called after a key was rejected. Drops the cached key of a provider
-	// whose key comes from a command, so that the command runs again on the
-	// next request (other key sources are not cached), and makes a chatgpt
-	// provider refresh its access token before the next use.
-	invalidateApiKey(providerName: string): void {
-		const provider = providerIn(this.#config, providerName);
-		if (provider?.type === "chatgpt") {
-			this.#chatgptAuth?.requestRefresh(providerName);
-			return;
-		}
-		this.#clearCommandCache(provider?.apiKey);
-	}
-
 	close(): void {
 		this.#closed = true;
 		clearTimeout(this.#reloadTimer);
@@ -388,40 +324,6 @@ export class ConfigStore {
 		this.#error = null;
 		this.#emit({ type: "change", config: this.getConfig() });
 		return true;
-	}
-
-	async #chatgptAccessToken(providerName: string): Promise<string> {
-		if (this.#chatgptAuth === undefined) {
-			throw new ApiKeyError(
-				"chatgpt-unavailable",
-				"Sign in with ChatGPT is not available in this server",
-			);
-		}
-		try {
-			return await this.#chatgptAuth.getAccessToken(providerName);
-		} catch (error) {
-			if (!(error instanceof ChatGptAuthError)) throw error;
-			switch (error.code) {
-				case "signed-out":
-					throw new ApiKeyError(
-						"chatgpt-signed-out",
-						`Provider "${providerName}" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.`,
-					);
-				case "needs-sign-in":
-					throw new ApiKeyError(
-						"chatgpt-needs-sign-in",
-						`The ChatGPT sign-in of provider "${providerName}" is no longer valid. Sign in with ChatGPT again in Settings → Providers.`,
-					);
-				case "refresh-failed":
-					throw new ApiKeyError("chatgpt-refresh-failed", error.message);
-			}
-		}
-	}
-
-	#clearCommandCache(source: ApiKeySource | undefined): void {
-		if (source !== undefined && "command" in source) {
-			this.#apiKeys.clearCommandCache(source.command);
-		}
 	}
 
 	#writeSchema(): void {
