@@ -9,6 +9,7 @@ import {
 	type GenerationRunnerOptions,
 	type Logger,
 	openDatabase,
+	Providers,
 	recoverInterruptedGenerations,
 	resolveDataPaths,
 	serverPort,
@@ -50,11 +51,18 @@ export async function startServer(
 		path: resolveDataPaths(pathOptions).chatgptAuthPath,
 		logger,
 	});
-	const config = ConfigStore.open({ ...pathOptions, logger, chatgptAuth });
+	const config = ConfigStore.open({ ...pathOptions, logger });
 	const loadError = config.getLoadError();
 	if (loadError !== null) logger.warn(loadError.message);
+	let providers: Providers;
 	let database: ReturnType<typeof openDatabase>;
 	try {
+		providers = new Providers({
+			config,
+			chatgptAuth,
+			env: options.env,
+			logger,
+		});
 		database = openDatabase({ dataDir: config.paths.dataDir });
 	} catch (error) {
 		config.close();
@@ -65,6 +73,7 @@ export async function startServer(
 	const runner = new GenerationRunner({
 		db,
 		config,
+		providers,
 		logger,
 		...options.runner,
 	});
@@ -82,6 +91,7 @@ export async function startServer(
 	const app = createApp({
 		db,
 		config,
+		providers,
 		runner,
 		chatgptAuth,
 		backup: database.backup,

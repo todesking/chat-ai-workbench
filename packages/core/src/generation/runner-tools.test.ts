@@ -29,6 +29,7 @@ import {
 	type MockLlmStream,
 	mockLlm,
 	settle,
+	testProviders,
 } from "./test-helpers.ts";
 import { TITLE_REQUEST } from "./title.ts";
 
@@ -143,11 +144,8 @@ function createRunner(
 ) {
 	return new GenerationRunner({
 		db,
-		config: {
-			getConfig: () => structuredClone(config),
-			resolveApiKey: async () => undefined,
-			invalidateApiKey: () => {},
-		},
+		config: { getConfig: () => structuredClone(config) },
+		providers: testProviders(() => config),
 		streamLlm: llm.streamLlm,
 		tools: registry,
 		now: () => ++clock,

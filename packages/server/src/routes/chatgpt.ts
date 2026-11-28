@@ -2,9 +2,9 @@ import { createRoute } from "@hono/zod-openapi";
 import { ApiError, notFound } from "../errors.ts";
 import {
 	type AppDeps,
-	type ConfigSource,
 	createRouter,
 	errorResponses,
+	type ProvidersApi,
 } from "../router.ts";
 import {
 	ChatGptLoginSchema,
@@ -65,9 +65,11 @@ const logoutRoute = createRoute({
 	},
 });
 
-function requireChatGptProvider(config: ConfigSource, name: string): void {
-	const { providers } = config.getConfig();
-	const provider = Object.hasOwn(providers, name) ? providers[name] : undefined;
+function requireChatGptProvider(
+	providers: Pick<ProvidersApi, "get">,
+	name: string,
+): void {
+	const provider = providers.get(name);
 	if (provider === undefined) throw notFound(`provider ${name} not found`);
 	if (provider.type !== "chatgpt") {
 		throw new ApiError(
@@ -79,19 +81,19 @@ function requireChatGptProvider(config: ConfigSource, name: string): void {
 }
 
 export function chatgptRoutes(deps: AppDeps) {
-	const { config, chatgptAuth } = deps;
+	const { providers, chatgptAuth } = deps;
 	const listeningPort = deps.port;
 	const port =
 		typeof listeningPort === "number" ? () => listeningPort : listeningPort;
 	return createRouter()
 		.openapi(statusRoute, (c) => {
 			const { name } = c.req.valid("param");
-			requireChatGptProvider(config, name);
+			requireChatGptProvider(providers, name);
 			return c.json(chatgptAuth.status(name), 200);
 		})
 		.openapi(loginRoute, (c) => {
 			const { name } = c.req.valid("param");
-			requireChatGptProvider(config, name);
+			requireChatGptProvider(providers, name);
 			const login = chatgptAuth.startLogin(
 				name,
 				`http://127.0.0.1:${port()}${CHATGPT_CALLBACK_PATH}`,
@@ -103,7 +105,7 @@ export function chatgptRoutes(deps: AppDeps) {
 		})
 		.openapi(logoutRoute, async (c) => {
 			const { name } = c.req.valid("param");
-			requireChatGptProvider(config, name);
+			requireChatGptProvider(providers, name);
 			await chatgptAuth.logout(name);
 			return c.json(chatgptAuth.status(name), 200);
 		});

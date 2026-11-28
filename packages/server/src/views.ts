@@ -13,7 +13,7 @@ import {
 	submitKey,
 } from "@caw/core";
 import type { z } from "@hono/zod-openapi";
-import type { ConfigSource } from "./router.ts";
+import type { ProvidersApi } from "./router.ts";
 import {
 	type AppSettingsSchema,
 	type ConversationSchema,
@@ -150,7 +150,7 @@ export function generationSummaryView(
 
 // Secret values are never included; only whether one is set.
 export function providerView(
-	config: Pick<ConfigSource, "hasSecret">,
+	providers: Pick<ProvidersApi, "hasSecret">,
 	name: string,
 	provider: ProviderConfig,
 ): ProviderView {
@@ -161,7 +161,10 @@ export function providerView(
 		...rest,
 		apiKey:
 			"secret" in apiKey
-				? { secret: apiKey.secret, hasSecret: config.hasSecret(apiKey.secret) }
+				? {
+						secret: apiKey.secret,
+						hasSecret: providers.hasSecret(apiKey.secret),
+					}
 				: apiKey,
 	};
 }

@@ -10,7 +10,12 @@ import { getGeneration } from "../db/generations.ts";
 import { addMessage, listMessages } from "../db/messages.ts";
 import { type Generation, generations } from "../db/schema.ts";
 import { GenerationRunner } from "./runner.ts";
-import { type MockLlm, type MockLlmStream, mockLlm } from "./test-helpers.ts";
+import {
+	type MockLlm,
+	type MockLlmStream,
+	mockLlm,
+	testProviders,
+} from "./test-helpers.ts";
 import {
 	normalizeTitle,
 	TITLE_MAX_LENGTH,
@@ -55,11 +60,8 @@ let conversationId: string;
 function createRunner(config: Config): GenerationRunner {
 	return new GenerationRunner({
 		db,
-		config: {
-			getConfig: () => structuredClone(config),
-			resolveApiKey: async () => undefined,
-			invalidateApiKey: () => {},
-		},
+		config: { getConfig: () => structuredClone(config) },
+		providers: testProviders(() => config),
 		streamLlm: llm.streamLlm,
 		logger: { warn: () => {} },
 	});
