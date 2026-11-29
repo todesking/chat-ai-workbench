@@ -3,6 +3,7 @@ import type { Config } from "../config/schema.ts";
 import {
 	createConversation,
 	getConversation,
+	softDeleteConversation,
 	updateConversation,
 } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
@@ -479,5 +480,220 @@ describe("normalizeTitle", () => {
 		expect(normalizeTitle("# 「旅行の計画」")).toBe("旅行の計画");
 		expect(normalizeTitle("  \n ")).toBeNull();
 		expect(normalizeTitle("x".repeat(200))).toHaveLength(TITLE_MAX_LENGTH);
+	});
+});
+
+describe("title regeneration", () => {
+	// A completed reply in a conversation that already has a title.
+	async function titledReply(settings?: Record<string, string>) {
+		updateConversation(db, conversationId, { title: "Old title" });
+		const result = runner.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Question") },
+			generate: settings === undefined ? {} : { settings },
+		});
+		const stream = await llm.next();
+		stream.text("Answer");
+		stream.finish();
+		await runner.wait(result.generation?.id ?? "");
+		await runner.idle();
+		return {
+			userId: result.messages[0]?.id ?? "",
+			assistantId: result.generation?.assistantMessageId ?? "",
+		};
+	}
+
+	function title() {
+		return getConversation(db, conversationId)?.title;
+	}
+
+	it("replaces the title with the new output", async () => {
+		const { userId, assistantId } = await titledReply();
+		const generation = runner.regenerateTitle(conversationId);
+		expect(generation).toMatchObject({
+			conversationId,
+			purpose: "title",
+			status: "running",
+			inputMessageIds: [userId, assistantId],
+		});
+		const stream = await llm.next();
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("Question") },
+			{ role: "assistant", content: text("Answer") },
+			{ role: "user", content: text(TITLE_REQUEST) },
+		]);
+		await answerTitle(stream, "New title");
+		expect(title()).toBe("New title");
+		expect(getGeneration(db, generation.id)?.status).toBe("complete");
+
+		// Another regeneration can start once the first one finished.
+		runner.regenerateTitle(conversationId);
+		await answerTitle(await llm.next(), "Newer title");
+		expect(title()).toBe("Newer title");
+	});
+
+	it("keeps a title changed while generating", async () => {
+		await titledReply();
+		runner.regenerateTitle(conversationId);
+		const stream = await llm.next();
+		updateConversation(db, conversationId, { title: "Renamed" });
+		await answerTitle(stream, "Generated");
+		expect(title()).toBe("Renamed");
+	});
+
+	it("keeps the current title when the output has none", async () => {
+		await titledReply();
+		const generation = runner.regenerateTitle(conversationId);
+		await answerTitle(await llm.next(), "\n  \n");
+		expect(title()).toBe("Old title");
+		expect(getGeneration(db, generation.id)?.status).toBe("complete");
+	});
+
+	it("uses the displayed branch only", async () => {
+		const question = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("Question"),
+		});
+		addMessage(db, {
+			conversationId,
+			parentId: question.id,
+			role: "assistant",
+			content: text("Other branch"),
+		});
+		const shown = addMessage(db, {
+			conversationId,
+			parentId: question.id,
+			role: "assistant",
+			content: text("Shown branch"),
+		});
+		updateConversation(db, conversationId, { activeLeafId: shown.id });
+
+		const generation = runner.regenerateTitle(conversationId);
+		expect(generation.inputMessageIds).toEqual([question.id, shown.id]);
+		const stream = await llm.next();
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("Question") },
+			{ role: "assistant", content: text("Shown branch") },
+			{ role: "user", content: text(TITLE_REQUEST) },
+		]);
+		await answerTitle(stream, "Branch title");
+		expect(title()).toBe("Branch title");
+	});
+
+	it("inherits the settings resolved at the active leaf", async () => {
+		await titledReply({ model: "model-2" });
+		runner.regenerateTitle(conversationId);
+		const stream = await llm.next();
+		expect(stream.request.settings).toEqual({
+			provider: "mock",
+			model: "model-2",
+			system: TITLE_SYSTEM_PROMPT,
+			params: { temperature: 0.7, maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS },
+		});
+		await answerTitle(stream, "Done");
+	});
+
+	it("uses the configured title preset", async () => {
+		await runner.close();
+		runner = createRunner({
+			...baseConfig,
+			titleGeneration: { presetId: "title-preset" },
+		});
+		await titledReply();
+		runner.regenerateTitle(conversationId);
+		const stream = await llm.next();
+		expect(stream.request.settings).toEqual({
+			provider: "small",
+			model: "haiku",
+			presetId: "title-preset",
+			system: TITLE_SYSTEM_PROMPT,
+		});
+		await answerTitle(stream, "Preset title");
+		expect(title()).toBe("Preset title");
+	});
+
+	it("starts when the active leaf is a user message", async () => {
+		const [message] = runner.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Only a question") },
+		}).messages;
+		const generation = runner.regenerateTitle(conversationId);
+		expect(generation.inputMessageIds).toEqual([message?.id]);
+		const stream = await llm.next();
+		expect(stream.request.settings).toMatchObject({
+			provider: "mock",
+			model: "model-1",
+		});
+		expect(stream.request.messages).toEqual([
+			{ role: "user", content: text("Only a question") },
+			{ role: "user", content: text(TITLE_REQUEST) },
+		]);
+		await answerTitle(stream, "A question");
+		expect(title()).toBe("A question");
+		expect(getGeneration(db, generation.id)?.status).toBe("complete");
+	});
+
+	it("refuses while a title generation of the conversation runs", async () => {
+		// The automatic title generation after the first reply.
+		await reply();
+		const auto = await llm.next();
+		expect(() => runner.regenerateTitle(conversationId)).toThrow(
+			expect.objectContaining({ code: "title_generation_running" }),
+		);
+		await answerTitle(auto, "Auto title");
+
+		runner.regenerateTitle(conversationId);
+		const manual = await llm.next();
+		expect(() => runner.regenerateTitle(conversationId)).toThrow(
+			expect.objectContaining({ code: "title_generation_running" }),
+		);
+		await answerTitle(manual, "Manual title");
+		expect(title()).toBe("Manual title");
+		expect(titleGenerations()).toHaveLength(2);
+	});
+
+	it("refuses while the active leaf is being generated", async () => {
+		const result = runner.postMessages({
+			conversationId,
+			message: { role: "user", content: text("Question") },
+			generate: {},
+		});
+		const stream = await llm.next();
+		expect(() => runner.regenerateTitle(conversationId)).toThrow(
+			expect.objectContaining({ code: "parent_streaming" }),
+		);
+		stream.text("Answer");
+		stream.finish();
+		await runner.wait(result.generation?.id ?? "");
+	});
+
+	it("refuses a conversation without messages", () => {
+		expect(() => runner.regenerateTitle(conversationId)).toThrow(
+			expect.objectContaining({ code: "empty_conversation" }),
+		);
+		expect(titleGenerations()).toHaveLength(0);
+	});
+
+	it("refuses missing and deleted conversations", async () => {
+		expect(() => runner.regenerateTitle("missing")).toThrow(
+			expect.objectContaining({ code: "not_found" }),
+		);
+		await titledReply();
+		softDeleteConversation(db, conversationId);
+		expect(() => runner.regenerateTitle(conversationId)).toThrow(
+			expect.objectContaining({ code: "not_found" }),
+		);
+		expect(titleGenerations()).toHaveLength(0);
+	});
+
+	it("refuses while shutting down", async () => {
+		await titledReply();
+		await runner.close();
+		expect(() => runner.regenerateTitle(conversationId)).toThrow(
+			expect.objectContaining({ code: "shutting_down" }),
+		);
+		expect(titleGenerations()).toHaveLength(0);
 	});
 });
