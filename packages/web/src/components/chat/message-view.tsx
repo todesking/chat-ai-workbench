@@ -229,7 +229,8 @@ function AssistantMessage({
 			{status === "error" && (
 				<ErrorBox error={error} providerName={message.generation?.provider} />
 			)}
-			<div className="flex items-center justify-between gap-2">
+			{/* Kept above the composer while the reply is in view. */}
+			<div className="sticky-above-composer z-1 flex items-center justify-between gap-2 bg-background py-1">
 				<p className="text-xs text-muted-foreground">
 					{[model, tokens].filter((value) => value != null).join(" · ")}
 				</p>

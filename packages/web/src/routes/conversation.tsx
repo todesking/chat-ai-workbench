@@ -8,6 +8,7 @@ import { messageActions } from "../components/chat/message-actions.ts";
 import { MessageEditor } from "../components/chat/message-editor.tsx";
 import { MessageView } from "../components/chat/message-view.tsx";
 import { RegenerateDialog } from "../components/chat/regenerate-dialog.tsx";
+import { useComposerHeight } from "../components/chat/use-composer-height.ts";
 import { useConversationChat } from "../components/chat/use-conversation-chat.ts";
 import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
@@ -56,6 +57,7 @@ export function ConversationPage({
 	const settings = useQuery(appSettingsQuery);
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
 	const end = useScrollToEnd(path.length, chat.leafLive?.content);
+	const composer = useComposerHeight();
 
 	if (conversation.isPending) {
 		return (
@@ -120,7 +122,10 @@ export function ConversationPage({
 				))}
 				<div ref={end} />
 			</div>
-			<div className="sticky bottom-0 bg-background px-6 pb-6">
+			<div
+				ref={composer}
+				className="sticky bottom-0 z-10 bg-background px-6 pb-6"
+			>
 				<Composer
 					submitKey={submitKey}
 					onSubmit={chat.send}
