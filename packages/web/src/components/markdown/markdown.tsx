@@ -1,13 +1,32 @@
+import "katex/dist/katex.min.css";
 import { cn } from "cn";
 import type { Element, ElementContent } from "hast";
 import { memo, useMemo } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import rehypeKatex from "rehype-katex";
+import remarkCjkFriendly from "remark-cjk-friendly";
+import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { CodeBlock } from "./code-block.tsx";
+import { normalizeMathDelimiters } from "./math-delimiters.ts";
 
-const REMARK_PLUGINS = [remarkGfm];
+// Shared by the renderer and splitBlocks. The CJK plugins must come after
+// remark-gfm. A single `$` is not math so that amounts of money stay text.
+const REMARK_PLUGINS = [
+	remarkGfm,
+	remarkCjkFriendly,
+	remarkCjkFriendlyGfmStrikethrough,
+	[remarkMath, { singleDollarTextMath: false }],
+] satisfies Options["remarkPlugins"];
+
+// rehype-katex replaces the `pre` / `code` elements that hold math, so the
+// code components below never see math.
+const REHYPE_PLUGINS = [
+	[rehypeKatex, { errorColor: "var(--destructive)" }],
+] satisfies Options["rehypePlugins"];
 
 function textContent(node: ElementContent): string {
 	if (node.type === "text") return node.value;
@@ -154,13 +173,17 @@ const MarkdownBlock = memo(function MarkdownBlock({
 	source: string;
 }) {
 	return (
-		<ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
+		<ReactMarkdown
+			remarkPlugins={REMARK_PLUGINS}
+			rehypePlugins={REHYPE_PLUGINS}
+			components={COMPONENTS}
+		>
 			{source}
 		</ReactMarkdown>
 	);
 });
 
-const parser = unified().use(remarkParse).use(remarkGfm);
+const parser = unified().use(remarkParse).use(REMARK_PLUGINS);
 
 // Splits the source into top-level blocks so that, while a message streams in,
 // only the last block re-renders. Definitions can be referenced from any block,
@@ -187,7 +210,10 @@ export function Markdown({
 	source: string;
 	className?: string;
 }) {
-	const blocks = useMemo(() => splitBlocks(source), [source]);
+	const blocks = useMemo(
+		() => splitBlocks(normalizeMathDelimiters(source)),
+		[source],
+	);
 	return (
 		<div className={cn("min-w-0 break-words", className)}>
 			{blocks.map((block, index) => (
