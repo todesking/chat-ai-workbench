@@ -6,6 +6,10 @@ export type GenerationRequestErrorCode =
 	| "provider_not_found"
 	// The parent message is still being generated.
 	| "parent_streaming"
+	// The conversation has no messages to generate a title from.
+	| "empty_conversation"
+	// A title generation of the conversation is already running.
+	| "title_generation_running"
 	// The runner is closing and starts no generations.
 	| "shutting_down";
 

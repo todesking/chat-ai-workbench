@@ -130,7 +130,8 @@ export class GenerationRunner {
 			config: this.#config,
 			now: this.#now,
 			logger: this.#logger,
-			start: (generation) => this.#start(generation, null),
+			start: (generation, titleBefore) =>
+				this.#start(generation, null, titleBefore),
 		});
 	}
 
@@ -159,6 +160,18 @@ export class GenerationRunner {
 			messages: result.messages,
 			generation: { id: generation.id, assistantMessageId: assistant.id },
 		};
+	}
+
+	// Starts a title generation from the conversation's displayed branch that
+	// replaces its title (see TitleGenerations.regenerate).
+	regenerateTitle(conversationId: string): Generation {
+		if (this.#closing) {
+			throw new GenerationRequestError(
+				"shutting_down",
+				"The server is shutting down",
+			);
+		}
+		return this.#titles.regenerate(conversationId);
 	}
 
 	// The tools generations may enable.
@@ -224,12 +237,22 @@ export class GenerationRunner {
 		this.#events.clear();
 	}
 
-	#start(generation: Generation, messageId: string | null): Promise<void> {
+	#start(
+		generation: Generation,
+		messageId: string | null,
+		titleBefore: string | null = null,
+	): Promise<void> {
 		const buffer = this.#events.open(generation, messageId);
 		const controller = new AbortController();
 		const job: Job = { controller, done: Promise.resolve() };
 		this.#jobs.set(generation.id, job);
-		job.done = this.#run(generation, messageId, buffer, controller.signal)
+		job.done = this.#run(
+			generation,
+			messageId,
+			titleBefore,
+			buffer,
+			controller.signal,
+		)
 			.catch((error: unknown) => {
 				this.#logger.warn(
 					`Generation ${generation.id} failed unexpectedly: ${errorMessage(error)}`,
@@ -245,6 +268,7 @@ export class GenerationRunner {
 	async #run(
 		generation: Generation,
 		messageId: string | null,
+		titleBefore: string | null,
 		buffer: GenerationEventBuffer,
 		signal: AbortSignal,
 	): Promise<void> {
@@ -252,6 +276,7 @@ export class GenerationRunner {
 			db: this.#db,
 			generation,
 			messageId,
+			titleBefore,
 			now: this.#now,
 			logger: this.#logger,
 		});

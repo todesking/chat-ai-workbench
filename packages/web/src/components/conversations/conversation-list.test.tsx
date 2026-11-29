@@ -1,7 +1,57 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import type { GenerationEventData } from "@caw/core/shared";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockApi, renderApp } from "../../test-utils.tsx";
+import type { GenerationStreamHandlers } from "../../lib/generation-stream.ts";
+import { mockApi, Reply, renderApp } from "../../test-utils.tsx";
+
+const streams = vi.hoisted(() => ({
+	handlers: new Map<string, GenerationStreamHandlers>(),
+}));
+
+vi.mock("../../lib/generation-stream.ts", () => ({
+	subscribeGeneration: (id: string, handlers: GenerationStreamHandlers) => {
+		streams.handlers.set(id, handlers);
+		return () => streams.handlers.delete(id);
+	},
+}));
+
+// Sends a terminal event, which ends the stream.
+function end(generationId: string, event: GenerationEventData) {
+	const handlers = streams.handlers.get(generationId);
+	if (handlers === undefined) {
+		throw new Error(`not subscribed: ${generationId}`);
+	}
+	act(() => {
+		handlers.onEvent({ ...event, seq: 1 });
+		handlers.onEnd("terminal");
+	});
+}
+
+function titleGeneration(id: string, conversationId: string) {
+	return {
+		id,
+		conversationId,
+		purpose: "title",
+		presetId: null,
+		provider: "mock",
+		model: "model-1",
+		settings: { provider: "mock", model: "model-1" },
+		providerSnapshot: { type: "openai-compatible" },
+		inputMessageIds: [],
+		status: "running",
+		usage: null,
+		finishReason: null,
+		error: null,
+		attempts: [],
+		startedAt: 1,
+		finishedAt: null,
+		messageId: null,
+		output: null,
+		steps: null,
+	};
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -158,5 +208,130 @@ describe("ConversationList", () => {
 		);
 		await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 		await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	});
+
+	describe("Regenerate title", () => {
+		afterEach(() => {
+			streams.handlers.clear();
+			vi.restoreAllMocks();
+		});
+
+		async function openMenu(title: string) {
+			const user = userEvent.setup();
+			await user.click(
+				await screen.findByRole("button", { name: `Actions for ${title}` }),
+			);
+			return {
+				user,
+				item: await screen.findByRole("menuitem", {
+					name: "Regenerate title",
+				}),
+			};
+		}
+
+		it("starts a title generation and shows the new title when it ends", async () => {
+			const now = Date.now();
+			let title = "Old title";
+			const api = mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					() => ({ items: [summary("a", title, now)], nextCursor: null }),
+				],
+				[
+					"POST",
+					/^\/api\/conversations\/([^/]+)\/title-generations$/,
+					({ params }) =>
+						new Reply(202, titleGeneration("g1", params[0] ?? "")),
+				],
+			]);
+			await renderApp("/settings/providers");
+			const { user, item } = await openMenu("Old title");
+			await user.click(item);
+			await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
+			expect(
+				api.requests
+					.filter((r) => r.method !== "GET")
+					.map((r) => `${r.method} ${r.path}`),
+			).toEqual(["POST /api/conversations/a/title-generations"]);
+
+			title = "New title";
+			end("g1", {
+				type: "finished",
+				finishReason: "stop",
+				usage: null,
+				content: null,
+			});
+			expect(
+				await screen.findByRole("link", { name: /New title/ }),
+			).toBeInTheDocument();
+		});
+
+		it("shows a toast when the title generation fails", async () => {
+			const now = Date.now();
+			mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					() => ({ items: [summary("a", "Old title", now)], nextCursor: null }),
+				],
+				[
+					"POST",
+					/^\/api\/conversations\/a\/title-generations$/,
+					() => new Reply(202, titleGeneration("g1", "a")),
+				],
+			]);
+			await renderApp("/settings/providers");
+			const { user, item } = await openMenu("Old title");
+			await user.click(item);
+			await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
+			end("g1", {
+				type: "error",
+				error: { code: "authentication_failed", message: "Invalid API key" },
+				content: null,
+			});
+			expect(
+				await screen.findByText(
+					"Failed to regenerate the title: Invalid API key",
+				),
+			).toBeInTheDocument();
+		});
+
+		it("disables the item while the title generation runs", async () => {
+			const now = Date.now();
+			mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					() => ({
+						items: [summary("a", "First", now), summary("b", "Second", now)],
+						nextCursor: null,
+					}),
+				],
+				[
+					"POST",
+					/^\/api\/conversations\/a\/title-generations$/,
+					() => new Reply(202, titleGeneration("g1", "a")),
+				],
+			]);
+			await renderApp("/settings/providers");
+			const first = await openMenu("First");
+			expect(first.item).not.toHaveAttribute("aria-disabled");
+			await first.user.click(first.item);
+			await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
+
+			const running = await openMenu("First");
+			expect(running.item).toHaveAttribute("aria-disabled", "true");
+			await running.user.keyboard("{Escape}");
+			const other = await openMenu("Second");
+			expect(other.item).not.toHaveAttribute("aria-disabled");
+			await other.user.keyboard("{Escape}");
+
+			const toastError = vi.spyOn(toast, "error");
+			end("g1", { type: "aborted", content: null });
+			expect(toastError).not.toHaveBeenCalled();
+			const ended = await openMenu("First");
+			expect(ended.item).not.toHaveAttribute("aria-disabled");
+		});
 	});
 });

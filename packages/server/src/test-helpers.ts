@@ -50,7 +50,8 @@ export type TestContext = {
 	providers: Providers;
 	db: Db;
 	llm: MockLlm;
-	// The next reply stream; title generations are answered automatically.
+	// The next reply stream; title generations are answered automatically
+	// unless `answerTitles` is false.
 	nextStream(): Promise<MockLlmStream>;
 	runner: GenerationRunner;
 	chatgptAuth: ChatGptAuth;
@@ -65,6 +66,8 @@ export function createTestContext(
 	options: {
 		config?: Config;
 		eventRetentionMs?: number;
+		// Whether title generations are answered automatically (default true).
+		answerTitles?: boolean;
 		// The runner's tools (defaults to the built-in ones).
 		tools?: ToolRegistry;
 		app?: Partial<CreateAppOptions>;
@@ -111,8 +114,9 @@ export function createTestContext(
 		logger: { warn: () => {} },
 	});
 	const db = openMemoryDatabase();
+	const answerTitles = options.answerTitles ?? true;
 	const llm = mockLlm((stream) => {
-		if (isTitleStream(stream)) {
+		if (answerTitles && isTitleStream(stream)) {
 			stream.text("Generated title");
 			stream.finish();
 		}

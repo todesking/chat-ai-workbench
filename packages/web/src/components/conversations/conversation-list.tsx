@@ -18,6 +18,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
+import { useTitleRegeneration } from "./use-title-regeneration.ts";
 
 export const UNTITLED = "New conversation";
 
@@ -60,10 +61,14 @@ function useDeleteConversation() {
 function ConversationItem({
 	conversation,
 	now,
+	regeneratingTitle,
+	onRegenerateTitle,
 	onDelete,
 }: {
 	conversation: ConversationSummary;
 	now: Date;
+	regeneratingTitle: boolean;
+	onRegenerateTitle: (id: string) => void;
 	onDelete: (id: string) => void;
 }) {
 	const title = conversation.title ?? UNTITLED;
@@ -93,6 +98,12 @@ function ConversationItem({
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
+					<DropdownMenuItem
+						disabled={regeneratingTitle}
+						onSelect={() => onRegenerateTitle(conversation.id)}
+					>
+						Regenerate title
+					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={() => onDelete(conversation.id)}>
 						Delete
 					</DropdownMenuItem>
@@ -105,6 +116,7 @@ function ConversationItem({
 export function ConversationList() {
 	const list = useInfiniteQuery(conversationListQuery);
 	const remove = useDeleteConversation();
+	const titles = useTitleRegeneration();
 	const sentinel = useRef<HTMLDivElement>(null);
 	const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
 
@@ -158,6 +170,8 @@ export function ConversationList() {
 								key={conversation.id}
 								conversation={conversation}
 								now={now}
+								regeneratingTitle={titles.running.has(conversation.id)}
+								onRegenerateTitle={titles.start}
 								onDelete={(id) => remove.mutate(id)}
 							/>
 						))}

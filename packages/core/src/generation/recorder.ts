@@ -59,6 +59,9 @@ export type GenerationRecorderOptions = {
 	generation: Generation;
 	// The assistant message the generation writes (null for title generations).
 	messageId: string | null;
+	// For title generations: the conversation's title when the generation
+	// started; the result is saved only if it is unchanged.
+	titleBefore?: string | null;
 	now: () => number;
 	logger: Logger;
 };
@@ -68,6 +71,7 @@ export class GenerationRecorder {
 	readonly #db: Db;
 	readonly #generation: Generation;
 	readonly #messageId: string | null;
+	readonly #titleBefore: string | null;
 	readonly #now: () => number;
 	readonly #logger: Logger;
 	readonly #raw: RawState[] = [];
@@ -78,6 +82,7 @@ export class GenerationRecorder {
 	constructor(options: GenerationRecorderOptions) {
 		this.#db = options.db;
 		this.#generation = options.generation;
+		this.#titleBefore = options.titleBefore ?? null;
 		this.#messageId = options.messageId;
 		this.#now = options.now;
 		this.#logger = options.logger;
@@ -210,7 +215,12 @@ export class GenerationRecorder {
 					this.#saveRaw(step, requestBody, raw);
 				}
 				if (generation.purpose === "title" && outcome.status === "complete") {
-					saveTitle(this.#db, generation.conversationId, progress.parts);
+					saveTitle(
+						this.#db,
+						generation.conversationId,
+						progress.parts,
+						this.#titleBefore,
+					);
 				}
 			});
 		} catch (error) {

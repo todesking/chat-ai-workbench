@@ -23,6 +23,7 @@ import {
 	ConversationSchema,
 	CreateConversationBodySchema,
 	EffectiveSettingsSchema,
+	GenerationSchema,
 	IdParamSchema,
 	PostMessagesBodySchema,
 	PostMessagesResultSchema,
@@ -31,6 +32,7 @@ import {
 import {
 	conversationSummaryView,
 	conversationView,
+	generationView,
 	messageViews,
 } from "../views.ts";
 
@@ -207,6 +209,25 @@ const effectiveSettingsRoute = createRoute({
 	},
 });
 
+const regenerateTitleRoute = createRoute({
+	method: "post",
+	path: "/conversations/{id}/title-generations",
+	tags,
+	summary: "Regenerate the title",
+	description:
+		"Starts a title generation from the displayed branch (the path to the active leaf). Its result replaces the current title unless the title changes before it finishes; follow it with `GET /api/generations/{id}/events`. Fails with 400 empty_conversation for a conversation without messages, 409 parent_streaming while the active leaf is being generated and 409 title_generation_running while a title generation of the conversation runs.",
+	request: { params: IdParamSchema },
+	responses: {
+		202: {
+			description: "The started title generation",
+			content: { "application/json": { schema: GenerationSchema } },
+		},
+		...errorResponses,
+		...conflictResponse,
+		...shuttingDownResponse,
+	},
+});
+
 function requireConversation<T>(value: T | undefined, id: string): T {
 	if (value === undefined) throw notFound(`conversation ${id} not found`);
 	return value;
@@ -290,6 +311,11 @@ export function conversationRoutes(deps: AppDeps) {
 				},
 				201,
 			);
+		})
+		.openapi(regenerateTitleRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const generation = runner.regenerateTitle(id);
+			return c.json(generationView(db, generation), 202);
 		})
 		.openapi(effectiveSettingsRoute, (c) => {
 			const { id } = c.req.valid("param");

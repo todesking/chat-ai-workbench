@@ -1,11 +1,15 @@
 import type { Config } from "../config/schema.ts";
 import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
+import { RepositoryError } from "../db/errors.ts";
+import { getMessage } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { Logger } from "../logger.ts";
 import { type GenerationSettings, presetToSettings } from "../settings.ts";
+import { resolveGenerationSettings } from "../settings-resolution.ts";
 import type { ContentPart } from "../shared/json.ts";
+import { GenerationRequestError } from "./errors.ts";
 import { createGenerationRecord } from "./prepare.ts";
 import type { GenerationConfigSource } from "./runner.ts";
 
@@ -22,29 +26,41 @@ export const TITLE_MAX_OUTPUT_TOKENS = 2048;
 export const TITLE_MAX_LENGTH = 100;
 
 // The configured title preset if it exists (with the default instruction
+// when it has no system prompt).
+function titlePresetSettings(
+	config: Pick<Config, "presets" | "titleGeneration">,
+): GenerationSettings | undefined {
+	const presetId = config.titleGeneration?.presetId;
+	const preset =
+		presetId === undefined
+			? undefined
+			: config.presets.find((p) => p.id === presetId);
+	if (preset === undefined) return undefined;
+	const settings = presetToSettings(preset);
+	return settings.system === undefined
+		? { ...settings, system: TITLE_SYSTEM_PROMPT }
+		: settings;
+}
+
+// The base settings' provider, model and params with the fixed instruction
+// and a bounded output limit.
+function inheritedTitleSettings(base: GenerationSettings): GenerationSettings {
+	return {
+		provider: base.provider,
+		model: base.model,
+		system: TITLE_SYSTEM_PROMPT,
+		params: { ...base.params, maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS },
+	};
+}
+
+// The configured title preset if it exists (with the default instruction
 // when it has no system prompt); otherwise the reply's provider, model and
 // params with the fixed instruction and a bounded output limit.
 export function titleGenerationSettings(
 	reply: GenerationSettings,
 	config: Pick<Config, "presets" | "titleGeneration">,
 ): GenerationSettings {
-	const presetId = config.titleGeneration?.presetId;
-	const preset =
-		presetId === undefined
-			? undefined
-			: config.presets.find((p) => p.id === presetId);
-	if (preset !== undefined) {
-		const settings = presetToSettings(preset);
-		return settings.system === undefined
-			? { ...settings, system: TITLE_SYSTEM_PROMPT }
-			: settings;
-	}
-	return {
-		provider: reply.provider,
-		model: reply.model,
-		system: TITLE_SYSTEM_PROMPT,
-		params: { ...reply.params, maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS },
-	};
+	return titlePresetSettings(config) ?? inheritedTitleSettings(reply);
 }
 
 // Takes the first non-empty line and strips decorations models tend to add.
@@ -67,12 +83,14 @@ export function normalizeTitle(text: string): string | null {
 		: title;
 }
 
-// Saves the title from a title generation's output, unless the conversation
-// has been named meanwhile.
+// Saves the title from a title generation's output, unless the
+// conversation's title has changed since the generation started
+// (`titleBefore`).
 export function saveTitle(
 	db: Db,
 	conversationId: string,
 	parts: readonly ContentPart[],
+	titleBefore: string | null,
 ): void {
 	const title = normalizeTitle(
 		parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
@@ -80,7 +98,7 @@ export function saveTitle(
 	if (title === null) return;
 	const conversation = getConversation(db, conversationId);
 	// The user may have named the conversation in the meantime.
-	if (conversation?.title !== null) return;
+	if (conversation === undefined || conversation.title !== titleBefore) return;
 	updateConversation(db, conversationId, { title });
 }
 
@@ -89,8 +107,9 @@ export type TitleGenerationsOptions = {
 	config: Pick<GenerationConfigSource, "getConfig">;
 	now: () => number;
 	logger: Logger;
-	// Runs the generation; resolves once it has been finalized.
-	start: (generation: Generation) => Promise<void>;
+	// Runs the generation; resolves once it has been finalized. The title is
+	// saved only if the conversation's title is still `titleBefore`.
+	start: (generation: Generation, titleBefore: string | null) => Promise<void>;
 };
 
 // Starts title generations, at most one per conversation at a time.
@@ -105,7 +124,7 @@ export class TitleGenerations {
 	// Called after a reply completed: starts a title generation if the
 	// conversation is untitled. Failures here never affect the reply.
 	startAfterReply(reply: Generation, assistantMessageId: string): void {
-		const { db, config, now, logger, start } = this.#options;
+		const { db, config, now, logger } = this.#options;
 		const { conversationId } = reply;
 		if (this.#conversations.has(conversationId)) return;
 		try {
@@ -119,14 +138,80 @@ export class TitleGenerations {
 				lastMessageId: assistantMessageId,
 				now: now(),
 			});
-			this.#conversations.add(conversationId);
-			start(generation).finally(() => {
-				this.#conversations.delete(conversationId);
-			});
+			this.#run(generation, null);
 		} catch (error) {
 			logger.warn(
 				`Failed to start title generation for conversation ${conversationId}: ${errorMessage(error)}`,
 			);
 		}
+	}
+
+	// Started by the user: titles the conversation from its displayed branch
+	// (up to the active leaf), replacing the current title unless it changes
+	// meanwhile. Throws GenerationRequestError, RepositoryError or
+	// SettingsError when the generation cannot start.
+	regenerate(conversationId: string): Generation {
+		const { db, config, now } = this.#options;
+		if (this.#conversations.has(conversationId)) {
+			throw new GenerationRequestError(
+				"title_generation_running",
+				`A title generation of conversation ${conversationId} is already running`,
+			);
+		}
+		const currentConfig = config.getConfig();
+		const { generation, titleBefore } = db.transaction(() => {
+			const conversation = getConversation(db, conversationId);
+			if (conversation === undefined || conversation.deletedAt !== null) {
+				throw new RepositoryError(
+					"not_found",
+					`conversation ${conversationId} not found`,
+				);
+			}
+			const leaf =
+				conversation.activeLeafId === null
+					? undefined
+					: getMessage(db, conversation.activeLeafId);
+			if (leaf === undefined) {
+				throw new GenerationRequestError(
+					"empty_conversation",
+					`Conversation ${conversationId} has no messages`,
+				);
+			}
+			if (leaf.status === "streaming") {
+				throw new GenerationRequestError(
+					"parent_streaming",
+					`Message ${leaf.id} is still being generated`,
+				);
+			}
+			const settings =
+				titlePresetSettings(currentConfig) ??
+				inheritedTitleSettings(
+					resolveGenerationSettings(
+						{ db, config: currentConfig },
+						conversationId,
+						leaf.id,
+					),
+				);
+			return {
+				generation: createGenerationRecord(db, currentConfig, {
+					conversationId,
+					purpose: "title",
+					settings,
+					lastMessageId: leaf.id,
+					now: now(),
+				}),
+				titleBefore: conversation.title,
+			};
+		});
+		this.#run(generation, titleBefore);
+		return generation;
+	}
+
+	#run(generation: Generation, titleBefore: string | null): void {
+		const { conversationId } = generation;
+		this.#conversations.add(conversationId);
+		this.#options.start(generation, titleBefore).finally(() => {
+			this.#conversations.delete(conversationId);
+		});
 	}
 }
