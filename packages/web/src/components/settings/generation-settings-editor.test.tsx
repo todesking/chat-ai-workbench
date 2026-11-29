@@ -1,6 +1,6 @@
 import type { GenerationSettings } from "@caw/core/settings";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../lib/query.ts";
@@ -39,6 +39,12 @@ function renderEditor(original: GenerationSettings) {
 	return () => results.at(-1);
 }
 
+function optionNames(): string[] {
+	return within(screen.getByRole("listbox"))
+		.getAllByRole("option")
+		.map((option) => option.textContent ?? "");
+}
+
 describe("GenerationSettingsEditor", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -67,11 +73,156 @@ describe("GenerationSettingsEditor", () => {
 		expect(
 			await screen.findByText("Could not list the models: Unauthorized"),
 		).toBeInTheDocument();
-		const model = screen.getByLabelText("Model");
-		const list = document.getElementById(model.getAttribute("list") ?? "");
-		expect(list?.querySelector("option")).toHaveValue("manual-1");
+		await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
+		expect(optionNames()).toEqual(["Clear the model", "manual-1"]);
 		// Without presets there is no preset field (as in the preset editor).
 		expect(screen.queryByLabelText("Preset")).toBeNull();
+	});
+
+	describe("model", () => {
+		const models = [
+			{ id: "gpt-5.6", displayName: "GPT-5.6", manual: false },
+			{ id: "gpt-5.6-mini", displayName: "GPT-5.6 Mini", manual: false },
+			{ id: "o9", manual: false },
+		];
+		const routes = () =>
+			mockApi([
+				["GET", /^\/api\/providers$/, () => [{ name: "p", type: "openai" }]],
+				["GET", /^\/api\/providers\/p\/models$/, () => ({ models })],
+			]);
+		const settings = (latest: () => SettingsResult | undefined) => {
+			const result = latest();
+			if (result?.ok !== true) throw new Error("invalid");
+			return result.settings;
+		};
+		const field = () => screen.getByLabelText("Model");
+		const search = () =>
+			screen.getByRole("combobox", { name: "Search models" });
+
+		it("lists every model when opened with a value", async () => {
+			routes();
+			renderEditor({ provider: "p", model: "gpt-5.6-mini" });
+			await waitFor(() =>
+				expect(field()).toHaveTextContent("gpt-5.6-mini GPT-5.6 Mini"),
+			);
+			const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+			await userEvent.click(field());
+			expect(field()).toHaveAttribute("aria-expanded", "true");
+			expect(search()).toHaveValue("");
+			// The display name that only repeats the id is not shown.
+			expect(optionNames()).toEqual([
+				"Clear the model",
+				"gpt-5.6",
+				"gpt-5.6-mini GPT-5.6 Mini",
+				"o9",
+			]);
+			// The current model is checked, highlighted and scrolled into view.
+			const current = screen.getByRole("option", {
+				name: "gpt-5.6-mini GPT-5.6 Mini",
+			});
+			expect(current).toHaveAttribute("data-checked", "true");
+			expect(current).toHaveAttribute("aria-selected", "true");
+			expect(scrolled.mock.contexts).toContain(current);
+			scrolled.mockRestore();
+			expect(screen.getByRole("option", { name: "o9" })).toHaveAttribute(
+				"data-checked",
+				"false",
+			);
+		});
+
+		it("filters the list and sets the chosen model", async () => {
+			routes();
+			const latest = renderEditor({ provider: "p", model: "o9" });
+			await userEvent.click(field());
+			await userEvent.type(search(), "GPT mini");
+			expect(optionNames()).toEqual([
+				'Use "GPT mini"',
+				"Clear the model",
+				"gpt-5.6-mini GPT-5.6 Mini",
+			]);
+
+			await userEvent.click(
+				screen.getByRole("option", { name: "gpt-5.6-mini GPT-5.6 Mini" }),
+			);
+			expect(screen.queryByRole("listbox")).toBeNull();
+			expect(field()).toHaveFocus();
+			expect(field()).toHaveTextContent("gpt-5.6-mini");
+			expect(settings(latest)).toEqual({
+				provider: "p",
+				model: "gpt-5.6-mini",
+			});
+		});
+
+		it("chooses with the keyboard", async () => {
+			routes();
+			const latest = renderEditor({ provider: "p", model: "o9" });
+			field().focus();
+			await userEvent.keyboard("{ArrowDown}");
+			expect(search()).toHaveFocus();
+			// The first item is "Use "mini"", then "Clear the model".
+			await userEvent.keyboard("mini{ArrowDown}{ArrowDown}{Enter}");
+			expect(screen.queryByRole("listbox")).toBeNull();
+			expect(field()).toHaveFocus();
+			expect(settings(latest)).toEqual({
+				provider: "p",
+				model: "gpt-5.6-mini",
+			});
+
+			await userEvent.keyboard("{Enter}");
+			expect(search()).toHaveFocus();
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("listbox")).toBeNull();
+			expect(settings(latest)).toEqual({
+				provider: "p",
+				model: "gpt-5.6-mini",
+			});
+		});
+
+		it("uses a name that is not in the list", async () => {
+			routes();
+			const latest = renderEditor({ provider: "p", model: "o9" });
+			await userEvent.click(field());
+			await userEvent.type(search(), "gpt-5.6");
+			// An exact id match offers no "Use" item.
+			expect(screen.queryByRole("option", { name: /^Use/ })).toBeNull();
+
+			await userEvent.type(search(), "-custom ");
+			expect(optionNames()).toEqual([
+				'Use "gpt-5.6-custom"',
+				"Clear the model",
+			]);
+			await userEvent.click(
+				screen.getByRole("option", { name: 'Use "gpt-5.6-custom"' }),
+			);
+			expect(screen.queryByRole("listbox")).toBeNull();
+			expect(field()).toHaveTextContent("gpt-5.6-custom");
+			expect(settings(latest)).toEqual({
+				provider: "p",
+				model: "gpt-5.6-custom",
+			});
+
+			// A value outside the list is still shown when reopened.
+			await userEvent.click(field());
+			expect(field()).toHaveTextContent("gpt-5.6-custom");
+		});
+
+		it("clears the model", async () => {
+			routes();
+			const latest = renderEditor({ provider: "p", model: "o9" });
+			await userEvent.click(field());
+			await userEvent.click(
+				screen.getByRole("option", { name: "Clear the model" }),
+			);
+			expect(field()).toHaveTextContent("Choose a model");
+			expect(field()).toHaveAttribute("aria-invalid", "true");
+			expect(latest()).toEqual({ ok: false, errors: { model: "Required" } });
+
+			// With no value there is nothing to clear.
+			await userEvent.click(field());
+			expect(
+				screen.queryByRole("option", { name: "Clear the model" }),
+			).toBeNull();
+		});
 	});
 
 	it("reports field errors and the edited settings", async () => {

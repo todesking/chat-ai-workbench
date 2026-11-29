@@ -2,7 +2,12 @@ import type { Preset } from "@caw/core/settings";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ApiRoute, mockApi, renderApp } from "../../test-utils.tsx";
+import {
+	type ApiRoute,
+	chooseModel,
+	mockApi,
+	renderApp,
+} from "../../test-utils.tsx";
 
 const PRESETS: Preset[] = [
 	{
@@ -168,7 +173,7 @@ describe("presets page", () => {
 		expect(
 			dialog.getByRole("combobox", { name: "Provider" }),
 		).toHaveTextContent("p");
-		await userEvent.type(dialog.getByLabelText("Model"), "small");
+		await chooseModel(dialog.getByLabelText("Model"), "small");
 		await userEvent.type(dialog.getByLabelText("Temperature"), "1.2");
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
 

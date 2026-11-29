@@ -6,6 +6,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { type ApiError, errorMessage } from "../../lib/api.ts";
+import type { ModelOption } from "../../lib/model-filter.ts";
 import { providerModelsQuery, providersQuery } from "../../lib/queries.ts";
 import {
 	type FieldErrors,
@@ -26,6 +27,7 @@ import {
 } from "../ui/select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { Field, invalidProps } from "./field.tsx";
+import { ModelCombobox } from "./model-combobox.tsx";
 import { ToolsField } from "./tools-field.tsx";
 
 // Form state for editing `original`; `result` is the edited settings or the
@@ -39,8 +41,6 @@ export function useSettingsDraft(original: GenerationSettings): {
 	const result = useMemo(() => settingsFromForm(form), [form]);
 	return { form, setForm, result };
 }
-
-type ModelOption = { id: string; displayName?: string };
 
 // The provider reports manually configured models even when its list fails.
 function modelsFromError(error: ApiError | null): ModelOption[] {
@@ -118,7 +118,6 @@ function ModelFields({
 }) {
 	const providerId = useId();
 	const modelId = useId();
-	const listId = useId();
 	const providers = useQuery(providersQuery);
 	const models = useQuery({
 		...providerModelsQuery(form.provider),
@@ -174,21 +173,13 @@ function ModelFields({
 				</Select>
 			</Field>
 			<Field id={modelId} label="Model" error={errors.model} hint={modelHint}>
-				<Input
+				<ModelCombobox
 					id={modelId}
-					list={listId}
-					autoComplete="off"
 					value={form.model}
-					onChange={(event) => onChange({ ...form, model: event.target.value })}
+					models={options}
+					onChange={(model) => onChange({ ...form, model })}
 					{...invalidProps(modelId, errors.model)}
 				/>
-				<datalist id={listId}>
-					{options.map((model) => (
-						<option key={model.id} value={model.id}>
-							{model.displayName}
-						</option>
-					))}
-				</datalist>
 			</Field>
 		</div>
 	);

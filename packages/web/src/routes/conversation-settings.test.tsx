@@ -3,7 +3,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationDetail, Message } from "../lib/api-types.ts";
-import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
+import {
+	type ApiRoute,
+	chooseModel,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
@@ -260,7 +266,7 @@ describe("generation settings in a conversation", () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
 		const dialog = await openComposerSettings();
-		expect(await dialog.findByLabelText("Model")).toHaveValue("model-a2");
+		expect(await dialog.findByLabelText("Model")).toHaveTextContent("model-a2");
 		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(
@@ -315,7 +321,7 @@ describe("generation settings in a conversation", () => {
 		await renderApp("/c/c1");
 		const dialog = await openComposerSettings();
 		await chooseOption(dialog.getByLabelText("Preset"), "Preset Two");
-		expect(dialog.getByLabelText("Model")).toHaveValue("model-p2");
+		expect(dialog.getByLabelText("Model")).toHaveTextContent("model-p2");
 		expect(dialog.getByLabelText("Temperature")).toHaveValue("");
 		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
 
@@ -336,8 +342,7 @@ describe("generation settings in a conversation", () => {
 		mockApi(routes());
 		await renderApp("/c/c1");
 		const dialog = await openComposerSettings();
-		await userEvent.clear(await dialog.findByLabelText("Model"));
-		await userEvent.type(dialog.getByLabelText("Model"), "custom-model");
+		await chooseModel(await dialog.findByLabelText("Model"), "custom-model");
 		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
 		expect(
 			await (await composer()).findByText("custom-model"),
@@ -479,7 +484,7 @@ describe("generation settings in a conversation", () => {
 		);
 		const dialog = within(await screen.findByRole("dialog"));
 		// Starts from the reply's own snapshot, not from the parent's settings.
-		expect(await dialog.findByLabelText("Model")).toHaveValue("model-a2");
+		expect(await dialog.findByLabelText("Model")).toHaveTextContent("model-a2");
 		expect(dialog.getByLabelText("System prompt")).toHaveValue("");
 		expect(dialog.getByLabelText("Temperature")).toHaveValue("0.5");
 		await userEvent.type(dialog.getByLabelText("System prompt"), "New");

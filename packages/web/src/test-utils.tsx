@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { createQueryClient } from "./lib/query.ts";
 import { createAppRouter } from "./router.tsx";
@@ -108,4 +109,19 @@ export async function renderApp(path: string) {
 	);
 	await router.load();
 	return { ...result, router, queryClient };
+}
+
+// Opens a model combobox, searches for `name` and picks it: the listed model
+// with that id, or else "Use "name"".
+export async function chooseModel(field: HTMLElement, name: string) {
+	await userEvent.click(field);
+	await userEvent.type(
+		await screen.findByRole("combobox", { name: "Search models" }),
+		name,
+	);
+	const list = within(screen.getByRole("listbox"));
+	await userEvent.click(
+		list.queryByRole("option", { name }) ??
+			list.getByRole("option", { name: `Use "${name}"` }),
+	);
 }
