@@ -19,7 +19,7 @@ import {
 	CollapsibleTrigger,
 } from "../ui/collapsible.tsx";
 
-function StatusLabel({ status }: { status: ToolStatus }) {
+export function ToolStatusLabel({ status }: { status: ToolStatus }) {
 	switch (status) {
 		case "running":
 			return (
@@ -133,7 +133,7 @@ export function ToolCall({
 							Cached
 						</span>
 					)}
-					<StatusLabel status={status} />
+					<ToolStatusLabel status={status} />
 				</Button>
 			</CollapsibleTrigger>
 			<CollapsibleContent className="flex flex-col gap-3 border-t border-border p-3">

@@ -13,9 +13,9 @@ import { generationErrorLinks } from "../../lib/chatgpt.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
 import { providersQuery } from "../../lib/queries.ts";
-import { displayItems } from "../../lib/tool-parts.ts";
+import { displayGroups, displayItems } from "../../lib/tool-parts.ts";
 import { Markdown } from "../markdown/markdown.tsx";
-import { ToolCall } from "../tools/tool-call.tsx";
+import { ActivityGroup } from "./activity-group.tsx";
 import { type MessageAction, MessageMenu } from "./message-menu.tsx";
 import { SiblingSwitcher } from "./sibling-switcher.tsx";
 
@@ -94,24 +94,19 @@ function UserMessage({
 	);
 }
 
-// Tool parts are shown through `ToolCall` (see `displayItems`).
+// Reasoning and tool parts are shown through `ActivityGroup` (see
+// `displayGroups`).
 function Part({ part }: { part: ContentPart }) {
 	switch (part.type) {
 		case "text":
 			return <Markdown source={part.text} className="text-sm" />;
-		case "reasoning":
-			return (
-				<details className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
-					<summary className="cursor-pointer select-none">Reasoning</summary>
-					<Markdown source={part.text} className="mt-2" />
-				</details>
-			);
 		case "file":
 			return (
 				<p className="text-xs text-muted-foreground">
 					Attachment: {part.filename ?? part.mediaType}
 				</p>
 			);
+		case "reasoning":
 		case "tool-call":
 		case "tool-result":
 			return null;
@@ -209,16 +204,15 @@ function AssistantMessage({
 			className="flex flex-col gap-2"
 		>
 			{/* Parts are only appended while streaming, so indices are stable. */}
-			{displayItems(content).map((item) =>
-				item.kind === "tool" ? (
-					<ToolCall
-						key={item.index}
-						call={item.call}
-						result={item.result}
+			{displayGroups(displayItems(content)).map((group) =>
+				group.kind === "activity" ? (
+					<ActivityGroup
+						key={group.index}
+						items={group.items}
 						generating={status === "streaming"}
 					/>
 				) : (
-					<Part key={item.index} part={item.part} />
+					<Part key={group.index} part={group.part} />
 				),
 			)}
 			{status === "streaming" && (

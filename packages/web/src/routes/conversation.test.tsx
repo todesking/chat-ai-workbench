@@ -166,11 +166,13 @@ describe("ConversationPage", () => {
 		const reply = screen.getByRole("article", { name: "Assistant message" });
 		expect(within(reply).getByText("Answer").tagName).toBe("STRONG");
 		expect(within(reply).getByText("model-x · 1.2k tok")).toBeInTheDocument();
-		// Reasoning is rendered as Markdown too.
-		const emphasis = within(reply).getByText("thoughts");
-		expect(emphasis.tagName).toBe("EM");
-		expect(emphasis.closest("details")).not.toHaveAttribute("open");
+		const reasoning = within(reply).getByRole("button", { name: "Reasoning" });
+		expect(reasoning).toHaveAttribute("aria-expanded", "false");
+		expect(within(reply).queryByText("thoughts")).toBeNull();
 		expect(screen.queryByText("Reply a1b")).toBeNull();
+		// Reasoning is rendered as Markdown too.
+		await userEvent.click(reasoning);
+		expect(within(reply).getByText("thoughts").tagName).toBe("EM");
 	});
 
 	it("shows the branch selected with ?m=", async () => {
@@ -965,14 +967,24 @@ describe("ConversationPage", () => {
 				],
 			]);
 			await renderApp("/c/c1");
-			const fetched = await screen.findByRole("button", {
+			// Consecutive calls are grouped under one collapsed line.
+			const group = await screen.findByRole("button", {
+				name: /web_fetch ×2 · lookup/,
+			});
+			expect(group).toHaveTextContent("Error");
+			expect(group).toHaveAttribute("aria-expanded", "false");
+			expect(
+				screen.queryByRole("button", { name: /Example article/ }),
+			).toBeNull();
+			await user_.click(group);
+			const fetched = screen.getByRole("button", {
 				name: /Example article/,
 			});
 			expect(fetched).toHaveTextContent("web_fetch");
 			expect(fetched).toHaveTextContent("https://example.com/b");
 			expect(fetched).toHaveTextContent("Done");
 			expect(fetched).toHaveAttribute("aria-expanded", "false");
-			expect(screen.getByRole("button", { name: /lookup/ })).toHaveTextContent(
+			expect(screen.getByRole("button", { name: /^lookup/ })).toHaveTextContent(
 				"Error",
 			);
 			expect(
@@ -980,7 +992,9 @@ describe("ConversationPage", () => {
 			).toHaveTextContent("Aborted");
 			// Results are shown with their calls only.
 			expect(
-				screen.getAllByRole("button", { name: /web_fetch|lookup/ }),
+				screen
+					.getAllByRole("button", { name: /web_fetch|lookup/ })
+					.filter((button) => button !== group),
 			).toHaveLength(3);
 			expect(screen.queryByText("The fetched text")).toBeNull();
 			expect(api.requests.some((r) => r.path.startsWith("/api/blobs/"))).toBe(
