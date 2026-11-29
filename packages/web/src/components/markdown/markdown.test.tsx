@@ -100,6 +100,85 @@ describe("Markdown", () => {
 	});
 });
 
+describe("Markdown math", () => {
+	it("renders $$ text math, $$ blocks, \\[...\\] and \\(...\\) with KaTeX", () => {
+		const { container } = render(
+			<Markdown
+				source={
+					"Inline $$x^2$$ and \\(y_1\\).\n\n$$\n\\frac{a}{b}\n$$\n\nThen\n\n\\[\nz = 1\n\\]\n"
+				}
+			/>,
+		);
+		const displays = container.querySelectorAll(".katex-display");
+		expect(displays).toHaveLength(2);
+		const inline = Array.from(container.querySelectorAll(".katex")).filter(
+			(element) => element.closest(".katex-display") === null,
+		);
+		expect(inline).toHaveLength(2);
+		const tex = Array.from(
+			container.querySelectorAll('annotation[encoding="application/x-tex"]'),
+		).map((element) => element.textContent);
+		expect(tex).toEqual(["x^2", "y_1", "\\frac{a}{b}", "z = 1"]);
+		expect(container.querySelector("pre")).toBeNull();
+		expect(container.querySelector("code")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
+	});
+
+	it("keeps single dollars as text", () => {
+		const { container } = render(
+			<Markdown source={"Use $x^2$ here.\n\nIt costs $5 and $10."} />,
+		);
+		expect(container.querySelector(".katex")).toBeNull();
+		expect(screen.getByText("Use $x^2$ here.")).toBeInTheDocument();
+		expect(screen.getByText("It costs $5 and $10.")).toBeInTheDocument();
+	});
+
+	it("shows math with syntax errors without throwing", () => {
+		const { container } = render(
+			<Markdown source={"Broken $$\\frac{a$$ math\n\n$$\n\\left( x\n$$\n"} />,
+		);
+		const errors = container.querySelectorAll(".katex-error");
+		expect(errors).toHaveLength(2);
+		expect(errors[0]).toHaveTextContent("\\frac{a");
+		expect(errors[0]?.getAttribute("style")).toContain("var(--destructive)");
+	});
+
+	it("does not turn \\( inside code into math", () => {
+		const { container } = render(
+			<Markdown source={"Write `\\(x\\)`.\n\n```tex\n\\[y\\]\n```\n"} />,
+		);
+		expect(container.querySelector(".katex")).toBeNull();
+		expect(screen.getByText("\\(x\\)").tagName).toBe("CODE");
+		expect(container.querySelector("pre code")).toHaveTextContent("\\[y\\]");
+	});
+});
+
+describe("Markdown CJK emphasis", () => {
+	it("emphasizes text next to Japanese characters and punctuation", () => {
+		const { container } = render(
+			<Markdown
+				source={
+					"山田**「こんにちは」**と言った。\n\nこれは*「強調」*です。\n\nそれは~~「誤り」~~でした。"
+				}
+			/>,
+		);
+		expect(container.querySelector("strong")).toHaveTextContent(
+			"「こんにちは」",
+		);
+		expect(container.querySelector("em")).toHaveTextContent("「強調」");
+		expect(container.querySelector("del")).toHaveTextContent("「誤り」");
+	});
+
+	it("works together with math", () => {
+		const { container } = render(
+			<Markdown source={"値は**「\\(x^2\\)」**です。"} />,
+		);
+		const strong = container.querySelector("strong");
+		expect(strong).not.toBeNull();
+		expect(strong?.querySelector(".katex")).not.toBeNull();
+	});
+});
+
 describe("splitBlocks", () => {
 	it("splits top-level blocks", () => {
 		expect(splitBlocks("# A\n\ntext\n\n```js\nx\n\ny\n```\n")).toEqual([
@@ -113,6 +192,14 @@ describe("splitBlocks", () => {
 		expect(splitBlocks("intro\n\n```py\nprint(1)\n\n")).toEqual([
 			"intro",
 			"```py\nprint(1)\n\n",
+		]);
+	});
+
+	it("keeps a $$ math block with blank lines in one block", () => {
+		expect(splitBlocks("intro\n\n$$\na\n\nb\n$$\n\nafter")).toEqual([
+			"intro",
+			"$$\na\n\nb\n$$",
+			"after",
 		]);
 	});
 
