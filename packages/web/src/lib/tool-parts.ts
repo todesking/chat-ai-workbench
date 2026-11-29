@@ -48,6 +48,76 @@ export function toolStatus(
 	return result.isError ? "error" : "complete";
 }
 
+export type ReasoningPart = Extract<ContentPart, { type: "reasoning" }>;
+
+export type ActivityItem =
+	| { kind: "reasoning"; part: ReasoningPart; index: number }
+	| Extract<DisplayItem, { kind: "tool" }>;
+
+// `index` is the position of the group's first part, stable while streaming
+// since parts are only appended.
+export type DisplayGroup =
+	| { kind: "part"; part: ContentPart; index: number }
+	| { kind: "activity"; items: ActivityItem[]; index: number };
+
+// Runs of consecutive reasoning parts and tool calls become one activity
+// group; text and file parts stand on their own and separate the groups.
+export function displayGroups(items: readonly DisplayItem[]): DisplayGroup[] {
+	const groups: DisplayGroup[] = [];
+	let current: ActivityItem[] | null = null;
+	for (const item of items) {
+		let activity: ActivityItem;
+		if (item.kind === "tool") {
+			activity = item;
+		} else if (item.part.type === "reasoning") {
+			activity = { kind: "reasoning", part: item.part, index: item.index };
+		} else {
+			current = null;
+			groups.push(item);
+			continue;
+		}
+		if (current === null) {
+			current = [];
+			groups.push({ kind: "activity", items: current, index: item.index });
+		}
+		current.push(activity);
+	}
+	return groups;
+}
+
+// "Reasoning" if there is any, then the tools with their call counts, in
+// order of first appearance.
+export function activitySummary(items: readonly ActivityItem[]): string {
+	// Keyed apart from tool names so that a tool called "Reasoning" is counted.
+	const counts = new Map<string | null, number>();
+	for (const item of items) {
+		const key = item.kind === "reasoning" ? null : item.call.toolName;
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+	return [...counts]
+		.map(([name, count]) => {
+			if (name === null) return "Reasoning";
+			return count === 1 ? name : `${name} ×${count}`;
+		})
+		.join(" · ");
+}
+
+const STATUS_PRIORITY: readonly ToolStatus[] = ["running", "error", "aborted"];
+
+// The tool status that most needs attention, or null when every call is
+// complete (or there are none).
+export function activityStatus(
+	items: readonly ActivityItem[],
+	generating: boolean,
+): ToolStatus | null {
+	const statuses = new Set(
+		items.flatMap((item) =>
+			item.kind === "tool" ? [toolStatus(item.result, generating)] : [],
+		),
+	);
+	return STATUS_PRIORITY.find((status) => statuses.has(status)) ?? null;
+}
+
 export type ToolSummary = {
 	title: string | null;
 	url: string | null;

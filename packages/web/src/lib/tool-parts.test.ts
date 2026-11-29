@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+	type ActivityItem,
+	activityStatus,
+	activitySummary,
 	blobUrl,
+	displayGroups,
 	displayItems,
 	type ToolCallPart,
 	type ToolResultPart,
@@ -135,6 +139,152 @@ describe("displayItems", () => {
 				{ kind: "part", part: text, index: 4 },
 			],
 		);
+	});
+});
+
+describe("displayGroups", () => {
+	const reasoning = (text: string) => ({ type: "reasoning" as const, text });
+	const text = { type: "text" as const, text: "Hi" };
+	const file = {
+		type: "file" as const,
+		mediaType: "image/png",
+		blobHash: "d".repeat(64),
+	};
+	const otherCall: ToolCallPart = {
+		...fetchCall,
+		toolCallId: "c2",
+		toolName: "lookup",
+	};
+
+	it("groups alternating reasoning and tool calls into one", () => {
+		const r1 = reasoning("a");
+		const r2 = reasoning("b");
+		expect(
+			displayGroups(displayItems([r1, fetchCall, fetchResult, r2, otherCall])),
+		).toEqual([
+			{
+				kind: "activity",
+				index: 0,
+				items: [
+					{ kind: "reasoning", part: r1, index: 0 },
+					{ kind: "tool", call: fetchCall, result: fetchResult, index: 1 },
+					{ kind: "reasoning", part: r2, index: 3 },
+					{ kind: "tool", call: otherCall, result: undefined, index: 4 },
+				],
+			},
+		]);
+	});
+
+	it("starts a new group after text and leaves text and files out", () => {
+		const r1 = reasoning("a");
+		const r2 = reasoning("b");
+		expect(
+			displayGroups(displayItems([r1, text, file, fetchCall, r2, text])),
+		).toEqual([
+			{
+				kind: "activity",
+				index: 0,
+				items: [{ kind: "reasoning", part: r1, index: 0 }],
+			},
+			{ kind: "part", part: text, index: 1 },
+			{ kind: "part", part: file, index: 2 },
+			{
+				kind: "activity",
+				index: 3,
+				items: [
+					{ kind: "tool", call: fetchCall, result: undefined, index: 3 },
+					{ kind: "reasoning", part: r2, index: 4 },
+				],
+			},
+			{ kind: "part", part: text, index: 5 },
+		]);
+	});
+
+	it("makes a group of a single reasoning part", () => {
+		const r1 = reasoning("a");
+		expect(displayGroups(displayItems([text, r1]))).toEqual([
+			{ kind: "part", part: text, index: 0 },
+			{
+				kind: "activity",
+				index: 1,
+				items: [{ kind: "reasoning", part: r1, index: 1 }],
+			},
+		]);
+	});
+
+	it("includes calls without a result", () => {
+		expect(displayGroups(displayItems([fetchCall, text]))).toEqual([
+			{
+				kind: "activity",
+				index: 0,
+				items: [{ kind: "tool", call: fetchCall, result: undefined, index: 0 }],
+			},
+			{ kind: "part", part: text, index: 1 },
+		]);
+	});
+});
+
+describe("activitySummary", () => {
+	it("lists reasoning and the tools with their counts in order", () => {
+		const items = displayGroups(
+			displayItems([
+				fetchCall,
+				{ type: "reasoning", text: "a" },
+				{ ...fetchCall, toolCallId: "c2", toolName: "lookup" },
+				{ ...fetchCall, toolCallId: "c3" },
+				{ type: "reasoning", text: "b" },
+			]),
+		).flatMap((group) => (group.kind === "activity" ? group.items : []));
+		expect(activitySummary(items)).toBe("web_fetch ×2 · Reasoning · lookup");
+	});
+
+	it("does not merge a tool named Reasoning with reasoning parts", () => {
+		const items = displayGroups(
+			displayItems([
+				{ type: "reasoning", text: "a" },
+				{ ...fetchCall, toolName: "Reasoning" },
+			]),
+		).flatMap((group) => (group.kind === "activity" ? group.items : []));
+		expect(activitySummary(items)).toBe("Reasoning · Reasoning");
+	});
+});
+
+describe("activityStatus", () => {
+	const tool = (
+		result: ToolResultPart | undefined,
+		index: number,
+	): ActivityItem => ({ kind: "tool", call: fetchCall, result, index });
+	const failed = { ...fetchResult, isError: true };
+
+	it("picks running, then error, then aborted", () => {
+		expect(activityStatus([tool(failed, 0), tool(undefined, 1)], true)).toBe(
+			"running",
+		);
+		expect(activityStatus([tool(fetchResult, 0), tool(failed, 1)], true)).toBe(
+			"error",
+		);
+		expect(activityStatus([tool(undefined, 0), tool(failed, 1)], false)).toBe(
+			"error",
+		);
+		expect(
+			activityStatus([tool(fetchResult, 0), tool(undefined, 1)], false),
+		).toBe("aborted");
+	});
+
+	it("is null when every call is complete or there are none", () => {
+		expect(activityStatus([tool(fetchResult, 0)], false)).toBeNull();
+		expect(
+			activityStatus(
+				[
+					{
+						kind: "reasoning",
+						part: { type: "reasoning", text: "a" },
+						index: 0,
+					},
+				],
+				true,
+			),
+		).toBeNull();
 	});
 });
 
