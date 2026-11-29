@@ -145,6 +145,12 @@
 	}
 }
 
+/* Sticks to the top edge of the conversation composer (see useComposerHeight). */
+@utility sticky-above-composer {
+	position: sticky;
+	bottom: var(--composer-height, 0px);
+}
+
 /* Long display math scrolls instead of overflowing the message. */
 @layer components {
 	.katex-display {

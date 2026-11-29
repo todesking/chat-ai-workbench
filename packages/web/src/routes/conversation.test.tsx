@@ -1,5 +1,5 @@
 import type { GenerationEventData } from "@caw/core/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -173,6 +173,64 @@ describe("ConversationPage", () => {
 		// Reasoning is rendered as Markdown too.
 		await userEvent.click(reasoning);
 		expect(within(reply).getByText("thoughts").tagName).toBe("EM");
+	});
+
+	it("keeps only the reply toolbar above the composer", async () => {
+		const observers: FakeObserver[] = [];
+		const observed: Element[] = [];
+		class FakeObserver {
+			readonly callback: ResizeObserverCallback;
+			constructor(callback: ResizeObserverCallback) {
+				this.callback = callback;
+				observers.push(this);
+			}
+			observe(target: Element) {
+				observed.push(target);
+			}
+			unobserve() {}
+			disconnect() {}
+		}
+		vi.stubGlobal("ResizeObserver", FakeObserver);
+		const resize = (blockSize: number) => {
+			const [target] = observed;
+			if (target === undefined) throw new Error("nothing observed");
+			const entry = {
+				target,
+				borderBoxSize: [{ blockSize, inlineSize: 0 }],
+				contentBoxSize: [],
+				devicePixelContentBoxSize: [],
+				contentRect: target.getBoundingClientRect(),
+			};
+			for (const observer of observers) {
+				act(() => observer.callback([entry], observer));
+			}
+		};
+		mockApi([
+			detailRoute(() =>
+				conversation([
+					user("u1", null, "Question", 1),
+					assistant("a1", "u1", 2),
+				]),
+			),
+		]);
+		await renderApp("/c/c1");
+
+		const reply = await screen.findByRole("article", {
+			name: "Assistant message",
+		});
+		const row = within(reply).getByText("model-x · 1.2k tok").parentElement;
+		expect(row).toHaveClass("sticky-above-composer");
+		const question = screen.getByRole("article", { name: "User message" });
+		expect(question.querySelector(".sticky-above-composer")).toBeNull();
+
+		const [composer] = observed;
+		expect(composer).toContainElement(screen.getByRole("textbox"));
+		const page = composer?.parentElement;
+		expect(page).toContainElement(reply);
+		resize(96);
+		expect(page?.style.getPropertyValue("--composer-height")).toBe("96px");
+		resize(140);
+		expect(page?.style.getPropertyValue("--composer-height")).toBe("140px");
 	});
 
 	it("shows the branch selected with ?m=", async () => {
