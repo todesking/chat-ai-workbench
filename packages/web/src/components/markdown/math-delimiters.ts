@@ -3,7 +3,9 @@
 // Markdown is parsed. Code (fenced and inline) and escaped backslashes (`\\(`)
 // are left alone, as is a delimiter whose closing half has not arrived yet.
 
-const FENCE = /^((?:[ \t]*>)*[ \t]*)(`{3,}|~{3,})(.*)$/;
+// \x60 is a backtick, written out so that the style checker does not read a
+// template literal into the pattern.
+const FENCE = /^((?:[ \t]*>)*[ \t]*)(\x60{3,}|~{3,})(.*)$/;
 const LINE_PREFIX = /^((?:[ \t]*>)*[ \t]*)(?:([-*+]|\d{1,9}[.)])([ \t]+))?/;
 
 type Segment = { code: boolean; text: string };
