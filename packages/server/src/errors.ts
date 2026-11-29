@@ -107,7 +107,9 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 	}
 	if (error instanceof GenerationRequestError) {
 		const status =
-			error.code === "provider_not_found" || error.code === "parent_streaming"
+			error.code === "provider_not_found" ||
+			error.code === "parent_streaming" ||
+			error.code === "title_generation_running"
 				? 409
 				: error.code === "shutting_down"
 					? 503

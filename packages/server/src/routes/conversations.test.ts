@@ -9,12 +9,14 @@ import {
 	ConversationPageSchema,
 	ConversationSchema,
 	EffectiveSettingsSchema,
+	GenerationSchema,
 	PostMessagesResultSchema,
 } from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,
 	expectJson,
+	parseSse,
 	type TestContext,
 } from "../test-helpers.ts";
 
@@ -508,6 +510,123 @@ describe("GET /api/conversations/:id/effective-settings", () => {
 			t.request(`/api/conversations/${bare}/effective-settings`),
 			409,
 			"settings_not_configured",
+		);
+	});
+});
+
+describe("POST /api/conversations/:id/title-generations", () => {
+	async function titledConversation() {
+		const id = createConversation(t.db, { title: "Old title" }).id;
+		const user = addMessage(t.db, {
+			conversationId: id,
+			parentId: null,
+			role: "user",
+			content: text("Question"),
+		});
+		await t.json("PATCH", `/api/conversations/${id}`, {
+			activeLeafId: user.id,
+		});
+		return { id, userId: user.id };
+	}
+
+	it("starts a title generation that replaces the title", async () => {
+		const { id, userId } = await titledConversation();
+		const generation = await expectJson(
+			t.request(`/api/conversations/${id}/title-generations`, {
+				method: "POST",
+			}),
+			202,
+			GenerationSchema,
+		);
+		expect(generation).toMatchObject({
+			conversationId: id,
+			purpose: "title",
+			status: "running",
+			provider: "mock",
+			model: "model-1",
+			inputMessageIds: [userId],
+			messageId: null,
+		});
+		const events = await t.request(`/api/generations/${generation.id}/events`);
+		expect(
+			parseSse(await events.text())
+				.map((event) => event.event)
+				.at(-1),
+		).toBe("finished");
+		const conversation = await expectJson(
+			t.request(`/api/conversations/${id}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(conversation.title).toBe("Generated title");
+	});
+
+	it("reports missing, deleted and empty conversations", async () => {
+		await expectError(
+			t.request("/api/conversations/missing/title-generations", {
+				method: "POST",
+			}),
+			404,
+			"not_found",
+		);
+		const { id } = await titledConversation();
+		softDeleteConversation(t.db, id);
+		await expectError(
+			t.request(`/api/conversations/${id}/title-generations`, {
+				method: "POST",
+			}),
+			404,
+			"not_found",
+		);
+		const empty = createConversation(t.db).id;
+		await expectError(
+			t.request(`/api/conversations/${empty}/title-generations`, {
+				method: "POST",
+			}),
+			400,
+			"empty_conversation",
+		);
+	});
+
+	it("conflicts with a streaming leaf and a running title generation", async () => {
+		await t.close();
+		t = createTestContext({ answerTitles: false });
+		const { id } = await titledConversation();
+		const url = `/api/conversations/${id}/title-generations`;
+		await expectJson(t.request(url, { method: "POST" }), 202, GenerationSchema);
+		await expectError(
+			t.request(url, { method: "POST" }),
+			409,
+			"title_generation_running",
+		);
+		const titleStream = await t.llm.next();
+		titleStream.text("Done");
+		titleStream.finish();
+		await t.runner.idle();
+
+		await t.json("POST", `/api/conversations/${id}/messages`, {
+			generate: {},
+		});
+		const reply = await t.nextStream();
+		await expectError(
+			t.request(url, { method: "POST" }),
+			409,
+			"parent_streaming",
+		);
+		reply.text("Answer");
+		reply.finish();
+		await t.runner.idle();
+	});
+
+	it("refuses while shutting down", async () => {
+		const { id } = await titledConversation();
+		await t.runner.close();
+		await expectError(
+			t.request(`/api/conversations/${id}/title-generations`, {
+				method: "POST",
+			}),
+			503,
+			"shutting_down",
 		);
 	});
 });
