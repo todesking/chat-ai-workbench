@@ -8,8 +8,8 @@ afterEach(() => {
 
 if (typeof window !== "undefined") {
 	// jsdom implements none of these; the router scrolls on navigation, the
-	// chat scrolls to new messages, toasts capture the pointer and the toaster
-	// follows prefers-color-scheme.
+	// chat scrolls to new messages, toasts capture the pointer, the toaster
+	// follows prefers-color-scheme and command lists observe their size.
 	window.scrollTo = () => {};
 	Element.prototype.scrollIntoView = () => {};
 	Element.prototype.setPointerCapture = () => {};
@@ -24,5 +24,10 @@ if (typeof window !== "undefined") {
 			addListener: () => {},
 			removeListener: () => {},
 		});
+	};
+	window.ResizeObserver ??= class {
+		observe() {}
+		unobserve() {}
+		disconnect() {}
 	};
 }
