@@ -11,23 +11,33 @@ import type {
 	ConversationDetail,
 	Message,
 	PostMessagesBody,
+	PostMessagesResult,
 } from "../../lib/api-types.ts";
 import {
 	abortGeneration,
 	addPostedMessages,
+	asideRootBody,
 	editMessageBody,
 	type GenerateRequest,
+	leafAfterPost,
 	postMessages,
 	regenerateBody,
 	sameSettingsRegenerateBody,
 	setActiveLeaf,
 	userMessageBody,
 } from "../../lib/chat-api.ts";
+import { withAside, withoutFocus } from "../../lib/conversation-search.ts";
 import {
+	type AsideGroup,
+	asideBranch,
+	asideGroups,
 	childrenByParent,
+	isInAside,
 	leafAfterSwitch,
+	siblingsOf,
 	visiblePath,
 } from "../../lib/conversation-tree.ts";
+import type { LiveGeneration } from "../../lib/generation-events.ts";
 import {
 	conversationQuery,
 	effectiveSettingsQuery,
@@ -43,6 +53,8 @@ import {
 export const TITLE_POLL_INTERVAL_MS = 2000;
 export const TITLE_POLL_TIMEOUT_MS = 30_000;
 
+const NO_MESSAGES: readonly Message[] = [];
+
 // Refreshes the conversation list once the conversation gets a title.
 function useListRefreshOnTitle(queryClient: QueryClient, title: string | null) {
 	const previousTitle = useRef(title);
@@ -56,86 +68,59 @@ function useListRefreshOnTitle(queryClient: QueryClient, title: string | null) {
 	}, [title, queryClient]);
 }
 
-// The state of a conversation page and the operations on it. `messageId` is
-// the `?m=` focus; `onActiveLeafChange` runs when a post or a branch switch
-// moves the active leaf.
-export function useConversationChat(
-	conversationId: string,
-	messageId: string | undefined,
-	{ onActiveLeafChange }: { onActiveLeafChange?: () => void } = {},
-) {
-	const queryClient = useQueryClient();
-	const navigate = useNavigate();
-	const [titleDeadline, setTitleDeadline] = useState<number | null>(null);
-	// Unsent changes to the generation settings, kept as a merge patch so
-	// that they follow branch switches.
-	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
-
-	const conversation = useQuery({
-		...conversationQuery(conversationId),
-		refetchInterval: (query) =>
-			titleDeadline !== null &&
-			query.state.data?.title === null &&
-			Date.now() < titleDeadline
-				? TITLE_POLL_INTERVAL_MS
-				: false,
-	});
-
-	const path = useMemo(
-		() =>
-			conversation.data === undefined
-				? []
-				: visiblePath(
-						conversation.data.messages,
-						conversation.data.activeLeafId,
-						messageId,
-					),
-		[conversation.data, messageId],
-	);
-	const children = useMemo(
-		() => childrenByParent(conversation.data?.messages ?? []),
-		[conversation.data],
-	);
-	const byId = useMemo(
-		() => new Map(conversation.data?.messages.map((m) => [m.id, m])),
-		[conversation.data],
-	);
-
-	const streamingIds = path.flatMap((message) =>
+function streamingGenerations(path: readonly Message[]): string[] {
+	return path.flatMap((message) =>
 		message.role === "assistant" &&
 		message.status === "streaming" &&
 		message.generationId !== null
 			? [message.generationId]
 			: [],
 	);
+}
 
-	const refresh = () => {
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.conversation(conversationId),
-		});
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.conversationList,
-		});
-	};
+type ThreadOptions = {
+	conversationId: string;
+	messages: readonly Message[];
+	children: Map<string | null, Message[]>;
+	path: Message[];
+	live: Readonly<Record<string, LiveGeneration>>;
+	// Where the next message goes (and whose effective settings it starts
+	// from); null for a new root.
+	position: string | null;
+	// Whether the thread is shown (and its settings needed).
+	enabled: boolean;
+	sendBody: (text: string, generate: GenerateRequest) => PostMessagesBody;
+	onPosted: (result: PostMessagesResult) => void | Promise<void>;
+	onSwitch: (leafId: string) => void;
+	onRefresh: () => void;
+};
 
-	const onStreamEnd: GenerationEndHandler = (_id, _reason, lastEvent) => {
-		const current = queryClient.getQueryData<ConversationDetail>(
-			queryKeys.conversation(conversationId),
-		);
-		// Titles are generated after the first reply; poll until one appears.
-		if (lastEvent?.type === "finished" && current?.title === null) {
-			setTitleDeadline(Date.now() + TITLE_POLL_TIMEOUT_MS);
-		}
-		refresh();
-	};
-	const live = useGenerationStreams(streamingIds, onStreamEnd);
-
-	useListRefreshOnTitle(queryClient, conversation.data?.title ?? null);
+// One displayed branch (the main thread or the aside pane) and the
+// operations on it. The conversation query and the generation streams are
+// shared by the threads.
+function useThread({
+	conversationId,
+	messages,
+	children,
+	path,
+	live,
+	position,
+	enabled,
+	sendBody,
+	onPosted,
+	onSwitch,
+	onRefresh,
+}: ThreadOptions) {
+	const queryClient = useQueryClient();
+	// Unsent changes to the generation settings, kept as a merge patch so
+	// that they follow branch switches.
+	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
+	const [editingId, setEditingId] = useState<string | null>(null);
 
 	const leaf = path.at(-1);
 	const effective = useQuery({
-		...effectiveSettingsQuery(conversationId, leaf?.id ?? null),
-		enabled: conversation.data !== undefined,
+		...effectiveSettingsQuery(conversationId, position),
+		enabled,
 	});
 	const leafLive =
 		leaf?.generationId == null ? undefined : live[leaf.generationId];
@@ -147,17 +132,6 @@ export function useConversationChat(
 			? leaf.generationId
 			: null;
 
-	// `?m=` overrides the active leaf, so drop it once the active leaf moves.
-	const clearFocus = () => {
-		if (messageId === undefined) return;
-		void navigate({
-			to: "/c/$conversationId",
-			params: { conversationId },
-			search: {},
-			replace: true,
-		});
-	};
-
 	// A function body is resolved first, so that failing to build the request
 	// is shown like a failed post.
 	const post = useMutation({
@@ -168,53 +142,31 @@ export function useConversationChat(
 				conversationId,
 				typeof body === "function" ? await body() : body,
 			),
-		onSuccess: (result) => {
+		onSuccess: async (result) => {
 			addPostedMessages(queryClient, conversationId, result);
 			void queryClient.invalidateQueries({
 				queryKey: queryKeys.conversationList,
 			});
-			onActiveLeafChange?.();
-			clearFocus();
-		},
-	});
-
-	const switchKey = ["switch-branch", conversationId];
-	const switchBranch = useMutation({
-		mutationKey: switchKey,
-		mutationFn: (leafId: string) => setActiveLeaf(conversationId, leafId),
-		onMutate: async (leafId) => {
-			const key = queryKeys.conversation(conversationId);
-			await queryClient.cancelQueries({ queryKey: key });
-			queryClient.setQueryData<ConversationDetail>(key, (old) =>
-				old === undefined ? old : { ...old, activeLeafId: leafId },
-			);
-			onActiveLeafChange?.();
-			clearFocus();
-		},
-		// Refetch once the last switch settles so that a refetch which raced
-		// with the PATCH cannot leave a stale active leaf behind.
-		onSettled: () => {
-			if (queryClient.isMutating({ mutationKey: switchKey }) > 1) return;
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversation(conversationId),
-			});
+			setEditingId(null);
+			await onPosted(result);
 		},
 	});
 
 	const selectSibling = (siblings: readonly Message[], index: number) => {
 		const target = siblings[index];
-		if (target === undefined || conversation.data === undefined) return;
-		const leafId = leafAfterSwitch(conversation.data.messages, target.id);
-		if (leafId !== undefined) switchBranch.mutate(leafId);
+		if (target === undefined) return;
+		const leafId = leafAfterSwitch(messages, target.id);
+		if (leafId === undefined) return;
+		setEditingId(null);
+		onSwitch(leafId);
 	};
 
 	const stopMutation = useMutation({
 		mutationFn: abortGeneration,
-		onSettled: refresh,
+		onSettled: onRefresh,
 	});
 
 	return {
-		conversation,
 		path,
 		leafLive,
 		generatingId,
@@ -222,12 +174,10 @@ export function useConversationChat(
 		effective,
 		settingsPatch,
 		setSettingsPatch,
-		liveOf: (message: Message) =>
-			message.generationId === null ? undefined : live[message.generationId],
-		parentOf: (message: Message) =>
-			message.parentId === null ? undefined : byId.get(message.parentId),
+		editingId,
+		setEditingId,
 		siblingNavigation: (message: Message): SiblingNavigation => {
-			const siblings = children.get(message.parentId) ?? [];
+			const siblings = siblingsOf(children, message);
 			const index = siblings.findIndex((s) => s.id === message.id);
 			return {
 				index,
@@ -236,9 +186,7 @@ export function useConversationChat(
 			};
 		},
 		send: async (text: string) => {
-			await post.mutateAsync(
-				userMessageBody(leaf?.id ?? null, text, generateRequest(settingsPatch)),
-			);
+			await post.mutateAsync(sendBody(text, generateRequest(settingsPatch)));
 			setSettingsPatch({});
 		},
 		submitEdit: (message: Message, text: string) =>
@@ -254,6 +202,253 @@ export function useConversationChat(
 		stopping: stopMutation.isPending,
 		stop: () => {
 			if (generatingId !== null) stopMutation.mutate(generatingId);
+		},
+	};
+}
+
+export type Thread = ReturnType<typeof useThread>;
+
+// A new aside not sent yet: the reply it asks about and the quote.
+type AsideDraft = { sourceId: string; quote: string };
+
+export type AsidePane = {
+	kind: "draft" | "branch";
+	// The reply the aside was opened from.
+	sourceId: string;
+	quote: string;
+	// Changes whenever another aside or a new draft is opened in the pane.
+	session: number;
+	// Set when the aside was opened from inside another aside.
+	outerId: string | undefined;
+	thread: Thread;
+};
+
+// The state of a conversation page and the operations on it: the main
+// thread, shown from the active leaf (or `messageId`, the `?m=` focus), and
+// the aside pane, shown from `asideId` (`?aside=`) or a new aside's draft.
+export function useConversationChat(
+	conversationId: string,
+	{ messageId, asideId }: { messageId?: string; asideId?: string } = {},
+) {
+	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	const [titleDeadline, setTitleDeadline] = useState<number | null>(null);
+	const [draft, setDraft] = useState<AsideDraft | null>(null);
+	const [session, setSession] = useState(0);
+
+	const conversation = useQuery({
+		...conversationQuery(conversationId),
+		refetchInterval: (query) =>
+			titleDeadline !== null &&
+			query.state.data?.title === null &&
+			Date.now() < titleDeadline
+				? TITLE_POLL_INTERVAL_MS
+				: false,
+	});
+	const messages = conversation.data?.messages ?? NO_MESSAGES;
+
+	const path = useMemo(
+		() =>
+			conversation.data === undefined
+				? []
+				: visiblePath(
+						conversation.data.messages,
+						conversation.data.activeLeafId,
+						messageId,
+					),
+		[conversation.data, messageId],
+	);
+	const children = useMemo(() => childrenByParent(messages), [messages]);
+	const byId = useMemo(
+		() => new Map(messages.map((m) => [m.id, m])),
+		[messages],
+	);
+	const branch = useMemo(
+		() =>
+			draft !== null || asideId === undefined
+				? undefined
+				: asideBranch(messages, asideId),
+		[messages, asideId, draft],
+	);
+	const asidePath = branch?.path ?? [];
+	const groupsOf = useMemo(() => {
+		const cache = new Map<string, AsideGroup[]>();
+		return (replyId: string) => {
+			const cached = cache.get(replyId);
+			if (cached !== undefined) return cached;
+			const groups = asideGroups(messages, replyId);
+			cache.set(replyId, groups);
+			return groups;
+		};
+	}, [messages]);
+
+	const refresh = () => {
+		void queryClient.invalidateQueries({
+			queryKey: queryKeys.conversation(conversationId),
+		});
+		void queryClient.invalidateQueries({
+			queryKey: queryKeys.conversationList,
+		});
+	};
+
+	const mainStreaming = streamingGenerations(path);
+	const onStreamEnd: GenerationEndHandler = (id, _reason, lastEvent) => {
+		const current = queryClient.getQueryData<ConversationDetail>(
+			queryKeys.conversation(conversationId),
+		);
+		// Titles are generated after the first reply on the main thread; poll
+		// until one appears.
+		if (
+			lastEvent?.type === "finished" &&
+			current?.title === null &&
+			mainStreaming.includes(id)
+		) {
+			setTitleDeadline(Date.now() + TITLE_POLL_TIMEOUT_MS);
+		}
+		refresh();
+	};
+	const live = useGenerationStreams(
+		[...mainStreaming, ...streamingGenerations(asidePath)],
+		onStreamEnd,
+	);
+
+	useListRefreshOnTitle(queryClient, conversation.data?.title ?? null);
+
+	const setSearch = (
+		update: (search: Record<string, unknown>) => Record<string, unknown>,
+		replace: boolean,
+	) =>
+		navigate({
+			to: "/c/$conversationId",
+			params: { conversationId },
+			search: (prev) => update(prev),
+			replace,
+		});
+	const showAside = (leafId: string | undefined, replace = false) =>
+		setSearch((search) => withAside(search, leafId), replace);
+
+	// `?m=` overrides the active leaf, so drop it once the active leaf moves.
+	const clearFocus = () => {
+		if (messageId === undefined) return;
+		void setSearch(withoutFocus, true);
+	};
+
+	const switchKey = ["switch-branch", conversationId];
+	const switchBranch = useMutation({
+		mutationKey: switchKey,
+		mutationFn: (leafId: string) => setActiveLeaf(conversationId, leafId),
+		onMutate: async (leafId) => {
+			const key = queryKeys.conversation(conversationId);
+			await queryClient.cancelQueries({ queryKey: key });
+			queryClient.setQueryData<ConversationDetail>(key, (old) =>
+				old === undefined ? old : { ...old, activeLeafId: leafId },
+			);
+			clearFocus();
+		},
+		// Refetch once the last switch settles so that a refetch which raced
+		// with the PATCH cannot leave a stale active leaf behind.
+		onSettled: () => {
+			if (queryClient.isMutating({ mutationKey: switchKey }) > 1) return;
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.conversation(conversationId),
+			});
+		},
+	});
+
+	const leaf = path.at(-1);
+	const main = useThread({
+		conversationId,
+		messages,
+		children,
+		path,
+		live,
+		position: leaf?.id ?? null,
+		enabled: conversation.data !== undefined,
+		sendBody: (text, generate) =>
+			userMessageBody(leaf?.id ?? null, text, generate),
+		onPosted: () => clearFocus(),
+		onSwitch: (leafId) => switchBranch.mutate(leafId),
+		onRefresh: refresh,
+	});
+
+	const asideLeaf = asidePath.at(-1);
+	const asidePosition = draft?.sourceId ?? asideLeaf?.id;
+	const aside = useThread({
+		conversationId,
+		messages,
+		children,
+		path: asidePath,
+		live,
+		position: asidePosition ?? null,
+		enabled: conversation.data !== undefined && asidePosition !== undefined,
+		sendBody: (text, generate) =>
+			draft !== null
+				? asideRootBody(draft.sourceId, draft.quote, text, generate)
+				: userMessageBody(asideLeaf?.id ?? null, text, generate),
+		// The pane follows the new branch; the main thread stays as it is,
+		// since the active leaf does not move inside asides.
+		onPosted: async (result) => {
+			const newLeaf = leafAfterPost(result);
+			if (newLeaf !== undefined) await showAside(newLeaf, true);
+			setDraft(null);
+		},
+		onSwitch: (leafId) => void showAside(leafId, true),
+		onRefresh: refresh,
+	});
+
+	const reset = () => {
+		setSession((n) => n + 1);
+		aside.setSettingsPatch({});
+		aside.setEditingId(null);
+	};
+
+	const source =
+		draft ??
+		(branch === undefined || branch.root.parentId === null
+			? undefined
+			: {
+					sourceId: branch.root.parentId,
+					quote: branch.root.aside?.quote ?? "",
+				});
+	const pane: AsidePane | null =
+		source === undefined
+			? null
+			: {
+					kind: draft === null ? "branch" : "draft",
+					...source,
+					session,
+					outerId: isInAside(byId, source.sourceId)
+						? source.sourceId
+						: undefined,
+					thread: aside,
+				};
+
+	return {
+		conversation,
+		main,
+		pane,
+		liveOf: (message: Message) =>
+			message.generationId === null ? undefined : live[message.generationId],
+		parentOf: (message: Message) =>
+			message.parentId === null ? undefined : byId.get(message.parentId),
+		asideGroupsOf: groupsOf,
+		// Opens a new aside about `quote` in the reply `sourceId` as a draft;
+		// the aside is created when its first message is sent.
+		openAside: (sourceId: string, quote: string) => {
+			reset();
+			setDraft({ sourceId, quote });
+			if (asideId !== undefined) void showAside(undefined, true);
+		},
+		// Shows the branch of an aside through `messageId` in the pane.
+		showAside: (messageId: string) => {
+			reset();
+			setDraft(null);
+			void showAside(messageId);
+		},
+		closeAside: () => {
+			reset();
+			setDraft(null);
+			if (asideId !== undefined) void showAside(undefined);
 		},
 	};
 }
