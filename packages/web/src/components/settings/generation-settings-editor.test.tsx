@@ -178,6 +178,43 @@ describe("GenerationSettingsEditor", () => {
 			});
 		});
 
+		it("leaves text editing keys to the search box", async () => {
+			routes();
+			renderEditor({ provider: "p", model: "gpt-5.6-mini" });
+			await userEvent.click(field());
+			const selected = () =>
+				screen.getByRole("option", { selected: true }).textContent;
+			const before = selected();
+			const press = (init: KeyboardEventInit) => {
+				const event = new KeyboardEvent("keydown", {
+					bubbles: true,
+					cancelable: true,
+					...init,
+				});
+				search().dispatchEvent(event);
+				return event;
+			};
+			for (const init of [
+				{ key: "Home" },
+				{ key: "End" },
+				{ key: "Home", shiftKey: true },
+				{ key: "k", ctrlKey: true },
+				{ key: "j", ctrlKey: true },
+			]) {
+				expect(press(init).defaultPrevented).toBe(false);
+				expect(selected()).toBe(before);
+			}
+
+			await userEvent.keyboard("{Control>}n{/Control}");
+			expect(selected()).toBe("o9");
+			await userEvent.keyboard("{Control>}p{/Control}");
+			expect(selected()).toBe(before);
+			await userEvent.keyboard("{ArrowDown}");
+			expect(selected()).toBe("o9");
+			await userEvent.keyboard("{ArrowUp}");
+			expect(selected()).toBe(before);
+		});
+
 		it("uses a name that is not in the list", async () => {
 			routes();
 			const latest = renderEditor({ provider: "p", model: "o9" });
