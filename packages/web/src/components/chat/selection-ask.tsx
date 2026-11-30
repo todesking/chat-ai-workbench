@@ -69,6 +69,8 @@ export function SelectionAsk() {
 
 	useEffect(() => {
 		const update = () => setTarget(selectionTarget(document.getSelection()));
+		// Loaded lazily, so there may be a selection already.
+		update();
 		document.addEventListener("selectionchange", update);
 		return () => document.removeEventListener("selectionchange", update);
 	}, []);

@@ -13,11 +13,11 @@ import { unified } from "unified";
 import { CodeBlock } from "./code-block.tsx";
 import { normalizeMathDelimiters } from "./math-delimiters.ts";
 import {
+	registerSourceRoot,
 	rehypeSourcePositions,
 	SOURCE_ROOT_ATTRIBUTE,
 	sourceAttributes,
 } from "./source-positions.ts";
-import { registerSourceRoot } from "./source-selection.ts";
 
 // Shared by the renderer and splitBlocks. The CJK plugins must come after
 // remark-gfm. A single `$` is not math so that amounts of money stay text.

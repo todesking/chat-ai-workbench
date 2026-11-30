@@ -2,19 +2,10 @@ import { type SourcePoint, sourceQuote } from "../../lib/source-range.ts";
 import {
 	SOURCE_LEAF_SELECTOR,
 	SOURCE_ROOT_ATTRIBUTE,
+	sourceOfRoot,
 } from "./source-positions.ts";
 
 type Side = "start" | "end";
-
-// The source each `Markdown` root rendered with positions maps to.
-const sources = new WeakMap<Element, string>();
-
-export function registerSourceRoot(root: Element, source: string): () => void {
-	sources.set(root, source);
-	return () => {
-		if (sources.get(root) === source) sources.delete(root);
-	};
-}
 
 function numberAttribute(element: Element, name: string): number | undefined {
 	const value = element.getAttribute(name);
@@ -121,7 +112,7 @@ export function quoteOfRange(
 ): { root: Element; quote: string } | null {
 	const root = sourceRootOf(range.startContainer);
 	if (root === null || sourceRootOf(range.endContainer) !== root) return null;
-	const source = sources.get(root);
+	const source = sourceOfRoot(root);
 	if (source === undefined) return null;
 	const start = sourcePoint(
 		root,

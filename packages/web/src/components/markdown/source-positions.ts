@@ -1,4 +1,9 @@
-import type { Element, ElementContent, Properties, Root } from "hast";
+import type {
+	ElementContent,
+	Element as HastElement,
+	Properties,
+	Root,
+} from "hast";
 
 // Attributes that tie rendered elements to the range of the Markdown source
 // they come from (offsets into the whole source given to `Markdown`).
@@ -20,25 +25,25 @@ type Options = {
 	offset: number;
 };
 
-function classesOf(element: Element): unknown[] {
+function classesOf(element: HastElement): unknown[] {
 	const className = element.properties.className;
 	return Array.isArray(className) ? className : [];
 }
 
-function codeChild(pre: Element): Element | undefined {
+function codeChild(pre: HastElement): HastElement | undefined {
 	return pre.children.find(
-		(child): child is Element =>
+		(child): child is HastElement =>
 			child.type === "element" && child.tagName === "code",
 	);
 }
 
-function isMathPre(element: Element): boolean {
+function isMathPre(element: HastElement): boolean {
 	if (element.tagName !== "pre") return false;
 	const code = codeChild(element);
 	return code !== undefined && classesOf(code).includes("language-math");
 }
 
-function isInlineMath(element: Element): boolean {
+function isInlineMath(element: HastElement): boolean {
 	const classes = classesOf(element);
 	return classes.includes("math-inline") || classes.includes("math-display");
 }
@@ -73,7 +78,7 @@ function sourceProperties(
 // The offset of a fenced code block's body, if the rendered code is the
 // source text from there (indented blocks and fences inside indented
 // containers lose their indentation).
-function codeBodyStart(pre: Element, { source, offset }: Options) {
+function codeBodyStart(pre: HastElement, { source, offset }: Options) {
 	const start = pre.position?.start.offset;
 	const code = codeChild(pre);
 	if (start === undefined || code === undefined) return undefined;
@@ -90,7 +95,7 @@ function codeBodyStart(pre: Element, { source, offset }: Options) {
 // Math is wrapped so that the position survives rehype-katex, which replaces
 // the math element with its output.
 function wrapMath(
-	element: Element,
+	element: HastElement,
 	tagName: "span" | "div",
 	options: Options,
 ): ElementContent {
@@ -104,7 +109,7 @@ function wrapMath(
 	};
 }
 
-function annotate(parent: Root | Element, options: Options): void {
+function annotate(parent: Root | HastElement, options: Options): void {
 	parent.children = parent.children.map((child) => {
 		if (child.type === "text") {
 			const at = range(child, options.offset);
@@ -160,7 +165,7 @@ export function rehypeSourcePositions(options: Options) {
 // The `data-source-*` attributes of a hast element, for components that
 // render it with other elements (code blocks).
 export function sourceAttributes(
-	element: Element | undefined,
+	element: HastElement | undefined,
 ): Record<`data-source-${string}`, string> {
 	const attributes: Record<`data-source-${string}`, string> = {};
 	if (element === undefined) return attributes;
@@ -177,4 +182,19 @@ export function sourceAttributes(
 		}
 	}
 	return attributes;
+}
+
+// The source each `Markdown` root rendered with positions maps to (kept
+// apart from the selection code, which is loaded lazily).
+const sources = new WeakMap<Element, string>();
+
+export function registerSourceRoot(root: Element, source: string): () => void {
+	sources.set(root, source);
+	return () => {
+		if (sources.get(root) === source) sources.delete(root);
+	};
+}
+
+export function sourceOfRoot(root: Element): string | undefined {
+	return sources.get(root);
 }
