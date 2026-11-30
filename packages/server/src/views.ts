@@ -78,6 +78,7 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 		status: m.status,
 		generationId: m.generationId,
 		createdAt: m.createdAt,
+		aside: m.aside,
 		generation:
 			m.generationId === null ? null : (summaries.get(m.generationId) ?? null),
 	}));

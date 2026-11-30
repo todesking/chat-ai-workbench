@@ -26,6 +26,7 @@ const userMessage = {
 	status: "complete",
 	generationId: null,
 	createdAt: 2,
+	aside: null,
 	generation: null,
 };
 

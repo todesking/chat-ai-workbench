@@ -189,6 +189,106 @@ describe("POST /api/conversations/:id/messages", () => {
 		expect(t.llm.streams.filter((s) => !s.closed)).toHaveLength(0);
 	});
 
+	it("starts an aside and returns its mark", async () => {
+		const first = await exchange(null, "one");
+		const result = await postOk({
+			parentId: first.assistant.id,
+			message: {
+				role: "user",
+				content: text("> re: one\n\nMore?"),
+				aside: { quote: "re: one" },
+			},
+			generate: {},
+		});
+		const [root, asideReply] = result.messages;
+		expect(root).toMatchObject({
+			parentId: first.assistant.id,
+			aside: { quote: "re: one" },
+		});
+		expect(asideReply?.aside).toBeNull();
+		expect(activeLeaf()).toBe(first.assistant.id);
+		await reply("detail");
+
+		const detail = await expectJson(
+			t.request(`/api/conversations/${conversationId}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(detail.activeLeafId).toBe(first.assistant.id);
+		expect(detail.messages.map((m) => m.aside)).toEqual([
+			null,
+			null,
+			{ quote: "re: one" },
+			null,
+		]);
+	});
+
+	it("rejects an invalid aside", async () => {
+		const first = await exchange(null, "one");
+		const aside = (quote: string) => ({ quote });
+		await expectError(
+			post({
+				parentId: first.user.id,
+				message: {
+					role: "assistant",
+					content: text("x"),
+					aside: aside("one"),
+				},
+			}),
+			400,
+			"invalid_aside",
+		);
+		await expectError(
+			post({
+				parentId: first.user.id,
+				message: { role: "user", content: text("x"), aside: aside("one") },
+				generate: {},
+			}),
+			400,
+			"invalid_aside",
+		);
+		await expectError(
+			post({
+				parentId: null,
+				message: { role: "user", content: text("x"), aside: aside("one") },
+			}),
+			400,
+			"invalid_aside",
+		);
+		for (const quote of ["", "a".repeat(10001)]) {
+			await expectError(
+				post({
+					parentId: first.assistant.id,
+					message: { role: "user", content: text("x"), aside: aside(quote) },
+				}),
+				400,
+				"validation_error",
+			);
+		}
+
+		const streaming = await postOk({
+			parentId: first.assistant.id,
+			message: { role: "user", content: text("two") },
+			generate: {},
+		});
+		await t.nextStream();
+		await expectError(
+			post({
+				parentId: streaming.generation?.assistantMessageId,
+				message: { role: "user", content: text("x"), aside: aside("y") },
+				generate: {},
+			}),
+			409,
+			"parent_streaming",
+		);
+		const detail = await expectJson(
+			t.request(`/api/conversations/${conversationId}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(detail.messages).toHaveLength(4);
+	});
+
 	it("rejects requests that can not be applied", async () => {
 		const { assistant } = await exchange(null, "hi");
 		await expectError(post({}), 400, "empty_request");
