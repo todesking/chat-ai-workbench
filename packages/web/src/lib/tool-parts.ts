@@ -121,42 +121,67 @@ export function activityStatus(
 export type ToolSummary = {
 	title: string | null;
 	url: string | null;
+	// A short note shown after the title, such as a result count.
+	detail: string | null;
+	// Whether the result came from the tool's cache (`output.cached`).
 	cached: boolean;
 	fetchedAt: string | null;
 };
 
-function stringMember(value: unknown, key: string): string | null {
+function member(value: unknown, key: string): unknown {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return null;
+		return undefined;
 	}
-	const member: unknown = Object.getOwnPropertyDescriptor(value, key)?.value;
-	return typeof member === "string" && member !== "" ? member : null;
+	return Object.getOwnPropertyDescriptor(value, key)?.value;
 }
 
-function booleanMember(value: unknown, key: string): boolean {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return false;
-	}
-	return Object.getOwnPropertyDescriptor(value, key)?.value === true;
+function stringMember(value: unknown, key: string): string | null {
+	const found = member(value, key);
+	return typeof found === "string" && found !== "" ? found : null;
 }
+
+function numberMember(value: unknown, key: string): number | null {
+	const found = member(value, key);
+	return typeof found === "number" && Number.isFinite(found) ? found : null;
+}
+
+type SummaryText = Pick<ToolSummary, "title" | "url" | "detail">;
 
 function webFetchSummary(
 	call: ToolCallPart,
 	result: ToolResultPart | undefined,
-): ToolSummary {
+): SummaryText {
 	const output = result?.output;
 	return {
 		title: stringMember(output, "title"),
 		url: stringMember(output, "finalUrl") ?? stringMember(call.input, "url"),
-		cached: booleanMember(output, "cached"),
-		fetchedAt: stringMember(output, "fetchedAt"),
+		detail: null,
+	};
+}
+
+function kagiSearchSummary(
+	call: ToolCallPart,
+	result: ToolResultPart | undefined,
+): SummaryText {
+	const query = stringMember(call.input, "query");
+	const count = result?.isError
+		? null
+		: numberMember(result?.output, "results");
+	return {
+		title: query === null ? null : `Search: ${query}`,
+		url: null,
+		detail:
+			count === null ? null : `${count} ${count === 1 ? "result" : "results"}`,
 	};
 }
 
 const SUMMARIES = new Map<
 	string,
-	(call: ToolCallPart, result: ToolResultPart | undefined) => ToolSummary
->([["web_fetch", webFetchSummary]]);
+	(call: ToolCallPart, result: ToolResultPart | undefined) => SummaryText
+>([
+	["web_fetch", webFetchSummary],
+	["kagi_search", kagiSearchSummary],
+]);
 
 // What a collapsed tool call shows next to the tool's name (null for tools
 // without a summary).
@@ -166,8 +191,14 @@ export function toolSummary(
 ): ToolSummary | null {
 	const summarize = SUMMARIES.get(call.toolName);
 	if (summarize === undefined) return null;
-	const summary = summarize(call, result);
-	return summary.title === null && summary.url === null ? null : summary;
+	const text = summarize(call, result);
+	if (text.title === null && text.url === null) return null;
+	const output = result?.output;
+	return {
+		...text,
+		cached: member(output, "cached") === true,
+		fetchedAt: stringMember(output, "fetchedAt"),
+	};
 }
 
 export function blobUrl(hash: string): string {

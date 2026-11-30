@@ -120,14 +120,19 @@ export function ToolCall({
 							{summary.url}
 						</span>
 					)}
+					{summary?.detail != null && (
+						<span className="shrink-0 text-muted-foreground">
+							{summary.detail}
+						</span>
+					)}
 					<span className="ml-auto" />
 					{summary?.cached && (
 						<span
 							className="shrink-0 text-xs text-muted-foreground"
 							title={
 								summary.fetchedAt === null
-									? "Used a cached fetch result"
-									: `Used a cached fetch result from ${summary.fetchedAt}`
+									? "Used a cached result"
+									: `Used a cached result from ${summary.fetchedAt}`
 							}
 						>
 							Cached

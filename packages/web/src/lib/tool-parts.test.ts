@@ -38,6 +38,7 @@ describe("toolSummary", () => {
 		expect(toolSummary(fetchCall, fetchResult)).toEqual({
 			title: "Example article",
 			url: "https://example.com/b",
+			detail: null,
 			cached: false,
 			fetchedAt: null,
 		});
@@ -47,6 +48,7 @@ describe("toolSummary", () => {
 		expect(toolSummary(fetchCall, undefined)).toEqual({
 			title: null,
 			url: "https://example.com/a",
+			detail: null,
 			cached: false,
 			fetchedAt: null,
 		});
@@ -67,6 +69,7 @@ describe("toolSummary", () => {
 		expect(toolSummary(fetchCall, failed)).toEqual({
 			title: null,
 			url: "https://example.com/a",
+			detail: null,
 			cached: false,
 			fetchedAt: null,
 		});
@@ -81,6 +84,7 @@ describe("toolSummary", () => {
 		).toEqual({
 			title: null,
 			url: "https://example.com/b",
+			detail: null,
 			cached: false,
 			fetchedAt: null,
 		});
@@ -105,6 +109,68 @@ describe("toolSummary", () => {
 			toolSummary(fetchCall, withOutput({ cached: "true" })),
 		).toMatchObject({ cached: false });
 		expect(toolSummary(fetchCall, undefined)).toMatchObject({ cached: false });
+	});
+
+	it("shows the query and result count of a Kagi search", () => {
+		const searchCall: ToolCallPart = {
+			type: "tool-call",
+			toolCallId: "s1",
+			toolName: "kagi_search",
+			input: { query: "typescript" },
+		};
+		const searchResult = (
+			output: ToolResultPart["output"],
+			isError = false,
+		): ToolResultPart => ({
+			type: "tool-result",
+			toolCallId: "s1",
+			toolName: "kagi_search",
+			isError,
+			output,
+		});
+		expect(toolSummary(searchCall, undefined)).toEqual({
+			title: "Search: typescript",
+			url: null,
+			detail: null,
+			cached: false,
+			fetchedAt: null,
+		});
+		const fetchedAt = "2026-11-29T00:00:00.000Z";
+		expect(
+			toolSummary(
+				searchCall,
+				searchResult({
+					query: "typescript",
+					results: 10,
+					cached: true,
+					fetchedAt,
+				}),
+			),
+		).toEqual({
+			title: "Search: typescript",
+			url: null,
+			detail: "10 results",
+			cached: true,
+			fetchedAt,
+		});
+		expect(
+			toolSummary(searchCall, searchResult({ results: 1, cached: false })),
+		).toMatchObject({ detail: "1 result", cached: false });
+		expect(toolSummary(searchCall, searchResult({ results: 0 }))).toMatchObject(
+			{ detail: "0 results" },
+		);
+		expect(
+			toolSummary(
+				searchCall,
+				searchResult(
+					{ query: "typescript", error: { code: "timeout", message: "x" } },
+					true,
+				),
+			),
+		).toMatchObject({ title: "Search: typescript", detail: null });
+		expect(
+			toolSummary({ ...searchCall, input: { query: "" } }, undefined),
+		).toBeNull();
 	});
 
 	it("has no summary for other tools or unreadable input", () => {
