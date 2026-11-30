@@ -1,3 +1,4 @@
+import type { MessageAside } from "@caw/core/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiCall, client } from "./api.ts";
 import type {
@@ -5,6 +6,7 @@ import type {
 	PostMessagesBody,
 	PostMessagesResult,
 } from "./api-types.ts";
+import { isInAside } from "./conversation-tree.ts";
 import {
 	effectiveSettingsQuery,
 	generationQuery,
@@ -26,12 +28,43 @@ export function userMessageBody(
 	};
 }
 
-// Editing adds a sibling of the original message under the same parent.
+// Opens an aside: a user message marked with the quote it asks about,
+// added under the reply the quote is from (`sourceId`).
+export function asideRootBody(
+	sourceId: string,
+	quote: string,
+	text: string,
+	generate: GenerateRequest = {},
+): PostMessagesBody {
+	return {
+		parentId: sourceId,
+		message: {
+			role: "user",
+			content: [{ type: "text", text }],
+			aside: { quote },
+		},
+		generate,
+	};
+}
+
+export const ASIDE_PROMPT = "ここについて詳しく説明して";
+
+// The initial text of a new aside's composer: the quote as a Markdown block
+// quote, then the default question.
+export function asideComposerText(quote: string): string {
+	const lines = quote.replace(/^(\r?\n)+|(\r?\n)+$/g, "").split(/\r?\n/);
+	return `${lines.map((line) => `> ${line}`).join("\n")}\n\n${ASIDE_PROMPT}`;
+}
+
+// Editing adds a sibling of the original message under the same parent. An
+// edited aside root stays an aside root with the same quote.
 export function editMessageBody(
-	original: { parentId: string | null },
+	original: { parentId: string | null; aside?: MessageAside | null },
 	text: string,
 ): PostMessagesBody {
-	return userMessageBody(original.parentId, text);
+	const body = userMessageBody(original.parentId, text);
+	if (original.aside == null || body.message === undefined) return body;
+	return { ...body, message: { ...body.message, aside: original.aside } };
 }
 
 // Regenerating adds a sibling of the assistant message: a new generation
@@ -114,7 +147,8 @@ function activeLeafAfter(result: PostMessagesResult): string | undefined {
 }
 
 // Adds the created messages to the cached conversation so the streaming
-// reply shows up without waiting for a refetch.
+// reply shows up without waiting for a refetch. Like the server, it moves
+// the active leaf unless the new leaf is in an aside.
 export function addPostedMessages(
 	queryClient: QueryClient,
 	conversationId: string,
@@ -125,13 +159,18 @@ export function addPostedMessages(
 		(old) => {
 			if (old === undefined) return old;
 			const known = new Set(old.messages.map((m) => m.id));
+			const messages = [
+				...old.messages,
+				...result.messages.filter((m) => !known.has(m.id)),
+			];
+			const leaf = activeLeafAfter(result);
+			const moves =
+				leaf !== undefined &&
+				!isInAside(new Map(messages.map((m) => [m.id, m])), leaf);
 			return {
 				...old,
-				activeLeafId: activeLeafAfter(result) ?? old.activeLeafId,
-				messages: [
-					...old.messages,
-					...result.messages.filter((m) => !known.has(m.id)),
-				],
+				activeLeafId: moves ? leaf : old.activeLeafId,
+				messages,
 			};
 		},
 	);
