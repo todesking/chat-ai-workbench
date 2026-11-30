@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { validateConversationSearch } from "./conversation-search.ts";
+import {
+	validateConversationSearch,
+	withAside,
+	withoutFocus,
+} from "./conversation-search.ts";
 
 describe("validateConversationSearch", () => {
 	it("keeps only a non-empty m", () => {
@@ -32,5 +36,23 @@ describe("validateConversationSearch", () => {
 		expect(validateConversationSearch({ m: "", aside: "b" })).toEqual({
 			aside: "b",
 		});
+	});
+});
+
+describe("withAside", () => {
+	it("replaces or drops aside and keeps m", () => {
+		expect(withAside({ m: "a", aside: "x" }, "y")).toEqual({
+			m: "a",
+			aside: "y",
+		});
+		expect(withAside({ m: "a", aside: "x" }, undefined)).toEqual({ m: "a" });
+		expect(withAside({ other: 1 }, "y")).toEqual({ aside: "y" });
+	});
+});
+
+describe("withoutFocus", () => {
+	it("drops m and keeps aside", () => {
+		expect(withoutFocus({ m: "a", aside: "x" })).toEqual({ aside: "x" });
+		expect(withoutFocus({ m: "a" })).toEqual({});
 	});
 });

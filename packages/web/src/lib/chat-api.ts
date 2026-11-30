@@ -142,7 +142,9 @@ export function abortGeneration(generationId: string) {
 	);
 }
 
-function activeLeafAfter(result: PostMessagesResult): string | undefined {
+// The leaf of the branch a post created: the new reply, or else the last
+// message added.
+export function leafAfterPost(result: PostMessagesResult): string | undefined {
 	return result.generation?.assistantMessageId ?? result.messages.at(-1)?.id;
 }
 
@@ -163,7 +165,7 @@ export function addPostedMessages(
 				...old.messages,
 				...result.messages.filter((m) => !known.has(m.id)),
 			];
-			const leaf = activeLeafAfter(result);
+			const leaf = leafAfterPost(result);
 			const moves =
 				leaf !== undefined &&
 				!isInAside(new Map(messages.map((m) => [m.id, m])), leaf);
@@ -185,7 +187,7 @@ export function seedConversation(
 		queryKeys.conversation(conversation.id),
 		{
 			...conversation,
-			activeLeafId: activeLeafAfter(result) ?? conversation.activeLeafId,
+			activeLeafId: leafAfterPost(result) ?? conversation.activeLeafId,
 			messages: result.messages,
 		},
 	);
