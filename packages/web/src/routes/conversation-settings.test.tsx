@@ -25,6 +25,7 @@ function user(id: string, parentId: string | null, text: string): Message {
 		status: "complete",
 		generationId: null,
 		createdAt: 1,
+		aside: null,
 		generation: null,
 	};
 }
@@ -39,6 +40,7 @@ function assistant(id: string, parentId: string, model: string): Message {
 		status: "complete",
 		generationId: `g-${id}`,
 		createdAt: 2,
+		aside: null,
 		generation: {
 			id: `g-${id}`,
 			provider: "p",

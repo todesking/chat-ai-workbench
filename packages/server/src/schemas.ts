@@ -8,6 +8,7 @@ import {
 	GenerationStepSchema,
 	GenerationUsageSchema,
 	JsonValueSchema,
+	MessageAsideSchema,
 	MessageContentSchema,
 	MessageRoleSchema,
 	MessageStatusSchema,
@@ -94,6 +95,8 @@ export const MessageSchema = z
 		status: MessageStatusSchema,
 		generationId: z.string().nullable(),
 		createdAt: Timestamp,
+		// Set on the root of an aside only.
+		aside: MessageAsideSchema.nullable(),
 		generation: MessageGenerationSchema.nullable(),
 	})
 	.openapi("Message");
@@ -280,7 +283,11 @@ export const PostMessagesBodySchema = z
 				"Where the new node goes. Omitted: the active leaf; null: a new root",
 		}),
 		message: z
-			.strictObject({ role: MessageRoleSchema, content: MessageContentSchema })
+			.strictObject({
+				role: MessageRoleSchema,
+				content: MessageContentSchema,
+				aside: MessageAsideSchema.nullable().optional(),
+			})
 			.optional(),
 		generate: z
 			.strictObject({ settings: MergePatchSchema.optional() })

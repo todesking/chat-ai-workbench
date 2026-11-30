@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MessageRole } from "../shared/json.ts";
 import { createConversation } from "./conversations.ts";
@@ -10,10 +11,12 @@ import {
 	getMessageByGenerationId,
 	getMessages,
 	getPathToRoot,
+	hasAsideAncestor,
 	listMessages,
 	listSiblings,
 	updateStreamingMessage,
 } from "./messages.ts";
+import { messages } from "./schema.ts";
 
 let db: Db;
 let conversationId: string;
@@ -136,6 +139,66 @@ describe("addMessage / getMessage / listMessages", () => {
 			now: 20,
 		});
 		expect(reply.generationId).toBe(generation.id);
+	});
+});
+
+describe("asides", () => {
+	it("stores the aside mark of a message (null when omitted)", () => {
+		const root = add(null, 10);
+		const reply = add(root.id, 20, "assistant");
+		const aside = addMessage(db, {
+			conversationId,
+			parentId: reply.id,
+			role: "user",
+			content: [{ type: "text", text: "> part\n\nmore?" }],
+			aside: { quote: "part" },
+			now: 30,
+		});
+		expect(aside.aside).toEqual({ quote: "part" });
+		expect(getMessage(db, aside.id)?.aside).toEqual({ quote: "part" });
+		expect(listMessages(db, conversationId).map((m) => m.aside)).toEqual([
+			null,
+			null,
+			{ quote: "part" },
+		]);
+		expect(() =>
+			addMessage(db, {
+				conversationId,
+				parentId: reply.id,
+				role: "user",
+				content: [],
+				aside: { quote: "" },
+			}),
+		).toThrow();
+	});
+
+	it("tells whether a message is in an aside", () => {
+		const root = add(null, 10);
+		const reply = add(root.id, 20, "assistant");
+		const main = add(reply.id, 30);
+		const asideRoot = addMessage(db, {
+			conversationId,
+			parentId: reply.id,
+			role: "user",
+			content: [],
+			aside: { quote: "q" },
+			now: 40,
+		});
+		const asideReply = add(asideRoot.id, 50, "assistant");
+		const grandchild = add(asideReply.id, 60);
+		expect(hasAsideAncestor(db, asideRoot.id)).toBe(true);
+		expect(hasAsideAncestor(db, asideReply.id)).toBe(true);
+		expect(hasAsideAncestor(db, grandchild.id)).toBe(true);
+		expect(hasAsideAncestor(db, root.id)).toBe(false);
+		expect(hasAsideAncestor(db, reply.id)).toBe(false);
+		expect(hasAsideAncestor(db, main.id)).toBe(false);
+		expect(hasAsideAncestor(db, "missing")).toBe(false);
+
+		db.update(messages)
+			.set({ parentId: main.id })
+			.where(eq(messages.id, root.id))
+			.run();
+		expect(hasAsideAncestor(db, main.id)).toBe(false);
 	});
 });
 

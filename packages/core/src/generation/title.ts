@@ -2,7 +2,7 @@ import type { Config } from "../config/schema.ts";
 import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
-import { getMessage } from "../db/messages.ts";
+import { getMessage, hasAsideAncestor } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { Logger } from "../logger.ts";
@@ -122,7 +122,7 @@ export class TitleGenerations {
 	}
 
 	// Called after a reply completed: starts a title generation if the
-	// conversation is untitled. Failures here never affect the reply.
+	// conversation is untitled and the reply is not inside an aside. Failures here never affect the reply.
 	startAfterReply(reply: Generation, assistantMessageId: string): void {
 		const { db, config, now, logger } = this.#options;
 		const { conversationId } = reply;
@@ -130,6 +130,8 @@ export class TitleGenerations {
 		try {
 			const conversation = getConversation(db, conversationId);
 			if (conversation === undefined || conversation.title !== null) return;
+			// A reply inside an aside would title the conversation after it.
+			if (hasAsideAncestor(db, assistantMessageId)) return;
 			const currentConfig = config.getConfig();
 			const generation = createGenerationRecord(db, currentConfig, {
 				conversationId,

@@ -1,5 +1,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
+	type MessageAside,
+	MessageAsideSchema,
 	type MessageContent,
 	MessageContentSchema,
 	type MessageRole,
@@ -22,12 +24,16 @@ export type AddMessageInput = {
 	content: MessageContent;
 	status?: MessageStatus;
 	generationId?: string | null;
+	// Marks the message as the root of an aside.
+	aside?: MessageAside | null;
 	now?: number;
 };
 
 export function addMessage(db: Db, input: AddMessageInput): Message {
 	const now = input.now ?? Date.now();
 	const content = MessageContentSchema.parse(input.content);
+	const aside =
+		input.aside == null ? null : MessageAsideSchema.parse(input.aside);
 	return db.transaction((tx) => {
 		const conversation = tx
 			.select({ id: conversations.id })
@@ -87,6 +93,7 @@ export function addMessage(db: Db, input: AddMessageInput): Message {
 				status: input.status ?? "complete",
 				generationId: input.generationId ?? null,
 				createdAt: now,
+				aside,
 			})
 			.returning()
 			.get();
@@ -187,6 +194,26 @@ function selectByIdsInOrder(db: Db, ids: string[]): Message[] {
 		const row = byId.get(id);
 		return row === undefined ? [] : [row];
 	});
+}
+
+// Whether the message or one of its ancestors is the root of an aside.
+export function hasAsideAncestor(db: Db, messageId: string): boolean {
+	const visited = new Set<string>();
+	let id: string | null = messageId;
+	while (id !== null && !visited.has(id)) {
+		visited.add(id);
+		const row:
+			| { parentId: string | null; aside: MessageAside | null }
+			| undefined = db
+			.select({ parentId: messages.parentId, aside: messages.aside })
+			.from(messages)
+			.where(eq(messages.id, id))
+			.get();
+		if (row === undefined) return false;
+		if (row.aside !== null) return true;
+		id = row.parentId;
+	}
+	return false;
 }
 
 // Returns the path from the root to `leafId` (root first), or an empty array

@@ -3,11 +3,20 @@ import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import { createGeneration } from "../db/generations.ts";
-import { addMessage, getMessage, getPathToRoot } from "../db/messages.ts";
+import {
+	addMessage,
+	getMessage,
+	getPathToRoot,
+	hasAsideAncestor,
+} from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import type { GenerationSettings } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
-import type { ProviderSnapshot } from "../shared/json.ts";
+import {
+	type MessageAside,
+	MessageAsideSchema,
+	type ProviderSnapshot,
+} from "../shared/json.ts";
 import { GenerationRequestError } from "./errors.ts";
 import type { PostMessagesInput } from "./runner.ts";
 
@@ -56,6 +65,36 @@ export function createGenerationRecord(
 	});
 }
 
+function validateAside(
+	message: NonNullable<PostMessagesInput["message"]>,
+	parentId: string | null,
+	parent: Message | undefined,
+): MessageAside | null {
+	if (message.aside == null) return null;
+	const parsed = MessageAsideSchema.safeParse(message.aside);
+	if (!parsed.success) {
+		throw new GenerationRequestError(
+			"invalid_aside",
+			`Invalid aside: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
+		);
+	}
+	if (message.role !== "user") {
+		throw new GenerationRequestError(
+			"invalid_aside",
+			"Only a user message can start an aside",
+		);
+	}
+	// An unknown parent is left to addMessage (invalid_reference).
+	if (parentId !== null && parent === undefined) return parsed.data;
+	if (parent?.role !== "assistant") {
+		throw new GenerationRequestError(
+			"invalid_aside",
+			"An aside must follow an assistant message",
+		);
+	}
+	return parsed.data;
+}
+
 // Adds the message and/or creates the reply generation with its streaming
 // assistant message, in one transaction.
 export function prepareMessages(
@@ -91,13 +130,18 @@ export function prepareMessages(
 						parentId,
 						role: input.message.role,
 						content: input.message.content,
+						aside: validateAside(input.message, parentId, parent),
 						now,
 					});
 		if (message !== undefined) created.push(message);
-		if (input.generate === undefined) {
-			if (message !== undefined) {
-				updateConversation(db, conversationId, { activeLeafId: message.id });
+		// The active leaf stays on the main thread.
+		const moveActiveLeaf = (id: string) => {
+			if (!hasAsideAncestor(db, id)) {
+				updateConversation(db, conversationId, { activeLeafId: id });
 			}
+		};
+		if (input.generate === undefined) {
+			if (message !== undefined) moveActiveLeaf(message.id);
 			return { messages: created };
 		}
 
@@ -143,7 +187,7 @@ export function prepareMessages(
 			now,
 		});
 		created.push(assistant);
-		updateConversation(db, conversationId, { activeLeafId: assistant.id });
+		moveActiveLeaf(assistant.id);
 		return { messages: created, generation: { generation, assistant } };
 	});
 }

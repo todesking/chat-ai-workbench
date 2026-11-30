@@ -52,6 +52,7 @@ function message(id: string, role: Message["role"], text: string): Message {
 		status: "complete",
 		generationId: null,
 		createdAt: 1,
+		aside: null,
 		generation: null,
 	};
 }

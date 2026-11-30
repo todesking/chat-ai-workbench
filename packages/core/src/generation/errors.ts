@@ -6,6 +6,9 @@ export type GenerationRequestErrorCode =
 	| "provider_not_found"
 	// The parent message is still being generated.
 	| "parent_streaming"
+	// The aside mark is invalid or not on a user message under an assistant
+	// message.
+	| "invalid_aside"
 	// The conversation has no messages to generate a title from.
 	| "empty_conversation"
 	// A title generation of the conversation is already running.

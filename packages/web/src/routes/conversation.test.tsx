@@ -65,6 +65,7 @@ function user(id: string, parentId: string | null, text: string, at: number) {
 		status: "complete",
 		generationId: null,
 		createdAt: at,
+		aside: null,
 		generation: null,
 	} satisfies Message;
 }
@@ -85,6 +86,7 @@ function assistant(
 		status: "complete",
 		generationId: `g-${id}`,
 		createdAt: at,
+		aside: null,
 		generation: {
 			id: `g-${id}`,
 			provider: "p",
