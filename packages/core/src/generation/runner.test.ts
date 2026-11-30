@@ -395,6 +395,134 @@ describe("postMessages", () => {
 		});
 	});
 
+	describe("asides", () => {
+		function askAside(parentId: string, quote = "A", generate = true) {
+			return post({
+				parentId,
+				message: {
+					role: "user",
+					content: text(`> ${quote}\n\nMore?`),
+					aside: { quote },
+				},
+				...(generate ? { generate: {} } : {}),
+			});
+		}
+
+		function activeLeaf() {
+			return getConversation(db, conversationId)?.activeLeafId;
+		}
+
+		function expectInvalidAside(fn: () => unknown) {
+			expect(fn).toThrow(
+				expect.objectContaining({
+					name: "GenerationRequestError",
+					code: "invalid_aside",
+				}),
+			);
+		}
+
+		it("keeps the active leaf when an aside starts with a reply", async () => {
+			const first = await exchange(null, "Q", "A");
+			const result = askAside(first.assistant.id);
+			expect(result.messages[0]).toMatchObject({
+				parentId: first.assistant.id,
+				aside: { quote: "A" },
+			});
+			expect(result.messages[1]?.aside).toBeNull();
+			expect(activeLeaf()).toBe(first.assistant.id);
+			const stream = await llm.next();
+			stream.text("Detail");
+			stream.finish();
+			await runner.idle();
+			expect(activeLeaf()).toBe(first.assistant.id);
+		});
+
+		it("keeps the active leaf for an aside root added without generating", async () => {
+			const first = await exchange(null, "Q", "A");
+			askAside(first.assistant.id, "A", false);
+			expect(activeLeaf()).toBe(first.assistant.id);
+		});
+
+		it("keeps the active leaf for follow-ups and regenerations inside an aside", async () => {
+			const first = await exchange(null, "Q", "A");
+			const root = askAside(first.assistant.id);
+			const stream = await llm.next();
+			stream.text("Detail");
+			stream.finish();
+			await runner.idle();
+			const asideReply = root.generation?.assistantMessageId ?? "";
+			const followUp = await exchange(asideReply, "And?", "More");
+			expect(followUp.user.aside).toBeNull();
+			expect(activeLeaf()).toBe(first.assistant.id);
+
+			const regenerated = post({ parentId: followUp.user.id, generate: {} });
+			expect(regenerated.generation).toBeDefined();
+			expect(activeLeaf()).toBe(first.assistant.id);
+			(await llm.next()).finish();
+			await runner.idle();
+
+			post({ parentId: root.messages[0]?.id ?? "", generate: {} });
+			expect(activeLeaf()).toBe(first.assistant.id);
+			(await llm.next()).finish();
+			await runner.idle();
+		});
+
+		it("still moves the active leaf on the main thread", async () => {
+			const first = await exchange(null, "Q", "A");
+			askAside(first.assistant.id);
+			(await llm.next()).finish();
+			await runner.idle();
+			const second = await exchange(first.assistant.id, "Q2", "A2");
+			expect(activeLeaf()).toBe(second.assistant.id);
+			const note = post({
+				parentId: second.assistant.id,
+				message: { role: "user", content: text("Note") },
+			});
+			expect(activeLeaf()).toBe(note.messages[0]?.id);
+		});
+
+		it("rejects an aside mark in the wrong place", async () => {
+			const first = await exchange(null, "Q", "A");
+			const before = listMessages(db, conversationId).length;
+			expectInvalidAside(() =>
+				post({
+					parentId: first.user.id,
+					message: {
+						role: "assistant",
+						content: text("x"),
+						aside: { quote: "Q" },
+					},
+				}),
+			);
+			expectInvalidAside(() => askAside(first.user.id, "Q"));
+			expectInvalidAside(() =>
+				post({
+					parentId: null,
+					message: { role: "user", content: text("x"), aside: { quote: "q" } },
+					generate: {},
+				}),
+			);
+			expectInvalidAside(() => askAside(first.assistant.id, ""));
+			expectInvalidAside(() => askAside(first.assistant.id, "a".repeat(10001)));
+			expect(listMessages(db, conversationId)).toHaveLength(before);
+			expect(generationCount()).toBe(1);
+			expect(
+				askAside(first.assistant.id, "a".repeat(10000), false).messages,
+			).toHaveLength(1);
+		});
+
+		it("rejects an aside under a streaming reply with parent_streaming", async () => {
+			const result = post({
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
+			await llm.next();
+			expect(() =>
+				askAside(result.generation?.assistantMessageId ?? ""),
+			).toThrow(expect.objectContaining({ code: "parent_streaming" }));
+		});
+	});
+
 	it("rejects invalid requests", () => {
 		expect(() => post({})).toThrow(
 			expect.objectContaining({ code: "empty_request" }),

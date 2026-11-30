@@ -8,7 +8,11 @@ import type { LlmAdapterOptions, LlmRequest, LlmStream } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import type { JsonValue } from "../settings.ts";
 import type { GenerationEvent } from "../shared/generation-events.ts";
-import type { MessageContent, MessageRole } from "../shared/json.ts";
+import type {
+	MessageAside,
+	MessageContent,
+	MessageRole,
+} from "../shared/json.ts";
 import { defaultToolRegistry } from "../tools/builtin.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolFetch } from "../tools/types.ts";
@@ -63,7 +67,13 @@ export type PostMessagesInput = {
 	conversationId: string;
 	// undefined: the conversation's active leaf; null: a new root.
 	parentId?: string | null;
-	message?: { role: MessageRole; content: MessageContent };
+	// `aside` makes the message the root of an aside (a user message under an
+	// assistant message). Nothing added inside an aside moves the active leaf.
+	message?: {
+		role: MessageRole;
+		content: MessageContent;
+		aside?: MessageAside | null;
+	};
 	// `settings` is a JSON Merge Patch applied to the effective settings.
 	generate?: { settings?: JsonValue };
 };
