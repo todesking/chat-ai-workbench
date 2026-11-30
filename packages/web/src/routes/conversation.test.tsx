@@ -166,7 +166,10 @@ describe("ConversationPage", () => {
 		).toBeInTheDocument();
 		expect(screen.getByText("Question")).toBeInTheDocument();
 		const reply = screen.getByRole("article", { name: "Assistant message" });
-		expect(within(reply).getByText("Answer").tagName).toBe("STRONG");
+		// Reply text is wrapped in spans that carry its source range.
+		expect(
+			within(reply).getByText("Answer").closest("strong"),
+		).toBeInTheDocument();
 		expect(within(reply).getByText("model-x · 1.2k tok")).toBeInTheDocument();
 		const reasoning = within(reply).getByRole("button", { name: "Reasoning" });
 		expect(reasoning).toHaveAttribute("aria-expanded", "false");
