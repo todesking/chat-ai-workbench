@@ -1,0 +1,142 @@
+import { render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { Markdown } from "./markdown.tsx";
+import { quoteOfRange } from "./source-selection.ts";
+
+function textNode(container: Element, includes: string, nth = 0): Text {
+	const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+	let found = 0;
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		if (node instanceof Text && node.data.includes(includes)) {
+			if (found === nth) return node;
+			found += 1;
+		}
+	}
+	throw new Error(`no text node with ${includes}`);
+}
+
+// A range from `from` in the text node containing it to `to` in the text node
+// containing that (searched by the text before the `|` marker).
+function select(
+	container: Element,
+	[startText, startAt]: [string, string],
+	[endText, endAt]: [string, string],
+): Range {
+	const startNode = textNode(container, startText);
+	const endNode = textNode(container, endText);
+	const range = document.createRange();
+	range.setStart(startNode, startNode.data.indexOf(startAt));
+	range.setEnd(endNode, endNode.data.indexOf(endAt) + endAt.length);
+	return range;
+}
+
+function quote(source: string, choose: (container: Element) => Range) {
+	const { container } = render(<Markdown source={source} sourcePositions />);
+	return quoteOfRange(choose(container))?.quote;
+}
+
+describe("quoteOfRange", () => {
+	it("quotes part of a text node", () => {
+		expect(
+			quote("Hello brave new world.", (c) =>
+				select(c, ["Hello", "brave"], ["Hello", "new"]),
+			),
+		).toBe("brave new");
+	});
+
+	it("keeps the emphasis markers of a selection across emphasis", () => {
+		expect(
+			quote("Some **bold** text here.", (c) =>
+				select(c, ["Some", "me"], [" text", " te"]),
+			),
+		).toBe("me **bold** te");
+	});
+
+	it("includes math and inline code whole from inside them", () => {
+		const source = "First $$x^2 + y$$ then `some code` last.";
+		// KaTeX renders the TeX as an annotation and as HTML.
+		expect(
+			quote(source, (c) => select(c, ["First", "st"], ["x^2 + y", "x"])),
+		).toBe("st $$x^2 + y$$");
+		expect(
+			quote(source, (c) => select(c, ["some code", "code"], [" last", " la"])),
+		).toBe("`some code` la");
+	});
+
+	it("quotes part of the code within one code block without fences", () => {
+		const source = "Intro\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\nAfter";
+		expect(
+			quote(source, (c) => select(c, ["const a", "a = 1"], ["const a", "b ="])),
+		).toBe("a = 1;\nconst b =");
+	});
+
+	it("quotes code blocks with their fences when a selection reaches out", () => {
+		const source = "Intro text\n\n```ts\nconst a = 1;\n```\n\nAfter text";
+		expect(
+			quote(source, (c) => select(c, ["Intro", "text"], ["const a", "a"])),
+		).toBe("text\n\n```ts\nconst a = 1;\n```");
+		expect(
+			quote(source, (c) => select(c, ["const a", "1"], ["After", "After"])),
+		).toBe("```ts\nconst a = 1;\n```\n\nAfter");
+	});
+
+	it("takes text nodes with escapes whole", () => {
+		expect(
+			quote("Before\n\nThe a \\* b star.", (c) =>
+				select(c, ["a * b", "* b"], ["a * b", "b"]),
+			),
+		).toBe("The a \\* b star.");
+	});
+
+	it("quotes \\(...\\) math in its $$ form", () => {
+		expect(
+			quote("See \\(x\\) and \\(y\\) now.", (c) =>
+				select(c, ["See", "See"], [" now", " now"]),
+			),
+		).toBe("See $$x$$ and $$y$$ now");
+	});
+
+	it("resolves points between elements to the nearest text", () => {
+		expect(
+			quote("One para.\n\n- item one\n- item two\n\nLast.", (c) => {
+				const range = document.createRange();
+				const list = c.querySelector("ul");
+				if (list === null) throw new Error("no list");
+				range.setStart(list, 0);
+				range.setEnd(list, list.childNodes.length);
+				return range;
+			}),
+		).toBe("item one\n- item two");
+		expect(
+			quote("One para.\n\nTwo para.", (c) => {
+				const [first, second] = c.querySelectorAll("p");
+				if (first === undefined || second === undefined) throw new Error();
+				const range = document.createRange();
+				range.setStart(first, 0);
+				range.setEnd(second, 0);
+				return range;
+			}),
+		).toBe("One para.");
+	});
+
+	it("quotes nothing outside a rendering with positions", () => {
+		const { container } = render(
+			<div>
+				<Markdown source="With positions" sourcePositions />
+				<Markdown source="Without positions" />
+			</div>,
+		);
+		const within = select(
+			container,
+			["Without", "Without"],
+			["Without", "positions"],
+		);
+		expect(quoteOfRange(within)).toBeNull();
+		const across = select(
+			container,
+			["With positions", "With"],
+			["Without", "Without"],
+		);
+		expect(quoteOfRange(across)).toBeNull();
+	});
+});

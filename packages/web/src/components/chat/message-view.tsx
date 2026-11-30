@@ -101,10 +101,18 @@ function UserMessage({
 
 // Reasoning and tool parts are shown through `ActivityGroup` (see
 // `displayGroups`).
-function Part({ part }: { part: ContentPart }) {
+// The text of a reply that is not being generated is rendered with source
+// positions so that selections in it can be asked about.
+function Part({ part, settled }: { part: ContentPart; settled: boolean }) {
 	switch (part.type) {
 		case "text":
-			return <Markdown source={part.text} className="text-sm" />;
+			return (
+				<Markdown
+					source={part.text}
+					className="text-sm"
+					sourcePositions={settled}
+				/>
+			);
 		case "file":
 			return (
 				<p className="text-xs text-muted-foreground">
@@ -218,7 +226,11 @@ function AssistantMessage({
 						generating={status === "streaming"}
 					/>
 				) : (
-					<Part key={group.index} part={group.part} />
+					<Part
+						key={group.index}
+						part={group.part}
+						settled={status !== "streaming"}
+					/>
 				),
 			)}
 			{status === "streaming" && (

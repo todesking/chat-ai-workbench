@@ -11,7 +11,10 @@ import { useConversationChat } from "../components/chat/use-conversation-chat.ts
 import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
-import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
+import {
+	LazyGenerationDetailsSheet,
+	LazySelectionAsk,
+} from "../components/settings/lazy.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { validateConversationSearch } from "../lib/conversation-search.ts";
@@ -180,6 +183,9 @@ export function ConversationPage({
 						/>
 					</AsideFrame>
 				)}
+				<Suspense fallback={null}>
+					<LazySelectionAsk />
+				</Suspense>
 				{detailsId !== null && (
 					<Suspense fallback={null}>
 						<LazyGenerationDetailsSheet
