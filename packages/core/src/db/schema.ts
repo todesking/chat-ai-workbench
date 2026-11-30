@@ -13,6 +13,7 @@ import type {
 	GenerationAttempt,
 	GenerationStep,
 	GenerationUsage,
+	MessageAside,
 	MessageContent,
 	ProviderSnapshot,
 	ResponseChunk,
@@ -58,6 +59,8 @@ export const messages = sqliteTable(
 			onDelete: "set null",
 		}),
 		createdAt: integer("created_at").notNull(),
+		// Set on the root of an aside only.
+		aside: text("aside", { mode: "json" }).$type<MessageAside>(),
 	},
 	(t) => [
 		index("messages_conversation_id_idx").on(t.conversationId),
