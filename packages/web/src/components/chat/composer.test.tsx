@@ -103,4 +103,26 @@ describe("Composer", () => {
 		await userEvent.type(screen.getByRole("textbox"), "x{Enter}");
 		expect(onSubmit).not.toHaveBeenCalled();
 	});
+
+	it("starts from the initial text with the caret at the end", () => {
+		render(
+			<Composer
+				submitKey="enter"
+				onSubmit={vi.fn(async () => {})}
+				initialText={"> quote\n\nWhy?"}
+				autoFocus
+			/>,
+		);
+		const textbox = screen.getByRole("textbox", { name: "Message" });
+		if (!(textbox instanceof HTMLTextAreaElement)) throw new Error("no text");
+		expect(textbox).toHaveValue("> quote\n\nWhy?");
+		expect(textbox).toHaveFocus();
+		expect(textbox.selectionStart).toBe(textbox.value.length);
+		expect(textbox.selectionEnd).toBe(textbox.value.length);
+	});
+
+	it("does not take the focus without autoFocus", () => {
+		render(<Composer submitKey="enter" onSubmit={vi.fn(async () => {})} />);
+		expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
+	});
 });

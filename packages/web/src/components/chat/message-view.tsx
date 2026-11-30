@@ -16,6 +16,7 @@ import { providersQuery } from "../../lib/queries.ts";
 import { displayGroups, displayItems } from "../../lib/tool-parts.ts";
 import { Markdown } from "../markdown/markdown.tsx";
 import { ActivityGroup } from "./activity-group.tsx";
+import { type AsideList, AsideListMenu } from "./aside-list.tsx";
 import { type MessageAction, MessageMenu } from "./message-menu.tsx";
 import { SiblingSwitcher } from "./sibling-switcher.tsx";
 
@@ -28,6 +29,8 @@ export type SiblingNavigation = {
 type Controls = {
 	siblings?: SiblingNavigation;
 	actions?: readonly MessageAction[];
+	// The asides opened from a reply.
+	asides?: AsideList;
 };
 
 // The content as currently shown: the live state while streaming.
@@ -40,9 +43,10 @@ export function displayedContent(
 		: message.content;
 }
 
-function Toolbar({ siblings, actions }: Controls) {
+function Toolbar({ siblings, actions, asides }: Controls) {
 	return (
 		<div className="flex items-center gap-1">
+			{asides !== undefined && <AsideListMenu {...asides} />}
 			{siblings !== undefined && <SiblingSwitcher {...siblings} />}
 			{actions !== undefined && <MessageMenu actions={actions} />}
 		</div>
@@ -80,7 +84,8 @@ function UserMessage({
 	return (
 		<article
 			aria-label="User message"
-			className="flex flex-col items-end gap-1"
+			data-message-id={message.id}
+			className="flex scroll-mt-20 flex-col items-end gap-1"
 		>
 			{editor ?? (
 				<>
@@ -201,7 +206,8 @@ function AssistantMessage({
 		<article
 			aria-label="Assistant message"
 			aria-busy={status === "streaming"}
-			className="flex flex-col gap-2"
+			data-message-id={message.id}
+			className="flex scroll-mt-20 flex-col gap-2"
 		>
 			{/* Parts are only appended while streaming, so indices are stable. */}
 			{displayGroups(displayItems(content)).map((group) =>

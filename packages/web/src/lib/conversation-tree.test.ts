@@ -1,12 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
+	asideBranch,
+	asideGroups,
+	asideRootOf,
 	childrenByParent,
+	isInAside,
 	leafAfterSwitch,
+	outerAsideRootOf,
+	siblingsOf,
 	visiblePath,
 } from "./conversation-tree.ts";
 
-function node(id: string, parentId: string | null, createdAt: number) {
-	return { id, parentId, createdAt };
+function node(
+	id: string,
+	parentId: string | null,
+	createdAt: number,
+	quote?: string,
+) {
+	return {
+		id,
+		parentId,
+		createdAt,
+		aside: quote === undefined ? null : { quote },
+	};
 }
 
 // u1 ─ a1 ─ u2 ─ a2
@@ -151,5 +167,142 @@ describe("leafAfterSwitch", () => {
 
 	it("returns undefined for an unknown message", () => {
 		expect(leafAfterSwitch(messages, "missing")).toBeUndefined();
+	});
+});
+
+describe("asides", () => {
+	// u1 ─ a1 ─ u2 ─ a2 ─ z1 [s] ─ za1
+	//       ├ x1 [q] ─ xa1 ─ xu2 ─ xa2
+	//       │               └ n1 [inner] ─ na1
+	//       ├ x2 [q] ─ xb1
+	//       └ y1 [r] ─ ya1
+	const tree = [
+		node("u1", null, 1),
+		node("a1", "u1", 2),
+		node("u2", "a1", 3),
+		node("a2", "u2", 4),
+		node("x1", "a1", 5, "q"),
+		node("xa1", "x1", 6),
+		node("xu2", "xa1", 7),
+		node("xa2", "xu2", 8),
+		node("n1", "xa1", 9, "inner"),
+		node("na1", "n1", 10),
+		node("x2", "a1", 11, "q"),
+		node("xb1", "x2", 12),
+		node("y1", "a1", 13, "r"),
+		node("ya1", "y1", 14),
+		node("z1", "a2", 15, "s"),
+		node("za1", "z1", 16),
+	];
+	const byId = new Map(tree.map((m) => [m.id, m]));
+	const children = childrenByParent(tree);
+	const get = (id: string) => {
+		const message = byId.get(id);
+		if (message === undefined) throw new Error(`no ${id}`);
+		return message;
+	};
+
+	it("keeps aside roots out of the main thread's siblings", () => {
+		expect(ids(siblingsOf(children, get("u2")))).toEqual(["u2"]);
+		expect(ids(siblingsOf(children, get("a1")))).toEqual(["a1"]);
+	});
+
+	it("makes aside roots with the same quote siblings", () => {
+		expect(ids(siblingsOf(children, get("x1")))).toEqual(["x1", "x2"]);
+		expect(ids(siblingsOf(children, get("x2")))).toEqual(["x1", "x2"]);
+		expect(ids(siblingsOf(children, get("y1")))).toEqual(["y1"]);
+		expect(ids(siblingsOf(children, get("xu2")))).toEqual(["xu2"]);
+		expect(ids(siblingsOf(children, get("n1")))).toEqual(["n1"]);
+	});
+
+	it("does not enter asides from the main thread", () => {
+		expect(ids(visiblePath(tree, null))).toEqual(["u1", "a1", "u2", "a2"]);
+		expect(ids(visiblePath(tree, "missing"))).toEqual(["u1", "a1", "u2", "a2"]);
+		expect(ids(visiblePath(tree, "a2", "u1"))).toEqual([
+			"u1",
+			"a1",
+			"u2",
+			"a2",
+		]);
+		expect(ids(visiblePath(tree, "a2", "a1"))).toEqual([
+			"u1",
+			"a1",
+			"u2",
+			"a2",
+		]);
+		expect(leafAfterSwitch(tree, "a1")).toBe("a2");
+		expect(leafAfterSwitch(tree, "u2")).toBe("a2");
+	});
+
+	it("searches inside the aside when starting there", () => {
+		expect(ids(visiblePath(tree, "a2", "xa1"))).toEqual([
+			"u1",
+			"a1",
+			"x1",
+			"xa1",
+			"xu2",
+			"xa2",
+		]);
+		expect(leafAfterSwitch(tree, "x1")).toBe("xa2");
+		expect(leafAfterSwitch(tree, "x2")).toBe("xb1");
+		expect(leafAfterSwitch(tree, "n1")).toBe("na1");
+	});
+
+	it("finds the aside a message is in", () => {
+		expect(asideRootOf(byId, "a2")).toBeUndefined();
+		expect(asideRootOf(byId, "x1")?.id).toBe("x1");
+		expect(asideRootOf(byId, "xa2")?.id).toBe("x1");
+		expect(asideRootOf(byId, "na1")?.id).toBe("n1");
+		expect(asideRootOf(byId, "missing")).toBeUndefined();
+		expect(isInAside(byId, "u2")).toBe(false);
+		expect(isInAside(byId, "xb1")).toBe(true);
+	});
+
+	it("finds the outer aside of a nested one", () => {
+		expect(outerAsideRootOf(byId, "na1")?.id).toBe("x1");
+		expect(outerAsideRootOf(byId, "n1")?.id).toBe("x1");
+		expect(outerAsideRootOf(byId, "xa2")).toBeUndefined();
+		expect(outerAsideRootOf(byId, "a2")).toBeUndefined();
+	});
+
+	it("gives the aside branch from its root down to the newest leaf", () => {
+		const branch = asideBranch(tree, "x1");
+		expect(branch?.root.id).toBe("x1");
+		expect(ids(branch?.path ?? [])).toEqual(["x1", "xa1", "xu2", "xa2"]);
+		expect(ids(asideBranch(tree, "xa1")?.path ?? [])).toEqual([
+			"x1",
+			"xa1",
+			"xu2",
+			"xa2",
+		]);
+		const nested = asideBranch(tree, "na1");
+		expect(nested?.root.id).toBe("n1");
+		expect(ids(nested?.path ?? [])).toEqual(["n1", "na1"]);
+		expect(asideBranch(tree, "a1")).toBeUndefined();
+		expect(asideBranch(tree, "missing")).toBeUndefined();
+	});
+
+	it("groups the asides of a reply by quote", () => {
+		expect(asideGroups(tree, "a1")).toEqual([
+			{ quote: "q", count: 2, latestLeafId: "xb1" },
+			{ quote: "r", count: 1, latestLeafId: "ya1" },
+		]);
+		expect(asideGroups(tree, "xa1")).toEqual([
+			{ quote: "inner", count: 1, latestLeafId: "na1" },
+		]);
+		expect(asideGroups(tree, "a2")).toEqual([
+			{ quote: "s", count: 1, latestLeafId: "za1" },
+		]);
+		expect(asideGroups(tree, "u2")).toEqual([]);
+		expect(asideGroups(tree, "missing")).toEqual([]);
+	});
+
+	it("takes the newest leaf of a group across its roots", () => {
+		const later = [...tree, node("xc1", "xa2", 20)];
+		expect(asideGroups(later, "a1")[0]).toEqual({
+			quote: "q",
+			count: 2,
+			latestLeafId: "xc1",
+		});
 	});
 });

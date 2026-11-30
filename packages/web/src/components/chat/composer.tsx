@@ -1,5 +1,11 @@
 import { ArrowUp, Square } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import { isSubmitKey, submitKeyHint } from "../../lib/submit-key.ts";
 import { Button } from "../ui/button.tsx";
@@ -13,6 +19,7 @@ export function Composer({
 	stopping = false,
 	disabled = false,
 	autoFocus = false,
+	initialText = "",
 	toolbar,
 }: {
 	submitKey: SubmitKey;
@@ -22,12 +29,22 @@ export function Composer({
 	generating?: boolean;
 	stopping?: boolean;
 	disabled?: boolean;
+	// Focuses the text box on mount with the caret at the end.
 	autoFocus?: boolean;
+	initialText?: string;
 	// Controls shown at the start of the bottom row.
 	toolbar?: ReactNode;
 }) {
-	const [text, setText] = useState("");
+	const [text, setText] = useState(initialText);
 	const [submitting, setSubmitting] = useState(false);
+	const textarea = useRef<HTMLTextAreaElement>(null);
+
+	useEffect(() => {
+		const element = textarea.current;
+		if (!autoFocus || element === null) return;
+		element.focus();
+		element.setSelectionRange(element.value.length, element.value.length);
+	}, [autoFocus]);
 	const canSubmit =
 		text.trim() !== "" && !submitting && !generating && !disabled;
 
@@ -74,6 +91,7 @@ export function Composer({
 			}}
 		>
 			<Textarea
+				ref={textarea}
 				aria-label="Message"
 				placeholder="Send a message"
 				className="max-h-64 resize-none border-0 shadow-none focus-visible:ring-0"
@@ -82,7 +100,6 @@ export function Composer({
 				onKeyDown={onKeyDown}
 				disabled={disabled}
 				readOnly={submitting}
-				autoFocus={autoFocus}
 			/>
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center">{toolbar}</div>

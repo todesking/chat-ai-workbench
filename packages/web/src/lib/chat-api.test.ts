@@ -1,9 +1,15 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
+import type { ConversationDetail, Message } from "./api-types.ts";
 import {
+	addPostedMessages,
+	asideComposerText,
+	asideRootBody,
 	editMessageBody,
 	regenerateBody,
 	userMessageBody,
 } from "./chat-api.ts";
+import { queryKeys } from "./queries.ts";
 
 describe("userMessageBody", () => {
 	it("sends a user message and asks for a reply", () => {
@@ -36,6 +42,72 @@ describe("editMessageBody", () => {
 	});
 });
 
+describe("asideRootBody", () => {
+	it("marks a user message under the source reply with the quote", () => {
+		expect(asideRootBody("a1", "the quote", "Why?")).toEqual({
+			parentId: "a1",
+			message: {
+				role: "user",
+				content: [{ type: "text", text: "Why?" }],
+				aside: { quote: "the quote" },
+			},
+			generate: {},
+		});
+	});
+
+	it("passes generation options through", () => {
+		expect(
+			asideRootBody("a1", "q", "Why?", { settings: { model: "m" } }).generate,
+		).toEqual({ settings: { model: "m" } });
+	});
+});
+
+describe("editMessageBody in an aside", () => {
+	it("keeps the aside mark of an aside root", () => {
+		expect(
+			editMessageBody({ parentId: "a1", aside: { quote: "q" } }, "Again"),
+		).toEqual({
+			parentId: "a1",
+			message: {
+				role: "user",
+				content: [{ type: "text", text: "Again" }],
+				aside: { quote: "q" },
+			},
+			generate: {},
+		});
+	});
+
+	it("sends no mark for other messages", () => {
+		expect(
+			editMessageBody({ parentId: "a1", aside: null }, "Again").message,
+		).toEqual({ role: "user", content: [{ type: "text", text: "Again" }] });
+	});
+});
+
+describe("asideComposerText", () => {
+	it("quotes a line and adds the question", () => {
+		expect(asideComposerText("a")).toBe("> a\n\nここについて詳しく説明して");
+	});
+
+	it("quotes every line", () => {
+		expect(asideComposerText("a\nb")).toBe(
+			"> a\n> b\n\nここについて詳しく説明して",
+		);
+		expect(asideComposerText("a\n\nb")).toBe(
+			"> a\n> \n> b\n\nここについて詳しく説明して",
+		);
+	});
+
+	it("drops line breaks around the quote", () => {
+		expect(asideComposerText("a\nb\n")).toBe(
+			"> a\n> b\n\nここについて詳しく説明して",
+		);
+		expect(asideComposerText("\r\na\r\nb\r\n\r\n")).toBe(
+			"> a\n> b\n\nここについて詳しく説明して",
+		);
+	});
+});
+
 describe("regenerateBody", () => {
 	it("generates after the assistant message's parent without a message", () => {
 		const body = regenerateBody({ parentId: "u1" });
@@ -47,5 +119,84 @@ describe("regenerateBody", () => {
 		expect(
 			regenerateBody({ parentId: "u1" }, { settings: { model: "m" } }),
 		).toEqual({ parentId: "u1", generate: { settings: { model: "m" } } });
+	});
+});
+
+describe("addPostedMessages", () => {
+	function message(
+		id: string,
+		parentId: string | null,
+		role: "user" | "assistant",
+		aside: Message["aside"] = null,
+	): Message {
+		return {
+			id,
+			conversationId: "c1",
+			parentId,
+			role,
+			content: [],
+			status: "complete",
+			generationId: null,
+			createdAt: 1,
+			aside,
+			generation: null,
+		};
+	}
+
+	function cached(messages: Message[]) {
+		const queryClient = new QueryClient();
+		queryClient.setQueryData<ConversationDetail>(queryKeys.conversation("c1"), {
+			id: "c1",
+			title: null,
+			createdAt: 1,
+			updatedAt: 1,
+			deletedAt: null,
+			activeLeafId: "a1",
+			defaultSettings: null,
+			messages,
+		});
+		return queryClient;
+	}
+
+	const base = [message("u1", null, "user"), message("a1", "u1", "assistant")];
+
+	it("moves the active leaf to the new reply on the main thread", () => {
+		const queryClient = cached(base);
+		addPostedMessages(queryClient, "c1", {
+			messages: [message("u2", "a1", "user"), message("a2", "u2", "assistant")],
+			generation: { id: "g", assistantMessageId: "a2" },
+		});
+		const detail = queryClient.getQueryData<ConversationDetail>(
+			queryKeys.conversation("c1"),
+		);
+		expect(detail?.activeLeafId).toBe("a2");
+		expect(detail?.messages.map((m) => m.id)).toEqual(["u1", "a1", "u2", "a2"]);
+	});
+
+	it("keeps the active leaf when the new reply is in an aside", () => {
+		const queryClient = cached([
+			...base,
+			message("x1", "a1", "user", { quote: "q" }),
+			message("xa1", "x1", "assistant"),
+		]);
+		addPostedMessages(queryClient, "c1", {
+			messages: [
+				message("xu2", "xa1", "user"),
+				message("xa2", "xu2", "assistant"),
+			],
+			generation: { id: "g", assistantMessageId: "xa2" },
+		});
+		addPostedMessages(queryClient, "c1", {
+			messages: [
+				message("y1", "a1", "user", { quote: "r" }),
+				message("ya1", "y1", "assistant"),
+			],
+			generation: { id: "g2", assistantMessageId: "ya1" },
+		});
+		const detail = queryClient.getQueryData<ConversationDetail>(
+			queryKeys.conversation("c1"),
+		);
+		expect(detail?.activeLeafId).toBe("a1");
+		expect(detail?.messages).toHaveLength(8);
 	});
 });
