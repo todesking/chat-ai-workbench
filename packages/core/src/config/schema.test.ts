@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 import {
 	ConfigSchema,
 	configJsonSchema,
@@ -42,8 +43,39 @@ describe("ConfigSchema", () => {
 			presets: [preset("p1")],
 			defaultPresetId: "p1",
 			titleGeneration: { presetId: "p1" },
+			tools: { web_fetch: {} },
 		};
 		expect(ConfigSchema.parse(config)).toEqual(config);
+	});
+
+	it("accepts the three API key sources of a tool", () => {
+		for (const apiKey of [
+			{ secret: "kagi" },
+			{ env: "KAGI_API_KEY" },
+			{ command: ["pass", "show", "kagi"] },
+		]) {
+			const config = {
+				providers: {},
+				presets: [],
+				tools: { kagi_search: { apiKey } },
+			};
+			expect(ConfigSchema.parse(config)).toEqual(config);
+		}
+	});
+
+	it("rejects unknown keys and invalid API keys in tool settings", () => {
+		for (const tools of [
+			{ kagi_search: { apiKey: { secret: "k" }, limit: 5 } },
+			{ kagi_search: { apiKey: { secret: "" } } },
+			{ kagi_search: { apiKey: { secret: "k", env: "K" } } },
+			{ kagi_search: { apiKey: "plain-key" } },
+			{ "": {} },
+		]) {
+			expect(
+				ConfigSchema.safeParse({ providers: {}, presets: [], tools }).success,
+				JSON.stringify(tools),
+			).toBe(false);
+		}
 	});
 
 	it("rejects invalid configs", () => {
@@ -130,6 +162,15 @@ describe("configJsonSchema", () => {
 		expect(Object.keys(schema.properties as object)).toContain(
 			"defaultPresetId",
 		);
+	});
+
+	it("includes the tools section", () => {
+		const { properties } = z
+			.object({ properties: z.object({ tools: z.unknown() }) })
+			.parse(configJsonSchema());
+		const tools = JSON.stringify(properties.tools);
+		expect(tools).toContain('"apiKey"');
+		expect(tools).toContain('"additionalProperties":false');
 	});
 
 	it("lists the chatgpt provider type", () => {

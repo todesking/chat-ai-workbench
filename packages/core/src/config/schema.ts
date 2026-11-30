@@ -60,6 +60,13 @@ export const TitleGenerationConfigSchema = z.strictObject({
 });
 export type TitleGenerationConfig = z.infer<typeof TitleGenerationConfigSchema>;
 
+// Settings of a tool that stay out of generation settings, such as the
+// tool's API key. Tool names are not checked against the registry.
+export const ToolConfigSchema = z.strictObject({
+	apiKey: ApiKeySourceSchema.optional(),
+});
+export type ToolConfig = z.infer<typeof ToolConfigSchema>;
+
 export const ConfigSchema = z
 	.strictObject({
 		$schema: z.string().optional(),
@@ -73,6 +80,7 @@ export const ConfigSchema = z
 		presets: z.array(PresetSchema),
 		defaultPresetId: z.string().optional(),
 		titleGeneration: TitleGenerationConfigSchema.optional(),
+		tools: z.record(z.string().min(1), ToolConfigSchema).optional(),
 	})
 	.superRefine((config, ctx) => {
 		const seen = new Set<string>();
