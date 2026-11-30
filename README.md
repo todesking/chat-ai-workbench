@@ -61,9 +61,9 @@ Do not keep the data directory in a sync folder (Dropbox etc.) while the server 
 
 ```json
 {
-  "tools": {
-    "kagi_search": { "apiKey": { "env": "KAGI_API_KEY" } }
-  }
+	"tools": {
+		"kagi_search": { "apiKey": { "env": "KAGI_API_KEY" } }
+	}
 }
 ```
 
