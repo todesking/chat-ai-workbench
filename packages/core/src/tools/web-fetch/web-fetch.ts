@@ -27,13 +27,16 @@ export const WEB_FETCH_DEFAULT_CACHE_MAX_AGE = 86_400;
 
 export type WebFetchLimits = {
 	timeoutMs: number;
+	// For HTML and text.
 	maxBytes: number;
+	maxPdfBytes: number;
 	maxRedirects: number;
 };
 
 export const DEFAULT_WEB_FETCH_LIMITS: WebFetchLimits = {
 	timeoutMs: 20_000,
 	maxBytes: 5 * 1024 * 1024,
+	maxPdfBytes: 20 * 1024 * 1024,
 	maxRedirects: 5,
 };
 
@@ -41,7 +44,7 @@ const REQUEST_HEADERS = {
 	"user-agent":
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 	accept:
-		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,*/*;q=0.1",
+		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.1",
 };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -243,19 +246,69 @@ async function fetchFollowingRedirects(
 	}
 }
 
-function acceptedContentType(header: string | null): ContentType | undefined {
-	const contentType = parseContentType(header);
+type PageKind = "html" | "text" | "pdf";
+
+type PageType = { kind: PageKind; contentType: ContentType };
+
+const PDF_MEDIA_TYPES = ["application/pdf", "application/x-pdf"];
+const OCTET_STREAM_MEDIA_TYPES = [
+	"application/octet-stream",
+	"binary/octet-stream",
+];
+
+const PDF_SIGNATURE = "%PDF-";
+const PDF_SIGNATURE_WINDOW = 1024;
+
+function hasPdfSignature(bytes: Uint8Array): boolean {
+	const head = new TextDecoder("latin1").decode(
+		bytes.subarray(0, PDF_SIGNATURE_WINDOW),
+	);
+	return head.includes(PDF_SIGNATURE);
+}
+
+// The kind of page for a Content-Type header, or "octet-stream" when the
+// body decides it. Undefined when the type is not handled.
+function declaredKind(
+	contentType: ContentType | undefined,
+): PageKind | "octet-stream" | undefined {
 	if (contentType === undefined) return undefined;
-	return HTML_MEDIA_TYPES.includes(contentType.mediaType) ||
-		TEXT_MEDIA_TYPES.includes(contentType.mediaType)
-		? contentType
-		: undefined;
+	const { mediaType } = contentType;
+	if (HTML_MEDIA_TYPES.includes(mediaType)) return "html";
+	if (TEXT_MEDIA_TYPES.includes(mediaType)) return "text";
+	if (PDF_MEDIA_TYPES.includes(mediaType)) return "pdf";
+	if (OCTET_STREAM_MEDIA_TYPES.includes(mediaType)) return "octet-stream";
+	return undefined;
+}
+
+// Used both for fetched responses and cached ones. An octet-stream body is a
+// PDF when `%PDF-` appears within its first 1024 bytes.
+function pageType(
+	header: string | null,
+	bytes: Uint8Array,
+): PageType | undefined {
+	const contentType = parseContentType(header);
+	const declared = declaredKind(contentType);
+	if (contentType === undefined || declared === undefined) return undefined;
+	if (declared !== "octet-stream") return { kind: declared, contentType };
+	return hasPdfSignature(bytes) ? { kind: "pdf", contentType } : undefined;
+}
+
+function unsupportedType(
+	header: string | null,
+	status: number,
+	detail?: string,
+) {
+	return new WebFetchFailure(
+		"unsupported_type",
+		`Unsupported content type: ${header ?? "(none)"}${detail === undefined ? "" : ` (${detail})`}`,
+		{ status },
+	);
 }
 
 type PageResponse = {
 	finalUrl: string;
 	status: number;
-	contentType: ContentType;
+	type: PageType;
 	bytes: Uint8Array;
 	raw: ToolResultBlob;
 	fetchedAt: string;
@@ -283,27 +336,32 @@ async function fetchPage(
 		});
 	}
 	const contentTypeHeader = response.headers.get("content-type");
-	const contentType = acceptedContentType(contentTypeHeader);
-	if (contentType === undefined) {
+	const declared = declaredKind(parseContentType(contentTypeHeader));
+	if (declared === undefined) {
 		await discardBody(response);
-		throw new WebFetchFailure(
-			"unsupported_type",
-			`Unsupported content type: ${contentTypeHeader ?? "(none)"}`,
-			{ status },
-		);
+		throw unsupportedType(contentTypeHeader, status);
 	}
+	// An octet-stream body may be a PDF, so it gets the PDF limit until read.
+	const maxBytes =
+		declared === "html" || declared === "text"
+			? limits.maxBytes
+			: limits.maxPdfBytes;
 	const contentLength = Number(response.headers.get("content-length"));
-	if (Number.isFinite(contentLength) && contentLength > limits.maxBytes) {
+	if (Number.isFinite(contentLength) && contentLength > maxBytes) {
 		await discardBody(response);
 		throw new WebFetchFailure(
 			"too_large",
-			`The response body exceeds ${limits.maxBytes} bytes`,
+			`The response body exceeds ${maxBytes} bytes`,
 			{ status },
 		);
 	}
 
-	const bytes = await readBody(response, limits.maxBytes, signal);
-	const rawMediaType = contentTypeHeader ?? contentType.mediaType;
+	const bytes = await readBody(response, maxBytes, signal);
+	const type = pageType(contentTypeHeader, bytes);
+	if (type === undefined) {
+		throw unsupportedType(contentTypeHeader, status, "the body is not a PDF");
+	}
+	const rawMediaType = contentTypeHeader ?? type.contentType.mediaType;
 	const raw = {
 		blobHash: await ctx.saveBlob(bytes, rawMediaType),
 		mediaType: rawMediaType,
@@ -311,7 +369,7 @@ async function fetchPage(
 	return {
 		finalUrl,
 		status,
-		contentType,
+		type,
 		bytes,
 		raw,
 		fetchedAt,
@@ -329,14 +387,14 @@ function cachedPage(
 	const value = parsed.data;
 	const age = ctx.now().getTime() - Date.parse(value.fetchedAt);
 	if (!(age < maxAge * 1000)) return undefined;
-	const contentType = acceptedContentType(value.contentType);
-	if (contentType === undefined) return undefined;
 	const blob = ctx.readBlob(value.rawBlobHash);
 	if (blob === undefined) return undefined;
+	const type = pageType(value.contentType, blob.data);
+	if (type === undefined) return undefined;
 	return {
 		finalUrl: value.finalUrl,
 		status: value.status,
-		contentType,
+		type,
 		bytes: blob.data,
 		raw: { blobHash: value.rawBlobHash, mediaType: value.contentType },
 		fetchedAt: value.fetchedAt,
@@ -369,42 +427,73 @@ async function loadPage(
 	return page;
 }
 
+type ExtractedBody = { text: string; mediaType: string };
+
+async function extractBody(
+	page: PageResponse,
+	output: JsonObject,
+	signal: AbortSignal,
+): Promise<ExtractedBody> {
+	const { finalUrl, status, type, raw } = page;
+	if (type.kind === "pdf") {
+		const { extractPdf } = await import("./pdf.ts");
+		const pdf = await extractPdf(page.bytes, signal);
+		if ("error" in pdf) {
+			throw new WebFetchFailure("extraction_failed", pdf.error, {
+				status,
+				raw,
+			});
+		}
+		output.title = pdf.title;
+		if (pdf.byline !== undefined) output.byline = pdf.byline;
+		if (pdf.publishedTime !== undefined) {
+			output.publishedTime = pdf.publishedTime;
+		}
+		output.pageCount = pdf.pageCount;
+		return { text: pdf.text, mediaType: "text/plain; charset=utf-8" };
+	}
+
+	const markdownType = "text/markdown; charset=utf-8";
+	const text = decodeBody(page.bytes, type.contentType);
+	if (type.kind === "text") return { text, mediaType: markdownType };
+	const { extractArticle } = await import("./article.ts");
+	const article = extractArticle(text, finalUrl);
+	if (article === undefined) {
+		throw new WebFetchFailure(
+			"extraction_failed",
+			"No article content could be extracted from the page",
+			{ status, raw },
+		);
+	}
+	output.title = article.title;
+	if (article.byline !== undefined) output.byline = article.byline;
+	if (article.publishedTime !== undefined) {
+		output.publishedTime = article.publishedTime;
+	}
+	if (article.siteName !== undefined) output.siteName = article.siteName;
+	return { text: article.markdown, mediaType: markdownType };
+}
+
 async function pageResult(
 	url: string,
 	page: PageResponse,
 	maxChars: number,
 	ctx: ToolContext,
+	signal: AbortSignal,
 ): Promise<ToolResult> {
-	const { finalUrl, status, contentType, raw } = page;
-	const text = decodeBody(page.bytes, contentType);
-
+	const { finalUrl, status, raw } = page;
 	const output: JsonObject = { url, finalUrl, status, title: null };
-	let markdown = text;
-	if (HTML_MEDIA_TYPES.includes(contentType.mediaType)) {
-		const { extractArticle } = await import("./article.ts");
-		const article = extractArticle(text, finalUrl);
-		if (article === undefined) {
-			throw new WebFetchFailure(
-				"extraction_failed",
-				"No article content could be extracted from the page",
-				{ status, raw },
-			);
-		}
-		markdown = article.markdown;
-		output.title = article.title;
-		if (article.byline !== undefined) output.byline = article.byline;
-		if (article.publishedTime !== undefined) {
-			output.publishedTime = article.publishedTime;
-		}
-		if (article.siteName !== undefined) output.siteName = article.siteName;
-	}
+	const { text: markdown, mediaType: bodyMediaType } = await extractBody(
+		page,
+		output,
+		signal,
+	);
 
 	const totalChars = countCodePoints(markdown);
 	const truncated = totalChars > maxChars;
 	const bodyText = truncated
 		? `${truncateCodePoints(markdown, maxChars)}\n\n[Truncated: showing the first ${maxChars} of ${totalChars} characters.]`
 		: markdown;
-	const bodyMediaType = "text/markdown; charset=utf-8";
 	const body = {
 		blobHash: await ctx.saveBlob(
 			new TextEncoder().encode(bodyText),
@@ -457,7 +546,7 @@ export function createWebFetchTool(
 	return defineTool({
 		name: "web_fetch",
 		description:
-			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML and plain text pages.",
+			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML, plain text and PDF (as the text of each page).",
 		inputSchema,
 		optionsSchema,
 		async execute(input, options, ctx) {
@@ -483,6 +572,7 @@ export function createWebFetchTool(
 					page,
 					options.maxChars ?? WEB_FETCH_DEFAULT_MAX_CHARS,
 					ctx,
+					controller.signal,
 				);
 			} catch (error) {
 				if (ctx.signal.aborted) throw ctx.signal.reason;
