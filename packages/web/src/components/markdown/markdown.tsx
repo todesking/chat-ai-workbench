@@ -1,7 +1,7 @@
 import "katex/dist/katex.min.css";
 import { cn } from "cn";
 import type { Element, ElementContent } from "hast";
-import { memo, useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -12,6 +12,12 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { CodeBlock } from "./code-block.tsx";
 import { normalizeMathDelimiters } from "./math-delimiters.ts";
+import {
+	rehypeSourcePositions,
+	SOURCE_ROOT_ATTRIBUTE,
+	sourceAttributes,
+} from "./source-positions.ts";
+import { registerSourceRoot } from "./source-selection.ts";
 
 // Shared by the renderer and splitBlocks. The CJK plugins must come after
 // remark-gfm. A single `$` is not math so that amounts of money stay text.
@@ -160,7 +166,7 @@ const COMPONENTS: Components = {
 	pre: ({ node }) => {
 		const { code, language } = codeOf(node);
 		return (
-			<div className="my-3">
+			<div className="my-3" {...sourceAttributes(node)}>
 				<CodeBlock code={code} language={language} />
 			</div>
 		);
@@ -169,13 +175,23 @@ const COMPONENTS: Components = {
 
 const MarkdownBlock = memo(function MarkdownBlock({
 	source,
+	offset,
 }: {
 	source: string;
+	// The block's offset in the whole source, when rendering with positions.
+	offset: number | undefined;
 }) {
+	const rehypePlugins = useMemo(
+		(): Options["rehypePlugins"] =>
+			offset === undefined
+				? REHYPE_PLUGINS
+				: [[rehypeSourcePositions, { source, offset }], ...REHYPE_PLUGINS],
+		[source, offset],
+	);
 	return (
 		<ReactMarkdown
 			remarkPlugins={REMARK_PLUGINS}
-			rehypePlugins={REHYPE_PLUGINS}
+			rehypePlugins={rehypePlugins}
 			components={COMPONENTS}
 		>
 			{source}
@@ -188,38 +204,61 @@ const parser = unified().use(remarkParse).use(REMARK_PLUGINS);
 // Splits the source into top-level blocks so that, while a message streams in,
 // only the last block re-renders. Definitions can be referenced from any block,
 // so documents containing them are rendered as a whole.
-export function splitBlocks(source: string): string[] {
+export function splitBlockRanges(
+	source: string,
+): { source: string; offset: number }[] {
 	const tree = parser.parse(source);
-	const blocks: string[] = [];
+	const blocks: { source: string; offset: number }[] = [];
 	for (const node of tree.children) {
 		if (node.type === "definition" || node.type === "footnoteDefinition") {
-			return [source];
+			return [{ source, offset: 0 }];
 		}
 		const start = node.position?.start.offset;
 		const end = node.position?.end.offset;
-		if (start === undefined || end === undefined) return [source];
-		blocks.push(source.slice(start, end));
+		if (start === undefined || end === undefined) {
+			return [{ source, offset: 0 }];
+		}
+		blocks.push({ source: source.slice(start, end), offset: start });
 	}
 	return blocks;
+}
+
+export function splitBlocks(source: string): string[] {
+	return splitBlockRanges(source).map((block) => block.source);
 }
 
 export function Markdown({
 	source,
 	className,
+	sourcePositions = false,
 }: {
 	source: string;
 	className?: string;
+	// Ties the rendered elements to their range of the source (after
+	// `normalizeMathDelimiters`) so that selections can be quoted as Markdown
+	// (see `quoteOfRange`).
+	sourcePositions?: boolean;
 }) {
-	const blocks = useMemo(
-		() => splitBlocks(normalizeMathDelimiters(source)),
-		[source],
+	const normalized = useMemo(() => normalizeMathDelimiters(source), [source]);
+	const blocks = useMemo(() => splitBlockRanges(normalized), [normalized]);
+	const register = useCallback(
+		(root: HTMLDivElement) => registerSourceRoot(root, normalized),
+		[normalized],
 	);
 	return (
-		<div className={cn("min-w-0 break-words", className)}>
+		<div
+			ref={sourcePositions ? register : undefined}
+			className={cn("min-w-0 break-words", className)}
+			{...(sourcePositions ? { [SOURCE_ROOT_ATTRIBUTE]: "" } : {})}
+		>
 			{blocks.map((block, index) => (
 				// Blocks only change at the end while streaming, so the index is stable.
-				// biome-ignore lint/suspicious/noArrayIndexKey: see above
-				<MarkdownBlock key={index} source={block} />
+				<MarkdownBlock
+					// biome-ignore lint/suspicious/noArrayIndexKey: see above
+					key={index}
+					source={block.source}
+					offset={sourcePositions ? block.offset : undefined}
+				/>
 			))}
 		</div>
 	);
