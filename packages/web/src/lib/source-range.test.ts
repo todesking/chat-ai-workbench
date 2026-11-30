@@ -46,10 +46,11 @@ describe("sourceRange", () => {
 			end: 45,
 		});
 		const other: SourcePoint = {
-			...code(1),
+			kind: "code",
 			start: 50,
 			end: 70,
 			bodyStart: 55,
+			offset: 1,
 		};
 		expect(sourceRange(code(2), other)).toEqual({ start: 10, end: 70 });
 	});
