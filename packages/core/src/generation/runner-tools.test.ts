@@ -697,3 +697,58 @@ describe("tool cache", () => {
 		}
 	});
 });
+
+describe("tool API keys", () => {
+	it("resolves and invalidates a tool's key by the tool's name", async () => {
+		const keyTool = defineTool({
+			name: "keyed",
+			description: "Uses its API key.",
+			inputSchema: z.strictObject({}),
+			optionsSchema: z.strictObject({}),
+			async execute(_input, _options, ctx) {
+				const key = await ctx.apiKey();
+				ctx.invalidateApiKey();
+				return { output: { hasKey: key === "tool-key" } };
+			},
+		});
+		const requested: string[] = [];
+		const invalidated: string[] = [];
+		const keyed = createRunner({
+			tools: createToolRegistry([keyTool]),
+			providers: testProviders(() => config, {
+				toolApiKey: async (tool) => {
+					requested.push(tool);
+					return tool === "keyed" ? "tool-key" : undefined;
+				},
+				invalidateToolApiKey: (tool) => {
+					invalidated.push(tool);
+				},
+			}),
+		});
+		try {
+			const result = keyed.postMessages({
+				conversationId,
+				message: { role: "user", content: text("Q") },
+				generate: { settings: { tools: { keyed: {} } } },
+			});
+			const id = result.generation?.id ?? "";
+			const first = await llm.next();
+			first.toolCall("call_1", "keyed", {});
+			first.finish("tool-calls");
+			const second = await llm.next();
+			const sent = second.request.messages.at(-1)?.content.at(-1);
+			second.text("Done");
+			second.finish();
+			await keyed.wait(id);
+			expect(sent).toMatchObject({
+				type: "tool-result",
+				isError: false,
+				output: { hasKey: true },
+			});
+			expect(requested).toEqual(["keyed"]);
+			expect(invalidated).toEqual(["keyed"]);
+		} finally {
+			await keyed.close();
+		}
+	});
+});

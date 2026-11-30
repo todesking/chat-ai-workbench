@@ -329,6 +329,9 @@ export class GenerationExecution implements GenerationProgress {
 				get: (tool, key) => getToolCache(db, tool, key),
 				set: (tool, key, value) => putToolCache(db, tool, key, value, now()),
 			},
+			apiKey: (tool) => this.#env.providers.resolveToolApiKey(tool),
+			invalidateApiKey: (tool) =>
+				this.#env.providers.invalidateToolApiKey(tool),
 		};
 		const running = Promise.all(
 			calls.map(async (call) => {

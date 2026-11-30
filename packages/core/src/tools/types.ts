@@ -51,18 +51,41 @@ export type ToolContext = {
 	fetch: ToolFetch;
 	now(): Date;
 	cache: ToolCache;
+	// The tool's API key from `tools.<name>.apiKey` in config.json, or
+	// undefined when none is configured. Rejects with an ApiKeyError when the
+	// key cannot be resolved. The value must never appear in results.
+	apiKey(): Promise<string | undefined>;
+	// Called after the key was rejected, so that it is resolved again.
+	invalidateApiKey(): void;
 };
 
 // What a registry needs to run any of its tools; it gives each tool the part
-// of `cache` under the tool's name.
-export type ToolExecutionContext = Omit<ToolContext, "cache"> & {
+// of `cache` under the tool's name, and the API key of that name.
+export type ToolExecutionContext = Omit<
+	ToolContext,
+	"cache" | "apiKey" | "invalidateApiKey"
+> & {
 	cache: ToolCacheStore;
+	apiKey(tool: string): Promise<string | undefined>;
+	invalidateApiKey(tool: string): void;
 };
 
 export function toolCacheFor(store: ToolCacheStore, tool: string): ToolCache {
 	return {
 		get: (key) => store.get(tool, key),
 		set: (key, value) => store.set(tool, key, value),
+	};
+}
+
+export function toolContextFor(
+	ctx: ToolExecutionContext,
+	tool: string,
+): ToolContext {
+	return {
+		...ctx,
+		cache: toolCacheFor(ctx.cache, tool),
+		apiKey: () => ctx.apiKey(tool),
+		invalidateApiKey: () => ctx.invalidateApiKey(tool),
 	};
 }
 

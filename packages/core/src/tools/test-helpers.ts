@@ -9,6 +9,8 @@ export type TestToolContext = ToolExecutionContext & {
 	blobText(hash: string): string;
 	// Cache values by tool name, then key.
 	caches: Map<string, Map<string, JsonValue>>;
+	// Tool names passed to the default invalidateApiKey.
+	invalidatedApiKeys: string[];
 };
 
 const unexpectedFetch: ToolFetch = async (url) => {
@@ -20,6 +22,7 @@ export function testToolContext(
 ): TestToolContext {
 	const blobs = new Map<string, StoredTestBlob>();
 	const caches = new Map<string, Map<string, JsonValue>>();
+	const invalidatedApiKeys: string[] = [];
 	return {
 		signal: new AbortController().signal,
 		saveBlob(data, mediaType) {
@@ -41,6 +44,10 @@ export function testToolContext(
 				entries.set(key, structuredClone(value));
 			},
 		},
+		apiKey: async () => undefined,
+		invalidateApiKey: (tool) => {
+			invalidatedApiKeys.push(tool);
+		},
 		...overrides,
 		blobs,
 		blobText(hash) {
@@ -49,5 +56,6 @@ export function testToolContext(
 			return new TextDecoder().decode(blob.data);
 		},
 		caches,
+		invalidatedApiKeys,
 	};
 }
