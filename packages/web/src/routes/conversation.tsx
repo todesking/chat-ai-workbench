@@ -4,6 +4,7 @@ import { Activity } from "lucide-react";
 import { type ReactNode, Suspense, useRef, useState } from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
 import { AsidePane } from "../components/chat/aside-pane.tsx";
+import { SelectionAsk } from "../components/chat/selection-ask.tsx";
 import { ThreadComposer } from "../components/chat/thread-composer.tsx";
 import { ThreadMessages } from "../components/chat/thread-messages.tsx";
 import { useComposerHeight } from "../components/chat/use-composer-height.ts";
@@ -180,6 +181,7 @@ export function ConversationPage({
 						/>
 					</AsideFrame>
 				)}
+				<SelectionAsk />
 				{detailsId !== null && (
 					<Suspense fallback={null}>
 						<LazyGenerationDetailsSheet

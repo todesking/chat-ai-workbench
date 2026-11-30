@@ -1,9 +1,12 @@
 import type { GenerationEventData } from "@caw/core/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConversationDetail, Message } from "../lib/api-types.ts";
+import type {
+	ContentPart,
+	ConversationDetail,
+	Message,
+} from "../lib/api-types.ts";
 import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
 import { type ApiRoute, mockApi, renderApp } from "../test-utils.tsx";
 
@@ -18,34 +21,6 @@ vi.mock("../lib/generation-stream.ts", () => ({
 	},
 }));
 
-// The "Ask" button on selections comes later; until then each reply gets a
-// test button that opens a new aside through the page's opener.
-vi.mock("../components/chat/message-view.tsx", async (importOriginal) => {
-	const actual =
-		await importOriginal<
-			typeof import("../components/chat/message-view.tsx")
-		>();
-	const { useAsideOpener } = await import("../components/chat/aside-opener.ts");
-	function MessageView(props: Parameters<typeof actual.MessageView>[0]) {
-		const open = useAsideOpener();
-		return createElement(
-			"div",
-			null,
-			createElement(actual.MessageView, props),
-			props.message.role === "assistant" &&
-				createElement(
-					"button",
-					{
-						type: "button",
-						onClick: () => open?.(props.message.id, "quoted\ntext"),
-					},
-					`Ask about ${props.message.id}`,
-				),
-		);
-	}
-	return { ...actual, MessageView };
-});
-
 function emit(generationId: string, ...events: GenerationEventData[]) {
 	const handlers = streams.handlers.get(generationId);
 	if (handlers === undefined)
@@ -55,6 +30,28 @@ function emit(generationId: string, ...events: GenerationEventData[]) {
 		seq += 1;
 		handlers.onEvent({ ...event, seq });
 	}
+}
+
+function textNode(container: Element, includes: string): Text {
+	const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		if (node instanceof Text && node.data.includes(includes)) return node;
+	}
+	throw new Error(`no text node with ${includes}`);
+}
+
+// Selects from the start of `from` to the end of `to` (texts within `scope`)
+// as a user would, which fires "selectionchange".
+function selectText(scope: HTMLElement, from: string, to = from) {
+	const start = textNode(scope, from);
+	const end = textNode(scope, to);
+	const range = document.createRange();
+	range.setStart(start, start.data.indexOf(from));
+	range.setEnd(end, end.data.indexOf(to) + to.length);
+	const selection = document.getSelection();
+	if (selection === null) throw new Error("no selection");
+	selection.removeAllRanges();
+	selection.addRange(range);
 }
 
 function user(
@@ -83,13 +80,16 @@ function assistant(
 	parentId: string,
 	at: number,
 	streaming = false,
+	content: ContentPart[] = streaming
+		? []
+		: [{ type: "text", text: `Reply ${id}` }],
 ): Message {
 	return {
 		id,
 		conversationId: "c1",
 		parentId,
 		role: "assistant",
-		content: streaming ? [] : [{ type: "text", text: `Reply ${id}` }],
+		content,
 		status: streaming ? "streaming" : "complete",
 		generationId: `g-${id}`,
 		createdAt: at,
@@ -172,6 +172,28 @@ function stubWidth(wide: boolean) {
 			removeListener: () => {},
 		}),
 	);
+}
+
+// Replaces the text of a reply.
+function withReply(messages: Message[], id: string, text: string): Message[] {
+	return messages.map((message) =>
+		message.id === id
+			? { ...message, content: [{ type: "text", text }] }
+			: message,
+	);
+}
+
+async function findReply(
+	scope: () => HTMLElement,
+	id: string,
+): Promise<HTMLElement> {
+	return waitFor(() => {
+		const reply = scope().querySelector<HTMLElement>(
+			`article[data-message-id="${id}"]`,
+		);
+		if (reply === null) throw new Error(`no reply ${id}`);
+		return reply;
+	});
 }
 
 const mainThread = () => screen.getByRole("region", { name: "Main thread" });
@@ -280,28 +302,39 @@ describe("aside pane", () => {
 		).toBeInTheDocument();
 	});
 
-	it("opens a new aside as a draft and creates it on the first send", async () => {
-		const api = asideApi(base(), [
-			user("y1", "a2", "Why?", 8, "quoted\ntext"),
+	it("asks about a selection in a reply in a new aside draft and creates it on the first send", async () => {
+		const quote = "Some **bold** words\n\nand more";
+		const messages = withReply(base(), "a2", `${quote} after.`);
+		const api = asideApi(messages, [
+			user("y1", "a2", "Why?", 8, quote),
 			assistant("ya1", "y1", 8, true),
 		]);
 		const requests = mockApi(api.routes).requests;
 		const { router } = await renderApp("/c/c1");
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Ask about a2" }),
-		);
+		const reply = await findReply(mainThread, "a2");
+
+		selectText(reply, "Some", "and more");
+		const ask = await screen.findByRole("button", { name: "Ask" });
+		await userEvent.click(ask);
 
 		const pane = await screen.findByRole("complementary", { name: "Aside" });
 		const textbox = within(pane).getByRole("textbox", { name: "Message" });
 		if (!(textbox instanceof HTMLTextAreaElement)) throw new Error("no text");
 		expect(textbox).toHaveValue(
-			"> quoted\n> text\n\nここについて詳しく説明して",
+			"> Some **bold** words\n> \n> and more\n\nここについて詳しく説明して",
 		);
 		await waitFor(() => expect(textbox).toHaveFocus());
 		expect(textbox.selectionStart).toBe(textbox.value.length);
 		expect(
-			within(pane).getByRole("button", { name: "quoted text" }),
+			within(pane).getByRole("button", {
+				name: "Some **bold** words and more",
+			}),
 		).toBeInTheDocument();
+		// The selection is cleared with the button.
+		expect(document.getSelection()?.toString()).toBe("");
+		await waitFor(() =>
+			expect(screen.queryByRole("button", { name: "Ask" })).toBeNull(),
+		);
 		// Nothing is created until the draft is sent.
 		expect(requests.some((r) => r.method === "POST")).toBe(false);
 		expect(router.state.location.search).toEqual({});
@@ -318,7 +351,7 @@ describe("aside pane", () => {
 			message: {
 				role: "user",
 				content: [{ type: "text", text: "Why?" }],
-				aside: { quote: "quoted\ntext" },
+				aside: { quote },
 			},
 			generate: {},
 		});
@@ -349,9 +382,8 @@ describe("aside pane", () => {
 	it("discards a draft when closed", async () => {
 		mockApi(asideApi(base()).routes);
 		await renderApp("/c/c1");
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Ask about a1" }),
-		);
+		selectText(await findReply(mainThread, "a1"), "Reply");
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
 		const pane = await screen.findByRole("complementary", { name: "Aside" });
 		await userEvent.click(
 			within(pane).getByRole("button", { name: "Close aside" }),
@@ -493,6 +525,172 @@ describe("aside pane", () => {
 		);
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog", { name: "Aside" })).toBeNull(),
+		);
+	});
+});
+
+// Lets the queued "selectionchange" event fire.
+async function settle() {
+	await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+}
+
+const askButton = () => screen.queryByRole("button", { name: "Ask" });
+
+describe("Ask on selections", () => {
+	beforeEach(() => {
+		streams.handlers.clear();
+		stubWidth(true);
+	});
+
+	afterEach(() => {
+		document.getSelection()?.removeAllRanges();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it("is not shown for reasoning, user messages or selections across messages", async () => {
+		const messages = base().map((message) =>
+			message.id === "a2"
+				? {
+						...message,
+						content: [
+							{ type: "reasoning" as const, text: "Thinking hard" },
+							{ type: "text" as const, text: "The answer" },
+						],
+					}
+				: message,
+		);
+		mockApi(asideApi(messages).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+		await userEvent.click(
+			within(reply).getByRole("button", { name: /Reasoning/ }),
+		);
+
+		selectText(reply, "Thinking");
+		await settle();
+		expect(askButton()).toBeNull();
+
+		selectText(await findReply(mainThread, "u2"), "Follow-up");
+		await settle();
+		expect(askButton()).toBeNull();
+
+		selectText(mainThread(), "Reply a1", "The answer");
+		await settle();
+		expect(askButton()).toBeNull();
+
+		selectText(reply, "answer");
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+
+		// Collapsing the selection hides it.
+		document.getSelection()?.collapseToStart();
+		await waitFor(() => expect(askButton()).toBeNull());
+	});
+
+	it("is not shown while a reply is being generated, but is for failed ones", async () => {
+		const streaming = base().map((message) =>
+			message.id === "a2"
+				? {
+						...assistant("a2", "u2", 4, true, [
+							{ type: "text", text: "Partial answer" },
+						]),
+					}
+				: message,
+		);
+		mockApi(asideApi(streaming).routes);
+		const { unmount } = await renderApp("/c/c1");
+		selectText(await findReply(mainThread, "a2"), "Partial");
+		await settle();
+		expect(askButton()).toBeNull();
+		unmount();
+
+		const failed = base().map(
+			(message): Message =>
+				message.id === "a2" && message.generation !== null
+					? {
+							...message,
+							status: "error",
+							content: [{ type: "text", text: "Partial answer" }],
+							generation: {
+								...message.generation,
+								status: "error",
+								error: { code: "provider_error", message: "Failed" },
+							},
+						}
+					: message,
+		);
+		mockApi(asideApi(failed).routes);
+		await renderApp("/c/c1");
+		selectText(await findReply(mainThread, "a2"), "Partial");
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+	});
+
+	it("opens a nested aside from a reply in the pane", async () => {
+		const api = asideApi(base(), [
+			user("n1", "xa1", "Inner?", 8, "xa1"),
+			assistant("na1", "n1", 8, true),
+		]);
+		const requests = mockApi(api.routes).requests;
+		const { router } = await renderApp("/c/c1?aside=xa1");
+		await screen.findByRole("complementary", { name: "Aside" });
+		selectText(await findReply(asidePane, "xa1"), "xa1");
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+
+		const textbox = await waitFor(() => {
+			const box = within(asidePane()).getByRole("textbox", {
+				name: "Message",
+			});
+			expect(box).toHaveValue("> xa1\n\nここについて詳しく説明して");
+			return box;
+		});
+		await userEvent.clear(textbox);
+		await userEvent.type(textbox, "Inner?");
+		await userEvent.click(
+			within(asidePane()).getByRole("button", { name: "Send" }),
+		);
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "na1" }),
+		);
+		expect(requests.find((r) => r.method === "POST")?.body).toMatchObject({
+			parentId: "xa1",
+			message: { aside: { quote: "xa1" } },
+		});
+	});
+
+	it("is disabled for selections longer than the quote limit", async () => {
+		const long = "word ".repeat(2001).trim();
+		mockApi(asideApi(withReply(base(), "a2", long)).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+		const text = textNode(reply, "word");
+		const range = document.createRange();
+		range.selectNodeContents(text);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+
+		const ask = await screen.findByRole("button", { name: "Ask" });
+		expect(ask).toBeDisabled();
+		expect(
+			screen.getByText("Too long to ask about (10,004 / 10,000 characters)"),
+		).toBeInTheDocument();
+	});
+
+	it("works in the pane shown over the main thread", async () => {
+		stubWidth(false);
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1?aside=xa1");
+		const sheet = await screen.findByRole("dialog", { name: "Aside" });
+		const reply = within(sheet).getByText("Reply xa1").closest("article");
+		if (!(reply instanceof HTMLElement)) throw new Error("no reply");
+		selectText(reply, "Reply");
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		await waitFor(() =>
+			expect(
+				within(screen.getByRole("dialog", { name: "Aside" })).getByRole(
+					"textbox",
+					{ name: "Message" },
+				),
+			).toHaveValue("> Reply\n\nここについて詳しく説明して"),
 		);
 	});
 });
