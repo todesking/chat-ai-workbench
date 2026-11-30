@@ -265,6 +265,63 @@ describe("title generation", () => {
 		expect(getConversation(db, conversationId)?.title).toBe("Named");
 	});
 
+	it("does not start after a reply inside an aside", async () => {
+		const user = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("Question"),
+		});
+		const answer = addMessage(db, {
+			conversationId,
+			parentId: user.id,
+			role: "assistant",
+			content: text("Answer"),
+		});
+		const aside = runner.postMessages({
+			conversationId,
+			parentId: answer.id,
+			message: {
+				role: "user",
+				content: text("> Answer\n\nMore?"),
+				aside: { quote: "Answer" },
+			},
+			generate: {},
+		});
+		const asideStream = await llm.next();
+		asideStream.text("Detail");
+		asideStream.finish();
+		await runner.wait(aside.generation?.id ?? "");
+		const followUp = runner.postMessages({
+			conversationId,
+			parentId: aside.generation?.assistantMessageId ?? "",
+			message: { role: "user", content: text("And?") },
+			generate: {},
+		});
+		const followUpStream = await llm.next();
+		followUpStream.text("More");
+		followUpStream.finish();
+		await runner.wait(followUp.generation?.id ?? "");
+		await runner.idle();
+		expect(llm.streams).toHaveLength(2);
+		expect(titleGenerations()).toHaveLength(0);
+		expect(getConversation(db, conversationId)?.title).toBeNull();
+
+		const main = runner.postMessages({
+			conversationId,
+			parentId: answer.id,
+			message: { role: "user", content: text("Next") },
+			generate: {},
+		});
+		const mainStream = await llm.next();
+		mainStream.text("Reply");
+		mainStream.finish();
+		await runner.wait(main.generation?.id ?? "");
+		expect(titleGenerations()).toHaveLength(1);
+		await answerTitle(await llm.next(), "Main title");
+		expect(getConversation(db, conversationId)?.title).toBe("Main title");
+	});
+
 	it("does not start after a failed or aborted reply", async () => {
 		const failed = runner.postMessages({
 			conversationId,
