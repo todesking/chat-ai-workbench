@@ -3,3 +3,7 @@ packages:
 allowBuilds:
   better-sqlite3: true
   esbuild: true
+ignoredOptionalDependencies:
+  # Pulled in by pdfjs-dist for rendering, which web_fetch does not do. When
+  # installed, jsdom loads it on import.
+  - "@napi-rs/canvas"
