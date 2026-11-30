@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { pdfBytes } from "./fixtures.ts";
+import { extractPdf, pdfDateToIso } from "./pdf.ts";
+
+describe("pdfDateToIso", () => {
+	it.each([
+		["D:20260102030405Z", "2026-01-02T03:04:05.000Z"],
+		["D:20260102030405+09'00'", "2026-01-01T18:04:05.000Z"],
+		["D:20260102030405-05'30", "2026-01-02T08:34:05.000Z"],
+		["D:20260102030405", "2026-01-02T03:04:05.000Z"],
+		["D:2026", "2026-01-01T00:00:00.000Z"],
+		["D:202602", "2026-02-01T00:00:00.000Z"],
+	])("converts %s", (value, expected) => {
+		expect(pdfDateToIso(value)).toBe(expected);
+	});
+
+	it.each(["", "2026-01-02", "D:20261302", "D:20260230", "D:20260102250000"])(
+		"rejects %j",
+		(value) => {
+			expect(pdfDateToIso(value)).toBeUndefined();
+		},
+	);
+});
+
+describe("extractPdf", () => {
+	it("leaves the metadata out when it is missing or blank", async () => {
+		const result = await extractPdf(
+			pdfBytes({ pages: [["text"]], info: { Title: "  ", Author: "" } }),
+			new AbortController().signal,
+		);
+		expect(result).toEqual({
+			title: null,
+			pageCount: 1,
+			text: "--- Page 1 ---\ntext",
+		});
+	});
+
+	it("throws the reason when the signal is already aborted", async () => {
+		const controller = new AbortController();
+		controller.abort(new Error("stopped"));
+		await expect(
+			extractPdf(pdfBytes({ pages: [["text"]] }), controller.signal),
+		).rejects.toThrow("stopped");
+	});
+});
