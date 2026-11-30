@@ -3,7 +3,10 @@ import { type JsonValue, type SettingsIssue, zodIssues } from "../settings.ts";
 import type { ToolResultBlob } from "../shared/json.ts";
 
 export type ToolFetchInit = {
+	// Defaults to GET.
+	method?: "GET" | "POST";
 	headers: Record<string, string>;
+	body?: string;
 	redirect: "manual";
 	signal: AbortSignal;
 };
@@ -24,7 +27,8 @@ export type ToolFetchResponse = {
 	body: { getReader(): ByteStreamReader } | null;
 };
 
-// Performs a single HTTP GET without following redirects.
+// Performs a single HTTP request (GET unless `init.method` says otherwise)
+// without following redirects.
 export type ToolFetch = (
 	url: string,
 	init: ToolFetchInit,
