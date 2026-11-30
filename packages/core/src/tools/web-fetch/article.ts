@@ -4,6 +4,7 @@ import { gfm } from "@joplin/turndown-plugin-gfm";
 import { Readability } from "@mozilla/readability";
 import { JSDOM, VirtualConsole } from "jsdom";
 import TurndownService from "turndown";
+import { revealStreamedContent } from "./react-streaming.ts";
 
 // Loaded lazily by web_fetch: jsdom is slow to import.
 
@@ -38,6 +39,7 @@ export function extractArticle(
 ): ExtractedArticle | undefined {
 	const dom = new JSDOM(html, { url, virtualConsole: new VirtualConsole() });
 	try {
+		revealStreamedContent(dom.window.document);
 		const article = new Readability(dom.window.document).parse();
 		if (article === null || nonEmpty(article.content) === undefined) {
 			return undefined;
