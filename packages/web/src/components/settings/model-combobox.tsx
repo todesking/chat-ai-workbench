@@ -24,6 +24,19 @@ function itemValue(id: string): string {
 	return `model:${id}`;
 }
 
+// Keys that cmdk's root would take over (list navigation) but that the search
+// box needs for editing text.
+export function keepsTextEditing(event: {
+	key: string;
+	ctrlKey: boolean;
+	nativeEvent: { isComposing: boolean };
+}): boolean {
+	if (event.nativeEvent.isComposing) return false;
+	if (event.key === "Home" || event.key === "End") return true;
+	const key = event.key.toLowerCase();
+	return event.ctrlKey && (key === "k" || key === "j");
+}
+
 function ModelText({ model }: { model: ModelOption }) {
 	const label = modelLabel(model);
 	return (
@@ -105,6 +118,9 @@ export function ModelCombobox({
 						placeholder="Search models..."
 						value={query}
 						onValueChange={setQuery}
+						onKeyDown={(event) => {
+							if (keepsTextEditing(event)) event.stopPropagation();
+						}}
 					/>
 					<CommandList>
 						{typed !== "" && !models.some((model) => model.id === typed) && (
