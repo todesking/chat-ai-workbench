@@ -1,8 +1,8 @@
 import * as z from "zod";
 import type { JsonObject } from "../../settings.ts";
 import type { ToolResultBlob } from "../../shared/json.ts";
+import { discardBody, readBody } from "../response-body.ts";
 import {
-	type ByteStreamReader,
 	defineTool,
 	type Tool,
 	type ToolContext,
@@ -132,58 +132,12 @@ function checkDestination(url: string): void {
 	}
 }
 
-async function discardBody(response: ToolFetchResponse): Promise<void> {
-	try {
-		await response.body?.getReader().cancel();
-	} catch {
-		// The body is not needed.
-	}
-}
-
-function concat(chunks: Uint8Array[], total: number): Uint8Array {
-	const result = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		result.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return result;
-}
-
-async function readBody(
-	response: ToolFetchResponse,
-	maxBytes: number,
-	signal: AbortSignal,
-): Promise<Uint8Array> {
-	if (response.body === null) return new Uint8Array();
-	const reader: ByteStreamReader = response.body.getReader();
-	const onAbort = () => {
-		reader.cancel(signal.reason).catch(() => {});
-	};
-	signal.addEventListener("abort", onAbort);
-	try {
-		const chunks: Uint8Array[] = [];
-		let total = 0;
-		while (true) {
-			signal.throwIfAborted();
-			const chunk = await reader.read();
-			signal.throwIfAborted();
-			if (chunk.done) break;
-			total += chunk.value.byteLength;
-			if (total > maxBytes) {
-				await reader.cancel().catch(() => {});
-				throw new WebFetchFailure(
-					"too_large",
-					`The response body exceeds ${maxBytes} bytes`,
-					{ status: response.status },
-				);
-			}
-			chunks.push(chunk.value);
-		}
-		return concat(chunks, total);
-	} finally {
-		signal.removeEventListener("abort", onAbort);
-	}
+function tooLarge(maxBytes: number, status: number): WebFetchFailure {
+	return new WebFetchFailure(
+		"too_large",
+		`The response body exceeds ${maxBytes} bytes`,
+		{ status },
+	);
 }
 
 function truncateCodePoints(text: string, maxChars: number): string {
@@ -349,14 +303,12 @@ async function fetchPage(
 	const contentLength = Number(response.headers.get("content-length"));
 	if (Number.isFinite(contentLength) && contentLength > maxBytes) {
 		await discardBody(response);
-		throw new WebFetchFailure(
-			"too_large",
-			`The response body exceeds ${maxBytes} bytes`,
-			{ status },
-		);
+		throw tooLarge(maxBytes, status);
 	}
 
-	const bytes = await readBody(response, maxBytes, signal);
+	const bytes = await readBody(response, maxBytes, signal, () =>
+		tooLarge(maxBytes, status),
+	);
 	const type = pageType(contentTypeHeader, bytes);
 	if (type === undefined) {
 		throw unsupportedType(contentTypeHeader, status, "the body is not a PDF");

@@ -170,6 +170,8 @@ export function testProviders(
 	options: {
 		apiKey?: (name: string) => Promise<string | undefined>;
 		invalidate?: (name: string) => void;
+		toolApiKey?: (tool: string) => Promise<string | undefined>;
+		invalidateToolApiKey?: (tool: string) => void;
 	} = {},
 ): GenerationProviderSource {
 	return {
@@ -182,5 +184,7 @@ export function testProviders(
 			return resolvedProvider(provider, await options.apiKey?.(name));
 		},
 		invalidate: options.invalidate ?? (() => {}),
+		resolveToolApiKey: options.toolApiKey ?? (async () => undefined),
+		invalidateToolApiKey: options.invalidateToolApiKey ?? (() => {}),
 	};
 }

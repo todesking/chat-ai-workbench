@@ -13,7 +13,7 @@ import {
 	type Tool,
 	type ToolExecutionContext,
 	type ToolResult,
-	toolCacheFor,
+	toolContextFor,
 } from "./types.ts";
 
 export type ToolSettings = Record<string, JsonObject>;
@@ -135,10 +135,7 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 				});
 			}
 			try {
-				return await bound.run({
-					...ctx,
-					cache: toolCacheFor(ctx.cache, tool.name),
-				});
+				return await bound.run(toolContextFor(ctx, tool.name));
 			} catch (error) {
 				if (ctx.signal.aborted) throw error;
 				return errorResult({

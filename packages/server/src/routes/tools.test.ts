@@ -3,6 +3,7 @@ import {
 	createToolRegistry,
 	defineTool,
 	GenerationEventSchema,
+	kagiSearchTool,
 	putBlob,
 	webFetchTool,
 } from "@caw/core";
@@ -51,6 +52,7 @@ describe("GET /api/tools", () => {
 		);
 		expect(tools).toEqual([
 			{ name: "web_fetch", description: webFetchTool.description },
+			{ name: "kagi_search", description: kagiSearchTool.description },
 		]);
 	});
 

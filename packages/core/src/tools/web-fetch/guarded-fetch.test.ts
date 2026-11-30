@@ -233,4 +233,47 @@ describe("createGuardedFetch", () => {
 		await reader?.cancel();
 		expect(resolve).toHaveBeenCalledWith("site.test");
 	});
+
+	it("sends the method and body of a POST", async () => {
+		const received: { method?: string; type?: string; body: string }[] = [];
+		server = createServer((req, res) => {
+			let body = "";
+			req.setEncoding("utf8");
+			req.on("data", (chunk: string) => {
+				body += chunk;
+			});
+			req.on("end", () => {
+				received.push({
+					method: req.method,
+					type: req.headers["content-type"],
+					body,
+				});
+				res.end("ok");
+			});
+		});
+		await new Promise<void>((resolve) =>
+			server?.listen(0, "127.0.0.1", resolve),
+		);
+		const address = server.address();
+		if (address === null || typeof address === "string") throw new Error();
+		guarded = createGuardedFetch({
+			resolve: async () => [{ address: "127.0.0.1", family: 4 }],
+			isBlocked: (address) =>
+				address !== "127.0.0.1" && isBlockedAddress(address),
+		});
+		const response = await guarded.fetch(
+			`http://site.test:${address.port}/search`,
+			{
+				...init(),
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: '{"query":"q"}',
+			},
+		);
+		expect(response.status).toBe(200);
+		await response.body?.getReader().cancel();
+		expect(received).toEqual([
+			{ method: "POST", type: "application/json", body: '{"query":"q"}' },
+		]);
+	});
 });

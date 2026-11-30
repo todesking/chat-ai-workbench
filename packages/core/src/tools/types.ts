@@ -3,7 +3,10 @@ import { type JsonValue, type SettingsIssue, zodIssues } from "../settings.ts";
 import type { ToolResultBlob } from "../shared/json.ts";
 
 export type ToolFetchInit = {
+	// Defaults to GET.
+	method?: "GET" | "POST";
 	headers: Record<string, string>;
+	body?: string;
 	redirect: "manual";
 	signal: AbortSignal;
 };
@@ -24,7 +27,8 @@ export type ToolFetchResponse = {
 	body: { getReader(): ByteStreamReader } | null;
 };
 
-// Performs a single HTTP GET without following redirects.
+// Performs a single HTTP request (GET unless `init.method` says otherwise)
+// without following redirects.
 export type ToolFetch = (
 	url: string,
 	init: ToolFetchInit,
@@ -51,18 +55,41 @@ export type ToolContext = {
 	fetch: ToolFetch;
 	now(): Date;
 	cache: ToolCache;
+	// The tool's API key from `tools.<name>.apiKey` in config.json, or
+	// undefined when none is configured. Rejects with an ApiKeyError when the
+	// key cannot be resolved. The value must never appear in results.
+	apiKey(): Promise<string | undefined>;
+	// Called after the key was rejected, so that it is resolved again.
+	invalidateApiKey(): void;
 };
 
 // What a registry needs to run any of its tools; it gives each tool the part
-// of `cache` under the tool's name.
-export type ToolExecutionContext = Omit<ToolContext, "cache"> & {
+// of `cache` under the tool's name, and the API key of that name.
+export type ToolExecutionContext = Omit<
+	ToolContext,
+	"cache" | "apiKey" | "invalidateApiKey"
+> & {
 	cache: ToolCacheStore;
+	apiKey(tool: string): Promise<string | undefined>;
+	invalidateApiKey(tool: string): void;
 };
 
 export function toolCacheFor(store: ToolCacheStore, tool: string): ToolCache {
 	return {
 		get: (key) => store.get(tool, key),
 		set: (key, value) => store.set(tool, key, value),
+	};
+}
+
+export function toolContextFor(
+	ctx: ToolExecutionContext,
+	tool: string,
+): ToolContext {
+	return {
+		...ctx,
+		cache: toolCacheFor(ctx.cache, tool),
+		apiKey: () => ctx.apiKey(tool),
+		invalidateApiKey: () => ctx.invalidateApiKey(tool),
 	};
 }
 

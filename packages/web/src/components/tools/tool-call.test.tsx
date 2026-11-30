@@ -34,12 +34,41 @@ describe("ToolCall", () => {
 		renderCall(result({ cached: true, fetchedAt: "2026-11-29T00:00:00.000Z" }));
 		expect(screen.getByText("Cached")).toHaveAttribute(
 			"title",
-			"Used a cached fetch result from 2026-11-29T00:00:00.000Z",
+			"Used a cached result from 2026-11-29T00:00:00.000Z",
 		);
 	});
 
 	it("does not show Cached for a fresh result", () => {
 		renderCall(result({ cached: false }));
 		expect(screen.queryByText("Cached")).toBeNull();
+	});
+
+	it("shows the query, result count and Cached of a Kagi search", () => {
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<ToolCall
+					call={{
+						type: "tool-call",
+						toolCallId: "s1",
+						toolName: "kagi_search",
+						input: { query: "typescript" },
+					}}
+					result={{
+						type: "tool-result",
+						toolCallId: "s1",
+						toolName: "kagi_search",
+						isError: false,
+						output: { query: "typescript", results: 3, cached: true },
+					}}
+					generating={false}
+				/>
+			</QueryClientProvider>,
+		);
+		expect(screen.getByText("Search: typescript")).toBeInTheDocument();
+		expect(screen.getByText("3 results")).toBeInTheDocument();
+		expect(screen.getByText("Cached")).toHaveAttribute(
+			"title",
+			"Used a cached result",
+		);
 	});
 });

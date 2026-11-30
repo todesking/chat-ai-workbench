@@ -188,6 +188,31 @@ describe("execute", () => {
 		expect(cacheCtx.caches.get("b")?.get("count")).toBe(1);
 	});
 
+	it("gives each tool the API key of its name", async () => {
+		const keyed = (name: string) =>
+			defineTool({
+				name,
+				description: "Reports its key.",
+				inputSchema: z.strictObject({}),
+				optionsSchema: z.strictObject({}),
+				async execute(_input, _options, toolCtx) {
+					const key = await toolCtx.apiKey();
+					toolCtx.invalidateApiKey();
+					return { output: key ?? null };
+				},
+			});
+		const tools = createToolRegistry([keyed("a"), keyed("b")]);
+		const keyCtx = testToolContext({
+			apiKey: async (tool) => (tool === "a" ? "key-a" : undefined),
+		});
+		const call = (toolName: string) =>
+			tools.execute({ toolName, input: {} }, { a: {}, b: {} }, keyCtx);
+
+		await expect(call("a")).resolves.toEqual({ output: "key-a" });
+		await expect(call("b")).resolves.toEqual({ output: null });
+		expect(keyCtx.invalidatedApiKeys).toEqual(["a", "b"]);
+	});
+
 	it("rethrows when the call was aborted", async () => {
 		const controller = new AbortController();
 		const abortError = new DOMException("Aborted", "AbortError");

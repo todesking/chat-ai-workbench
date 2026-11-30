@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { JsonObject } from "../settings.ts";
 import { defaultToolRegistry } from "./builtin.ts";
 
 describe("defaultToolRegistry", () => {
-	it("provides web_fetch with its LLM definition", () => {
+	it("provides web_fetch and kagi_search", () => {
 		expect(defaultToolRegistry.list().map((tool) => tool.name)).toEqual([
 			"web_fetch",
+			"kagi_search",
 		]);
+	});
+
+	it("provides web_fetch with its LLM definition", () => {
 		expect(defaultToolRegistry.llmTools({ web_fetch: {} })).toEqual([
 			{
 				name: "web_fetch",
@@ -36,5 +41,47 @@ describe("defaultToolRegistry", () => {
 		expect(
 			defaultToolRegistry.validateSettings({ web_fetch: { maxChars: 0 } }),
 		).toHaveLength(1);
+	});
+
+	it("provides kagi_search with its LLM definition and options", () => {
+		expect(defaultToolRegistry.llmTools({ kagi_search: {} })).toEqual([
+			{
+				name: "kagi_search",
+				description: expect.stringContaining("web_fetch"),
+				inputSchema: {
+					type: "object",
+					properties: {
+						query: { type: "string", description: expect.any(String) },
+					},
+					required: ["query"],
+					additionalProperties: false,
+				},
+			},
+		]);
+		expect(
+			defaultToolRegistry.validateSettings({
+				kagi_search: {
+					limit: 50,
+					region: "jp",
+					safeSearch: true,
+					lensId: "lens",
+					cacheMaxAge: 0,
+				},
+			}),
+		).toEqual([]);
+		const invalid: JsonObject[] = [
+			{ limit: 0 },
+			{ limit: 51 },
+			{ region: "jpn" },
+			{ lensId: "" },
+			{ cacheMaxAge: -1 },
+			{ apiKey: { secret: "k" } },
+		];
+		for (const options of invalid) {
+			expect(
+				defaultToolRegistry.validateSettings({ kagi_search: options }),
+				JSON.stringify(options),
+			).toHaveLength(1);
+		}
 	});
 });

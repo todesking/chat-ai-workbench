@@ -33,7 +33,7 @@ export type GenerationConfigSource = Pick<ConfigStore, "getConfig">;
 
 export type GenerationProviderSource = Pick<
 	Providers,
-	"resolve" | "invalidate"
+	"resolve" | "invalidate" | "resolveToolApiKey" | "invalidateToolApiKey"
 >;
 
 export type StreamLlmFunction = (request: LlmRequest) => LlmStream;
