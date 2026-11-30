@@ -111,6 +111,18 @@ export class Providers {
 		this.#clearCommandCache(provider?.apiKey);
 	}
 
+	// The API key of a tool from `tools.<name>.apiKey` in config.json, or
+	// undefined when none is configured. Throws ApiKeyError when the key
+	// cannot be resolved.
+	async resolveToolApiKey(name: string): Promise<string | undefined> {
+		return this.#apiKeys.resolve(this.#toolApiKeySource(name));
+	}
+
+	// Called after a tool's key was rejected; drops its cached command key.
+	invalidateToolApiKey(name: string): void {
+		this.#clearCommandCache(this.#toolApiKeySource(name));
+	}
+
 	async put(name: string, provider: ProviderConfig): Promise<void> {
 		const previous = this.#config.putProvider(name, provider);
 		this.#clearCommandCache(previous?.apiKey);
@@ -221,6 +233,11 @@ export class Providers {
 					throw new ApiKeyError("chatgpt-refresh-failed", error.message);
 			}
 		}
+	}
+
+	#toolApiKeySource(name: string): ApiKeySource | undefined {
+		const tools = this.#config.getConfig().tools ?? {};
+		return Object.hasOwn(tools, name) ? tools[name]?.apiKey : undefined;
 	}
 
 	#clearCommandCache(source: ApiKeySource | undefined): void {

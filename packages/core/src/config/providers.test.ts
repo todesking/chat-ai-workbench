@@ -193,6 +193,65 @@ describe("Providers resolution", () => {
 	});
 });
 
+describe("Providers tool API keys", () => {
+	it("resolves a tool's key from a secret or the environment", async () => {
+		writeConfig({
+			providers: {},
+			presets: [],
+			tools: {
+				secret_tool: { apiKey: { secret: "kagi" } },
+				env_tool: { apiKey: { env: "TOOL_KEY" } },
+				keyless: {},
+			},
+		});
+		const { providers } = open({ env: { TOOL_KEY: "env-value" } });
+		providers.setSecret("kagi", "secret-value");
+		expect(await providers.resolveToolApiKey("secret_tool")).toBe(
+			"secret-value",
+		);
+		expect(await providers.resolveToolApiKey("env_tool")).toBe("env-value");
+	});
+
+	it("resolves to undefined for tools without a key", async () => {
+		writeConfig({ providers: {}, presets: [], tools: { keyless: {} } });
+		const { providers } = open();
+		expect(await providers.resolveToolApiKey("keyless")).toBeUndefined();
+		expect(await providers.resolveToolApiKey("missing")).toBeUndefined();
+		expect(await providers.resolveToolApiKey("constructor")).toBeUndefined();
+		writeConfig({ providers: {}, presets: [] });
+		expect(await open().providers.resolveToolApiKey("any")).toBeUndefined();
+	});
+
+	it("fails with the key error when the key cannot be resolved", async () => {
+		writeConfig({
+			providers: {},
+			presets: [],
+			tools: { t: { apiKey: { env: "UNSET" } } },
+		});
+		const { providers } = open();
+		await expect(providers.resolveToolApiKey("t")).rejects.toMatchObject({
+			name: "ApiKeyError",
+			code: "env-not-set",
+		});
+	});
+
+	it("runs the key command again after invalidateToolApiKey", async () => {
+		const command = countingCommand();
+		writeConfig({
+			providers: {},
+			presets: [],
+			tools: { t: { apiKey: { command } } },
+		});
+		const { providers } = open();
+		expect(await providers.resolveToolApiKey("t")).toBe("cmd-1");
+		expect(await providers.resolveToolApiKey("t")).toBe("cmd-1");
+		providers.invalidateToolApiKey("t");
+		expect(await providers.resolveToolApiKey("t")).toBe("cmd-2");
+		providers.invalidateToolApiKey("missing");
+		expect(await providers.resolveToolApiKey("t")).toBe("cmd-2");
+	});
+});
+
 describe("Providers model lists", () => {
 	it("lists the models with the resolved key and runs the key command again after a rejection", async () => {
 		const command = countingCommand();
