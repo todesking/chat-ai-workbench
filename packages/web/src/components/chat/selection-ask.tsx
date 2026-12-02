@@ -1,6 +1,6 @@
 import { MESSAGE_ASIDE_QUOTE_MAX_LENGTH } from "@caw/core/shared";
 import { MessageSquareQuote } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { quoteOfRange } from "../markdown/source-selection.ts";
 import { Button } from "../ui/button.tsx";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/popover.tsx";
@@ -66,13 +66,48 @@ function formatCount(count: number): string {
 export function SelectionAsk() {
 	const openAside = useAsideOpener();
 	const [target, setTarget] = useState<Target | null>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
+		// True while a pointer is pressed, so that a selection being dragged
+		// out is not interrupted by the button; it is shown on release.
+		let selecting = false;
 		const update = () => setTarget(selectionTarget(document.getSelection()));
+		const onSelectionChange = () => {
+			if (!selecting) update();
+		};
+		const onPointerDown = (event: PointerEvent) => {
+			if (event.button !== 0) return;
+			// Pressing the button itself must not hide it.
+			if (
+				event.target instanceof Node &&
+				contentRef.current?.contains(event.target)
+			) {
+				return;
+			}
+			selecting = true;
+			setTarget(null);
+		};
+		const onPointerEnd = () => {
+			if (!selecting) return;
+			selecting = false;
+			update();
+		};
 		// Loaded lazily, so there may be a selection already.
 		update();
-		document.addEventListener("selectionchange", update);
-		return () => document.removeEventListener("selectionchange", update);
+		document.addEventListener("selectionchange", onSelectionChange);
+		document.addEventListener("pointerdown", onPointerDown);
+		// On the window, so that releasing outside of it is seen too.
+		window.addEventListener("pointerup", onPointerEnd);
+		window.addEventListener("pointercancel", onPointerEnd);
+		window.addEventListener("blur", onPointerEnd);
+		return () => {
+			document.removeEventListener("selectionchange", onSelectionChange);
+			document.removeEventListener("pointerdown", onPointerDown);
+			window.removeEventListener("pointerup", onPointerEnd);
+			window.removeEventListener("pointercancel", onPointerEnd);
+			window.removeEventListener("blur", onPointerEnd);
+		};
 	}, []);
 
 	const anchorRef = useMemo(
@@ -101,6 +136,7 @@ export function SelectionAsk() {
 			<PopoverAnchor virtualRef={anchorRef} />
 			{target !== null && (
 				<PopoverContent
+					ref={contentRef}
 					side={target.side}
 					aria-label="Ask about the selection"
 					className="w-auto max-w-xs flex-row items-center gap-2 p-1"
