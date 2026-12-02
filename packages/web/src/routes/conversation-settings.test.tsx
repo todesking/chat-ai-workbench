@@ -318,6 +318,24 @@ describe("generation settings in a conversation", () => {
 		);
 	});
 
+	it("does not send the typed message when the settings are applied", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		const textbox = await screen.findByRole("textbox", { name: "Message" });
+		await userEvent.type(textbox, "draft");
+		const dialog = await openComposerSettings();
+		await userEvent.type(await dialog.findByLabelText("Top K"), "40");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		expect(
+			(await composer()).getByRole("button", {
+				name: "Discard settings changes",
+			}),
+		).toBeInTheDocument();
+		expect(posts(api)).toHaveLength(0);
+		expect(textbox).toHaveValue("draft");
+	});
+
 	it("takes a preset chosen in the editor as is", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");

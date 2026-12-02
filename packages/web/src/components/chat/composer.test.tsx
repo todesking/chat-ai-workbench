@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import { Composer } from "./composer.tsx";
@@ -119,6 +120,29 @@ describe("Composer", () => {
 		expect(textbox).toHaveFocus();
 		expect(textbox.selectionStart).toBe(textbox.value.length);
 		expect(textbox.selectionEnd).toBe(textbox.value.length);
+	});
+
+	it("ignores a submit from a form in a portal inside the toolbar", async () => {
+		const onSubmit = vi.fn(async () => {});
+		render(
+			<Composer
+				submitKey="enter"
+				onSubmit={onSubmit}
+				toolbar={createPortal(
+					<form>
+						<button type="submit">Apply</button>
+					</form>,
+					document.body,
+				)}
+			/>,
+		);
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Message" }),
+			"hi",
+		);
+		await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+		expect(onSubmit).not.toHaveBeenCalled();
+		expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("hi");
 	});
 
 	it("does not take the focus without autoFocus", () => {
