@@ -3,18 +3,20 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ExternalLink, LoaderCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import type {
 	ContentPart,
 	GenerationError,
 	Message,
 } from "../../lib/api-types.ts";
+import { asideMarks } from "../../lib/aside-marks.ts";
 import { generationErrorLinks } from "../../lib/chatgpt.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
 import { providersQuery } from "../../lib/queries.ts";
 import { displayGroups, displayItems } from "../../lib/tool-parts.ts";
 import { Markdown } from "../markdown/markdown.tsx";
+import type { SourceMark } from "../markdown/source-marks.ts";
 import { ActivityGroup } from "./activity-group.tsx";
 import { type AsideList, AsideListMenu } from "./aside-list.tsx";
 import { type MessageAction, MessageMenu } from "./message-menu.tsx";
@@ -102,8 +104,19 @@ function UserMessage({
 // Reasoning and tool parts are shown through `ActivityGroup` (see
 // `displayGroups`).
 // The text of a reply that is not being generated is rendered with source
-// positions so that selections in it can be asked about.
-function Part({ part, settled }: { part: ContentPart; settled: boolean }) {
+// positions so that selections in it can be asked about, and with marks on
+// the parts that asides were opened from.
+function Part({
+	part,
+	settled,
+	marks,
+	onOpenMark,
+}: {
+	part: ContentPart;
+	settled: boolean;
+	marks: readonly SourceMark[] | undefined;
+	onOpenMark: ((id: string) => void) | undefined;
+}) {
 	switch (part.type) {
 		case "text":
 			return (
@@ -111,6 +124,8 @@ function Part({ part, settled }: { part: ContentPart; settled: boolean }) {
 					source={part.text}
 					className="text-sm"
 					sourcePositions={settled}
+					marks={marks}
+					onOpenMark={onOpenMark}
 				/>
 			);
 		case "file":
@@ -209,6 +224,14 @@ function AssistantMessage({
 	const retrying = useLive ? live.retrying : null;
 	const tokens = formatTokens(usage);
 	const model = message.generation?.model;
+	const asideGroups = controls.asides?.groups;
+	const marks = useMemo(
+		() =>
+			asideGroups === undefined
+				? undefined
+				: asideMarks(message.content, asideGroups),
+		[message.content, asideGroups],
+	);
 
 	return (
 		<article
@@ -230,6 +253,8 @@ function AssistantMessage({
 						key={group.index}
 						part={group.part}
 						settled={status !== "streaming"}
+						marks={marks?.get(group.index)}
+						onOpenMark={controls.asides?.onOpen}
 					/>
 				),
 			)}

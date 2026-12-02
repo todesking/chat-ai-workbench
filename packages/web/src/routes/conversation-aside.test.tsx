@@ -767,3 +767,128 @@ describe("Ask on selections", () => {
 		);
 	});
 });
+
+describe("marks on the parts asked about", () => {
+	beforeEach(() => {
+		streams.handlers.clear();
+		stubWidth(true);
+	});
+
+	afterEach(() => {
+		document.getSelection()?.removeAllRanges();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	const quoted = () =>
+		withReply(base(), "a1", "Reply a1 explains the quote in detail.");
+
+	it("marks the quote of an aside in its reply and opens the aside from it", async () => {
+		mockApi(asideApi(quoted()).routes);
+		const { router } = await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a1");
+		const mark = within(reply).getByRole("button", {
+			name: "Aside: the quote",
+		});
+		expect(mark.tagName).toBe("MARK");
+		expect(mark).toHaveTextContent(/^the quote$/);
+
+		await userEvent.click(mark);
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "xa1" }),
+		);
+		expect(within(asidePane()).getByText("Reply xa1")).toBeInTheDocument();
+	});
+
+	it("opens the newest branch of the quote from the keyboard", async () => {
+		const messages = [
+			...quoted(),
+			user("x2", "a1", "Explain x2", 7, "the quote"),
+			assistant("xb1", "x2", 8),
+		];
+		mockApi(asideApi(messages).routes);
+		const { router } = await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a1");
+		within(reply).getByRole("button", { name: "Aside: the quote" }).focus();
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "xb1" }),
+		);
+	});
+
+	it("does not mark an aside whose quote is not in the reply", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a1");
+		expect(reply.querySelector("mark")).toBeNull();
+		expect(within(reply).queryByRole("button", { name: /^Aside:/ })).toBeNull();
+		expect(
+			within(reply).getByRole("button", { name: "1 aside" }),
+		).toBeInTheDocument();
+	});
+
+	it("marks a nested aside in a reply in the pane", async () => {
+		const messages = [
+			...base(),
+			user("n1", "xa1", "Inner", 7, "xa1"),
+			assistant("na1", "n1", 8),
+		];
+		mockApi(asideApi(messages).routes);
+		const { router } = await renderApp("/c/c1?aside=xa1");
+		await screen.findByRole("complementary", { name: "Aside" });
+		const reply = await findReply(asidePane, "xa1");
+		await userEvent.click(
+			within(reply).getByRole("button", { name: "Aside: xa1" }),
+		);
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "na1" }),
+		);
+		expect(within(asidePane()).getByText("Inner")).toBeInTheDocument();
+	});
+
+	it("does not open the aside on a click while text is selected", async () => {
+		mockApi(asideApi(quoted()).routes);
+		const { router } = await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a1");
+		const mark = within(reply).getByRole("button", {
+			name: "Aside: the quote",
+		});
+
+		selectText(reply, "explains", "quote");
+		await userEvent.click(mark);
+		selectText(reply, "quote");
+		fireEvent.click(mark);
+		await settle();
+		expect(router.state.location.search).toEqual({});
+		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
+	});
+
+	it("marks the quote of an aside sent from Ask in its reply", async () => {
+		const messages = withReply(base(), "a2", "Reply a2 with some words here.");
+		const api = asideApi(messages, [
+			user("y1", "a2", "Why?", 8, "some words"),
+			assistant("ya1", "y1", 8),
+		]);
+		mockApi(api.routes);
+		const { router } = await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+		expect(reply.querySelector("mark")).toBeNull();
+
+		selectText(reply, "some words");
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		const pane = await screen.findByRole("complementary", { name: "Aside" });
+		const textbox = within(pane).getByRole("textbox", { name: "Message" });
+		await userEvent.clear(textbox);
+		await userEvent.type(textbox, "Why?");
+		await userEvent.click(within(pane).getByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "ya1" }),
+		);
+
+		const mark = await within(await findReply(mainThread, "a2")).findByRole(
+			"button",
+			{ name: "Aside: some words" },
+		);
+		expect(mark).toHaveTextContent(/^some words$/);
+	});
+});
