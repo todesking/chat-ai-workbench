@@ -1066,7 +1066,11 @@ describe("ConversationPage", () => {
 
 			await user_.click(fetched);
 			const body = await screen.findByRole("region", { name: "Body" });
-			expect(body).toHaveTextContent("# Article The fetched text");
+			// A Markdown body is rendered as Markdown.
+			expect(
+				await within(body).findByRole("heading", { name: "Article" }),
+			).toBeInTheDocument();
+			expect(body).toHaveTextContent("The fetched text");
 			expect(api.requests.map((r) => r.path)).toContain(`/api/blobs/${hash}`);
 			expect(screen.getByRole("region", { name: "Input" })).toHaveTextContent(
 				'"url": "https://example.com/a"',

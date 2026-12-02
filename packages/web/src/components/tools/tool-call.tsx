@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, ExternalLink, LoaderCircle, Wrench } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
 import { blobTextQuery } from "../../lib/queries.ts";
 import {
 	blobUrl,
+	isMarkdownMediaType,
 	type ToolCallPart,
 	type ToolResultPart,
 	type ToolStatus,
@@ -12,6 +13,7 @@ import {
 	toolSummary,
 } from "../../lib/tool-parts.ts";
 import { JsonView } from "../generations/json-view.tsx";
+import { LazyMarkdown } from "../markdown/lazy.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Collapsible,
@@ -61,7 +63,7 @@ function Section({
 }
 
 // Fetched once the call is expanded (the content is mounted only when open).
-function BlobText({ hash }: { hash: string }) {
+function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 	const text = useQuery(blobTextQuery(hash));
 	if (text.isPending) {
 		return <p className="text-xs text-muted-foreground">Loading...</p>;
@@ -75,9 +77,26 @@ function BlobText({ hash }: { hash: string }) {
 	}
 	return (
 		<section aria-label="Body">
-			<pre className="max-h-96 overflow-y-auto rounded-md bg-code-background p-3 font-mono text-xs break-words whitespace-pre-wrap">
-				{text.data}
-			</pre>
+			{isMarkdownMediaType(mediaType) ? (
+				// Images are not loaded: the Markdown may come from the web.
+				<div className="max-h-96 overflow-y-auto rounded-md border border-border p-3">
+					<Suspense
+						fallback={
+							<p className="text-xs text-muted-foreground">Loading...</p>
+						}
+					>
+						<LazyMarkdown
+							source={text.data}
+							images={false}
+							className="markdown-compact"
+						/>
+					</Suspense>
+				</div>
+			) : (
+				<pre className="max-h-96 overflow-y-auto rounded-md bg-code-background p-3 font-mono text-xs break-words whitespace-pre-wrap">
+					{text.data}
+				</pre>
+			)}
 		</section>
 	);
 }
@@ -152,7 +171,10 @@ export function ToolCall({
 				)}
 				{result?.body !== undefined && (
 					<Section heading="Body">
-						<BlobText hash={result.body.blobHash} />
+						<BlobText
+							hash={result.body.blobHash}
+							mediaType={result.body.mediaType}
+						/>
 					</Section>
 				)}
 				{result?.raw !== undefined && (
