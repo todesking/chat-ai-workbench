@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { normalizeMathDelimiters } from "./math-delimiters.ts";
+import {
+	applyEdits,
+	editsInRange,
+	mathDelimiterEdits,
+	normalizeMathDelimiters,
+	sourceOffset,
+} from "./math-delimiters.ts";
 
 describe("normalizeMathDelimiters", () => {
 	it("turns \\(...\\) into text math", () => {
@@ -75,5 +81,134 @@ describe("normalizeMathDelimiters", () => {
 		expect(normalizeMathDelimiters("Let \\(x^2")).toBe("Let \\(x^2");
 		expect(normalizeMathDelimiters("\\[\nx^2\n")).toBe("\\[\nx^2\n");
 		expect(normalizeMathDelimiters("\\(a\n\nb\\)")).toBe("\\(a\n\nb\\)");
+	});
+});
+
+describe("mathDelimiterEdits", () => {
+	it("rewrites each \\(...\\) as one edit", () => {
+		expect(mathDelimiterEdits("Let \\( h \\) be")).toEqual([
+			{ start: 4, end: 11, text: "$$ h $$" },
+		]);
+	});
+
+	it("rewrites \\[...\\] and the line breaks around it as separate edits", () => {
+		expect(mathDelimiterEdits("where \\[x = 1\\] holds")).toEqual([
+			{ start: 6, end: 6, text: "\n" },
+			{ start: 6, end: 15, text: "$$\nx = 1\n$$" },
+			{ start: 15, end: 16, text: "\n" },
+		]);
+		expect(mathDelimiterEdits("\\[\nx\n\\]  \nnext")).toEqual([
+			{ start: 0, end: 7, text: "$$\nx\n$$" },
+			{ start: 7, end: 9, text: "" },
+		]);
+	});
+
+	it("leaves code and $$ math alone", () => {
+		expect(mathDelimiterEdits("```\n\\(a\\)\n```\n\\(b\\)")).toEqual([
+			{ start: 14, end: 19, text: "$$b$$" },
+		]);
+		expect(mathDelimiterEdits("use `\\(x\\)` and $$y$$")).toEqual([]);
+		expect(mathDelimiterEdits("no math")).toEqual([]);
+	});
+
+	it("gives the normalized source when applied", () => {
+		for (const source of [
+			"See \\(x\\) and \\[y\\] now",
+			"> see \\[x\\]\n- item \\[\ny\n\\]\n- next",
+			"```\n\\(a\\)\n```\n\\(b\\)",
+		]) {
+			expect(applyEdits(source, mathDelimiterEdits(source))).toBe(
+				normalizeMathDelimiters(source),
+			);
+		}
+	});
+});
+
+describe("sourceOffset", () => {
+	// "where \n$$\nx = 1\n$$\nholds"
+	const edits = mathDelimiterEdits("where \\[x = 1\\] holds");
+
+	it("keeps offsets before the first edit", () => {
+		expect(sourceOffset(edits, 3, "start")).toBe(3);
+		expect(sourceOffset(edits, 6, "end")).toBe(6);
+	});
+
+	it("maps the ends of a rewritten math to the ends of the original", () => {
+		expect(sourceOffset(edits, 7, "start")).toBe(6);
+		expect(sourceOffset(edits, 18, "end")).toBe(15);
+	});
+
+	it("moves offsets inside a rewritten range to its start or end", () => {
+		expect(sourceOffset(edits, 10, "start")).toBe(6);
+		expect(sourceOffset(edits, 10, "end")).toBe(15);
+		expect(sourceOffset(edits, 6, "start")).toBe(6);
+	});
+
+	it("shifts offsets after the edits", () => {
+		expect(sourceOffset(edits, 19, "start")).toBe(16);
+		expect(sourceOffset(edits, 24, "end")).toBe(21);
+	});
+
+	it("skips deleted ranges toward the side", () => {
+		// "$$\nx\n$$\nnext" from "\\[\nx\n\\]  \nnext"
+		const deleted = mathDelimiterEdits("\\[\nx\n\\]  \nnext");
+		expect(sourceOffset(deleted, 7, "end")).toBe(7);
+		expect(sourceOffset(deleted, 7, "start")).toBe(9);
+	});
+
+	it("is the identity without edits", () => {
+		expect(sourceOffset([], 5, "start")).toBe(5);
+	});
+});
+
+describe("editsInRange", () => {
+	function check(source: string, start: number, end: number) {
+		const edits = mathDelimiterEdits(source);
+		const range = editsInRange(edits, start, end);
+		expect(applyEdits(source.slice(range.start, range.end), range.edits)).toBe(
+			normalizeMathDelimiters(source).slice(start, end),
+		);
+		return range;
+	}
+
+	it("maps ranges around a rewritten math", () => {
+		const source = "where \\[x = 1\\] holds";
+		expect(check(source, 0, 5)).toEqual({ start: 0, end: 5, edits: [] });
+		expect(check(source, 7, 18)).toEqual({
+			start: 6,
+			end: 15,
+			edits: [{ start: 0, end: 9, text: "$$\nx = 1\n$$" }],
+		});
+		expect(check(source, 19, 24)).toEqual({ start: 16, end: 21, edits: [] });
+	});
+
+	it("keeps edits inside the range", () => {
+		const source = "- a \\[x\\] b\n- c";
+		const range = check(source, 0, normalizeMathDelimiters(source).length);
+		expect(range).toMatchObject({ start: 0, end: source.length });
+		expect(range.edits).toHaveLength(3);
+	});
+
+	it("cuts an edit the range starts or ends inside", () => {
+		expect(check("a \\(x\\) b", 3, 9)).toEqual({
+			start: 2,
+			end: 9,
+			edits: [{ start: 0, end: 5, text: "$x$$" }],
+		});
+		expect(check("a \\(x\\) b", 0, 4)).toEqual({
+			start: 0,
+			end: 7,
+			edits: [{ start: 2, end: 7, text: "$$" }],
+		});
+	});
+
+	it("leaves out deletions at the ends of the range", () => {
+		const source = "\\[\nx\n\\]  \nnext";
+		expect(check(source, 0, 7)).toEqual({
+			start: 0,
+			end: 7,
+			edits: [{ start: 0, end: 7, text: "$$\nx\n$$" }],
+		});
+		expect(check(source, 7, 12)).toEqual({ start: 9, end: 14, edits: [] });
 	});
 });

@@ -101,7 +101,17 @@ function inlineCodeEnd(text: string, start: number, length: number): number {
 	return -1;
 }
 
-function displayMath(text: string, start: number, close: number): string {
+// One rewrite: `start`..`end` of the source became `text`.
+export type MathDelimiterEdit = { start: number; end: number; text: string };
+
+// The rewrite of the `\[...\]` whose backslash is at `start`: `lead` is
+// inserted before it, the delimiters and the content become `body`, and the
+// spaces after it (up to `end`) become `trail`.
+function displayMath(
+	text: string,
+	start: number,
+	close: number,
+): { lead: string; body: string; trail: string; end: number } {
 	const prefix = linePrefix(text, start);
 	const lineStart = text.lastIndexOf("\n", start - 1) + 1;
 	const before = text.slice(lineStart, start);
@@ -110,19 +120,25 @@ function displayMath(text: string, start: number, close: number): string {
 	const content = text.slice(start + 2, close);
 
 	const onlyContainers = LINE_PREFIX.exec(before)?.[0].length === before.length;
-	let out = onlyContainers ? "" : `\n${prefix}`;
-	out += /^[ \t]*\n/.test(content)
+	const lead = onlyContainers ? "" : `\n${prefix}`;
+	let body = /^[ \t]*\n/.test(content)
 		? `$$${content.replace(/^[ \t]*/, "")}`
 		: `$$\n${prefix}${content.trimStart()}`;
-	out = /\n[ \t>]*$/.test(content)
-		? `${out}$$`
-		: `${out.trimEnd()}\n${prefix}$$`;
-	if (after.trim() !== "") out += `\n${prefix}`;
-	return out;
+	body = /\n[ \t>]*$/.test(content)
+		? `${body}$$`
+		: `${body.trimEnd()}\n${prefix}$$`;
+	let end = close + 2;
+	while (text[end] === " " || text[end] === "\t") end++;
+	const trail = after.trim() === "" ? "" : `\n${prefix}`;
+	return { lead, body, trail, end };
 }
 
-function normalizeText(text: string): string {
-	let out = "";
+function textEdits(text: string, base: number): MathDelimiterEdit[] {
+	const edits: MathDelimiterEdit[] = [];
+	const add = (start: number, end: number, replacement: string) => {
+		if (text.slice(start, end) === replacement) return;
+		edits.push({ start: base + start, end: base + end, text: replacement });
+	};
 	let i = 0;
 	while (i < text.length) {
 		const char = text[i];
@@ -130,13 +146,10 @@ function normalizeText(text: string): string {
 			let length = 1;
 			while (text[i + length] === "`") length++;
 			const end = inlineCodeEnd(text, i, length);
-			const stop = end === -1 ? i + length : end;
-			out += text.slice(i, stop);
-			i = stop;
+			i = end === -1 ? i + length : end;
 			continue;
 		}
 		if (char !== "\\") {
-			out += char;
 			i++;
 			continue;
 		}
@@ -144,30 +157,105 @@ function normalizeText(text: string): string {
 		if (next === "(") {
 			const close = findClose(text, i + 2, ")", true);
 			if (close !== -1) {
-				out += `$$${text.slice(i + 2, close)}$$`;
+				add(i, close + 2, `$$${text.slice(i + 2, close)}$$`);
 				i = close + 2;
 				continue;
 			}
 		} else if (next === "[") {
 			const close = findClose(text, i + 2, "]", false);
 			if (close !== -1) {
-				out += displayMath(text, i, close);
-				i = close + 2;
-				while (text[i] === " " || text[i] === "\t") i++;
+				const { lead, body, trail, end } = displayMath(text, i, close);
+				add(i, i, lead);
+				add(i, close + 2, body);
+				add(close + 2, end, trail);
+				i = end;
 				continue;
 			}
 		}
-		out += text.slice(i, i + 2);
 		i += 2;
 	}
-	return out;
+	return edits;
+}
+
+// The rewrites `normalizeMathDelimiters` makes, in order. A math is rewritten
+// as one edit (`\[...\]` also gets edits for the line breaks around it).
+export function mathDelimiterEdits(source: string): MathDelimiterEdit[] {
+	if (!source.includes("\\(") && !source.includes("\\[")) return [];
+	const edits: MathDelimiterEdit[] = [];
+	let offset = 0;
+	for (const segment of splitFences(source)) {
+		if (!segment.code) edits.push(...textEdits(segment.text, offset));
+		offset += segment.text.length;
+	}
+	return edits;
+}
+
+export function applyEdits(
+	source: string,
+	edits: readonly MathDelimiterEdit[],
+): string {
+	let out = "";
+	let at = 0;
+	for (const edit of edits) {
+		out += source.slice(at, edit.start) + edit.text;
+		at = edit.end;
+	}
+	return out + source.slice(at);
+}
+
+// Maps an offset in the rewritten source back to the source. An offset inside
+// a rewritten range moves to the start (`side` "start") or the end ("end") of
+// the range in the source; at a deleted range, "start" goes after it and
+// "end" before it.
+export function sourceOffset(
+	edits: readonly MathDelimiterEdit[],
+	offset: number,
+	side: "start" | "end",
+): number {
+	// The source offset minus the rewritten one after the edits passed so far.
+	let delta = 0;
+	for (const edit of edits) {
+		const start = edit.start - delta;
+		if (offset < start || (offset === start && side === "end")) break;
+		if (offset < start + edit.text.length) {
+			return side === "start" ? edit.start : edit.end;
+		}
+		delta += edit.end - edit.start - edit.text.length;
+	}
+	return offset + delta;
+}
+
+// The source range that `start`..`end` of the rewritten source comes from,
+// with the edits that turn that range of the source into that range of the
+// rewritten source (offsets relative to the range's start).
+export function editsInRange(
+	edits: readonly MathDelimiterEdit[],
+	start: number,
+	end: number,
+): { start: number; end: number; edits: MathDelimiterEdit[] } {
+	const sourceStart = sourceOffset(edits, start, "start");
+	const sourceEnd = sourceOffset(edits, end, "end");
+	const local: MathDelimiterEdit[] = [];
+	let delta = 0;
+	for (const edit of edits) {
+		const from = edit.start - delta;
+		const to = from + edit.text.length;
+		delta += edit.end - edit.start - edit.text.length;
+		const inside =
+			edit.text === "" ? start < from && from < end : from < end && to > start;
+		if (!inside) continue;
+		local.push({
+			start: edit.start - sourceStart,
+			end: edit.end - sourceStart,
+			text: edit.text.slice(
+				Math.max(start - from, 0),
+				Math.min(end, to) - from,
+			),
+		});
+	}
+	return { start: sourceStart, end: sourceEnd, edits: local };
 }
 
 export function normalizeMathDelimiters(source: string): string {
-	if (!source.includes("\\(") && !source.includes("\\[")) return source;
-	return splitFences(source)
-		.map((segment) =>
-			segment.code ? segment.text : normalizeText(segment.text),
-		)
-		.join("");
+	return applyEdits(source, mathDelimiterEdits(source));
 }
