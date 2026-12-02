@@ -92,14 +92,54 @@ describe("Markdown source positions", () => {
 		expect(container.firstElementChild).toHaveAttribute("data-source-root");
 	});
 
-	it("maps the source after rewriting \\( and \\[", () => {
-		const { container } = render(
-			<Markdown source={"Text\n\nInline \\(x\\) here."} sourcePositions />,
+	it("maps \\( and \\[ math to the source as given", () => {
+		const source =
+			"Text\n\nInline \\( x \\) here.\n\nwhere \\[\na^2\n\\]   and *after* it\n\n```\n\\(code\\)\n```\n\nEnd \\(y\\).";
+		const slice = (element: Element | null) => {
+			if (element === null) throw new Error("no element");
+			const start = Number(element.getAttribute("data-source-start"));
+			const end = Number(element.getAttribute("data-source-end"));
+			return source.slice(start, end);
+		};
+		const { container } = render(<Markdown source={source} sourcePositions />);
+		const paragraphs = container.querySelectorAll("p");
+		expect(slice(paragraphs[1] ?? null)).toBe("Inline \\( x \\) here.");
+		const [inline, last] = container.querySelectorAll(
+			"span[data-source-leaf='atomic']",
 		);
-		const math = one(container, "span[data-source-leaf='atomic']");
-		const start = Number(math.getAttribute("data-source-start"));
-		const end = Number(math.getAttribute("data-source-end"));
-		expect("Text\n\nInline $$x$$ here.".slice(start, end)).toBe("$$x$$");
+		expect(slice(inline ?? null)).toBe("\\( x \\)");
+		expect(slice(last ?? null)).toBe("\\(y\\)");
+		expect(slice(one(container, "div[data-source-leaf='atomic']"))).toBe(
+			"\\[\na^2\n\\]",
+		);
+		expect(slice(paragraphs[2] ?? null)).toBe("where ");
+		expect(slice(one(container, "em"))).toBe("*after*");
+		expect(slice(paragraphs[3] ?? null)).toBe("and *after* it");
+		for (const span of container.querySelectorAll(
+			"span[data-source-leaf='text']",
+		)) {
+			expect(slice(span)).toBe(span.textContent);
+		}
+
+		const codeBlock = one(container, "[data-source-leaf='code']");
+		expect(slice(codeBlock)).toBe("```\n\\(code\\)\n```");
+		const body = Number(codeBlock.getAttribute("data-source-body"));
+		expect(source.slice(body, body + 9)).toBe("\\(code\\)\n");
+		expect(slice(paragraphs[4] ?? null)).toBe("End \\(y\\).");
+	});
+
+	it("splits blocks at their offsets in the source as given", () => {
+		const source = "A \\(x\\)\n\nwhere \\[y\\] holds\n\nB \\(z\\)";
+		const blocks = splitBlockRanges(source);
+		expect(blocks.map((block) => block.source)).toEqual([
+			"A $$x$$",
+			"where ",
+			"$$\ny\n$$",
+			"holds",
+			"B $$z$$",
+		]);
+		expect(blocks.map((block) => block.offset)).toEqual([0, 9, 15, 21, 28]);
+		expect(blocks[2]?.edits).toEqual([{ start: 0, end: 5, text: "$$\ny\n$$" }]);
 	});
 
 	it("quotes a code block whose code is not its source text whole", () => {

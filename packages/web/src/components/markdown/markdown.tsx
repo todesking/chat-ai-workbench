@@ -11,7 +11,12 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { CodeBlock } from "./code-block.tsx";
-import { normalizeMathDelimiters } from "./math-delimiters.ts";
+import {
+	applyEdits,
+	editsInRange,
+	type MathDelimiterEdit,
+	mathDelimiterEdits,
+} from "./math-delimiters.ts";
 import {
 	registerSourceRoot,
 	rehypeSourcePositions,
@@ -173,52 +178,91 @@ const COMPONENTS: Components = {
 	},
 };
 
-const MarkdownBlock = memo(function MarkdownBlock({
-	source,
-	offset,
-}: {
+type MarkdownBlockProps = {
 	source: string;
-	// The block's offset in the whole source, when rendering with positions.
+	// The block's offset in the whole source and the edits that rewrote it
+	// (see `Block`), when rendering with positions.
 	offset: number | undefined;
-}) {
-	const rehypePlugins = useMemo(
-		(): Options["rehypePlugins"] =>
-			offset === undefined
-				? REHYPE_PLUGINS
-				: [[rehypeSourcePositions, { source, offset }], ...REHYPE_PLUGINS],
-		[source, offset],
-	);
+	edits: readonly MathDelimiterEdit[];
+};
+
+function sameEdits(
+	a: readonly MathDelimiterEdit[],
+	b: readonly MathDelimiterEdit[],
+): boolean {
 	return (
-		<ReactMarkdown
-			remarkPlugins={REMARK_PLUGINS}
-			rehypePlugins={rehypePlugins}
-			components={COMPONENTS}
-		>
-			{source}
-		</ReactMarkdown>
+		a.length === b.length &&
+		a.every((edit, index) => {
+			const other = b[index];
+			return (
+				other !== undefined &&
+				edit.start === other.start &&
+				edit.end === other.end &&
+				edit.text === other.text
+			);
+		})
 	);
-});
+}
+
+const MarkdownBlock = memo(
+	function MarkdownBlock({ source, offset, edits }: MarkdownBlockProps) {
+		const rehypePlugins = useMemo(
+			(): Options["rehypePlugins"] =>
+				offset === undefined
+					? REHYPE_PLUGINS
+					: [
+							[rehypeSourcePositions, { source, offset, edits }],
+							...REHYPE_PLUGINS,
+						],
+			[source, offset, edits],
+		);
+		return (
+			<ReactMarkdown
+				remarkPlugins={REMARK_PLUGINS}
+				rehypePlugins={rehypePlugins}
+				components={COMPONENTS}
+			>
+				{source}
+			</ReactMarkdown>
+		);
+	},
+	// The edits are a new array on every split; compare them by value so that
+	// finished blocks do not re-render while a message streams in.
+	(previous, next) =>
+		previous.source === next.source &&
+		previous.offset === next.offset &&
+		sameEdits(previous.edits, next.edits),
+);
 
 const parser = unified().use(remarkParse).use(REMARK_PLUGINS);
+
+// A top-level block: `source` is its Markdown after `normalizeMathDelimiters`,
+// `offset` its start in the source before, and `edits` the rewrites that turn
+// the source from `offset` into `source` (relative to `offset`).
+type Block = { source: string; offset: number; edits: MathDelimiterEdit[] };
 
 // Splits the source into top-level blocks so that, while a message streams in,
 // only the last block re-renders. Definitions can be referenced from any block,
 // so documents containing them are rendered as a whole.
-export function splitBlockRanges(
-	source: string,
-): { source: string; offset: number }[] {
-	const tree = parser.parse(source);
-	const blocks: { source: string; offset: number }[] = [];
+export function splitBlockRanges(source: string): Block[] {
+	const edits = mathDelimiterEdits(source);
+	const normalized = applyEdits(source, edits);
+	const whole = [{ source: normalized, offset: 0, edits }];
+	const tree = parser.parse(normalized);
+	const blocks: Block[] = [];
 	for (const node of tree.children) {
 		if (node.type === "definition" || node.type === "footnoteDefinition") {
-			return [{ source, offset: 0 }];
+			return whole;
 		}
 		const start = node.position?.start.offset;
 		const end = node.position?.end.offset;
-		if (start === undefined || end === undefined) {
-			return [{ source, offset: 0 }];
-		}
-		blocks.push({ source: source.slice(start, end), offset: start });
+		if (start === undefined || end === undefined) return whole;
+		const range = editsInRange(edits, start, end);
+		blocks.push({
+			source: normalized.slice(start, end),
+			offset: range.start,
+			edits: range.edits,
+		});
 	}
 	return blocks;
 }
@@ -234,16 +278,15 @@ export function Markdown({
 }: {
 	source: string;
 	className?: string;
-	// Ties the rendered elements to their range of the source (after
+	// Ties the rendered elements to their range of the source (as given, before
 	// `normalizeMathDelimiters`) so that selections can be quoted as Markdown
 	// (see `quoteOfRange`).
 	sourcePositions?: boolean;
 }) {
-	const normalized = useMemo(() => normalizeMathDelimiters(source), [source]);
-	const blocks = useMemo(() => splitBlockRanges(normalized), [normalized]);
+	const blocks = useMemo(() => splitBlockRanges(source), [source]);
 	const register = useCallback(
-		(root: HTMLDivElement) => registerSourceRoot(root, normalized),
-		[normalized],
+		(root: HTMLDivElement) => registerSourceRoot(root, source),
+		[source],
 	);
 	return (
 		<div
@@ -258,6 +301,7 @@ export function Markdown({
 					key={index}
 					source={block.source}
 					offset={sourcePositions ? block.offset : undefined}
+					edits={block.edits}
 				/>
 			))}
 		</div>

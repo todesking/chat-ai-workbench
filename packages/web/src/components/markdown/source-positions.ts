@@ -4,6 +4,7 @@ import type {
 	Properties,
 	Root,
 } from "hast";
+import { type MathDelimiterEdit, sourceOffset } from "./math-delimiters.ts";
 
 // Attributes that tie rendered elements to the range of the Markdown source
 // they come from (offsets into the whole source given to `Markdown`).
@@ -20,9 +21,12 @@ export const SOURCE_LEAF_SELECTOR = "[data-source-leaf]";
 export type SourceLeafKind = "text" | "atomic" | "code";
 
 type Options = {
-	// The source of the block being rendered and its offset in the whole source.
+	// The block being rendered (after `normalizeMathDelimiters`), its offset in
+	// the whole source (before) and the edits that rewrote it, relative to that
+	// offset (see `editsInRange`).
 	source: string;
 	offset: number;
+	edits: readonly MathDelimiterEdit[];
 };
 
 function classesOf(element: HastElement): unknown[] {
@@ -54,14 +58,25 @@ function textOf(node: ElementContent): string {
 	return "";
 }
 
+function toSource(
+	{ offset, edits }: Options,
+	at: number,
+	side: "start" | "end",
+): number {
+	return sourceOffset(edits, at, side) + offset;
+}
+
 function range(
 	node: { position?: { start: { offset?: number }; end: { offset?: number } } },
-	offset: number,
+	options: Options,
 ): { start: number; end: number } | undefined {
 	const start = node.position?.start.offset;
 	const end = node.position?.end.offset;
 	if (start === undefined || end === undefined) return undefined;
-	return { start: start + offset, end: end + offset };
+	return {
+		start: toSource(options, start, "start"),
+		end: toSource(options, end, "end"),
+	};
 }
 
 function sourceProperties(
@@ -78,7 +93,8 @@ function sourceProperties(
 // The offset of a fenced code block's body, if the rendered code is the
 // source text from there (indented blocks and fences inside indented
 // containers lose their indentation).
-function codeBodyStart(pre: HastElement, { source, offset }: Options) {
+function codeBodyStart(pre: HastElement, options: Options) {
+	const { source } = options;
 	const start = pre.position?.start.offset;
 	const code = codeChild(pre);
 	if (start === undefined || code === undefined) return undefined;
@@ -89,7 +105,7 @@ function codeBodyStart(pre: HastElement, { source, offset }: Options) {
 	if (source.slice(bodyStart, bodyStart + text.length) !== text) {
 		return undefined;
 	}
-	return bodyStart + offset;
+	return toSource(options, bodyStart, "start");
 }
 
 // Math is wrapped so that the position survives rehype-katex, which replaces
@@ -99,7 +115,7 @@ function wrapMath(
 	tagName: "span" | "div",
 	options: Options,
 ): ElementContent {
-	const at = range(element, options.offset);
+	const at = range(element, options);
 	if (at === undefined) return element;
 	return {
 		type: "element",
@@ -112,7 +128,7 @@ function wrapMath(
 function annotate(parent: Root | HastElement, options: Options): void {
 	parent.children = parent.children.map((child) => {
 		if (child.type === "text") {
-			const at = range(child, options.offset);
+			const at = range(child, options);
 			// Whitespace added between elements has no position.
 			if (at === undefined) return child;
 			return {
@@ -125,7 +141,7 @@ function annotate(parent: Root | HastElement, options: Options): void {
 		if (child.type !== "element") return child;
 		if (isMathPre(child)) return wrapMath(child, "div", options);
 		if (isInlineMath(child)) return wrapMath(child, "span", options);
-		const at = range(child, options.offset);
+		const at = range(child, options);
 		if (child.tagName === "pre") {
 			if (at === undefined) return child;
 			const body = codeBodyStart(child, options);
