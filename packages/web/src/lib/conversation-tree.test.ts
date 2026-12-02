@@ -4,6 +4,7 @@ import {
 	asideGroups,
 	asideRootOf,
 	childrenByParent,
+	compareAskedAt,
 	isInAside,
 	leafAfterSwitch,
 	outerAsideRootOf,
@@ -284,14 +285,34 @@ describe("asides", () => {
 
 	it("groups the asides of a reply by quote", () => {
 		expect(asideGroups(tree, "a1")).toEqual([
-			{ quote: "q", count: 2, latestLeafId: "xb1" },
-			{ quote: "r", count: 1, latestLeafId: "ya1" },
+			{
+				quote: "q",
+				count: 2,
+				latestLeafId: "xb1",
+				newestRoot: { id: "x2", createdAt: 11 },
+			},
+			{
+				quote: "r",
+				count: 1,
+				latestLeafId: "ya1",
+				newestRoot: { id: "y1", createdAt: 13 },
+			},
 		]);
 		expect(asideGroups(tree, "xa1")).toEqual([
-			{ quote: "inner", count: 1, latestLeafId: "na1" },
+			{
+				quote: "inner",
+				count: 1,
+				latestLeafId: "na1",
+				newestRoot: { id: "n1", createdAt: 9 },
+			},
 		]);
 		expect(asideGroups(tree, "a2")).toEqual([
-			{ quote: "s", count: 1, latestLeafId: "za1" },
+			{
+				quote: "s",
+				count: 1,
+				latestLeafId: "za1",
+				newestRoot: { id: "z1", createdAt: 15 },
+			},
 		]);
 		expect(asideGroups(tree, "u2")).toEqual([]);
 		expect(asideGroups(tree, "missing")).toEqual([]);
@@ -299,10 +320,31 @@ describe("asides", () => {
 
 	it("takes the newest leaf of a group across its roots", () => {
 		const later = [...tree, node("xc1", "xa2", 20)];
-		expect(asideGroups(later, "a1")[0]).toEqual({
+		expect(asideGroups(later, "a1")[0]).toMatchObject({
 			quote: "q",
 			count: 2,
 			latestLeafId: "xc1",
+			newestRoot: { id: "x2", createdAt: 11 },
 		});
+	});
+
+	it("orders groups by when their quote was last asked about", () => {
+		const asked = [...tree, node("x3", "a1", 20, "q")];
+		const [q, r] = asideGroups(asked, "a1");
+		if (q === undefined || r === undefined) throw new Error("no groups");
+		expect(q.newestRoot).toEqual({ id: "x3", createdAt: 20 });
+		expect(compareAskedAt(r, q)).toBeLessThan(0);
+		expect(compareAskedAt(q, r)).toBeGreaterThan(0);
+		const tied = [
+			node("a", null, 1),
+			node("k2", "a", 2, "k"),
+			node("k1", "a", 2, "j"),
+		];
+		const groups = asideGroups(tied, "a");
+		const k = groups.find((group) => group.quote === "k");
+		const j = groups.find((group) => group.quote === "j");
+		if (k === undefined || j === undefined) throw new Error("no groups");
+		expect(compareAskedAt(j, k)).toBeLessThan(0);
+		expect(compareAskedAt(k, k)).toBe(0);
 	});
 });
