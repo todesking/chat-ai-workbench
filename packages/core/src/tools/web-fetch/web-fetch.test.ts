@@ -151,6 +151,93 @@ describe("web_fetch", () => {
 		expect(bodyText(ctx, markdown)).toBe("# Title\n\nbody");
 	});
 
+	it("sets the media type of the body from the kind of text", async () => {
+		const ctx = testToolContext({
+			fetch: routes({
+				"https://example.com/a.txt": html("plain", "text/plain"),
+				"https://example.com/a.md": html("# md", "text/markdown"),
+			}),
+		});
+		const text = await run(ctx, "https://example.com/a.txt");
+		expect(text.body?.mediaType).toBe("text/plain; charset=utf-8");
+		const markdown = await run(ctx, "https://example.com/a.md");
+		expect(markdown.body?.mediaType).toBe("text/markdown; charset=utf-8");
+	});
+
+	describe("JSON", () => {
+		const json = '{"a":1,  "b": [true,null]}';
+
+		for (const type of [
+			"application/json",
+			"application/json; charset=utf-8",
+			"text/json",
+			"application/problem+json",
+			"application/ld+json",
+		]) {
+			it(`accepts ${type} as is`, async () => {
+				const ctx = testToolContext({
+					fetch: routes({ "https://example.com/j": html(json, type) }),
+				});
+				const result = await run(ctx, "https://example.com/j");
+				expect(result.isError).toBeUndefined();
+				expect(bodyText(ctx, result)).toBe(json);
+				expect(result.body?.mediaType).toBe("application/json; charset=utf-8");
+				expect(result.raw?.mediaType).toBe(type);
+			});
+		}
+
+		it("reads JSON without a charset as UTF-8", async () => {
+			const text = '{"名前":"日本語のテキスト"}';
+			const ctx = testToolContext({
+				fetch: routes({
+					"https://example.com/j": html(
+						new TextEncoder().encode(text),
+						"application/json",
+					),
+				}),
+			});
+			const result = await run(ctx, "https://example.com/j");
+			expect(bodyText(ctx, result)).toBe(text);
+		});
+
+		it("truncates to maxChars", async () => {
+			const ctx = testToolContext({
+				fetch: routes({
+					"https://example.com/j": html('{"a":"bcdefgh"}', "application/json"),
+				}),
+			});
+			const result = await run(ctx, "https://example.com/j", { maxChars: 5 });
+			expect(result.output).toMatchObject({ totalChars: 15, truncated: true });
+			expect(bodyText(ctx, result)).toBe(
+				'{"a":\n\n[Truncated: showing the first 5 of 15 characters.]',
+			);
+		});
+
+		it("gives the same result from the cache", async () => {
+			const fetch = routes({
+				"https://example.com/j": html(json, "application/json"),
+			});
+			const ctx = testToolContext({ fetch });
+			const first = await run(ctx, "https://example.com/j");
+			const second = await run(ctx, "https://example.com/j");
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(second.output).toMatchObject({ cached: true });
+			expect(bodyText(ctx, second)).toBe(json);
+			expect(second.body).toEqual(first.body);
+			expect(second.body?.mediaType).toBe("application/json; charset=utf-8");
+		});
+
+		it("asks for JSON in the accept header", async () => {
+			const fetch = routes({
+				"https://example.com/j": html(json, "application/json"),
+			});
+			await run(testToolContext({ fetch }), "https://example.com/j");
+			expect(fetch.mock.calls[0]?.[1].headers.accept).toContain(
+				"application/json;q=0.8",
+			);
+		});
+	});
+
 	it("truncates the body to maxChars code points", async () => {
 		const ctx = testToolContext({
 			fetch: routes({
