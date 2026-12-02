@@ -166,6 +166,59 @@ describe("quoteOfRange", () => {
 		).toBe("One para.");
 	});
 
+	it("quotes across text split by marks as written", () => {
+		const source = "Intro\n\nHello **brave** new world.\n\nThe a \\* b star.";
+		const mark = (quote: string, id: string) => {
+			const start = source.indexOf(quote);
+			return { start, end: start + quote.length, id, label: id };
+		};
+		const marked = (choose: (container: Element) => Range) => {
+			const { container } = render(
+				<Markdown
+					source={source}
+					sourcePositions
+					marks={[
+						mark("llo **brave** ne", "a"),
+						mark("w world", "b"),
+						mark("b star", "c"),
+					]}
+				/>,
+			);
+			expect(container.querySelectorAll("mark")).toHaveLength(3);
+			// The selections below start and end in parts of split text.
+			expect(
+				[...container.querySelectorAll("[data-source-leaf='text']")].map(
+					(leaf) => leaf.textContent,
+				),
+			).toEqual([
+				"Intro",
+				"He",
+				"llo ",
+				"brave",
+				" ne",
+				"w world",
+				".",
+				"The a * b star.",
+			]);
+			return quoteOfRange(choose(container))?.quote;
+		};
+		expect(marked((c) => select(c, ["He", "e"], [" ne", " n"]))).toBe(
+			"ello **brave** n",
+		);
+		expect(marked((c) => select(c, ["llo", "lo"], ["w world", "wor"]))).toBe(
+			"lo **brave** new wor",
+		);
+		expect(marked((c) => select(c, [" ne", "ne"], ["w world", "w"]))).toBe(
+			"new",
+		);
+		expect(marked((c) => select(c, ["w world", "orld"], ["star", "b"]))).toBe(
+			"orld.\n\nThe a \\* b star.",
+		);
+		expect(marked((c) => select(c, ["Intro", "tro"], ["He", "He"]))).toBe(
+			"tro\n\nHe",
+		);
+	});
+
 	it("quotes nothing outside a rendering with positions", () => {
 		const { container } = render(
 			<div>

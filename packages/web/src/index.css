@@ -54,6 +54,9 @@
 	--sidebar-border: var(--border);
 	--overlay: light-dark(oklch(0.2 0.01 265 / 0.2), oklch(0 0 0 / 0.5));
 	--code-background: light-dark(oklch(0.97 0.003 265), oklch(0.2 0.006 265));
+	/* Marks on the parts of a reply that asides were opened from. */
+	--highlight: light-dark(oklch(0.95 0.05 90), oklch(0.32 0.04 90));
+	--highlight-strong: light-dark(oklch(0.9 0.09 90), oklch(0.4 0.07 90));
 
 	--rounding: 0.5rem;
 }
@@ -98,6 +101,8 @@
 	--color-sidebar-border: var(--sidebar-border);
 	--color-overlay: var(--overlay);
 	--color-code-background: var(--code-background);
+	--color-highlight: var(--highlight);
+	--color-highlight-strong: var(--highlight-strong);
 
 	--radius-*: initial;
 	--radius-xs: calc(var(--rounding) - 4px);

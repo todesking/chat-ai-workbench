@@ -192,7 +192,21 @@ export type AsideGroup = {
 	count: number;
 	// The newest leaf of all of them.
 	latestLeafId: string;
+	// The newest aside root with this quote (when it was last asked about).
+	newestRoot: { id: string; createdAt: number };
 };
+
+// Orders groups by their newest root, oldest first.
+export function compareAskedAt(a: AsideGroup, b: AsideGroup): number {
+	if (a.newestRoot.createdAt !== b.newestRoot.createdAt) {
+		return a.newestRoot.createdAt - b.newestRoot.createdAt;
+	}
+	return a.newestRoot.id < b.newestRoot.id
+		? -1
+		: a.newestRoot.id > b.newestRoot.id
+			? 1
+			: 0;
+}
 
 // The asides opened from a reply, one group per quote, in the order the
 // quotes were first asked about.
@@ -202,21 +216,27 @@ export function asideGroups<T extends TreeNode>(
 ): AsideGroup[] {
 	const kids = childrenByParent(messages).get(replyId) ?? [];
 	const children = threadIndex(messages);
-	const groups = new Map<string, { count: number; latest: T }>();
+	const groups = new Map<string, { count: number; latest: T; newestRoot: T }>();
 	for (const root of kids) {
 		if (root.aside === null) continue;
 		const leaf = latestLeafUnder(root, children);
 		const group = groups.get(root.aside.quote);
 		if (group === undefined) {
-			groups.set(root.aside.quote, { count: 1, latest: leaf });
+			groups.set(root.aside.quote, {
+				count: 1,
+				latest: leaf,
+				newestRoot: root,
+			});
 		} else {
 			group.count += 1;
 			if (isNewer(leaf, group.latest)) group.latest = leaf;
+			if (isNewer(root, group.newestRoot)) group.newestRoot = root;
 		}
 	}
-	return [...groups].map(([quote, { count, latest }]) => ({
+	return [...groups].map(([quote, { count, latest, newestRoot }]) => ({
 		quote,
 		count,
 		latestLeafId: latest.id,
+		newestRoot: { id: newestRoot.id, createdAt: newestRoot.createdAt },
 	}));
 }
