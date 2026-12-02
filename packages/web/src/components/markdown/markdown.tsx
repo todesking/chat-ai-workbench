@@ -11,6 +11,7 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { CodeBlock } from "./code-block.tsx";
+import { rehypeImagesAsLinks } from "./image-links.ts";
 import {
 	applyEdits,
 	editsInRange,
@@ -219,6 +220,7 @@ type MarkdownBlockProps = {
 	offset: number | undefined;
 	edits: readonly MathDelimiterEdit[];
 	marks: readonly SourceMark[];
+	images: boolean;
 };
 
 function sameEdits(
@@ -261,18 +263,24 @@ function sameMarks(
 const NO_MARKS: readonly SourceMark[] = [];
 
 const MarkdownBlock = memo(
-	function MarkdownBlock({ source, offset, edits, marks }: MarkdownBlockProps) {
-		const rehypePlugins = useMemo(
-			(): Options["rehypePlugins"] =>
+	function MarkdownBlock({
+		source,
+		offset,
+		edits,
+		marks,
+		images,
+	}: MarkdownBlockProps) {
+		const rehypePlugins = useMemo((): Options["rehypePlugins"] => {
+			const plugins: NonNullable<Options["rehypePlugins"]> =
 				offset === undefined
-					? REHYPE_PLUGINS
+					? [...REHYPE_PLUGINS]
 					: [
 							[rehypeSourcePositions, { source, offset, edits }],
 							[rehypeSourceMarks, { marks, offset }],
 							...REHYPE_PLUGINS,
-						],
-			[source, offset, edits, marks],
-		);
+						];
+			return images ? plugins : [rehypeImagesAsLinks, ...plugins];
+		}, [source, offset, edits, marks, images]);
 		return (
 			<ReactMarkdown
 				remarkPlugins={REMARK_PLUGINS}
@@ -288,6 +296,7 @@ const MarkdownBlock = memo(
 	(previous, next) =>
 		previous.source === next.source &&
 		previous.offset === next.offset &&
+		previous.images === next.images &&
 		sameEdits(previous.edits, next.edits) &&
 		sameMarks(previous.marks, next.marks),
 );
@@ -335,6 +344,7 @@ export function Markdown({
 	sourcePositions = false,
 	marks = NO_MARKS,
 	onOpenMark,
+	images = true,
 }: {
 	source: string;
 	className?: string;
@@ -347,6 +357,9 @@ export function Markdown({
 	// calls `onOpenMark` with its id.
 	marks?: readonly SourceMark[];
 	onOpenMark?: (id: string) => void;
+	// When false, images are shown as links labelled with their alt text
+	// instead of being loaded (for Markdown from untrusted sources).
+	images?: boolean;
 }) {
 	const blocks = useMemo(() => splitBlockRanges(source), [source]);
 	const openMark = useRef(onOpenMark);
@@ -379,6 +392,7 @@ export function Markdown({
 					offset={sourcePositions ? block.offset : undefined}
 					edits={block.edits}
 					marks={marks}
+					images={images}
 				/>
 			))}
 		</div>
