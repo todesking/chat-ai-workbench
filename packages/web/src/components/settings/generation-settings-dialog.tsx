@@ -76,6 +76,7 @@ function Body({
 			className="flex min-h-0 flex-1 flex-col gap-4"
 			onSubmit={(event) => {
 				event.preventDefault();
+				event.stopPropagation();
 				void submit();
 			}}
 		>

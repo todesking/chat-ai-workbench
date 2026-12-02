@@ -87,6 +87,7 @@ export function Composer({
 			className="flex flex-col gap-2 rounded-xl border border-input bg-background p-2 shadow-sm"
 			onSubmit={(event) => {
 				event.preventDefault();
+				if (event.target !== event.currentTarget) return;
 				void submit();
 			}}
 		>
