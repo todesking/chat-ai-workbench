@@ -1,5 +1,11 @@
 import type { GenerationEventData } from "@caw/core/shared";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -655,6 +661,73 @@ describe("Ask on selections", () => {
 			parentId: "xa1",
 			message: { aside: { quote: "xa1" } },
 		});
+	});
+
+	it("waits for the pointer to be released while selecting with it", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+
+		fireEvent.pointerDown(reply, { button: 0 });
+		selectText(reply, "Reply");
+		await settle();
+		expect(askButton()).toBeNull();
+		fireEvent.pointerUp(reply, { button: 0 });
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+
+		// Pressing again hides it until the release.
+		fireEvent.pointerDown(reply, { button: 0 });
+		await waitFor(() => expect(askButton()).toBeNull());
+		selectText(reply, "a2");
+		await settle();
+		expect(askButton()).toBeNull();
+		fireEvent.pointerCancel(reply);
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+
+		// Released outside of the window.
+		fireEvent.pointerDown(reply, { button: 0 });
+		selectText(reply, "Reply");
+		await settle();
+		expect(askButton()).toBeNull();
+		fireEvent.pointerUp(window, { button: 0 });
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+
+		// The window losing the focus ends the selection too.
+		fireEvent.pointerDown(reply, { button: 0 });
+		selectText(reply, "a2");
+		await settle();
+		expect(askButton()).toBeNull();
+		fireEvent.blur(window);
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+	});
+
+	it("is shown at once for selections made without a pointer", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+
+		// A secondary button press does not start a selection.
+		fireEvent.pointerDown(reply, { button: 2 });
+		selectText(reply, "Reply");
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+	});
+
+	it("opens the draft when the button is pressed after selecting with a pointer", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+
+		fireEvent.pointerDown(reply, { button: 0 });
+		selectText(reply, "Reply");
+		fireEvent.pointerUp(reply, { button: 0 });
+		// Pointer down, pointer up and click on the button.
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+
+		await waitFor(() =>
+			expect(
+				within(asidePane()).getByRole("textbox", { name: "Message" }),
+			).toHaveValue("> Reply\n\nここについて詳しく説明して"),
+		);
 	});
 
 	it("is disabled for selections longer than the quote limit", async () => {
