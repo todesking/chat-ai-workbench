@@ -1,6 +1,6 @@
 import type { Element, Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, MessagesSquare } from "lucide-react";
 import {
 	memo,
 	type ReactNode,
@@ -18,6 +18,7 @@ import {
 	loadHighlighter,
 	resolveLanguage,
 } from "./highlighter.ts";
+import { MARK_ID_ATTRIBUTE } from "./source-marks.ts";
 
 function useHighlighter(lang: string | undefined): HighlighterCore | undefined {
 	const [state, setState] = useState<{
@@ -99,9 +100,14 @@ function CopyButton({ text }: { text: string }) {
 export const CodeBlock = memo(function CodeBlock({
 	code,
 	language,
+	markId,
+	markLabel,
 }: {
 	code: string;
 	language: string | undefined;
+	// A mark the block is in (see `rehypeSourceMarks`): a button opens it.
+	markId?: string;
+	markLabel?: string;
 }) {
 	const lang = resolveLanguage(language);
 	const instance = useHighlighter(lang);
@@ -118,7 +124,20 @@ export const CodeBlock = memo(function CodeBlock({
 		<div className="overflow-hidden rounded-md border bg-code-background">
 			<div className="flex items-center justify-between border-b py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
 				<span>{language ?? "text"}</span>
-				<CopyButton text={code} />
+				<div className="flex items-center">
+					{markId !== undefined && (
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label={markLabel}
+							title={markLabel}
+							{...{ [MARK_ID_ATTRIBUTE]: markId }}
+						>
+							<MessagesSquare />
+						</Button>
+					)}
+					<CopyButton text={code} />
+				</div>
 			</div>
 			<pre className="shiki overflow-x-auto p-3 font-mono text-sm leading-relaxed">
 				<code data-language={lang}>{highlighted ?? code}</code>

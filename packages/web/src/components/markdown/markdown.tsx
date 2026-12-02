@@ -1,7 +1,7 @@
 import "katex/dist/katex.min.css";
 import { cn } from "cn";
 import type { Element, ElementContent } from "hast";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -17,6 +17,12 @@ import {
 	type MathDelimiterEdit,
 	mathDelimiterEdits,
 } from "./math-delimiters.ts";
+import {
+	listenToMarks,
+	MARK_ID_ATTRIBUTE,
+	rehypeSourceMarks,
+	type SourceMark,
+} from "./source-marks.ts";
 import {
 	registerSourceRoot,
 	rehypeSourcePositions,
@@ -43,6 +49,14 @@ function textContent(node: ElementContent): string {
 	if (node.type === "text") return node.value;
 	if (node.type === "element") return node.children.map(textContent).join("");
 	return "";
+}
+
+function stringProperty(
+	element: Element | undefined,
+	name: string,
+): string | undefined {
+	const value = element?.properties[name];
+	return typeof value === "string" ? value : undefined;
 }
 
 function codeOf(pre: Element | undefined): { code: string; language?: string } {
@@ -170,9 +184,29 @@ const COMPONENTS: Components = {
 	),
 	pre: ({ node }) => {
 		const { code, language } = codeOf(node);
+		// Set by `rehypeSourceMarks` on code blocks in a mark.
+		const markId = stringProperty(node, "dataMarkId");
+		const markLabel = stringProperty(node, "dataMarkLabel");
+		const mark =
+			markId === undefined || markLabel === undefined
+				? undefined
+				: { id: markId, label: markLabel };
 		return (
-			<div className="my-3" {...sourceAttributes(node)}>
-				<CodeBlock code={code} language={language} />
+			<div
+				className={cn(
+					"my-3",
+					mark !== undefined &&
+						"cursor-pointer rounded-md ring-2 ring-highlight hover:ring-highlight-strong",
+				)}
+				{...sourceAttributes(node)}
+				{...(mark === undefined ? {} : { [MARK_ID_ATTRIBUTE]: mark.id })}
+			>
+				<CodeBlock
+					code={code}
+					language={language}
+					markId={mark?.id}
+					markLabel={mark?.label}
+				/>
 			</div>
 		);
 	},
@@ -184,6 +218,7 @@ type MarkdownBlockProps = {
 	// (see `Block`), when rendering with positions.
 	offset: number | undefined;
 	edits: readonly MathDelimiterEdit[];
+	marks: readonly SourceMark[];
 };
 
 function sameEdits(
@@ -204,17 +239,39 @@ function sameEdits(
 	);
 }
 
+function sameMarks(
+	a: readonly SourceMark[],
+	b: readonly SourceMark[],
+): boolean {
+	return (
+		a.length === b.length &&
+		a.every((mark, index) => {
+			const other = b[index];
+			return (
+				other !== undefined &&
+				mark.start === other.start &&
+				mark.end === other.end &&
+				mark.id === other.id &&
+				mark.label === other.label
+			);
+		})
+	);
+}
+
+const NO_MARKS: readonly SourceMark[] = [];
+
 const MarkdownBlock = memo(
-	function MarkdownBlock({ source, offset, edits }: MarkdownBlockProps) {
+	function MarkdownBlock({ source, offset, edits, marks }: MarkdownBlockProps) {
 		const rehypePlugins = useMemo(
 			(): Options["rehypePlugins"] =>
 				offset === undefined
 					? REHYPE_PLUGINS
 					: [
 							[rehypeSourcePositions, { source, offset, edits }],
+							[rehypeSourceMarks, { marks, offset }],
 							...REHYPE_PLUGINS,
 						],
-			[source, offset, edits],
+			[source, offset, edits, marks],
 		);
 		return (
 			<ReactMarkdown
@@ -231,7 +288,8 @@ const MarkdownBlock = memo(
 	(previous, next) =>
 		previous.source === next.source &&
 		previous.offset === next.offset &&
-		sameEdits(previous.edits, next.edits),
+		sameEdits(previous.edits, next.edits) &&
+		sameMarks(previous.marks, next.marks),
 );
 
 const parser = unified().use(remarkParse).use(REMARK_PLUGINS);
@@ -275,6 +333,8 @@ export function Markdown({
 	source,
 	className,
 	sourcePositions = false,
+	marks = NO_MARKS,
+	onOpenMark,
 }: {
 	source: string;
 	className?: string;
@@ -282,10 +342,26 @@ export function Markdown({
 	// `normalizeMathDelimiters`) so that selections can be quoted as Markdown
 	// (see `quoteOfRange`).
 	sourcePositions?: boolean;
+	// Ranges of the source to highlight, with `sourcePositions` only (see
+	// `rehypeSourceMarks`); later marks win where they overlap. Clicking one
+	// calls `onOpenMark` with its id.
+	marks?: readonly SourceMark[];
+	onOpenMark?: (id: string) => void;
 }) {
 	const blocks = useMemo(() => splitBlockRanges(source), [source]);
+	const openMark = useRef(onOpenMark);
+	useEffect(() => {
+		openMark.current = onOpenMark;
+	});
 	const register = useCallback(
-		(root: HTMLDivElement) => registerSourceRoot(root, source),
+		(root: HTMLDivElement) => {
+			const unregister = registerSourceRoot(root, source);
+			const unlisten = listenToMarks(root, (id) => openMark.current?.(id));
+			return () => {
+				unlisten();
+				unregister();
+			};
+		},
 		[source],
 	);
 	return (
@@ -302,6 +378,7 @@ export function Markdown({
 					source={block.source}
 					offset={sourcePositions ? block.offset : undefined}
 					edits={block.edits}
+					marks={marks}
 				/>
 			))}
 		</div>
