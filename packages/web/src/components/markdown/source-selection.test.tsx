@@ -88,12 +88,59 @@ describe("quoteOfRange", () => {
 		).toBe("The a \\* b star.");
 	});
 
-	it("quotes \\(...\\) math in its $$ form", () => {
+	it("quotes \\(...\\) math as written", () => {
 		expect(
 			quote("See \\(x\\) and \\(y\\) now.", (c) =>
 				select(c, ["See", "See"], [" now", " now"]),
 			),
-		).toBe("See $$x$$ and $$y$$ now");
+		).toBe("See \\(x\\) and \\(y\\) now");
+		expect(
+			quote("Let \\( h \\) be the height.", (c) =>
+				select(c, ["Let", "et"], [" be", " be"]),
+			),
+		).toBe("et \\( h \\) be");
+		expect(
+			quote("Let \\( h \\) be.", (c) => select(c, ["h", "h"], ["h", "h"])),
+		).toBe("\\( h \\)");
+	});
+
+	it("quotes \\[...\\] math as written", () => {
+		const source = "Intro\n\nso \\[\n  a^2 + b^2\n\\]  holds here.";
+		expect(
+			quote(source, (c) => select(c, ["so", "so"], ["holds", "holds"])),
+		).toBe("so \\[\n  a^2 + b^2\n\\]  holds");
+		expect(
+			quote(source, (c) => select(c, ["a^2 + b^2", "a"], ["holds", "ho"])),
+		).toBe("\\[\n  a^2 + b^2\n\\]  ho");
+	});
+
+	it("quotes text after rewritten math at its place in the source", () => {
+		const source =
+			"Take \\[x\\] then \\(y\\) and the rest of it.\n\nNext \\(z\\) paragraph here.";
+		expect(
+			quote(source, (c) => select(c, [" and the", "the"], [" and the", "of"])),
+		).toBe("the rest of");
+		expect(
+			quote(source, (c) =>
+				select(c, [" paragraph", "ara"], [" paragraph", "he"]),
+			),
+		).toBe("aragraph he");
+		expect(
+			quote(source, (c) => select(c, ["Next", "xt"], [" paragraph", "par"])),
+		).toBe("xt \\(z\\) par");
+	});
+
+	it("keeps $$ math and \\( in code as written", () => {
+		expect(
+			quote("A $$x$$ and `\\(y\\)` b \\(z\\) c.", (c) =>
+				select(c, ["A", "A"], [" c", " c"]),
+			),
+		).toBe("A $$x$$ and `\\(y\\)` b \\(z\\) c");
+		expect(
+			quote("\\(a\\)\n\n```\n\\(b\\)\nmore\n```", (c) =>
+				select(c, ["\\(b\\)", "(b"], ["\\(b\\)", "mo"]),
+			),
+		).toBe("(b\\)\nmo");
 	});
 
 	it("resolves points between elements to the nearest text", () => {
