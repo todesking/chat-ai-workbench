@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ToolCallPart, ToolResultPart } from "../../lib/tool-parts.ts";
+import { mockApi } from "../../test-utils.tsx";
 import { ToolCall } from "./tool-call.tsx";
 
 const call: ToolCallPart = {
@@ -70,5 +72,66 @@ describe("ToolCall", () => {
 			"title",
 			"Used a cached result",
 		);
+	});
+});
+
+describe("ToolCall body", () => {
+	const hash = "b".repeat(64);
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	// Expands a call whose body has the given media type and text.
+	async function openBody(mediaType: string, text: string) {
+		mockApi([
+			[
+				"GET",
+				/^\/api\/blobs\/(\w+)$/,
+				() => new Response(text, { headers: { "Content-Type": mediaType } }),
+			],
+		]);
+		renderCall({ ...result({}), body: { blobHash: hash, mediaType } });
+		await userEvent.click(screen.getByRole("button", { name: /web_fetch/ }));
+		// The region is rendered once the body has loaded (Markdown is rendered
+		// by a lazy component, so wait for its content).
+		return await screen.findByRole("region", { name: "Body" });
+	}
+
+	it("renders a Markdown body as Markdown", async () => {
+		const body = await openBody(
+			"text/markdown; charset=utf-8",
+			"## Results\n\n1. [TypeScript](https://www.typescriptlang.org/)\n   A typed language",
+		);
+		expect(
+			await within(body).findByRole("heading", { level: 2, name: "Results" }),
+		).toBeInTheDocument();
+		const link = within(body).getByRole("link", { name: "TypeScript" });
+		expect(link).toHaveAttribute("href", "https://www.typescriptlang.org/");
+		expect(link).toHaveAttribute("target", "_blank");
+		expect(body.querySelector("pre")).toBeNull();
+	});
+
+	it("does not load the images of a Markdown body", async () => {
+		const body = await openBody(
+			"text/markdown",
+			"Before ![A diagram](https://example.com/diagram.png) after",
+		);
+		expect(
+			await within(body).findByRole("link", { name: "A diagram" }),
+		).toHaveAttribute("href", "https://example.com/diagram.png");
+		expect(body.querySelector("img")).toBeNull();
+	});
+
+	it.each([
+		["text/plain; charset=utf-8", "# Not a heading\n[x](https://example.com)"],
+		["application/json; charset=utf-8", '{"title": "# A"}'],
+	])("shows a %s body as plain text", async (mediaType, text) => {
+		const body = await openBody(mediaType, text);
+		const pre = body.querySelector("pre");
+		expect(pre).not.toBeNull();
+		expect(pre?.textContent).toBe(text);
+		expect(within(body).queryByRole("heading")).toBeNull();
+		expect(within(body).queryByRole("link")).toBeNull();
 	});
 });

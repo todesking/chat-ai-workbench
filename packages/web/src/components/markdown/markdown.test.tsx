@@ -180,6 +180,50 @@ describe("Markdown CJK emphasis", () => {
 });
 
 describe("splitBlocks", () => {
+	it("renders images by default", () => {
+		const { container } = render(
+			<Markdown source="![A cat](https://example.com/cat.png)" />,
+		);
+		expect(screen.getByRole("img", { name: "A cat" })).toHaveAttribute(
+			"src",
+			"https://example.com/cat.png",
+		);
+		expect(container.querySelector("a")).toBeNull();
+	});
+
+	it("shows images as links with their alt text when images are off", () => {
+		const { container } = render(
+			<Markdown
+				images={false}
+				source={[
+					"![A cat](https://example.com/cat.png) and ![](https://example.com/dog.png)",
+					"",
+					"[![Badge](https://example.com/badge.svg)](https://example.com/project)",
+					"",
+					"![bad](javascript:alert(1))",
+				].join("\n")}
+			/>,
+		);
+		expect(container.querySelector("img")).toBeNull();
+		const cat = screen.getByRole("link", { name: "A cat" });
+		expect(cat).toHaveAttribute("href", "https://example.com/cat.png");
+		expect(cat).toHaveAttribute("target", "_blank");
+		// Without alt text the link is labelled with the URL.
+		expect(
+			screen.getByRole("link", { name: "https://example.com/dog.png" }),
+		).toHaveAttribute("href", "https://example.com/dog.png");
+		// An image inside a link becomes the link's text.
+		expect(screen.getByRole("link", { name: "Badge" })).toHaveAttribute(
+			"href",
+			"https://example.com/project",
+		);
+		expect(container.querySelectorAll("a a")).toHaveLength(0);
+		// Unsafe URLs are dropped as for any link.
+		expect(screen.getByText("bad").getAttribute("href") ?? "").not.toContain(
+			"javascript",
+		);
+	});
+
 	it("splits top-level blocks", () => {
 		expect(splitBlocks("# A\n\ntext\n\n```js\nx\n\ny\n```\n")).toEqual([
 			"# A",

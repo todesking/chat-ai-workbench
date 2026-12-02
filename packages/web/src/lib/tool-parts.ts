@@ -204,3 +204,9 @@ export function toolSummary(
 export function blobUrl(hash: string): string {
 	return `/api/blobs/${encodeURIComponent(hash)}`;
 }
+
+// Whether a body's media type (parameters such as `charset` allowed) is
+// Markdown, which is rendered instead of shown as plain text.
+export function isMarkdownMediaType(mediaType: string): boolean {
+	return mediaType.split(";")[0]?.trim().toLowerCase() === "text/markdown";
+}

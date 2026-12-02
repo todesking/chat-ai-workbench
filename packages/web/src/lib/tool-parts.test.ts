@@ -6,6 +6,7 @@ import {
 	blobUrl,
 	displayGroups,
 	displayItems,
+	isMarkdownMediaType,
 	type ToolCallPart,
 	type ToolResultPart,
 	toolStatus,
@@ -357,5 +358,16 @@ describe("activityStatus", () => {
 describe("blobUrl", () => {
 	it("points at the blob endpoint", () => {
 		expect(blobUrl("ab")).toBe("/api/blobs/ab");
+	});
+});
+
+describe("isMarkdownMediaType", () => {
+	it("matches text/markdown with or without parameters", () => {
+		expect(isMarkdownMediaType("text/markdown")).toBe(true);
+		expect(isMarkdownMediaType("text/markdown; charset=utf-8")).toBe(true);
+		expect(isMarkdownMediaType("Text/Markdown ;charset=utf-8")).toBe(true);
+		expect(isMarkdownMediaType("text/plain; charset=utf-8")).toBe(false);
+		expect(isMarkdownMediaType("application/json; charset=utf-8")).toBe(false);
+		expect(isMarkdownMediaType("text/markdownx")).toBe(false);
 	});
 });
