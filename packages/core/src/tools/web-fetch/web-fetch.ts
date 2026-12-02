@@ -44,7 +44,7 @@ const REQUEST_HEADERS = {
 	"user-agent":
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 	accept:
-		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.1",
+		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,application/json;q=0.8,application/pdf;q=0.8,*/*;q=0.1",
 };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -220,6 +220,14 @@ function hasPdfSignature(bytes: Uint8Array): boolean {
 	return head.includes(PDF_SIGNATURE);
 }
 
+function isJsonMediaType(mediaType: string): boolean {
+	return (
+		mediaType === "application/json" ||
+		mediaType === "text/json" ||
+		mediaType.endsWith("+json")
+	);
+}
+
 // The kind of page for a Content-Type header, or "octet-stream" when the
 // body decides it. Undefined when the type is not handled.
 function declaredKind(
@@ -228,7 +236,9 @@ function declaredKind(
 	if (contentType === undefined) return undefined;
 	const { mediaType } = contentType;
 	if (HTML_MEDIA_TYPES.includes(mediaType)) return "html";
-	if (TEXT_MEDIA_TYPES.includes(mediaType)) return "text";
+	if (TEXT_MEDIA_TYPES.includes(mediaType) || isJsonMediaType(mediaType)) {
+		return "text";
+	}
 	if (PDF_MEDIA_TYPES.includes(mediaType)) return "pdf";
 	if (OCTET_STREAM_MEDIA_TYPES.includes(mediaType)) return "octet-stream";
 	return undefined;
@@ -407,7 +417,17 @@ async function extractBody(
 
 	const markdownType = "text/markdown; charset=utf-8";
 	const text = decodeBody(page.bytes, type.contentType);
-	if (type.kind === "text") return { text, mediaType: markdownType };
+	if (type.kind === "text") {
+		const { mediaType } = type.contentType;
+		if (isJsonMediaType(mediaType)) {
+			return { text, mediaType: "application/json; charset=utf-8" };
+		}
+		return {
+			text,
+			mediaType:
+				mediaType === "text/plain" ? "text/plain; charset=utf-8" : markdownType,
+		};
+	}
 	const { extractArticle } = await import("./article.ts");
 	const article = extractArticle(text, finalUrl);
 	if (article === undefined) {
@@ -498,7 +518,7 @@ export function createWebFetchTool(
 	return defineTool({
 		name: "web_fetch",
 		description:
-			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML, plain text and PDF (as the text of each page).",
+			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML, plain text, JSON (returned as is) and PDF (as the text of each page).",
 		inputSchema,
 		optionsSchema,
 		async execute(input, options, ctx) {
