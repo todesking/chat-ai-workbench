@@ -22,6 +22,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
+import { IconTooltip } from "./icon-tooltip.tsx";
 
 function presetLabel(status: PresetStatus): string {
 	switch (status.kind) {
@@ -118,15 +119,17 @@ export function ComposerSettings({
 			>
 				{settings.model}
 			</span>
-			<Button
-				type="button"
-				variant="ghost"
-				size="xs"
-				onClick={() => setEditing(true)}
-			>
-				<SlidersHorizontal />
-				Generation settings
-			</Button>
+			<IconTooltip label="Generation settings">
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Generation settings"
+					onClick={() => setEditing(true)}
+				>
+					<SlidersHorizontal />
+				</Button>
+			</IconTooltip>
 			{changed && (
 				<Button
 					type="button"

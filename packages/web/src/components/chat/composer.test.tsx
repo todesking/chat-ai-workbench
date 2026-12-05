@@ -12,6 +12,13 @@ function setup(submitKey: SubmitKey, onSubmit = vi.fn(async () => {})) {
 }
 
 describe("Composer", () => {
+	it("has an icon-only Send button and a hint with a title", () => {
+		setup("mod+enter");
+		expect(screen.getByRole("button", { name: "Send" })).toHaveTextContent("");
+		const hint = screen.getByText("Cmd/Ctrl + Enter");
+		expect(hint).toHaveAttribute("title", "Cmd/Ctrl+Enter to send");
+	});
+
 	describe("with mod+enter", () => {
 		it("sends on Cmd+Enter and Ctrl+Enter", async () => {
 			const { textbox, onSubmit, user } = setup("mod+enter");
@@ -99,6 +106,7 @@ describe("Composer", () => {
 			/>,
 		);
 		expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+		expect(screen.getByRole("button", { name: "Stop" })).toHaveTextContent("");
 		await userEvent.click(screen.getByRole("button", { name: "Stop" }));
 		expect(onStop).toHaveBeenCalled();
 		await userEvent.type(screen.getByRole("textbox"), "x{Enter}");

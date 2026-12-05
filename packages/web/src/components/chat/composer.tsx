@@ -7,9 +7,14 @@ import {
 	useState,
 } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
-import { isSubmitKey, submitKeyHint } from "../../lib/submit-key.ts";
+import {
+	isSubmitKey,
+	submitKeyDescription,
+	submitKeyHint,
+} from "../../lib/submit-key.ts";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { IconTooltip } from "./icon-tooltip.tsx";
 
 export function Composer({
 	submitKey,
@@ -105,24 +110,36 @@ export function Composer({
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center">{toolbar}</div>
 				<div className="flex shrink-0 items-center gap-2">
-					<p className="px-1 text-xs text-muted-foreground">
+					<p
+						className="px-1 text-xs text-muted-foreground"
+						title={submitKeyDescription(submitKey)}
+					>
 						{submitKeyHint(submitKey)}
 					</p>
 					{generating ? (
-						<Button
-							type="button"
-							variant="secondary"
-							onClick={onStop}
-							disabled={stopping || onStop === undefined}
-						>
-							<Square />
-							Stop
-						</Button>
+						<IconTooltip label="Stop">
+							<Button
+								type="button"
+								variant="secondary"
+								size="icon"
+								aria-label="Stop"
+								onClick={onStop}
+								disabled={stopping || onStop === undefined}
+							>
+								<Square />
+							</Button>
+						</IconTooltip>
 					) : (
-						<Button type="submit" disabled={!canSubmit}>
-							<ArrowUp />
-							Send
-						</Button>
+						<IconTooltip label="Send">
+							<Button
+								type="submit"
+								size="icon"
+								aria-label="Send"
+								disabled={!canSubmit}
+							>
+								<ArrowUp />
+							</Button>
+						</IconTooltip>
 					)}
 				</div>
 			</div>

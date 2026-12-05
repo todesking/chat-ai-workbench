@@ -574,7 +574,10 @@ describe("ConversationPage", () => {
 		await waitFor(() =>
 			expect(api.requests.some((r) => r.path === "/api/config/app")).toBe(true),
 		);
-		await screen.findByText("Enter to send, Shift+Enter for a new line");
+		expect(await screen.findByText("Enter")).toHaveAttribute(
+			"title",
+			"Enter to send, Shift+Enter for a new line",
+		);
 		const textbox = screen.getByRole("textbox", { name: "Message" });
 		await userEvent.type(textbox, "Hi{Enter}");
 		await waitFor(() =>
