@@ -76,7 +76,7 @@ function ConversationItem({
 				to="/c/$conversationId"
 				params={{ conversationId: conversation.id }}
 				activeOptions={{ includeSearch: false }}
-				className="flex rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
+				className="block rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
 				activeProps={{ className: "bg-sidebar-accent font-medium" }}
 			>
 				<span className="truncate">{title}</span>
@@ -86,7 +86,7 @@ function ConversationItem({
 					<Button
 						variant="ghost"
 						size="icon-xs"
-						className="absolute top-1.5 right-1"
+						className="absolute top-1/2 right-1 -translate-y-1/2"
 						aria-label={`Actions for ${title}`}
 					>
 						<Ellipsis />
