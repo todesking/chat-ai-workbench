@@ -11,6 +11,7 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { CodeBlock } from "./code-block.tsx";
+import { remarkHtmlTags } from "./html-tags.ts";
 import { rehypeImagesAsLinks } from "./image-links.ts";
 import {
 	applyEdits,
@@ -33,11 +34,13 @@ import {
 
 // Shared by the renderer and splitBlocks. The CJK plugins must come after
 // remark-gfm. A single `$` is not math so that amounts of money stay text.
+// Raw HTML is shown as text, except for the few tags of `remarkHtmlTags`.
 const REMARK_PLUGINS = [
 	remarkGfm,
 	remarkCjkFriendly,
 	remarkCjkFriendlyGfmStrikethrough,
 	[remarkMath, { singleDollarTextMath: false }],
+	remarkHtmlTags,
 ] satisfies Options["remarkPlugins"];
 
 // rehype-katex replaces the `pre` / `code` elements that hold math, so the
