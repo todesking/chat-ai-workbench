@@ -19,7 +19,7 @@ import { Markdown } from "../markdown/markdown.tsx";
 import type { SourceMark } from "../markdown/source-marks.ts";
 import { ActivityGroup } from "./activity-group.tsx";
 import { type AsideList, AsideListMenu } from "./aside-list.tsx";
-import { type MessageAction, MessageMenu } from "./message-menu.tsx";
+import { type MessageAction, MessageActionBar } from "./message-action-bar.tsx";
 import { SiblingSwitcher } from "./sibling-switcher.tsx";
 
 export type SiblingNavigation = {
@@ -47,10 +47,10 @@ export function displayedContent(
 
 function Toolbar({ siblings, actions, asides }: Controls) {
 	return (
-		<div className="flex items-center gap-1">
+		<div className="ml-auto flex flex-wrap items-center justify-end gap-1">
 			{asides !== undefined && <AsideListMenu {...asides} />}
 			{siblings !== undefined && <SiblingSwitcher {...siblings} />}
-			{actions !== undefined && <MessageMenu actions={actions} />}
+			{actions !== undefined && <MessageActionBar actions={actions} />}
 		</div>
 	);
 }
@@ -273,7 +273,7 @@ function AssistantMessage({
 				<ErrorBox error={error} providerName={message.generation?.provider} />
 			)}
 			{/* Kept above the composer while the reply is in view. */}
-			<div className="sticky-above-composer z-1 flex items-center justify-between gap-2 bg-background py-1">
+			<div className="sticky-above-composer z-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-background py-1">
 				<p className="text-xs text-muted-foreground">
 					{[model, tokens].filter((value) => value != null).join(" · ")}
 				</p>

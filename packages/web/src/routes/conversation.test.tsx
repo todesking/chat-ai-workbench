@@ -637,10 +637,11 @@ describe("ConversationPage", () => {
 			);
 		}
 
-		async function openMenu(article: HTMLElement) {
+		async function chooseRegenerate(article: HTMLElement, name: string) {
 			await userEvent.click(
-				within(article).getByRole("button", { name: "Message actions" }),
+				within(article).getByRole("button", { name: "Regenerate" }),
 			);
+			await userEvent.click(await screen.findByRole("menuitem", { name }));
 		}
 
 		it("switches to the newest leaf under the selected sibling", async () => {
@@ -730,9 +731,8 @@ describe("ConversationPage", () => {
 				"article",
 			);
 			if (followUp === null) throw new Error("no article");
-			await openMenu(followUp);
 			await userEvent.click(
-				await screen.findByRole("menuitem", { name: "Edit" }),
+				within(followUp).getByRole("button", { name: "Edit" }),
 			);
 			const editor = await screen.findByRole("textbox", {
 				name: "Edit message",
@@ -785,9 +785,8 @@ describe("ConversationPage", () => {
 			await renderApp("/c/c1");
 			const question = (await screen.findByText("Question")).closest("article");
 			if (question === null) throw new Error("no article");
-			await openMenu(question);
 			await userEvent.click(
-				await screen.findByRole("menuitem", { name: "Edit" }),
+				within(question).getByRole("button", { name: "Edit" }),
 			);
 			const editor = await screen.findByRole("textbox", {
 				name: "Edit message",
@@ -813,9 +812,8 @@ describe("ConversationPage", () => {
 			await renderApp("/c/c1");
 			const question = (await screen.findByText("Question")).closest("article");
 			if (question === null) throw new Error("no article");
-			await openMenu(question);
 			await userEvent.click(
-				await screen.findByRole("menuitem", { name: "Edit" }),
+				within(question).getByRole("button", { name: "Edit" }),
 			);
 			const editor = await screen.findByRole("textbox", {
 				name: "Edit message",
@@ -829,9 +827,8 @@ describe("ConversationPage", () => {
 				screen.queryByRole("textbox", { name: "Edit message" }),
 			).toBeNull();
 
-			await openMenu(question);
 			await userEvent.click(
-				await screen.findByRole("menuitem", { name: "Edit" }),
+				within(question).getByRole("button", { name: "Edit" }),
 			);
 			const reopened = await screen.findByRole("textbox", {
 				name: "Edit message",
@@ -862,10 +859,7 @@ describe("ConversationPage", () => {
 			await renderApp("/c/c1");
 			const reply = (await screen.findByText("Reply a2")).closest("article");
 			if (reply === null) throw new Error("no article");
-			await openMenu(reply);
-			await userEvent.click(
-				await screen.findByRole("menuitem", { name: "Regenerate" }),
-			);
+			await chooseRegenerate(reply, "Regenerate");
 			await waitFor(() => expect(streams.handlers.has("g-a2b")).toBe(true));
 			// Without a generation there are no settings of its own to send.
 			expect(api.requests.find((r) => r.method === "POST")?.body).toEqual({
@@ -884,6 +878,47 @@ describe("ConversationPage", () => {
 			expect(screen.getByText("2/2")).toBeInTheDocument();
 		});
 
+		it("shows the actions of each message as icon buttons", async () => {
+			mockApi([
+				detailRoute(() =>
+					conversation([
+						user("u1", null, "Question", 1),
+						assistant("a1", "u1", 2),
+					]),
+				),
+			]);
+			await renderApp("/c/c1");
+			const reply = (await screen.findByText("Reply a1")).closest("article");
+			const question = screen.getByText("Question").closest("article");
+			if (reply === null || question === null) throw new Error("no article");
+			const labels = (article: HTMLElement) =>
+				within(article)
+					.getAllByRole("button")
+					.map((button) => button.getAttribute("aria-label"));
+			expect(labels(reply)).toEqual([
+				"Copy",
+				"Regenerate",
+				"Generation details",
+			]);
+			expect(labels(question)).toEqual(["Copy", "Edit"]);
+			for (const button of within(reply).getAllByRole("button")) {
+				expect(button).toHaveTextContent("");
+				expect(button).toBeEnabled();
+			}
+
+			await userEvent.click(
+				within(reply).getByRole("button", { name: "Regenerate" }),
+			);
+			const items = await screen.findAllByRole("menuitem");
+			expect(items.map((item) => item.textContent)).toEqual([
+				"Regenerate",
+				"Regenerate with changes",
+			]);
+			for (const item of items) {
+				expect(item).not.toHaveAttribute("aria-disabled");
+			}
+		});
+
 		it("disables edit and regenerate while a reply is generating", async () => {
 			mockApi([
 				detailRoute(() =>
@@ -899,20 +934,16 @@ describe("ConversationPage", () => {
 			await waitFor(() => expect(streams.handlers.has("g-a2")).toBe(true));
 			const reply = screen.getByText("Reply a1").closest("article");
 			if (reply === null) throw new Error("no article");
-			await openMenu(reply);
+			// Both regenerate items are disabled, so the icon is too.
 			expect(
-				await screen.findByRole("menuitem", { name: "Regenerate" }),
-			).toHaveAttribute("aria-disabled", "true");
-			expect(
-				screen.getByRole("menuitem", { name: "Copy" }),
-			).not.toHaveAttribute("aria-disabled");
-			await userEvent.keyboard("{Escape}");
+				within(reply).getByRole("button", { name: "Regenerate" }),
+			).toBeDisabled();
+			expect(within(reply).getByRole("button", { name: "Copy" })).toBeEnabled();
 			const question = screen.getByText("Question").closest("article");
 			if (question === null) throw new Error("no article");
-			await openMenu(question);
 			expect(
-				await screen.findByRole("menuitem", { name: "Edit" }),
-			).toHaveAttribute("aria-disabled", "true");
+				within(question).getByRole("button", { name: "Edit" }),
+			).toBeDisabled();
 		});
 
 		it("copies the text parts as Markdown", async () => {
@@ -950,10 +981,7 @@ describe("ConversationPage", () => {
 			).toBeInTheDocument();
 			const reply = (await screen.findByText("Bold")).closest("article");
 			if (reply === null) throw new Error("no article");
-			await user_.click(
-				within(reply).getByRole("button", { name: "Message actions" }),
-			);
-			await user_.click(await screen.findByRole("menuitem", { name: "Copy" }));
+			await user_.click(within(reply).getByRole("button", { name: "Copy" }));
 			await waitFor(async () =>
 				expect(await navigator.clipboard.readText()).toBe(
 					"**Bold** and `code`",
