@@ -194,6 +194,30 @@ describe("Markdown marks", () => {
 		expectPositions(container, source);
 	});
 
+	it("marks text around and inside <strong> and <br> tags", () => {
+		const source = "Some <strong>bold words</strong> and<br>more text.";
+		const container = renderMarked(source, [
+			markOf(source, "me <strong>bold", "a"),
+			markOf(source, "and<br>more", "b"),
+		]);
+		// As for `**bold words**` and a hard break: the parts inside and
+		// outside the strong element are marked apart.
+		expect(
+			marksIn(container).map((mark) => [
+				mark.getAttribute("data-mark-id"),
+				mark.textContent,
+				mark.parentElement?.tagName,
+			]),
+		).toEqual([
+			["a", "me ", "P"],
+			["a", "bold", "STRONG"],
+			["b", "and", "P"],
+			["b", "more", "P"],
+		]);
+		expect(container.querySelector("strong")).toHaveTextContent("bold words");
+		expectPositions(container, source);
+	});
+
 	it("renders as before without marks", () => {
 		const source =
 			"Intro **bold** and \\(x\\).\n\n```ts\nconst a = 1;\n```\n\n- item";

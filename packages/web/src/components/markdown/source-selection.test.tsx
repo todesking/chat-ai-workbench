@@ -219,6 +219,19 @@ describe("quoteOfRange", () => {
 		);
 	});
 
+	it("quotes <strong> and <br> tags as written", () => {
+		const source = "Some <strong>bold words</strong> and<br>more text.";
+		expect(
+			quote(source, (c) => select(c, ["bold", "old"], ["bold", "wor"])),
+		).toBe("old wor");
+		expect(
+			quote(source, (c) => select(c, ["bold", "words"], [" and", "an"])),
+		).toBe("words</strong> an");
+		expect(
+			quote(source, (c) => select(c, ["Some", "me"], ["more", "more"])),
+		).toBe("me <strong>bold words</strong> and<br>more");
+	});
+
 	it("quotes nothing outside a rendering with positions", () => {
 		const { container } = render(
 			<div>

@@ -179,6 +179,103 @@ describe("Markdown CJK emphasis", () => {
 	});
 });
 
+describe("Markdown HTML tags", () => {
+	it("turns <br> in paragraphs and table cells into line breaks", () => {
+		const { container } = render(
+			<Markdown
+				source={[
+					"a<br>b<br/>c<br />d<BR>e",
+					"",
+					"| Name |",
+					"| ---- |",
+					"| x<br>y<br/>z<br />w |",
+				].join("\n")}
+			/>,
+		);
+		const paragraph = container.querySelector("p");
+		expect(paragraph?.querySelectorAll("br")).toHaveLength(4);
+		expect(paragraph).toHaveTextContent("a b c d e", {
+			normalizeWhitespace: true,
+		});
+		expect(paragraph?.textContent).not.toContain("<");
+		const cell = screen.getByRole("cell");
+		expect(cell.querySelectorAll("br")).toHaveLength(3);
+		expect(cell.textContent).not.toContain("<");
+	});
+
+	it("turns paired <strong> tags into strong elements", () => {
+		const { container } = render(<Markdown source="a <strong>b</strong> c" />);
+		const strong = container.querySelector("strong");
+		expect(strong).toHaveTextContent("b");
+		expect(strong?.textContent).toBe("b");
+		expect(container.querySelector("p")?.textContent).toBe("a b c");
+	});
+
+	it("shows other HTML and unpaired or nested <strong> tags as text", () => {
+		const { container } = render(
+			<Markdown
+				source={[
+					"open <strong>never closed",
+					"",
+					"</strong>stray close",
+					"",
+					"<strong>a<strong>nested</strong>b</strong>",
+					"",
+					'<em>em</em> <script>alert(1)</script> <strong class="x">attr</strong>',
+				].join("\n")}
+			/>,
+		);
+		expect(container.querySelector("strong")).toBeNull();
+		expect(container.querySelector("em")).toBeNull();
+		expect(container.querySelector("script")).toBeNull();
+		expect(
+			[...container.querySelectorAll("p")].map((p) => p.textContent),
+		).toEqual([
+			"open <strong>never closed",
+			"</strong>stray close",
+			"<strong>a<strong>nested</strong>b</strong>",
+			'<em>em</em> <script>alert(1)</script> <strong class="x">attr</strong>',
+		]);
+	});
+
+	it("does not pair <strong> tags across parents", () => {
+		const { container } = render(
+			<Markdown source="*a <strong>b* c</strong>" />,
+		);
+		expect(container.querySelector("strong")).toBeNull();
+		expect(container.querySelector("p")?.textContent).toBe(
+			"a <strong>b c</strong>",
+		);
+	});
+
+	it("keeps tags in inline code and code blocks as text", () => {
+		const { container } = render(
+			<Markdown
+				source={
+					"`a<br>b <strong>c</strong>`\n\n```\nx<br>y <strong>z</strong>\n```"
+				}
+			/>,
+		);
+		expect(container.querySelector("br")).toBeNull();
+		expect(container.querySelector("strong")).toBeNull();
+		expect(screen.getByText("a<br>b <strong>c</strong>").tagName).toBe("CODE");
+		expect(container.querySelector("pre code")).toHaveTextContent(
+			"x<br>y <strong>z</strong>",
+		);
+	});
+
+	it("leaves math and block splitting alone", () => {
+		const source = "a <strong>\\(x\\)</strong><br>b\n\n$$\ny\n$$";
+		expect(splitBlocks(source)).toEqual([
+			"a <strong>$$x$$</strong><br>b",
+			"$$\ny\n$$",
+		]);
+		const { container } = render(<Markdown source={source} />);
+		expect(container.querySelector("strong .katex")).not.toBeNull();
+		expect(container.querySelector("p br")).not.toBeNull();
+	});
+});
+
 describe("splitBlocks", () => {
 	it("renders images by default", () => {
 		const { container } = render(
