@@ -204,12 +204,15 @@ async function composer() {
 	return within(form);
 }
 
-async function openMenuOf(text: string) {
+async function clickActionOf(text: string, name: string) {
 	const article = (await screen.findByText(text)).closest("article");
 	if (article === null) throw new Error("no article");
-	await userEvent.click(
-		within(article).getByRole("button", { name: "Message actions" }),
-	);
+	await userEvent.click(within(article).getByRole("button", { name }));
+}
+
+async function chooseRegenerate(text: string, name: string) {
+	await clickActionOf(text, "Regenerate");
+	await userEvent.click(await screen.findByRole("menuitem", { name }));
 }
 
 function posts(api: ReturnType<typeof mockApi>) {
@@ -395,10 +398,7 @@ describe("generation settings in a conversation", () => {
 	it("regenerates with the reply's own settings", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
-		await openMenuOf("Reply a2");
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Regenerate" }),
-		);
+		await chooseRegenerate("Reply a2", "Regenerate");
 		await waitFor(() => expect(posts(api)).toHaveLength(1));
 		// a2 used model-a2 while the base under u2 (a1's settings) uses
 		// model-a1, so the patch turns the base into a2's settings.
@@ -428,10 +428,7 @@ describe("generation settings in a conversation", () => {
 			],
 		]);
 		await renderApp("/c/c1");
-		await openMenuOf("Reply a2");
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Regenerate" }),
-		);
+		await chooseRegenerate("Reply a2", "Regenerate");
 		await waitFor(() => expect(posts(api)).toHaveLength(1));
 		expect(posts(api)[0]).toEqual({ parentId: "u2", generate: {} });
 	});
@@ -449,10 +446,7 @@ describe("generation settings in a conversation", () => {
 			],
 		]);
 		await renderApp("/c/c1");
-		await openMenuOf("Reply a2");
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Regenerate" }),
-		);
+		await chooseRegenerate("Reply a2", "Regenerate");
 		expect(await screen.findByText("Generation not found")).toBeInTheDocument();
 		expect(posts(api)).toHaveLength(0);
 	});
@@ -485,10 +479,7 @@ describe("generation settings in a conversation", () => {
 			],
 		]);
 		await renderApp("/c/c1");
-		await openMenuOf("Reply a2");
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Regenerate" }),
-		);
+		await chooseRegenerate("Reply a2", "Regenerate");
 		expect(
 			await screen.findByText(/^Cannot regenerate with the same settings/),
 		).toBeInTheDocument();
@@ -498,10 +489,7 @@ describe("generation settings in a conversation", () => {
 	it("regenerates with changes relative to the parent's effective settings", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
-		await openMenuOf("Reply a2");
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Regenerate with changes" }),
-		);
+		await chooseRegenerate("Reply a2", "Regenerate with changes");
 		const dialog = within(await screen.findByRole("dialog"));
 		// Starts from the reply's own snapshot, not from the parent's settings.
 		expect(await dialog.findByLabelText("Model")).toHaveTextContent("model-a2");
@@ -536,10 +524,7 @@ describe("generation settings in a conversation", () => {
 	it("regenerates with a preset chosen in the editor", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
-		await openMenuOf("Reply a2");
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Regenerate with changes" }),
-		);
+		await chooseRegenerate("Reply a2", "Regenerate with changes");
 		const dialog = within(await screen.findByRole("dialog"));
 		await chooseOption(await dialog.findByLabelText("Preset"), "Preset Two");
 		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
@@ -556,10 +541,7 @@ describe("generation settings in a conversation", () => {
 	it("opens the generation details with a link to the page", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
-		await openMenuOf("Reply a2");
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Generation details" }),
-		);
+		await clickActionOf("Reply a2", "Generation details");
 		const sheet = within(await screen.findByRole("dialog"));
 		expect(sheet.getByRole("link", { name: "Open in page" })).toHaveAttribute(
 			"href",

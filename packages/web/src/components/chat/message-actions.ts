@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import type { Message } from "../../lib/api-types.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
-import type { MessageAction } from "./message-menu.tsx";
+import type { MessageAction, MessageCommand } from "./message-action-bar.tsx";
 import { displayedContent } from "./message-view.tsx";
 
 async function copyText(text: string) {
@@ -30,12 +30,12 @@ export type ActionContext = {
 	showDetails: (generationId: string) => void;
 };
 
-// The items of a message's menu, in display order.
+// The actions shown under a message, in display order.
 export function messageActions(
 	message: Message,
 	context: ActionContext,
 ): MessageAction[] {
-	const copy: MessageAction = {
+	const copy: MessageCommand = {
 		label: "Copy",
 		icon: Copy,
 		onSelect: () =>
@@ -60,25 +60,31 @@ export function messageActions(
 		{
 			label: "Regenerate",
 			icon: RefreshCw,
-			onSelect: () => {
-				if (parentId !== null) context.regenerate({ ...message, parentId });
-			},
-			disabled: cannotRegenerate,
-		},
-		{
-			label: "Regenerate with changes",
-			icon: SlidersHorizontal,
-			onSelect: () => {
-				if (parentId !== null && generationId !== null) {
-					context.regenerateWithSettings({
-						...message,
-						parentId,
-						generationId,
-					});
-				}
-			},
-			// The editor starts from the reply's generation settings.
-			disabled: cannotRegenerate || generationId === null,
+			items: [
+				{
+					label: "Regenerate",
+					icon: RefreshCw,
+					onSelect: () => {
+						if (parentId !== null) context.regenerate({ ...message, parentId });
+					},
+					disabled: cannotRegenerate,
+				},
+				{
+					label: "Regenerate with changes",
+					icon: SlidersHorizontal,
+					onSelect: () => {
+						if (parentId !== null && generationId !== null) {
+							context.regenerateWithSettings({
+								...message,
+								parentId,
+								generationId,
+							});
+						}
+					},
+					// The editor starts from the reply's generation settings.
+					disabled: cannotRegenerate || generationId === null,
+				},
+			],
 		},
 		{
 			label: "Generation details",
