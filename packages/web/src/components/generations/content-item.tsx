@@ -2,19 +2,28 @@ import type { ReactNode } from "react";
 
 export function ContentItem({
 	heading,
+	nested = false,
 	children,
 }: {
 	heading?: string;
+	nested?: boolean;
 	children: ReactNode;
 }) {
-	return (
-		<li className="flex flex-col gap-1 rounded-md border border-border p-3">
+	const Heading = nested ? "h4" : "h3";
+	const content = (
+		<>
 			{heading !== undefined && (
-				<h3 className="text-xs font-semibold text-muted-foreground">
+				<Heading className="text-xs font-semibold text-muted-foreground">
 					{heading}
-				</h3>
+				</Heading>
 			)}
 			{children}
+		</>
+	);
+	if (nested) return <div className="flex flex-col gap-1">{content}</div>;
+	return (
+		<li className="flex flex-col gap-1 rounded-md border border-border p-3">
+			{content}
 		</li>
 	);
 }
