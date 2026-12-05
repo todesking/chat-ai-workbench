@@ -1,28 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../lib/api.ts";
 import type { Message } from "../../lib/api-types.ts";
-import { messageText } from "../../lib/message-text.ts";
 import { generationInputQuery } from "../../lib/queries.ts";
 import { ContentItem, PlainText } from "./content-item.tsx";
+import { ContentParts } from "./content-parts.tsx";
 import { Status } from "./json-view.tsx";
 
 const ROLE_LABELS: Record<Message["role"], string> = {
 	user: "User",
 	assistant: "Assistant",
 };
-
-function Attachments({ message }: { message: Message }) {
-	const files = message.content.flatMap((part) =>
-		part.type === "file" ? [part.filename ?? part.mediaType] : [],
-	);
-	return files.map((name, index) => (
-		// Parts never change order.
-		// biome-ignore lint/suspicious/noArrayIndexKey: see above
-		<p key={index} className="text-xs text-muted-foreground">
-			Attachment: {name}
-		</p>
-	));
-}
 
 // The system prompt and messages that the generation was given, as plain text.
 export function GenerationInput({
@@ -63,8 +50,11 @@ export function GenerationInput({
 				)}
 				{messages.map((message) => (
 					<ContentItem key={message.id} heading={ROLE_LABELS[message.role]}>
-						<PlainText text={messageText(message.content)} />
-						<Attachments message={message} />
+						{message.content.length === 0 ? (
+							<PlainText text="" />
+						) : (
+							<ContentParts parts={message.content} nested />
+						)}
 					</ContentItem>
 				))}
 			</ol>

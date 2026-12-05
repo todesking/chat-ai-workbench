@@ -375,6 +375,54 @@ describe("generation page", () => {
 		expect(screen.queryByText(/instruction asking for a title/)).toBeNull();
 	});
 
+	it("shows reasoning and tool calls of input messages", async () => {
+		const reply: Message = {
+			...message("a1", "assistant", ""),
+			content: [
+				{ type: "reasoning", text: "Need the page" },
+				{
+					type: "tool-call",
+					toolCallId: "t1",
+					toolName: "web_fetch",
+					input: { url: "https://example.com/a" },
+				},
+				{
+					type: "tool-result",
+					toolCallId: "t1",
+					toolName: "web_fetch",
+					isError: true,
+					output: { error: "http_error", message: "HTTP 404" },
+				},
+				{ type: "text", text: "Could not fetch it" },
+			],
+		};
+		mockApi(
+			routes(() => snapshot(), {
+				system: null,
+				messages: [firstQuestion, reply],
+				missingMessageIds: [],
+			}),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		const items = within(list).getAllByRole("listitem");
+		expect(items).toHaveLength(2);
+		const assistant = items[1];
+		if (!assistant) throw new Error("missing message");
+		expect(assistant).toHaveTextContent("Reasoning");
+		expect(assistant).toHaveTextContent("Need the page");
+		expect(assistant).toHaveTextContent("Could not fetch it");
+		const call = within(assistant).getByRole("button", { name: /web_fetch/ });
+		expect(call).toHaveTextContent("https://example.com/a");
+		expect(call).toHaveTextContent("Error");
+		await userEvent.click(call);
+		expect(
+			within(assistant).getByRole("region", { name: "Output" }),
+		).toHaveTextContent('"message": "HTTP 404"');
+	});
+
 	it("notes the title instruction and missing messages for a title generation", async () => {
 		mockApi(
 			routes(() => snapshot({ purpose: "title", messageId: null }), {
