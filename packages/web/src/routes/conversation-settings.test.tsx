@@ -223,11 +223,11 @@ async function chooseOption(trigger: HTMLElement, name: string) {
 }
 
 async function openComposerSettings() {
-	await userEvent.click(
-		await (await composer()).findByRole("button", {
-			name: "Generation settings",
-		}),
-	);
+	const button = await (await composer()).findByRole("button", {
+		name: "Generation settings",
+	});
+	expect(button).toHaveTextContent("");
+	await userEvent.click(button);
 	return within(await screen.findByRole("dialog"));
 }
 

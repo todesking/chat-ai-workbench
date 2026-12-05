@@ -24,6 +24,10 @@ export function isSubmitKey(event: SubmitKeyEvent, submitKey: SubmitKey) {
 }
 
 export function submitKeyHint(submitKey: SubmitKey): string {
+	return submitKey === "enter" ? "Enter" : "Cmd/Ctrl + Enter";
+}
+
+export function submitKeyDescription(submitKey: SubmitKey): string {
 	return submitKey === "enter"
 		? "Enter to send, Shift+Enter for a new line"
 		: "Cmd/Ctrl+Enter to send";
