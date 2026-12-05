@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import {
 	type ActivityItem,
+	activityErrorCount,
 	activityStatus,
 	activitySummary,
 } from "../../lib/tool-parts.ts";
@@ -45,7 +46,16 @@ export function ActivityGroup({
 						{activitySummary(items)}
 					</span>
 					<span className="ml-auto" />
-					{status !== null && <ToolStatusLabel status={status} />}
+					{status !== null && (
+						<ToolStatusLabel
+							status={status}
+							count={
+								status === "error"
+									? activityErrorCount(items, generating)
+									: undefined
+							}
+						/>
+					)}
 				</Button>
 			</CollapsibleTrigger>
 			<CollapsibleContent className="flex flex-col gap-2 border-t border-border p-3">

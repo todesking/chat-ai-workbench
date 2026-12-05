@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type {
@@ -87,8 +87,15 @@ describe("ActivityGroup", () => {
 			[tool("a", 0, done), tool("b", 1, { isError: true })],
 			false,
 		);
-		expect(header()).toHaveTextContent("Error");
+		expect(header()).toHaveTextContent("Error ×1");
 		failed.unmount();
+
+		renderGroup(
+			[tool("a", 0, { isError: true }), tool("b", 1, { isError: true })],
+			false,
+		);
+		expect(header()).toHaveTextContent("Error ×2");
+		cleanup();
 
 		renderGroup([reasoning("a", 0), tool("a", 1, done)], false);
 		expect(header()).not.toHaveTextContent(/Running|Error|Aborted|Done/);

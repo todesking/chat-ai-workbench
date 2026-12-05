@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	type ActivityItem,
+	activityErrorCount,
 	activityStatus,
 	activitySummary,
 	blobUrl,
@@ -352,6 +353,24 @@ describe("activityStatus", () => {
 				true,
 			),
 		).toBeNull();
+	});
+});
+
+describe("activityErrorCount", () => {
+	const tool = (
+		result: ToolResultPart | undefined,
+		index: number,
+	): ActivityItem => ({ kind: "tool", call: fetchCall, result, index });
+	const failed = { ...fetchResult, isError: true };
+
+	it("counts the failed tool calls", () => {
+		expect(
+			activityErrorCount(
+				[tool(failed, 0), tool(fetchResult, 1), tool(failed, 2)],
+				false,
+			),
+		).toBe(2);
+		expect(activityErrorCount([tool(fetchResult, 0)], false)).toBe(0);
 	});
 });
 

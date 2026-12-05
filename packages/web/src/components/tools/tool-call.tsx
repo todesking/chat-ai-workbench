@@ -21,7 +21,13 @@ import {
 	CollapsibleTrigger,
 } from "../ui/collapsible.tsx";
 
-export function ToolStatusLabel({ status }: { status: ToolStatus }) {
+export function ToolStatusLabel({
+	status,
+	count,
+}: {
+	status: ToolStatus;
+	count?: number;
+}) {
 	switch (status) {
 		case "running":
 			return (
@@ -33,7 +39,7 @@ export function ToolStatusLabel({ status }: { status: ToolStatus }) {
 		case "error":
 			return (
 				<span className="shrink-0 text-xs font-medium text-destructive">
-					Error
+					{count === undefined ? "Error" : `Error ×${count}`}
 				</span>
 			);
 		case "aborted":

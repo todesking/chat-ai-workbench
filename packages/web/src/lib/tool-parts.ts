@@ -118,6 +118,16 @@ export function activityStatus(
 	return STATUS_PRIORITY.find((status) => statuses.has(status)) ?? null;
 }
 
+export function activityErrorCount(
+	items: readonly ActivityItem[],
+	generating: boolean,
+): number {
+	return items.filter(
+		(item) =>
+			item.kind === "tool" && toolStatus(item.result, generating) === "error",
+	).length;
+}
+
 export type ToolSummary = {
 	title: string | null;
 	url: string | null;
