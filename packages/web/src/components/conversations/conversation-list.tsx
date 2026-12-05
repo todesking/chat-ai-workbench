@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { apiCall, client } from "../../lib/api.ts";
 import type { ConversationSummary } from "../../lib/api-types.ts";
-import { formatUpdatedAt, groupByDate } from "../../lib/date-groups.ts";
+import { groupByDate } from "../../lib/date-groups.ts";
 import { conversationListQuery, queryKeys } from "../../lib/queries.ts";
 import { Button } from "../ui/button.tsx";
 import {
@@ -60,13 +60,11 @@ function useDeleteConversation() {
 
 function ConversationItem({
 	conversation,
-	now,
 	regeneratingTitle,
 	onRegenerateTitle,
 	onDelete,
 }: {
 	conversation: ConversationSummary;
-	now: Date;
 	regeneratingTitle: boolean;
 	onRegenerateTitle: (id: string) => void;
 	onDelete: (id: string) => void;
@@ -78,20 +76,17 @@ function ConversationItem({
 				to="/c/$conversationId"
 				params={{ conversationId: conversation.id }}
 				activeOptions={{ includeSearch: false }}
-				className="flex flex-col rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
+				className="block rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
 				activeProps={{ className: "bg-sidebar-accent font-medium" }}
 			>
 				<span className="truncate">{title}</span>
-				<span className="text-xs text-muted-foreground">
-					{formatUpdatedAt(conversation.updatedAt, now)}
-				</span>
 			</Link>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
 						variant="ghost"
 						size="icon-xs"
-						className="absolute top-1.5 right-1"
+						className="absolute top-1/2 right-1 -translate-y-1/2"
 						aria-label={`Actions for ${title}`}
 					>
 						<Ellipsis />
@@ -169,7 +164,6 @@ export function ConversationList() {
 							<ConversationItem
 								key={conversation.id}
 								conversation={conversation}
-								now={now}
 								regeneratingTitle={titles.running.has(conversation.id)}
 								onRegenerateTitle={titles.start}
 								onDelete={(id) => remove.mutate(id)}

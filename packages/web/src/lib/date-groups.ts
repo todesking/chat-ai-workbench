@@ -1,10 +1,4 @@
-export type DateGroupLabel =
-	| "Today"
-	| "Yesterday"
-	| "Previous 7 days"
-	| "Older";
-
-export type DateGroup<T> = { label: DateGroupLabel; items: T[] };
+export type DateGroup<T> = { label: string; items: T[] };
 
 function startOfDay(date: Date, daysAgo = 0): number {
 	return new Date(
@@ -14,14 +8,15 @@ function startOfDay(date: Date, daysAgo = 0): number {
 	).getTime();
 }
 
-function labelFor(timestamp: number, now: Date): DateGroupLabel {
-	const today = startOfDay(now);
-	const yesterday = startOfDay(now, 1);
-	const weekAgo = startOfDay(now, 7);
-	if (timestamp >= today) return "Today";
-	if (timestamp >= yesterday) return "Yesterday";
-	if (timestamp >= weekAgo) return "Previous 7 days";
-	return "Older";
+function labelFor(timestamp: number, now: Date): string {
+	if (timestamp >= startOfDay(now)) return "Today";
+	if (timestamp >= startOfDay(now, 1)) return "Yesterday";
+	const date = new Date(timestamp);
+	return date.toLocaleDateString(undefined, {
+		year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+		month: "short",
+		day: "numeric",
+	});
 }
 
 // Groups items (already sorted newest first) by local calendar day.
@@ -37,19 +32,4 @@ export function groupByDate<T extends { updatedAt: number }>(
 		else group.items.push(item);
 	}
 	return groups;
-}
-
-export function formatUpdatedAt(timestamp: number, now: Date): string {
-	const date = new Date(timestamp);
-	if (timestamp >= startOfDay(now)) {
-		return date.toLocaleTimeString(undefined, {
-			hour: "2-digit",
-			minute: "2-digit",
-		});
-	}
-	return date.toLocaleDateString(undefined, {
-		year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
-		month: "short",
-		day: "numeric",
-	});
 }
