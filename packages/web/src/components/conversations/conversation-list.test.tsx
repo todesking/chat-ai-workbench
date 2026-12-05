@@ -89,7 +89,16 @@ describe("ConversationList", () => {
 		expect(
 			within(today).getByRole("link", { name: /Recent chat/ }),
 		).toHaveAttribute("href", "/c/a");
-		const older = within(conversations).getByRole("region", { name: "Older" });
+		const older = within(conversations).getByRole("region", {
+			name: new Date(now - 30 * DAY).toLocaleDateString(undefined, {
+				year:
+					new Date(now - 30 * DAY).getFullYear() === new Date(now).getFullYear()
+						? undefined
+						: "numeric",
+				month: "short",
+				day: "numeric",
+			}),
+		});
 		expect(
 			within(older).getByRole("link", { name: /New conversation/ }),
 		).toHaveAttribute("href", "/c/b");
