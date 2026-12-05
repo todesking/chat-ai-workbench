@@ -22,7 +22,7 @@
 		"cn": "^0.5.2",
 		"hast-util-to-jsx-runtime": "^2.3.7",
 		"hono": "^4.13.20",
-		"katex": "^0.19.1",
+		"katex": "^0.16.47",
 		"lucide-react": "^1.78.0",
 		"radix-ui": "^1.8.1",
 		"react": "^19.3.1",
