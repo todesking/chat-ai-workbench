@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,
@@ -15,7 +15,8 @@ export type MessageCommand = {
 	disabled?: boolean;
 };
 
-// An icon opening a menu of commands; disabled when all of them are.
+// An icon opening a menu of commands, with a chevron to show that it opens a
+// menu; disabled when all of them are.
 export type MessageSubmenu = {
 	label: string;
 	icon: LucideIcon;
@@ -52,11 +53,13 @@ function SubmenuButton({ label, icon: Icon, items }: MessageSubmenu) {
 				<DropdownMenuTrigger asChild>
 					<Button
 						variant="ghost"
-						size="icon-xs"
+						size="xs"
+						className="gap-0.5 px-1.5"
 						aria-label={label}
 						disabled={items.every((item) => item.disabled === true)}
 					>
 						<Icon />
+						<ChevronDown />
 					</Button>
 				</DropdownMenuTrigger>
 			</IconTooltip>
