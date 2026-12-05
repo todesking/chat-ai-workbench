@@ -624,7 +624,7 @@ describe("generation page", () => {
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
 		const body = await screen.findByRole("region", { name: "Request body" });
 		expect(body.textContent).toBe(JSON.stringify({ step: 0 }, null, 2));
-		expect(screen.getByRole("region", { name: "Response" }).textContent).toBe(
+		expect(screen.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
 			"data: step 0\n\n",
 		);
 		expect(rawSteps()).toEqual(["0"]);
@@ -636,7 +636,7 @@ describe("generation page", () => {
 			await screen.findByRole("option", { name: "Step 2 of 2" }),
 		);
 		await waitFor(() =>
-			expect(screen.getByRole("region", { name: "Response" }).textContent).toBe(
+			expect(screen.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
 				"data: step 1\n\n",
 			),
 		);
@@ -658,6 +658,32 @@ describe("generation page", () => {
 				.filter((r) => r.path === "/api/generations/g1/raw")
 				.map((r) => r.url.searchParams.get("step")),
 		).toEqual(["0"]);
+	});
+
+	it("lists the response chunks without a joined view", async () => {
+		mockApi([
+			...routes(() => snapshot({ steps: null })),
+			[
+				"GET",
+				/^\/api\/generations\/[^/]+\/raw$/,
+				() => ({
+					generationId: "g1",
+					requestBody: null,
+					responseChunks: [
+						{ t: 5, data: "chunk-a" },
+						{ t: 9, data: "chunk-b" },
+					],
+				}),
+			],
+		]);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		const list = await screen.findByRole("list", { name: "Response chunks" });
+		expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+		expect(list).toHaveTextContent("#1 · 5 ms");
+		expect(screen.queryByRole("button", { name: "Joined" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "List" })).toBeNull();
 	});
 
 	it("tells when the generation does not exist", async () => {

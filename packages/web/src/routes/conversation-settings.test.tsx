@@ -563,10 +563,7 @@ describe("generation settings in a conversation", () => {
 			JSON.stringify({ model: "model-a2", extra: true }, null, 2),
 		);
 		expect(rawRequested()).toBe(true);
-		expect(sheet.getByRole("region", { name: "Response" }).textContent).toBe(
-			"data: one\n\ndata: two\n\n",
-		);
-		await userEvent.click(sheet.getByRole("button", { name: "List" }));
+		expect(sheet.queryByRole("button", { name: "List" })).toBeNull();
 		expect(sheet.getByText("#2 · 9 ms")).toBeInTheDocument();
 		expect(sheet.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
 			"data: one\n\n",

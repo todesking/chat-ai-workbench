@@ -3,7 +3,6 @@ import { useId, useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
 import { prettyJson } from "../../lib/generation-details.ts";
 import { generationRawQuery } from "../../lib/queries.ts";
-import { Button } from "../ui/button.tsx";
 import {
 	Select,
 	SelectContent,
@@ -80,7 +79,6 @@ function StepRawData({
 		...generationRawQuery(generationId, step),
 		staleTime: 0,
 	});
-	const [chunkView, setChunkView] = useState<"joined" | "list">("joined");
 	if (raw.isPending) return <Status>Loading...</Status>;
 	if (raw.isError) {
 		return (
@@ -99,38 +97,11 @@ function StepRawData({
 				)}
 			</section>
 			<section className="flex flex-col gap-2">
-				<div className="flex items-center justify-between gap-2">
-					<h3 className="text-xs font-medium">
-						Response chunks ({responseChunks.length})
-					</h3>
-					<div className="flex gap-1">
-						<Button
-							type="button"
-							size="xs"
-							variant={chunkView === "joined" ? "secondary" : "ghost"}
-							aria-pressed={chunkView === "joined"}
-							onClick={() => setChunkView("joined")}
-						>
-							Joined
-						</Button>
-						<Button
-							type="button"
-							size="xs"
-							variant={chunkView === "list" ? "secondary" : "ghost"}
-							aria-pressed={chunkView === "list"}
-							onClick={() => setChunkView("list")}
-						>
-							List
-						</Button>
-					</div>
-				</div>
+				<h3 className="text-xs font-medium">
+					Response chunks ({responseChunks.length})
+				</h3>
 				{responseChunks.length === 0 ? (
 					<Status>No chunks recorded.</Status>
-				) : chunkView === "joined" ? (
-					<JsonView
-						label="Response"
-						value={responseChunks.map((chunk) => chunk.data).join("")}
-					/>
 				) : (
 					<ol aria-label="Response chunks" className="flex flex-col gap-2">
 						{responseChunks.map((chunk, index) => (

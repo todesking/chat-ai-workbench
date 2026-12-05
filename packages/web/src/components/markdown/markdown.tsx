@@ -177,7 +177,7 @@ const COMPONENTS: Components = {
 	code: ({ node: _, className, ...props }) => (
 		<code
 			className={cn(
-				"rounded-sm bg-muted px-1 py-0.5 font-mono text-sm",
+				"rounded-sm bg-code-background px-1 py-0.5 font-mono text-sm",
 				className,
 			)}
 			{...props}
