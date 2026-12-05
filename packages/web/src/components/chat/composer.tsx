@@ -89,7 +89,7 @@ export function Composer({
 
 	return (
 		<form
-			className="flex flex-col gap-2 rounded-xl border border-input bg-background p-2 shadow-sm"
+			className="@container flex flex-col gap-2 rounded-xl border border-input bg-background p-2 shadow-sm"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (event.target !== event.currentTarget) return;
@@ -110,8 +110,9 @@ export function Composer({
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center">{toolbar}</div>
 				<div className="flex shrink-0 items-center gap-2">
+					{/* Hidden in narrow composers to leave room for the settings. */}
 					<p
-						className="px-1 text-xs text-muted-foreground"
+						className="hidden px-1 text-xs text-muted-foreground @md:block"
 						title={submitKeyDescription(submitKey)}
 					>
 						{submitKeyHint(submitKey)}
