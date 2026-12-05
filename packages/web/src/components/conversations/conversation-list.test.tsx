@@ -87,7 +87,7 @@ describe("ConversationList", () => {
 			name: "Today",
 		});
 		expect(
-			within(today).getByRole("link", { name: /Recent chat/ }),
+			within(today).getByRole("link", { name: "Recent chat" }),
 		).toHaveAttribute("href", "/c/a");
 		const older = within(conversations).getByRole("region", {
 			name: new Date(now - 30 * DAY).toLocaleDateString(undefined, {
@@ -100,8 +100,28 @@ describe("ConversationList", () => {
 			}),
 		});
 		expect(
-			within(older).getByRole("link", { name: /New conversation/ }),
+			within(older).getByRole("link", { name: "New conversation" }),
 		).toHaveAttribute("href", "/c/b");
+	});
+
+	it("puts the same day on different pages under one heading", async () => {
+		const now = Date.now();
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations$/,
+				({ url }) =>
+					url.searchParams.get("cursor") === "next"
+						? { items: [summary("b", "Second", now - 1000)], nextCursor: null }
+						: { items: [summary("a", "First", now)], nextCursor: "next" },
+			],
+		]);
+		await renderApp("/settings/providers");
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Load more" }),
+		);
+		await screen.findByRole("link", { name: "Second" });
+		expect(screen.getAllByRole("region", { name: "Today" })).toHaveLength(1);
 	});
 
 	it("loads the next page", async () => {
