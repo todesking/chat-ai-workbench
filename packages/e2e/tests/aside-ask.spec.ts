@@ -1,0 +1,424 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+	type ApiClient,
+	createConversation,
+	postedMessage,
+	sendAside,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
+import type { FakeLlm } from "../src/fake-llm.ts";
+import { expect, test } from "../src/fixtures.ts";
+import {
+	clearSelection,
+	dragSelect,
+	nextFrames,
+	selectedText,
+	selectionBox,
+	textPoint,
+} from "../src/selection.ts";
+import {
+	animationsFinished,
+	asideAssistantMessages,
+	asideDraftText,
+	asideMessageBox,
+	asidePane,
+	askButton,
+	assistantMessages,
+	mainThread,
+} from "../src/ui.ts";
+
+const INTRO =
+	"Intro paragraph with **bold words** and inline math \\(x^2 + y^2\\) here.";
+
+const REPLY = [
+	INTRO,
+	"",
+	"Display math follows:",
+	"",
+	"\\[",
+	"E = mc^2",
+	"\\]",
+	"",
+	"Dollar math follows with $$z_1$$ inline:",
+	"",
+	"$$",
+	"a + b",
+	"$$",
+	"",
+	"Code follows:",
+	"",
+	"```ts",
+	"const answer = 42;",
+	"console.log(answer);",
+	"```",
+	"",
+	"Table follows:",
+	"",
+	"| Name | Value |",
+	"| --- | --- |",
+	"| Alpha | One |",
+	"| Beta | Two |",
+	"",
+	"List follows:",
+	"",
+	"- first item",
+	"- second *emphasis* item",
+	"- third item",
+	"",
+	"Plain paragraph with `inline code` and **strong** text.",
+	"",
+	"Closing paragraph with several plain words.",
+].join("\n");
+
+// The source of `REPLY` from the start of `from` to the end of `to`.
+function sourceBetween(from: string, to: string): string {
+	const start = REPLY.indexOf(from);
+	const end = REPLY.indexOf(to, start) + to.length;
+	if (start === -1 || end < start + to.length) {
+		throw new Error(`Not in the reply: ${from} / ${to}`);
+	}
+	return REPLY.slice(start, end);
+}
+
+// A conversation whose "Question" got `reply`, opened at it; returns the
+// conversation and the reply's id.
+async function openReply(
+	page: Page,
+	api: ApiClient,
+	llm: FakeLlm,
+	reply = REPLY,
+	asides: { quote: string; answer: string }[] = [],
+) {
+	const conversation = await createConversation(api, { title: "Asides" });
+	llm.reply(reply);
+	const posted = await sendMessage(api, conversation.id, null, "Question");
+	const replyId = postedMessage(posted, "assistant").id;
+	await waitForConversation(api, conversation.id);
+	for (const { quote, answer } of asides) {
+		llm.reply(answer);
+		await sendAside(api, conversation.id, replyId, quote, "Tell me more");
+		await waitForConversation(api, conversation.id);
+	}
+	await page.goto(`/c/${conversation.id}`);
+	const message = assistantMessages(page).first();
+	await expect(message).toHaveAttribute("aria-busy", "false");
+	await expect(message.locator(".katex").first()).toBeVisible();
+	return { conversation, replyId, message };
+}
+
+async function askAndExpectQuote(page: Page, quote: string): Promise<void> {
+	await askButton(page).click();
+	await expect(asideMessageBox(page)).toHaveValue(asideDraftText(quote));
+}
+
+function askPopover(page: Page): Locator {
+	return page.getByRole("dialog", { name: "Ask about the selection" });
+}
+
+async function boxOf(locator: Locator) {
+	const box = await locator.boundingBox();
+	if (box === null) throw new Error("Not visible");
+	return box;
+}
+
+test("shows Ask next to a dragged selection once the mouse is released", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+
+	await dragSelect(page, message, "Closing", "several", async () => {
+		await expect
+			.poll(() => selectedText(page))
+			.toBe("Closing paragraph with several");
+		await nextFrames(page);
+		await expect(askButton(page)).toHaveCount(0);
+	});
+	await expect(askButton(page)).toBeVisible();
+	await animationsFinished(askPopover(page));
+
+	const selection = await selectionBox(page);
+	if (selection === null) throw new Error("No selection");
+	const button = await boxOf(askButton(page));
+	// Below the end of the forward selection.
+	expect(button.y).toBeGreaterThanOrEqual(selection.y + selection.height - 2);
+	expect(button.y).toBeLessThan(selection.y + selection.height + 40);
+	expect(button.x + button.width).toBeGreaterThan(selection.x);
+	expect(button.x).toBeLessThan(selection.x + selection.width + 40);
+
+	await askAndExpectQuote(page, "Closing paragraph with several");
+});
+
+test("shows Ask after a double or triple click", async ({ page, api, llm }) => {
+	const { message } = await openReply(page, api, llm);
+
+	const word = await textPoint(message, "several", "start", { center: true });
+	await page.mouse.dblclick(word.x, word.y);
+	await expect.poll(() => selectedText(page)).toMatch(/^several\s?$/);
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, "several");
+
+	const plain = await textPoint(message, "Plain", "start", { center: true });
+	await page.mouse.click(plain.x, plain.y, { clickCount: 3 });
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(
+		page,
+		"Plain paragraph with `inline code` and **strong** text.",
+	);
+});
+
+// Fails: Chromium's triple click ends the selection at the start of the
+// KaTeX MathML of the inline math (`<mi>x</mi>`, offset 0), so the selection
+// and the quote stop at the math instead of covering the paragraph.
+test.fixme("quotes the whole paragraph with inline math on a triple click", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	const intro = await textPoint(message, "Intro", "start", { center: true });
+	await page.mouse.click(intro.x, intro.y, { clickCount: 3 });
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, INTRO);
+});
+
+test("shows Ask for a selection made with the keyboard", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+
+	// Chromium does not extend a collapsed caret in text that is not
+	// editable, so the selection starts with a word and the keyboard extends it.
+	const word = await textPoint(message, "bold words", "start", {
+		center: true,
+	});
+	await page.mouse.dblclick(word.x, word.y);
+	await expect.poll(() => selectedText(page)).toBe("bold");
+	await expect(askButton(page)).toBeVisible();
+	for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowRight");
+	await expect.poll(() => selectedText(page)).toBe("bold words");
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, "bold words");
+
+	// The open pane has narrowed the main thread.
+	const again = await textPoint(message, "bold words", "start", {
+		center: true,
+	});
+	await page.mouse.dblclick(again.x, again.y);
+	await expect.poll(() => selectedText(page)).toBe("bold");
+	for (let i = 0; i < 10; i++) await page.keyboard.press("Shift+ArrowRight");
+	for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowLeft");
+	await expect.poll(() => selectedText(page)).toBe("bold words a");
+	await askAndExpectQuote(page, "bold words** a");
+});
+
+test("keeps Ask next to the selection while scrolling", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const paragraphs = Array.from(
+		{ length: 30 },
+		(_, i) => `Paragraph number ${i + 1} of a long reply.`,
+	);
+	const { message } = await openReply(
+		page,
+		api,
+		llm,
+		`${paragraphs.join("\n\n")}\n\n$$y$$`,
+	);
+	await dragSelect(page, message, "number 15", "long reply.");
+	await expect(askButton(page)).toBeVisible();
+	await animationsFinished(askPopover(page));
+
+	const offset = async () => {
+		const selection = await selectionBox(page);
+		const button = await askButton(page).boundingBox();
+		if (selection === null || button === null) return null;
+		return {
+			top: selection.y,
+			dx: Math.round(button.x - selection.x),
+			dy: Math.round(button.y - selection.y),
+		};
+	};
+	const before = await offset();
+	if (before === null) throw new Error("No selection");
+
+	const thread = await boxOf(mainThread(page));
+	await page.mouse.move(
+		thread.x + thread.width / 2,
+		thread.y + thread.height / 2,
+	);
+	await page.mouse.wheel(0, 120);
+	await expect
+		.poll(async () => (await offset())?.top)
+		.toBeLessThan(before.top - 50);
+	await expect.poll(offset).toMatchObject({ dx: before.dx, dy: before.dy });
+	await expect(askButton(page)).toBeVisible();
+});
+
+test("quotes the Markdown source of the selection", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	const cases: { name: string; from: string; to: string }[] = [
+		{ name: "inline math", from: "inline math", to: "here." },
+		{ name: "display math", from: "Display math", to: "Dollar math" },
+		{ name: "dollar math", from: "Dollar math follows", to: "Code follows:" },
+		{ name: "a code block", from: "Code follows", to: "Table follows" },
+		{ name: "a table", from: "Alpha", to: "Two" },
+		{ name: "a list", from: "first", to: "third item" },
+	];
+	for (const { name, from, to } of cases) {
+		await test.step(name, async () => {
+			await dragSelect(page, message, from, to);
+			await expect(askButton(page)).toBeVisible();
+			await askAndExpectQuote(page, sourceBetween(from, to));
+		});
+	}
+
+	await test.step("inside a code block", async () => {
+		const code = message.locator("pre code");
+		await expect(code.locator("span[style]").first()).toBeVisible();
+		await dragSelect(page, code, "const answer", "log(answer);");
+		await expect(askButton(page)).toBeVisible();
+		await askAndExpectQuote(page, "const answer = 42;\nconsole.log(answer);");
+	});
+});
+
+test("focuses the end of a new aside's composer", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	await dragSelect(page, message, "Closing", "words.");
+	await askButton(page).click();
+	await expect(asidePane(page)).toBeVisible();
+	await expectFocusedAtEnd(asideMessageBox(page));
+});
+
+async function expectFocusedAtEnd(box: Locator): Promise<void> {
+	await expect(box).toBeFocused();
+	const caret = await box.evaluate((element) =>
+		element instanceof HTMLTextAreaElement
+			? {
+					start: element.selectionStart,
+					end: element.selectionEnd,
+					length: element.value.length,
+				}
+			: null,
+	);
+	expect(caret).not.toBeNull();
+	expect(caret?.start).toBe(caret?.length);
+	expect(caret?.end).toBe(caret?.length);
+}
+
+test.describe("on a narrow screen", () => {
+	test.use({ viewport: { width: 800, height: 900 } });
+
+	test("focuses the end of a new aside's composer in the sheet", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { message } = await openReply(page, api, llm);
+		await dragSelect(page, message, "Closing", "words.");
+		await askButton(page).click();
+		await expect(page.getByRole("dialog", { name: "Aside" })).toBeVisible();
+		await expect(asideMessageBox(page)).toHaveValue(
+			asideDraftText("Closing paragraph with several plain words."),
+		);
+		await expectFocusedAtEnd(asideMessageBox(page));
+	});
+});
+
+test.describe("marks", () => {
+	// For the code block's copy button.
+	test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+	test("marks the quote of an aside and opens the aside on click", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const quote = "several plain";
+		const { message } = await openReply(page, api, llm, REPLY, [
+			{ quote, answer: "Aside answer" },
+		]);
+		const mark = message.getByRole("button", { name: `Aside: ${quote}` });
+		await expect(mark).toBeVisible();
+		await expect(message.locator("mark")).toHaveText(quote);
+		await expect(asidePane(page)).toHaveCount(0);
+
+		await mark.click();
+		await expect(
+			asideAssistantMessages(page).getByText("Aside answer"),
+		).toBeVisible();
+		await expect(page).toHaveURL(/[?&]aside=/);
+	});
+
+	test("frames a code block in a mark and opens it from the code but not the copy button", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const quote = "const answer = 42;";
+		const { message } = await openReply(page, api, llm, REPLY, [
+			{ quote, answer: "Aside about the code" },
+		]);
+		const block = message.locator("[data-mark-id]").filter({
+			has: page.locator("pre"),
+		});
+		await expect(block).toHaveCount(1);
+		const open = block.getByRole("button", { name: `Aside: ${quote}` });
+		await expect(open).toBeVisible();
+		const aside = asideAssistantMessages(page).getByText(
+			"Aside about the code",
+		);
+
+		await block.getByRole("button", { name: "Copy code" }).click();
+		await expect(block.getByRole("button", { name: "Copied" })).toBeVisible();
+		await nextFrames(page);
+		await expect(asidePane(page)).toHaveCount(0);
+
+		await block.locator("pre code").getByText("console").click();
+		await expect(aside).toBeVisible();
+		await asidePane(page).getByRole("button", { name: "Close aside" }).click();
+		await expect(asidePane(page)).toHaveCount(0);
+
+		await open.click();
+		await expect(aside).toBeVisible();
+	});
+
+	test("shows Ask instead of opening the aside when selecting over a mark", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const quote = "Closing paragraph with several plain";
+		const { message } = await openReply(page, api, llm, REPLY, [
+			{ quote, answer: "Aside answer" },
+		]);
+		await expect(message.locator("mark")).toHaveText(quote);
+
+		await dragSelect(page, message, "paragraph with several", "several");
+		await expect(askButton(page)).toBeVisible();
+		await nextFrames(page);
+		await expect(asidePane(page)).toHaveCount(0);
+
+		// Pressing inside a selection would drag the selected text.
+		await clearSelection(page);
+		await dragSelect(page, message, "with several", "words.");
+		await expect(askButton(page)).toBeVisible();
+		await nextFrames(page);
+		await expect(asidePane(page)).toHaveCount(0);
+		await askAndExpectQuote(page, "with several plain words.");
+	});
+});
