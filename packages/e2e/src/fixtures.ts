@@ -1,8 +1,10 @@
 import type { Config } from "@caw/core";
 import { test as base } from "@playwright/test";
 import { type ApiClient, apiClient } from "./api.ts";
+import { ChildServer } from "./child-server.ts";
 import { FakeLlm } from "./fake-llm.ts";
 import { e2eConfig, startTestServer, type TestServer } from "./server.ts";
+import { TestSite } from "./test-site.ts";
 
 export type E2eFixtures = {
 	// Builds config.json from the fake LLM's base URL; override with
@@ -11,6 +13,7 @@ export type E2eFixtures = {
 	llm: FakeLlm;
 	server: TestServer;
 	api: ApiClient;
+	site: TestSite;
 };
 
 // The single-process Chromium of the agent sandbox (see playwright.config.ts)
@@ -77,6 +80,29 @@ export const test = browserBase.extend<E2eFixtures>({
 	},
 	baseURL: async ({ server }, use) => {
 		await use(server.url);
+	},
+	// biome-ignore lint/correctness/noEmptyPattern: see above
+	site: async ({}, use) => {
+		const site = await TestSite.start();
+		await use(site);
+		await site.close();
+	},
+});
+
+// Like `test`, but the app server runs in a child process (`childServer`),
+// which the test can stop and start again; `api` and `baseURL` point at it
+// (the `server` fixture is not used).
+export const restartTest = test.extend<{ childServer: ChildServer }>({
+	childServer: async ({ llm, serverConfig }, use) => {
+		const server = await ChildServer.start(serverConfig(llm.url));
+		await use(server);
+		await server.close();
+	},
+	api: async ({ childServer }, use) => {
+		await use(apiClient(childServer.url));
+	},
+	baseURL: async ({ childServer }, use) => {
+		await use(childServer.url);
 	},
 });
 

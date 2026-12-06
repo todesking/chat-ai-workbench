@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Config, resolveDataPaths } from "@caw/core";
 import { startServer } from "@caw/server";
+import { createSiteToolFetch } from "./tool-fetch.ts";
 
 export const WEB_ROOT = fileURLToPath(
 	new URL("../../web/dist", import.meta.url),
@@ -42,17 +43,22 @@ export function configJson(config: Config): string {
 	return `${JSON.stringify(config, null, "\t")}\n`;
 }
 
-// Starts the app server on a free port with a fresh data directory and the
-// built web app.
-export async function startTestServer(config: Config): Promise<TestServer> {
+export function checkWebBuilt(): void {
 	if (!existsSync(join(WEB_ROOT, "index.html"))) {
 		throw new Error(
 			`The web app is not built (${WEB_ROOT}); run \`pnpm --filter @caw/web build\` first`,
 		);
 	}
+}
+
+// Starts the app server on a free port with a fresh data directory and the
+// built web app. Tools fetch through `createSiteToolFetch`.
+export async function startTestServer(config: Config): Promise<TestServer> {
+	checkWebBuilt();
 	const dataDir = mkdtempSync(join(tmpdir(), "caw-e2e-"));
 	const warnings: string[] = [];
 	const { configPath } = resolveDataPaths({ dataDir, env: {} });
+	const toolFetch = createSiteToolFetch();
 	try {
 		writeFileSync(configPath, configJson(config));
 		const server = await startServer({
@@ -61,6 +67,7 @@ export async function startTestServer(config: Config): Promise<TestServer> {
 			webRoot: WEB_ROOT,
 			env: {},
 			logger: { warn: (message) => warnings.push(message) },
+			runner: { toolFetch: toolFetch.fetch },
 		});
 		return {
 			url: server.url,
@@ -69,10 +76,12 @@ export async function startTestServer(config: Config): Promise<TestServer> {
 			warnings,
 			async close() {
 				await server.close();
+				await toolFetch.close();
 				rmSync(dataDir, { recursive: true, force: true });
 			},
 		};
 	} catch (error) {
+		await toolFetch.close();
 		rmSync(dataDir, { recursive: true, force: true });
 		throw error;
 	}

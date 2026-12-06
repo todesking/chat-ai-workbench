@@ -17,8 +17,16 @@ export type LlmRequest = {
 	lastUserText: string | undefined;
 };
 
+// A tool call of a reply; `id` defaults to a new unique id.
+export type FakeToolCall = {
+	id?: string;
+	name: string;
+	arguments: Record<string, unknown>;
+};
+
 export type FakeResponse =
 	| { kind: "text"; text: string }
+	| { kind: "tool-calls"; calls: FakeToolCall[]; reasoning?: string }
 	| { kind: "error"; status: number; message: string }
 	| { kind: "stream"; stream: ReplyStream };
 
@@ -29,6 +37,8 @@ type Connection = {
 };
 
 const MODEL_FALLBACK = "fake-model";
+
+let toolCallCount = 0;
 
 function deferred<T>(): {
 	promise: Promise<T>;
@@ -84,6 +94,7 @@ function chunk(model: string, choice: Record<string, unknown> | null): string {
 export class ReplyStream {
 	readonly #connection = deferred<Connection>();
 	#finished = false;
+	#toolCalls = 0;
 
 	// Resolves with the request this stream answers.
 	get request(): Promise<LlmRequest> {
@@ -106,9 +117,36 @@ export class ReplyStream {
 	}
 
 	async send(text: string): Promise<void> {
+		await this.#write({ content: text });
+	}
+
+	async #write(delta: Record<string, unknown>): Promise<void> {
 		const { res, model } = await this.#connection.promise;
 		if (this.#finished || res.writableEnded) return;
-		res.write(chunk(model, { delta: { content: text }, finish_reason: null }));
+		res.write(chunk(model, { delta, finish_reason: null }));
+	}
+
+	// Sends reasoning text (`reasoning_content`).
+	async reasoning(text: string): Promise<void> {
+		await this.#write({ reasoning_content: text });
+	}
+
+	// Sends a whole tool call; finish the step with `finish("tool_calls")`.
+	async toolCall(call: FakeToolCall): Promise<void> {
+		toolCallCount++;
+		await this.#write({
+			tool_calls: [
+				{
+					index: this.#toolCalls++,
+					id: call.id ?? `call_fake_${toolCallCount}`,
+					type: "function",
+					function: {
+						name: call.name,
+						arguments: JSON.stringify(call.arguments),
+					},
+				},
+			],
+		});
 	}
 
 	async finish(finishReason = "stop"): Promise<void> {
@@ -195,6 +233,20 @@ export class FakeLlm {
 	// retried by the server with backoff, so use 4xx for an immediate failure.
 	replyError(status: number, message: string): void {
 		this.enqueue("reply", { kind: "error", status, message });
+	}
+
+	// Answers the next reply request at once with tool calls (after
+	// `reasoning` when given), ending the step with finish reason
+	// `tool_calls`.
+	replyToolCalls(
+		calls: FakeToolCall[],
+		{ reasoning }: { reasoning?: string } = {},
+	): void {
+		this.enqueue("reply", {
+			kind: "tool-calls",
+			calls,
+			...(reasoning === undefined ? {} : { reasoning }),
+		});
 	}
 
 	// Holds the next reply request open; the test sends its chunks.
@@ -284,6 +336,17 @@ export class FakeLlm {
 				stream.attach({ request, res, model });
 				await stream.send(response.text);
 				await stream.finish();
+				return;
+			}
+			case "tool-calls": {
+				const stream = new ReplyStream();
+				this.#track(res);
+				stream.attach({ request, res, model });
+				if (response.reasoning !== undefined) {
+					await stream.reasoning(response.reasoning);
+				}
+				for (const call of response.calls) await stream.toolCall(call);
+				await stream.finish("tool_calls");
 				return;
 			}
 			case "stream":
