@@ -1,0 +1,298 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+	type ApiClient,
+	createConversation,
+	type getConversation,
+	postedMessage,
+	regenerate,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
+import type { FakeLlm } from "../src/fake-llm.ts";
+import { expect, restartTest, test, useServerConfig } from "../src/fixtures.ts";
+import { e2eConfig } from "../src/server.ts";
+import type { TestSite } from "../src/test-site.ts";
+import {
+	assistantMessages,
+	chooseRegenerate,
+	openGenerationDetails,
+} from "../src/ui.ts";
+
+useServerConfig((llmURL) => {
+	const config = e2eConfig(llmURL);
+	return {
+		...config,
+		presets: config.presets.map((preset) => ({
+			...preset,
+			settings: { ...preset.settings, tools: { web_fetch: {} } },
+		})),
+	};
+});
+
+const ARTICLE_PATH = "/article";
+const ARTICLE_TITLE = "Notes on testing";
+const ARTICLE_SENTENCE =
+	"End-to-end tests drive the whole application through its user interface";
+const SCRIPT_MARKER = "The script did not run";
+const IMAGE_ALT = "A diagram of the test setup";
+
+// An article (long enough for the extraction) with an image and a script
+// that rewrites the marker paragraph.
+const ARTICLE_HTML = `<!doctype html>
+<html>
+<head><title>${ARTICLE_TITLE}</title></head>
+<body>
+<nav><a href="/">Home</a> <a href="/about">About</a></nav>
+<article>
+<h1>${ARTICLE_TITLE}</h1>
+<p>${ARTICLE_SENTENCE}, the way its users do. They are slower than unit tests, so they cover the paths that only show up when every part runs together.</p>
+<p>A fake language model answers the requests of the server, and a small web site in the test process serves the pages that the tools fetch, so nothing reaches the network.</p>
+<p><img src="/diagram.png" alt="${IMAGE_ALT}"></p>
+<p id="marker">${SCRIPT_MARKER}</p>
+<script>document.getElementById("marker").textContent = "The script ran";</script>
+</article>
+</body>
+</html>`;
+
+function fetchArticleCall(site: TestSite) {
+	return { name: "web_fetch", arguments: { url: site.url(ARTICLE_PATH) } };
+}
+
+// Queues a reply that fetches the article, then answers `summary`.
+function replyFetchingArticle(llm: FakeLlm, site: TestSite, summary: string) {
+	llm.replyToolCalls([fetchArticleCall(site)]);
+	llm.reply(summary);
+}
+
+// The collapsed group of a reply's reasoning and tool calls.
+function activityGroup(reply: Locator): Locator {
+	return reply.getByRole("button", { name: /^(Reasoning|web_fetch)( · |$)/ });
+}
+
+function toolCall(reply: Locator): Locator {
+	return reply.getByRole("button", { name: /^web_fetch / });
+}
+
+// Opens the activity group and the tool call of a finished reply.
+async function expandToolCall(reply: Locator): Promise<Locator> {
+	await activityGroup(reply).click();
+	await toolCall(reply).click();
+	await expect(toolCall(reply)).toHaveAttribute("aria-expanded", "true");
+	return reply;
+}
+
+type Conversation = Awaited<ReturnType<typeof getConversation>>;
+
+// The output of the web_fetch result in the newest reply.
+function newestToolOutput(conversation: Conversation) {
+	const replies = conversation.messages.filter((m) => m.role === "assistant");
+	const result = replies
+		.at(-1)
+		?.content.find((part) => part.type === "tool-result");
+	if (result?.type !== "tool-result") throw new Error("No tool result");
+	return result.output;
+}
+
+// A titled conversation whose question got a reply that fetched the
+// article, open on the page.
+async function openFetchedReply(
+	page: Page,
+	api: ApiClient,
+	llm: FakeLlm,
+	site: TestSite,
+) {
+	site.page(ARTICLE_PATH, ARTICLE_HTML);
+	const conversation = await createConversation(api, { title: "Tools" });
+	replyFetchingArticle(llm, site, "A summary of the article.");
+	const posted = await sendMessage(api, conversation.id, null, "Summarize");
+	const saved = await waitForConversation(
+		api,
+		conversation.id,
+		(c) => c.messages.length === 2,
+	);
+	await page.goto(`/c/${conversation.id}`);
+	const reply = assistantMessages(page).first();
+	await expect(reply.getByText("A summary of the article.")).toBeVisible();
+	return { conversation, posted, saved, reply };
+}
+
+test("shows the tool call running, then done, grouped with the reasoning", async ({
+	page,
+	api,
+	llm,
+	site,
+}) => {
+	site.page(ARTICLE_PATH, ARTICLE_HTML);
+	const release = site.hold(ARTICLE_PATH);
+	const conversation = await createConversation(api, { title: "Tools" });
+	const fetching = llm.replyStream();
+	const answering = llm.replyStream();
+	await sendMessage(api, conversation.id, null, "Summarize");
+	await page.goto(`/c/${conversation.id}`);
+	const reply = assistantMessages(page).first();
+
+	await fetching.reasoning("Fetching the page first.");
+	await expect(reply.getByText("Fetching the page first.")).toBeVisible();
+	await expect(activityGroup(reply)).toHaveAttribute("aria-expanded", "true");
+	await fetching.toolCall(fetchArticleCall(site));
+	await fetching.finish("tool_calls");
+
+	await expect(toolCall(reply)).toContainText("Running");
+	await expect(activityGroup(reply)).toHaveText(
+		/^Reasoning · web_fetchRunning$/,
+	);
+	await expect.poll(() => site.requestsTo(ARTICLE_PATH)).toBe(1);
+	await expect(toolCall(reply)).toContainText("Running");
+
+	release();
+	await expect(toolCall(reply)).toContainText(ARTICLE_TITLE);
+	await expect(toolCall(reply)).toContainText("Done");
+	await expect(activityGroup(reply)).toHaveText("Reasoning · web_fetch");
+	// Still open while the reply is being written.
+	await answering.request;
+	await answering.send("The article is about testing.");
+	await expect(reply.getByText("The article is about testing.")).toBeVisible();
+	await expect(activityGroup(reply)).toHaveAttribute("aria-expanded", "true");
+	await expect(reply.getByText("Fetching the page first.")).toBeVisible();
+
+	await answering.finish();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	await expect(activityGroup(reply)).toHaveAttribute("aria-expanded", "false");
+	await expect(reply.getByText("Fetching the page first.")).toBeHidden();
+	await expect(toolCall(reply)).toBeHidden();
+});
+
+test("records the tool result in the raw request of the second step", async ({
+	page,
+	api,
+	llm,
+	site,
+}) => {
+	const { reply } = await openFetchedReply(page, api, llm, site);
+	const details = await openGenerationDetails(page, reply);
+	await details.getByRole("tab", { name: "Raw data" }).click();
+	await details.getByLabel("Step", { exact: true }).click();
+	await page.getByRole("option", { name: "Step 2 of 2" }).click();
+
+	const body = details.getByRole("region", { name: "Request body" });
+	await expect(body).toContainText('"role": "tool"');
+	await expect(body).toContainText(ARTICLE_SENTENCE);
+	await expect(body).toContainText(site.url(ARTICLE_PATH));
+});
+
+test("does not run the scripts of a raw response opened from the tool call", async ({
+	page,
+	api,
+	llm,
+	site,
+}) => {
+	const { reply } = await openFetchedReply(page, api, llm, site);
+	await expandToolCall(reply);
+	const link = reply.getByRole("link", { name: /^Open the raw response/ });
+	await expect(link).toHaveAttribute("target", "_blank");
+	const href = await link.getAttribute("href");
+	expect(href).toMatch(/^\/api\/blobs\/[0-9a-f]{64}$/);
+
+	// The page runs its script when opened from the site itself.
+	await page.goto(site.directUrl(ARTICLE_PATH));
+	await expect(page.locator("#marker")).toHaveText("The script ran");
+
+	// A second tab cannot be opened here (see playwright.config.ts), so the
+	// raw response is opened in this one.
+	const response = await page.goto(href ?? "");
+	expect(response?.headers()["content-security-policy"]).toBe("sandbox");
+	await expect(page.locator("#marker")).toHaveText(SCRIPT_MARKER);
+	await expect(
+		page.getByRole("heading", { name: ARTICLE_TITLE }),
+	).toBeVisible();
+});
+
+test("shows the images of a Markdown body as links that open a new tab", async ({
+	page,
+	api,
+	llm,
+	site,
+}) => {
+	const { reply } = await openFetchedReply(page, api, llm, site);
+	await expandToolCall(reply);
+	const body = reply.getByRole("region", { name: "Body" });
+	// Rendered once the body is loaded.
+	await expect(body.getByRole("paragraph").first()).toContainText(
+		ARTICLE_SENTENCE,
+	);
+
+	const image = body.getByRole("link", { name: IMAGE_ALT });
+	const imageURL = site.url("/diagram.png");
+	await expect(image).toHaveAttribute("href", imageURL);
+	await expect(image).toHaveAttribute("title", `Image: ${imageURL}`);
+	await expect(image).toHaveAttribute("target", "_blank");
+	await expect(image).toHaveAttribute("rel", "noopener noreferrer");
+	await expect(body.locator("img")).toHaveCount(0);
+	expect(site.requestsTo("/diagram.png")).toBe(0);
+});
+
+restartTest(
+	"reuses the cached page when regenerating, also after a restart",
+	async ({ page, api, llm, site, childServer }) => {
+		const { conversation, posted, saved, reply } = await openFetchedReply(
+			page,
+			api,
+			llm,
+			site,
+		);
+		const first = newestToolOutput(saved);
+		expect(first).toMatchObject({ cached: false });
+		expect(site.requestsTo(ARTICLE_PATH)).toBe(1);
+		const fetchedAt =
+			typeof first === "object" && first !== null && "fetchedAt" in first
+				? first.fetchedAt
+				: undefined;
+		if (typeof fetchedAt !== "string") throw new Error("No fetch time");
+
+		// Regenerates the reply and checks that the page was not fetched again.
+		const expectCachedRegeneration = async (version: number) => {
+			replyFetchingArticle(llm, site, `Summary ${version}`);
+			await chooseRegenerate(page, reply);
+			await expect(reply.getByText(`${version}/${version}`)).toBeVisible();
+			await expect(reply.getByText(`Summary ${version}`)).toBeVisible();
+			await expect(reply).toHaveAttribute("aria-busy", "false");
+			expect(site.requestsTo(ARTICLE_PATH)).toBe(1);
+			await expandToolCall(reply);
+			await expect(toolCall(reply).getByText("Cached")).toHaveAttribute(
+				"title",
+				`Used a cached result from ${fetchedAt}`,
+			);
+			const output = reply.getByRole("region", { name: "Output" });
+			await expect(output).toContainText('"cached": true');
+			await expect(output).toContainText(`"fetchedAt": "${fetchedAt}"`);
+		};
+
+		await expectCachedRegeneration(2);
+
+		await childServer.stop("SIGTERM");
+		await childServer.start();
+		await page.reload();
+		await expectCachedRegeneration(3);
+
+		const userMessageId = postedMessage(posted, "user").id;
+		replyFetchingArticle(llm, site, "Summary 4");
+		await regenerate(api, conversation.id, userMessageId, {
+			tools: { web_fetch: { cacheMaxAge: 0 } },
+		});
+		const refetched = await waitForConversation(
+			api,
+			conversation.id,
+			(c) => c.messages.length === 5,
+		);
+		expect(site.requestsTo(ARTICLE_PATH)).toBe(2);
+		expect(newestToolOutput(refetched)).toMatchObject({ cached: false });
+		await page.reload();
+		await expect(reply.getByText("4/4")).toBeVisible();
+		await expandToolCall(reply);
+		await expect(toolCall(reply)).toContainText("Done");
+		await expect(toolCall(reply).getByText("Cached")).toHaveCount(0);
+		await expect(reply.getByRole("region", { name: "Output" })).toContainText(
+			'"cached": false',
+		);
+	},
+);
