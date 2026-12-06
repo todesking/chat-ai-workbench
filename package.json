@@ -12,7 +12,8 @@
 		"lint": "biome check . && pnpm --filter @caw/web check:styles",
 		"format": "biome format --write .",
 		"typecheck": "pnpm -r run typecheck",
-		"test": "vitest run"
+		"test": "vitest run",
+		"e2e": "pnpm --filter @caw/e2e e2e"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.8",

@@ -1,0 +1,74 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type Config, resolveDataPaths } from "@caw/core";
+import { startServer } from "@caw/server";
+
+export const WEB_ROOT = fileURLToPath(
+	new URL("../../web/dist", import.meta.url),
+);
+
+export const PROVIDER = "fake";
+export const MODEL = "fake-model";
+export const DEFAULT_PRESET_ID = "e2e-default";
+
+export type TestServer = {
+	url: string;
+	dataDir: string;
+	warnings: string[];
+	close(): Promise<void>;
+};
+
+// A config with an openai-compatible provider pointing at the fake LLM and
+// a default preset using it.
+export function e2eConfig(llmURL: string): Config {
+	return {
+		providers: { [PROVIDER]: { type: "openai-compatible", baseURL: llmURL } },
+		presets: [
+			{
+				id: DEFAULT_PRESET_ID,
+				name: "Fake",
+				settings: { provider: PROVIDER, model: MODEL },
+			},
+		],
+		defaultPresetId: DEFAULT_PRESET_ID,
+	};
+}
+
+// Starts the app server on a free port with a fresh data directory and the
+// built web app.
+export async function startTestServer(config: Config): Promise<TestServer> {
+	if (!existsSync(join(WEB_ROOT, "index.html"))) {
+		throw new Error(
+			`The web app is not built (${WEB_ROOT}); run \`pnpm --filter @caw/web build\` first`,
+		);
+	}
+	const dataDir = mkdtempSync(join(tmpdir(), "caw-e2e-"));
+	const warnings: string[] = [];
+	try {
+		writeFileSync(
+			resolveDataPaths({ dataDir, env: {} }).configPath,
+			`${JSON.stringify(config, null, "\t")}\n`,
+		);
+		const server = await startServer({
+			dataDir,
+			port: 0,
+			webRoot: WEB_ROOT,
+			env: {},
+			logger: { warn: (message) => warnings.push(message) },
+		});
+		return {
+			url: server.url,
+			dataDir,
+			warnings,
+			async close() {
+				await server.close();
+				rmSync(dataDir, { recursive: true, force: true });
+			},
+		};
+	} catch (error) {
+		rmSync(dataDir, { recursive: true, force: true });
+		throw error;
+	}
+}
