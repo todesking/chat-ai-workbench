@@ -1,4 +1,5 @@
 import type { AppType } from "@caw/server";
+import { expect } from "@playwright/test";
 import { hc, parseResponse } from "hono/client";
 
 // A typed API client for seeding data. Requests carry no Origin, which the
@@ -9,8 +10,17 @@ export function apiClient(baseURL: string) {
 
 export type ApiClient = ReturnType<typeof apiClient>;
 
-export async function createConversation(api: ApiClient) {
-	return parseResponse(api.api.conversations.$post({ json: {} }));
+export async function createConversation(
+	api: ApiClient,
+	body: { title?: string } = {},
+) {
+	return parseResponse(api.api.conversations.$post({ json: body }));
+}
+
+export async function getConversation(api: ApiClient, conversationId: string) {
+	return parseResponse(
+		api.api.conversations[":id"].$get({ param: { id: conversationId } }),
+	);
 }
 
 // Posts a user message and starts its reply with the conversation's
@@ -31,4 +41,42 @@ export async function sendMessage(
 			},
 		}),
 	);
+}
+
+// Starts another reply to the user message `userMessageId` (a sibling of
+// its existing replies).
+export async function regenerate(
+	api: ApiClient,
+	conversationId: string,
+	userMessageId: string,
+) {
+	return parseResponse(
+		api.api.conversations[":id"].messages.$post({
+			param: { id: conversationId },
+			json: { parentId: userMessageId, generate: {} },
+		}),
+	);
+}
+
+// Polls the conversation until no message in it is being generated and
+// `until` (if given) holds, and returns it.
+export async function waitForConversation(
+	api: ApiClient,
+	conversationId: string,
+	until: (
+		conversation: Awaited<ReturnType<typeof getConversation>>,
+	) => boolean = () => true,
+) {
+	let conversation: Awaited<ReturnType<typeof getConversation>> | undefined;
+	await expect
+		.poll(async () => {
+			conversation = await getConversation(api, conversationId);
+			return (
+				conversation.messages.every((m) => m.status !== "streaming") &&
+				until(conversation)
+			);
+		})
+		.toBe(true);
+	if (conversation === undefined) throw new Error("Not polled");
+	return conversation;
 }

@@ -16,6 +16,8 @@ export const DEFAULT_PRESET_ID = "e2e-default";
 export type TestServer = {
 	url: string;
 	dataDir: string;
+	// config.json in the data directory.
+	configPath: string;
 	warnings: string[];
 	close(): Promise<void>;
 };
@@ -36,6 +38,10 @@ export function e2eConfig(llmURL: string): Config {
 	};
 }
 
+export function configJson(config: Config): string {
+	return `${JSON.stringify(config, null, "\t")}\n`;
+}
+
 // Starts the app server on a free port with a fresh data directory and the
 // built web app.
 export async function startTestServer(config: Config): Promise<TestServer> {
@@ -46,11 +52,9 @@ export async function startTestServer(config: Config): Promise<TestServer> {
 	}
 	const dataDir = mkdtempSync(join(tmpdir(), "caw-e2e-"));
 	const warnings: string[] = [];
+	const { configPath } = resolveDataPaths({ dataDir, env: {} });
 	try {
-		writeFileSync(
-			resolveDataPaths({ dataDir, env: {} }).configPath,
-			`${JSON.stringify(config, null, "\t")}\n`,
-		);
+		writeFileSync(configPath, configJson(config));
 		const server = await startServer({
 			dataDir,
 			port: 0,
@@ -61,6 +65,7 @@ export async function startTestServer(config: Config): Promise<TestServer> {
 		return {
 			url: server.url,
 			dataDir,
+			configPath,
 			warnings,
 			async close() {
 				await server.close();
