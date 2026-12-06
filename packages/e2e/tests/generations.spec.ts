@@ -1,0 +1,329 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+	type ApiClient,
+	createConversation,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
+import type { FakeLlm } from "../src/fake-llm.ts";
+import { expect, test } from "../src/fixtures.ts";
+import { assistantMessages, openGenerationDetails } from "../src/ui.ts";
+
+// The value of a field (`dt` / `dd` pair) of the generation overview.
+function field(scope: Locator, label: string): Locator {
+	return scope
+		.getByRole("term")
+		.filter({ hasText: new RegExp(`^${label}$`) })
+		.locator("xpath=following-sibling::dd[1]");
+}
+
+function generationTable(page: Page): Locator {
+	return page.getByRole("table", { name: "Generations" });
+}
+
+// The table's rows without the header row.
+function generationRows(page: Page): Locator {
+	return generationTable(page).locator("tbody").getByRole("row");
+}
+
+// A conversation (titled `title`, or untitled to have a title generated)
+// whose "Question" got `reply`, opened at it; returns the conversation and
+// the reply's generation id.
+async function openAnswered(
+	page: Page,
+	api: ApiClient,
+	llm: FakeLlm,
+	{ reply = "Answer one", title }: { reply?: string; title?: string } = {},
+) {
+	const conversation = await createConversation(
+		api,
+		title === undefined ? {} : { title },
+	);
+	llm.reply(reply);
+	await sendMessage(api, conversation.id, null, "Question");
+	const saved = await waitForConversation(api, conversation.id);
+	const generationId = saved.messages.find(
+		(m) => m.role === "assistant",
+	)?.generationId;
+	if (generationId == null) throw new Error("No generation");
+	await page.goto(`/c/${conversation.id}`);
+	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
+	return { conversation, generationId };
+}
+
+test("updates the details of a running generation", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Running" });
+	const stream = llm.replyStream();
+	await sendMessage(api, conversation.id, null, "Question");
+	await page.goto(`/c/${conversation.id}`);
+	const reply = assistantMessages(page).first();
+	await stream.send("Partial,");
+	await expect(reply.getByText("Partial,")).toBeVisible();
+
+	const details = await openGenerationDetails(page, reply);
+	await expect(field(details, "Status")).toHaveText("running");
+	await expect(
+		details.getByRole("region", { name: "Usage" }).getByText("Not reported."),
+	).toBeVisible();
+	await details.getByRole("tab", { name: "Output" }).click();
+	await expect(details.getByText(/^The generation is running\./)).toBeVisible();
+
+	await stream.send(" then finished.");
+	await stream.finish();
+	await expect(details.getByRole("list", { name: "Output" })).toContainText(
+		"Partial, then finished.",
+	);
+	await details.getByRole("tab", { name: "Overview" }).click();
+	await expect(field(details, "Status")).toHaveText("complete");
+	await expect(field(details, "Finish reason")).toHaveText("stop");
+	const usage = details.getByRole("region", { name: "Usage" });
+	await expect(field(usage, "Input tokens")).toHaveText("1");
+	await expect(field(usage, "Output tokens")).toHaveText("1");
+});
+
+test.describe("the details panel", () => {
+	test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+	test("copies the snapshot JSON and opens the details in a page", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { generationId } = await openAnswered(page, api, llm);
+		const details = await openGenerationDetails(
+			page,
+			assistantMessages(page).first(),
+		);
+		await expect(details.getByText(generationId)).toBeVisible();
+
+		await details.getByRole("button", { name: "Copy Snapshot JSON" }).click();
+		await expect(page.getByText("Copied to the clipboard")).toBeVisible();
+		const copied: unknown = JSON.parse(
+			await page.evaluate(() => navigator.clipboard.readText()),
+		);
+		expect(copied).toMatchObject({
+			id: generationId,
+			status: "complete",
+			purpose: "reply",
+		});
+
+		await details.getByRole("link", { name: "Open in page" }).click();
+		await expect(page).toHaveURL(`/generations/${generationId}`);
+		await expect(details).toBeHidden();
+		await expect(
+			page.getByRole("heading", { name: "Generation", level: 1 }),
+		).toBeVisible();
+		await expect(page.getByText(generationId)).toBeVisible();
+		await expect(field(page.locator("main"), "Status")).toHaveText("complete");
+	});
+});
+
+test("shows the outputs of replies and title generations", async ({
+	page,
+	api,
+	llm,
+}) => {
+	llm.title("Logged title");
+	const { conversation, generationId } = await openAnswered(page, api, llm, {
+		reply: "Logged answer",
+	});
+	await waitForConversation(api, conversation.id, (c) => c.title !== null);
+
+	const sheet = await openGenerationDetails(
+		page,
+		assistantMessages(page).first(),
+	);
+	await sheet.getByRole("tab", { name: "Output" }).click();
+	await expect(sheet.getByRole("list", { name: "Output" })).toHaveText(
+		/Logged answer/,
+	);
+	await page.keyboard.press("Escape");
+	await expect(sheet).toBeHidden();
+
+	await page.goto(`/generations/${generationId}`);
+	const main = page.locator("main");
+	await main.getByRole("tab", { name: "Output" }).click();
+	await expect(main.getByRole("list", { name: "Output" })).toHaveText(
+		/Logged answer/,
+	);
+
+	await page.goto("/generations?purpose=title");
+	await expect(generationRows(page)).toHaveCount(1);
+	await generationRows(page).first().getByRole("link").click();
+	await expect(page).toHaveURL(/\/generations\/[^/?]+$/);
+	await expect(field(main, "Purpose")).toHaveText("title");
+	await main.getByRole("tab", { name: "Output" }).click();
+	await expect(main.getByRole("list", { name: "Output" })).toHaveText(
+		/Logged title/,
+	);
+});
+
+test("changes a listed generation's status when it finishes", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Listed" });
+	const stream = llm.replyStream();
+	await sendMessage(api, conversation.id, null, "Question");
+	await stream.request;
+	await page.goto("/generations?purpose=reply");
+	const row = generationRows(page);
+	await expect(row).toHaveCount(1);
+	await expect(row.getByRole("cell").nth(1)).toHaveText("running");
+
+	await stream.send("Done");
+	await stream.finish();
+	await expect(row.getByRole("cell").nth(1)).toHaveText("complete");
+	await expect(row.getByRole("cell").last()).toHaveText("Done");
+});
+
+test("does not open a generation when its menus or text are used", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { conversation, generationId } = await openAnswered(page, api, llm, {
+		reply: "A reply long enough to be selected by dragging over it",
+		title: "Logs",
+	});
+	await page.goto("/generations?purpose=reply");
+	const row = generationRows(page).first();
+	const listURL = /\/generations\?purpose=reply$/;
+	const menuButton = row.getByRole("button", { name: "Logs" });
+	const openConversation = page.getByRole("menuitem", {
+		name: "Open conversation",
+	});
+	// Taken while no menu hides the table from the accessibility tree.
+	const box = await row.getByRole("cell").last().boundingBox();
+	if (box === null) throw new Error("No output cell");
+
+	await menuButton.click();
+	await expect(openConversation).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(openConversation).toBeHidden();
+	await expect(page).toHaveURL(listURL);
+
+	// Closing the menu by clicking elsewhere in the row. (A menu opened
+	// again sometimes takes a second click to close here.)
+	await menuButton.click();
+	await expect(openConversation).toBeVisible();
+	await expect(async () => {
+		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+		await expect(openConversation).toBeHidden({ timeout: 1000 });
+	}).toPass();
+	await expect(page).toHaveURL(listURL);
+	await expect(generationTable(page)).toBeVisible();
+
+	// Dragging over the output's text.
+	await page.mouse.move(box.x + 4, box.y + box.height / 2);
+	await page.mouse.down();
+	// The table can be wider than the viewport.
+	const right = Math.min(box.x + box.width, page.viewportSize()?.width ?? 0);
+	await page.mouse.move(right - 8, box.y + box.height / 2, { steps: 5 });
+	await page.mouse.up();
+	expect(
+		await page.evaluate(() => window.getSelection()?.toString() ?? ""),
+	).not.toBe("");
+	await expect(page).toHaveURL(listURL);
+	await expect(generationTable(page)).toBeVisible();
+
+	await menuButton.click();
+	await openConversation.click();
+	await expect(page).toHaveURL(new RegExp(`/c/${conversation.id}(\\?|$)`));
+	await expect(assistantMessages(page)).toContainText("A reply long enough");
+
+	// A plain click on the row opens the generation.
+	await page.goBack();
+	await expect(page).toHaveURL(listURL);
+	await page.evaluate(() => window.getSelection()?.removeAllRanges());
+	await generationRows(page).first().getByRole("cell").nth(1).click();
+	await expect(page).toHaveURL(`/generations/${generationId}`);
+});
+
+// An untitled conversation (so that the list also has a title generation)
+// with `count` questions and replies in a row.
+async function seedReplies(api: ApiClient, llm: FakeLlm, count: number) {
+	const conversation = await createConversation(api);
+	let parentId: string | null = null;
+	for (let i = 0; i < count; i++) {
+		llm.reply(`Answer ${i}`);
+		const posted = await sendMessage(
+			api,
+			conversation.id,
+			parentId,
+			`Question ${i}`,
+		);
+		const saved = await waitForConversation(api, conversation.id);
+		const userId = posted.messages.find((m) => m.role === "user")?.id;
+		parentId =
+			saved.messages.find(
+				(m) => m.role === "assistant" && m.parentId === userId,
+			)?.id ?? null;
+	}
+}
+
+const LIST_SCROLL_TOP = 400;
+
+// Filters the list to replies, scrolls it, opens a row and goes back with
+// the details page's link.
+async function openAndComeBack(page: Page) {
+	await page.goto("/generations");
+	await expect(generationRows(page)).toHaveCount(31);
+	await page.getByLabel("Purpose", { exact: true }).click();
+	await page.getByRole("option", { name: "reply", exact: true }).click();
+	await expect(page).toHaveURL(/\/generations\?purpose=reply$/);
+	await expect(generationRows(page)).toHaveCount(30);
+
+	const main = page.locator("main");
+	await expect
+		.poll(() => main.evaluate((e) => e.scrollHeight - e.clientHeight))
+		.toBeGreaterThan(LIST_SCROLL_TOP);
+	await main.evaluate((e, top) => {
+		e.scrollTop = top;
+	}, LIST_SCROLL_TOP);
+	const row = generationRows(page).filter({ hasText: "Answer 10" });
+	await expect(row).toBeInViewport();
+	await row.getByRole("cell").last().click();
+	await expect(page).toHaveURL(/\/generations\/[^/?]+$/);
+	await expect(
+		page.getByRole("heading", { name: "Generation", level: 1 }),
+	).toBeVisible();
+
+	await main.getByRole("link", { name: "Generations" }).click();
+	await expect(page).toHaveURL(/\/generations\?purpose=reply$/);
+	await expect(generationRows(page)).toHaveCount(30);
+	return main;
+}
+
+test("keeps the list's filters when coming back from a generation", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await seedReplies(api, llm, 30);
+	await openAndComeBack(page);
+	await expect(page.getByLabel("Purpose", { exact: true })).toHaveText("reply");
+	await expect(
+		generationRows(page).filter({ hasText: "Answer 10" }),
+	).toHaveCount(1);
+});
+
+// Fails: the list comes back scrolled to the top (`scrollTop` 0 instead of
+// 400), as nothing restores the scroll position of the layout's scrolling
+// `main`.
+test.fixme("keeps the list's scroll position when coming back from a generation", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await seedReplies(api, llm, 30);
+	const main = await openAndComeBack(page);
+	await expect
+		.poll(() => main.evaluate((e) => e.scrollTop))
+		.toBe(LIST_SCROLL_TOP);
+});
