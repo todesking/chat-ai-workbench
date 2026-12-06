@@ -1,0 +1,627 @@
+import type { Config } from "@caw/core";
+import type { Locator, Page } from "@playwright/test";
+import {
+	type ApiClient,
+	createConversation,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
+import type { FakeLlm, LlmRequest } from "../src/fake-llm.ts";
+import { expect, test, useServerConfig } from "../src/fixtures.ts";
+import {
+	DEFAULT_PRESET_ID,
+	e2eConfig,
+	MODEL,
+	PROVIDER,
+} from "../src/server.ts";
+import {
+	assistantMessages,
+	chooseModel,
+	chooseRegenerate,
+	composer,
+	messageBox,
+	modelField,
+	modelOptions,
+	modelSearch,
+	openComposerSettings,
+	openGenerationDetails,
+	send,
+	userMessages,
+} from "../src/ui.ts";
+
+// A conversation with "Question" and its reply, opened.
+async function openConversation(page: Page, api: ApiClient, llm: FakeLlm) {
+	const conversation = await createConversation(api, { title: "Settings" });
+	llm.reply("Answer one");
+	await sendMessage(api, conversation.id, null, "Question");
+	await waitForConversation(api, conversation.id);
+	await page.goto(`/c/${conversation.id}`);
+	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
+	return conversation;
+}
+
+function systemPrompt(request: LlmRequest | undefined): unknown {
+	const messages = request?.body.messages;
+	if (!Array.isArray(messages)) return undefined;
+	const system: unknown = messages.find(
+		(m: unknown) =>
+			typeof m === "object" && m !== null && "role" in m && m.role === "system",
+	);
+	return typeof system === "object" && system !== null && "content" in system
+		? system.content
+		: undefined;
+}
+
+function lastReplyRequest(llm: FakeLlm): LlmRequest | undefined {
+	return llm.requestsOf("reply").at(-1);
+}
+
+test("does not send the typed message when the composer settings are applied", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await openConversation(page, api, llm);
+	await messageBox(page).fill("Typed but not sent");
+
+	const byClick = await openComposerSettings(page);
+	await byClick.getByLabel("System prompt").fill("Clicked prompt");
+	await byClick.getByRole("button", { name: "Apply" }).click();
+	await expect(byClick).toBeHidden();
+	await expect(messageBox(page)).toHaveValue("Typed but not sent");
+
+	const byEnter = await openComposerSettings(page);
+	await byEnter.getByLabel("System prompt").fill("Entered prompt");
+	await byEnter.getByLabel("Temperature").fill("0.5");
+	await byEnter.getByLabel("Temperature").press("Enter");
+	await expect(byEnter).toBeHidden();
+	await expect(messageBox(page)).toHaveValue("Typed but not sent");
+
+	// Sending now posts the message once, with the applied settings.
+	llm.reply("Answer two");
+	await composer(page).getByRole("button", { name: "Send" }).click();
+	await expect(
+		assistantMessages(page).nth(1).getByText("Answer two"),
+	).toBeVisible();
+	await expect(messageBox(page)).toHaveValue("");
+	await expect(userMessages(page)).toHaveCount(2);
+	const saved = await waitForConversation(api, conversation.id);
+	expect(saved.messages.filter((m) => m.role === "user")).toHaveLength(2);
+	expect(llm.requestsOf("reply")).toHaveLength(2);
+	expect(systemPrompt(lastReplyRequest(llm))).toBe("Entered prompt");
+	expect(lastReplyRequest(llm)?.body.temperature).toBe(0.5);
+});
+
+test("regenerates with a changed system prompt and keeps it on the branch", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await openConversation(page, api, llm);
+	const reply = assistantMessages(page).first();
+	expect(systemPrompt(lastReplyRequest(llm))).toBeUndefined();
+
+	await chooseRegenerate(page, reply, "Regenerate with changes");
+	const dialog = page.getByRole("dialog", { name: "Regenerate with changes" });
+	await dialog.getByLabel("System prompt").fill("Answer like a pirate.");
+	llm.reply("Arr, answer two");
+	await dialog.getByRole("button", { name: "Regenerate" }).click();
+	await expect(dialog).toBeHidden();
+	await expect(reply.getByText("Arr, answer two")).toBeVisible();
+	await expect(reply.getByText("2/2")).toBeVisible();
+	expect(systemPrompt(lastReplyRequest(llm))).toBe("Answer like a pirate.");
+
+	llm.reply("Arr, follow-up");
+	await send(page, "Follow-up");
+	await expect(
+		assistantMessages(page).nth(1).getByText("Arr, follow-up"),
+	).toBeVisible();
+	expect(lastReplyRequest(llm)?.lastUserText).toBe("Follow-up");
+	expect(systemPrompt(lastReplyRequest(llm))).toBe("Answer like a pirate.");
+});
+
+test("shows the model of the branch shown in the composer", async ({
+	page,
+	api,
+	llm,
+}) => {
+	llm.models = [MODEL, "other-model"];
+	await openConversation(page, api, llm);
+	const reply = assistantMessages(page).first();
+	const composerModel = composer(page).getByText(MODEL, { exact: true });
+	const composerOther = composer(page).getByText("other-model", {
+		exact: true,
+	});
+	await expect(composerModel).toBeVisible();
+
+	await chooseRegenerate(page, reply, "Regenerate with changes");
+	const dialog = page.getByRole("dialog", { name: "Regenerate with changes" });
+	await chooseModel(page, dialog, "other-model");
+	await dialog.getByRole("button", { name: "Regenerate" }).click();
+	await expect(reply.getByText("2/2")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	await expect(composerOther).toBeVisible();
+	await expect(composerModel).toHaveCount(0);
+
+	await reply.getByRole("button", { name: "Previous version" }).click();
+	await expect(reply.getByText("1/2")).toBeVisible();
+	await expect(composerModel).toBeVisible();
+	await expect(composerOther).toHaveCount(0);
+
+	await reply.getByRole("button", { name: "Next version" }).click();
+	await expect(composerOther).toBeVisible();
+});
+
+test("shows the extra body in the request body of the raw data", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await openConversation(page, api, llm);
+	const dialog = await openComposerSettings(page);
+	await dialog
+		.getByLabel("Extra body")
+		.fill('{ "e2e_flag": "extra-body-value" }');
+	await dialog.getByRole("button", { name: "Apply" }).click();
+	await expect(dialog).toBeHidden();
+
+	llm.reply("Answer with extra body");
+	await send(page, "With extra body");
+	const reply = assistantMessages(page).nth(1);
+	await expect(reply.getByText("Answer with extra body")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	expect(lastReplyRequest(llm)?.body.e2e_flag).toBe("extra-body-value");
+
+	const details = await openGenerationDetails(page, reply);
+	await details.getByRole("tab", { name: "Raw data" }).click();
+	const body = details.getByRole("region", { name: "Request body" });
+	await expect(body).toContainText('"e2e_flag": "extra-body-value"');
+});
+
+const OTHER_PROVIDER = "other";
+const DETAILED_PRESET_ID = "e2e-detailed";
+
+function twoProviderConfig(llmURL: string): Config {
+	const config = e2eConfig(llmURL);
+	return {
+		...config,
+		providers: {
+			...config.providers,
+			[OTHER_PROVIDER]: { type: "openai-compatible", baseURL: llmURL },
+		},
+		presets: [
+			...(config.presets ?? []),
+			{
+				id: DETAILED_PRESET_ID,
+				name: "Detailed",
+				settings: {
+					provider: OTHER_PROVIDER,
+					model: "detailed-model",
+					system: "Be detailed.",
+					params: { temperature: 0.3, maxOutputTokens: 500 },
+					extraBody: { detail: true },
+				},
+			},
+		],
+	};
+}
+
+test.describe("with two providers and presets", () => {
+	useServerConfig(twoProviderConfig);
+
+	test("empties the model when the provider changes and applies a preset whole", async ({
+		page,
+		llm,
+	}) => {
+		llm.models = [MODEL, "detailed-model"];
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const provider = dialog.getByLabel("Provider", { exact: true });
+		await expect(provider).toHaveText(PROVIDER);
+		await expect(modelField(dialog)).toHaveText(MODEL);
+		await dialog.getByLabel("System prompt").fill("Typed prompt");
+
+		await provider.click();
+		await page.getByRole("option", { name: OTHER_PROVIDER }).click();
+		await expect(provider).toHaveText(OTHER_PROVIDER);
+		await expect(modelField(dialog)).toHaveText("Choose a model");
+		await expect(dialog.getByLabel("System prompt")).toHaveValue(
+			"Typed prompt",
+		);
+
+		await dialog.getByLabel("Preset", { exact: true }).click();
+		await page.getByRole("option", { name: "Detailed" }).click();
+		await expect(dialog.getByLabel("Preset", { exact: true })).toHaveText(
+			"Detailed",
+		);
+		await expect(provider).toHaveText(OTHER_PROVIDER);
+		await expect(modelField(dialog)).toHaveText("detailed-model");
+		await expect(dialog.getByLabel("System prompt")).toHaveValue(
+			"Be detailed.",
+		);
+		await expect(dialog.getByLabel("Temperature")).toHaveValue("0.3");
+		await expect(dialog.getByLabel("Max output tokens")).toHaveValue("500");
+		await expect(dialog.getByLabel("Extra body")).toHaveValue(/"detail": true/);
+
+		await dialog.getByLabel("Preset", { exact: true }).click();
+		await page.getByRole("option", { name: "Fake" }).click();
+		await expect(provider).toHaveText(PROVIDER);
+		await expect(modelField(dialog)).toHaveText(MODEL);
+		await expect(dialog.getByLabel("System prompt")).toHaveValue("");
+		await expect(dialog.getByLabel("Temperature")).toHaveValue("");
+		await expect(dialog.getByLabel("Extra body")).toHaveValue("");
+	});
+});
+
+test("sends the first message of a new conversation with changed settings", async ({
+	page,
+	llm,
+}) => {
+	await page.goto("/");
+	const preset = composer(page).getByRole("button", { name: "Preset" });
+	await expect(preset).toHaveText("Fake");
+	const dialog = await openComposerSettings(page);
+	await dialog.getByLabel("System prompt").fill("New conversation prompt");
+	await dialog.getByLabel("Temperature").fill("0.7");
+	await dialog.getByRole("button", { name: "Apply" }).click();
+	await expect(dialog).toBeHidden();
+	await expect(preset).toContainText("(modified)");
+
+	llm.reply("First answer");
+	await send(page, "First message");
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
+	await expect(
+		assistantMessages(page).first().getByText("First answer"),
+	).toBeVisible();
+	const request = lastReplyRequest(llm);
+	expect(request?.lastUserText).toBe("First message");
+	expect(systemPrompt(request)).toBe("New conversation prompt");
+	expect(request?.body.temperature).toBe(0.7);
+	expect(request?.body.model).toBe(MODEL);
+});
+
+test.describe("the model field", () => {
+	const listbox = (page: Page): Locator => page.getByRole("listbox");
+
+	test("lists every model with the current one marked and in view", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		llm.models = Array.from(
+			{ length: 60 },
+			(_, i) => `model-${String(i).padStart(2, "0")}`,
+		);
+		await openConversation(page, api, llm);
+		const dialog = await openComposerSettings(page);
+		await chooseModel(page, dialog, "model-45");
+		await expect(modelField(dialog)).toHaveText("model-45");
+
+		await modelField(dialog).click();
+		await expect(modelSearch(page)).toHaveValue("");
+		await expect(modelOptions(page)).toHaveCount(60);
+		const current = listbox(page).getByRole("option", {
+			name: "model-45",
+			exact: true,
+		});
+		await expect(current).toHaveAttribute("data-checked", "true");
+		await expect(current).toHaveAttribute("aria-selected", "true");
+		await expect(current).toBeInViewport();
+		await expect(listbox(page).locator("[data-checked=true]")).toHaveCount(1);
+	});
+
+	test("narrows 500 models quickly", async ({ page, api, llm }) => {
+		llm.models = [
+			MODEL,
+			...Array.from({ length: 500 }, (_, i) => `vendor-${i % 10}/model-${i}`),
+		];
+		await openConversation(page, api, llm);
+		const dialog = await openComposerSettings(page);
+		await modelField(dialog).click();
+		await expect(modelOptions(page)).toHaveCount(501);
+
+		const started = Date.now();
+		await modelSearch(page).fill("vendor-3/model-423");
+		await expect(modelOptions(page)).toHaveCount(1);
+		const elapsed = Date.now() - started;
+		await expect(modelOptions(page)).toHaveText("vendor-3/model-423");
+		expect(elapsed).toBeLessThan(1000);
+
+		await modelSearch(page).fill("model-42");
+		// model-42 and model-420 to model-429.
+		await expect(modelOptions(page)).toHaveCount(11);
+		await expect(
+			listbox(page).getByRole("group", { name: "vendor-2" }),
+		).toBeVisible();
+	});
+
+	test("works with the keyboard alone", async ({ page, api, llm }) => {
+		llm.models = [MODEL, "alpha-1", "alpha-2", "alpha-3", "beta-1"];
+		await openConversation(page, api, llm);
+		const dialog = await openComposerSettings(page);
+		const field = modelField(dialog);
+		const selected = listbox(page).locator("[aria-selected=true]");
+		await field.focus();
+		await page.keyboard.press("ArrowDown");
+		await expect(modelSearch(page)).toBeFocused();
+
+		await page.keyboard.type("alpha");
+		await expect(modelOptions(page)).toHaveText([
+			"alpha-1",
+			"alpha-2",
+			"alpha-3",
+		]);
+		await expect(selected).toHaveText('Use "alpha"');
+		await page.keyboard.press("ArrowDown");
+		await expect(selected).toHaveText("Clear the model");
+		await page.keyboard.press("ArrowDown");
+		await expect(selected).toHaveText("alpha-1");
+		await page.keyboard.press("Control+n");
+		await expect(selected).toHaveText("alpha-2");
+		await page.keyboard.press("Control+n");
+		await expect(selected).toHaveText("alpha-3");
+		await page.keyboard.press("Control+p");
+		await expect(selected).toHaveText("alpha-2");
+		await page.keyboard.press("ArrowUp");
+		await expect(selected).toHaveText("alpha-1");
+		await page.keyboard.press("ArrowDown");
+		await expect(selected).toHaveText("alpha-2");
+		await page.keyboard.press("Enter");
+		await expect(listbox(page)).toBeHidden();
+		await expect(field).toHaveText("alpha-2");
+		await expect(field).toBeFocused();
+
+		await page.keyboard.press("ArrowDown");
+		await expect(listbox(page)).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(listbox(page)).toBeHidden();
+		await expect(dialog).toBeVisible();
+		await expect(field).toBeFocused();
+		await expect(field).toHaveText("alpha-2");
+
+		await dialog.getByRole("button", { name: "Apply" }).click();
+		await expect(
+			composer(page).getByText("alpha-2", { exact: true }),
+		).toBeVisible();
+	});
+
+	// The model list opened from the field in `scope` lies within the
+	// viewport, is in front at its center and scrolls with the wheel.
+	async function expectModelListUsable(page: Page, scope: Locator) {
+		await modelField(scope).click();
+		const list = listbox(page);
+		await expect(list).toBeVisible();
+		await expect(modelOptions(page).first()).toBeVisible();
+		const viewport = page.viewportSize();
+		if (viewport === null) throw new Error("No viewport");
+		await expect
+			.poll(async () => {
+				const box = await page
+					.locator("[data-slot=popover-content]")
+					.boundingBox();
+				return (
+					box !== null &&
+					box.x >= 0 &&
+					box.y >= 0 &&
+					box.x + box.width <= viewport.width &&
+					box.y + box.height <= viewport.height
+				);
+			})
+			.toBe(true);
+		expect(
+			await list.evaluate((element) => {
+				const rect = element.getBoundingClientRect();
+				const hit = document.elementFromPoint(
+					rect.left + rect.width / 2,
+					rect.top + rect.height / 2,
+				);
+				return hit !== null && element.contains(hit);
+			}),
+		).toBe(true);
+		expect(await list.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(
+			true,
+		);
+		await list.hover();
+		await page.mouse.wheel(0, 200);
+		await expect
+			.poll(() => list.evaluate((element) => element.scrollTop))
+			.toBeGreaterThan(0);
+		await page.keyboard.press("Escape");
+		await expect(list).toBeHidden();
+	}
+
+	// The dialogs with a settings editor: each opens the page it is on and
+	// returns a function that opens the dialog.
+	const settingsDialogs: {
+		name: string;
+		setUp: (
+			page: Page,
+			api: ApiClient,
+			llm: FakeLlm,
+		) => Promise<() => Promise<Locator>>;
+	}[] = [
+		{
+			name: "the composer's settings",
+			setUp: async (page, api, llm) => {
+				await openConversation(page, api, llm);
+				return () => openComposerSettings(page);
+			},
+		},
+		{
+			name: "Regenerate with changes",
+			setUp: async (page, api, llm) => {
+				await openConversation(page, api, llm);
+				const reply = assistantMessages(page).first();
+				return async () => {
+					await chooseRegenerate(page, reply, "Regenerate with changes");
+					return page.getByRole("dialog", {
+						name: "Regenerate with changes",
+					});
+				};
+			},
+		},
+		{
+			name: "the preset dialog",
+			setUp: async (page) => {
+				await page.goto("/settings/presets");
+				return async () => {
+					await page
+						.getByRole("listitem", { name: "Fake" })
+						.getByRole("button", { name: "Edit" })
+						.click();
+					return page.getByRole("dialog");
+				};
+			},
+		},
+	];
+
+	const manyModels = (): string[] => [
+		MODEL,
+		...Array.from({ length: 40 }, (_, i) => `listed-model-${i}`),
+	];
+
+	for (const { name, setUp } of settingsDialogs) {
+		test(`keeps the list usable in ${name}`, async ({ page, api, llm }) => {
+			llm.models = manyModels();
+			const open = await setUp(page, api, llm);
+			const dialog = await open();
+			await expectModelListUsable(page, dialog);
+		});
+
+		// Fails: in viewports where neither side of the field has room for
+		// the list's fixed maximum height (`max-h-72`), the popover keeps
+		// opening below and runs off the bottom (e.g. at 520 px high its box
+		// ends at 584 px), as its height is not limited to the available
+		// space.
+		test.fixme(`keeps the list within a low viewport in ${name}`, async ({
+			page,
+			api,
+			llm,
+		}) => {
+			llm.models = manyModels();
+			const open = await setUp(page, api, llm);
+			for (const height of [420, 520, 560]) {
+				await page.setViewportSize({ width: 1280, height });
+				const dialog = await open();
+				await expectModelListUsable(page, dialog);
+				await page.keyboard.press("Escape");
+				await expect(dialog).toBeHidden();
+			}
+		});
+	}
+
+	test.describe("with a model added by hand", () => {
+		useServerConfig((llmURL) => {
+			const config = e2eConfig(llmURL);
+			return {
+				...config,
+				providers: {
+					[PROVIDER]: {
+						type: "openai-compatible",
+						baseURL: llmURL,
+						models: ["manual-model"],
+					},
+				},
+			};
+		});
+
+		test("lists it with the error when the model list fails", async ({
+			page,
+			api,
+			llm,
+		}) => {
+			llm.modelsError = { status: 503, message: "Listing is down" };
+			await openConversation(page, api, llm);
+			const dialog = await openComposerSettings(page);
+			await expect(
+				dialog.getByText(/^Could not list the models: /),
+			).toBeVisible();
+			await modelField(dialog).click();
+			await expect(modelOptions(page)).toHaveText(["manual-model"]);
+			await page.getByRole("option", { name: "manual-model" }).click();
+			await expect(modelField(dialog)).toHaveText("manual-model");
+		});
+	});
+});
+
+const LONG_PRESET = "A preset with a rather long name for narrow composers";
+const LONG_MODEL =
+	"vendor/a-model-with-an-extremely-long-name-2026-12-01-preview";
+
+function narrowComposerConfig(presetName: string) {
+	return (llmURL: string): Config => ({
+		...e2eConfig(llmURL),
+		presets: [
+			{
+				id: DEFAULT_PRESET_ID,
+				name: presetName,
+				settings: { provider: PROVIDER, model: LONG_MODEL },
+			},
+		],
+	});
+}
+
+function overflows(locator: Locator): Promise<boolean> {
+	return locator.evaluate((e) => e.scrollWidth > e.clientWidth);
+}
+
+// The composer's bottom row stays within its 360 px width, with the long
+// model name shortened and the buttons inside.
+async function expectNarrowComposerFits(page: Page) {
+	await page.goto("/");
+	const form = composer(page);
+	const model = form.getByText(LONG_MODEL, { exact: true });
+	await expect(form.getByRole("button", { name: "Preset" })).toBeVisible();
+	expect(await form.evaluate((e) => e.clientWidth)).toBeLessThanOrEqual(370);
+
+	expect(await overflows(form)).toBe(false);
+	expect(await overflows(form.locator(":scope > div").last())).toBe(false);
+	expect(await overflows(page.locator("main"))).toBe(false);
+	const formBox = await form.boundingBox();
+	if (formBox === null) throw new Error("No composer box");
+	for (const button of [
+		form.getByRole("button", { name: "Preset" }),
+		form.getByRole("button", { name: "Generation settings" }),
+		form.getByRole("button", { name: "Send" }),
+	]) {
+		const box = await button.boundingBox();
+		if (box === null) throw new Error("No button box");
+		expect(box.x).toBeGreaterThanOrEqual(formBox.x);
+		expect(box.x + box.width).toBeLessThanOrEqual(formBox.x + formBox.width);
+	}
+	// Shown with an ellipsis rather than in full.
+	await expect(model).toBeVisible();
+	expect(await overflows(model)).toBe(true);
+}
+
+test.describe("in a narrow composer", () => {
+	// The sidebar (256 px) and the page's padding leave the composer 360 px.
+	test.use({ viewport: { width: 665, height: 800 } });
+
+	test.describe("with a long model name", () => {
+		useServerConfig(narrowComposerConfig("Short"));
+
+		test("keeps the bottom row within the width", async ({ page }) => {
+			await expectNarrowComposerFits(page);
+		});
+	});
+
+	test.describe("with a long preset name too", () => {
+		useServerConfig(narrowComposerConfig(LONG_PRESET));
+
+		// Fails: the preset button keeps its full width (the Button's
+		// `shrink-0` wins over its `min-w-0`), so the name is not shortened.
+		// At 360 px the button (352 px) runs out of the toolbar (303 px), the
+		// bottom row overflows, and the model name shrinks to nothing.
+		test.fixme("keeps the bottom row within the width and shortens the preset name", async ({
+			page,
+		}) => {
+			await expectNarrowComposerFits(page);
+			const name = composer(page)
+				.getByRole("button", { name: "Preset" })
+				.getByText(LONG_PRESET);
+			await expect(name).toBeVisible();
+			expect(await overflows(name)).toBe(true);
+		});
+	});
+});

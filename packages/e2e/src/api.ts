@@ -1,3 +1,4 @@
+import type { JsonObject } from "@caw/core";
 import type { AppType } from "@caw/server";
 import { expect } from "@playwright/test";
 import { hc, parseResponse } from "hono/client";
@@ -23,13 +24,20 @@ export async function getConversation(api: ApiClient, conversationId: string) {
 	);
 }
 
-// Posts a user message and starts its reply with the conversation's
-// settings (the default preset unless changed).
+// The `generate` member of a message post: the position's effective settings
+// (the default preset unless changed), with `settings` (a JSON Merge Patch)
+// applied when given.
+function generate(settings: JsonObject | undefined) {
+	return settings === undefined ? {} : { settings };
+}
+
+// Posts a user message and starts its reply.
 export async function sendMessage(
 	api: ApiClient,
 	conversationId: string,
 	parentId: string | null,
 	text: string,
+	settings?: JsonObject,
 ) {
 	return parseResponse(
 		api.api.conversations[":id"].messages.$post({
@@ -37,7 +45,7 @@ export async function sendMessage(
 			json: {
 				parentId,
 				message: { role: "user", content: [{ type: "text", text }] },
-				generate: {},
+				generate: generate(settings),
 			},
 		}),
 	);
@@ -49,11 +57,12 @@ export async function regenerate(
 	api: ApiClient,
 	conversationId: string,
 	userMessageId: string,
+	settings?: JsonObject,
 ) {
 	return parseResponse(
 		api.api.conversations[":id"].messages.$post({
 			param: { id: conversationId },
-			json: { parentId: userMessageId, generate: {} },
+			json: { parentId: userMessageId, generate: generate(settings) },
 		}),
 	);
 }

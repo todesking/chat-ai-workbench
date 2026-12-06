@@ -72,5 +72,11 @@ test.describe("FakeLlm", () => {
 		llm.models = ["a", "b"];
 		const models = await (await fetch(`${llm.url}/models`)).json();
 		expect(models.data.map((m: { id: string }) => m.id)).toEqual(["a", "b"]);
+		llm.modelsError = { status: 503, message: "Listing is down" };
+		const failed = await fetch(`${llm.url}/models`);
+		expect(failed.status).toBe(503);
+		expect(await failed.json()).toMatchObject({
+			error: { message: "Listing is down" },
+		});
 	});
 });
