@@ -20,7 +20,16 @@ Generation jobs and event delivery live in `packages/core/src/generation`. `Gene
 
 Tools the model can call live in `packages/core/src/tools` (`defineTool`, `createToolRegistry`, `defaultToolRegistry`; built-in tools are `web_fetch` in `tools/web-fetch` and `kagi_search`, a Kagi Search API (v1) client, in `tools/kagi-search`). Each tool gets a `ToolContext` (`signal`, `saveBlob`, `readBlob`, `fetch`, `now`, `cache`, `apiKey`, `invalidateApiKey`); `ToolRegistry.execute` takes a `ToolExecutionContext` whose `cache` is a `ToolCacheStore` keyed by tool name and gives each tool its own namespace of it (the generation execution backs it with the `tool_cache` table, `db/tool-cache.ts`), and whose `apiKey(tool)` / `invalidateApiKey(tool)` it binds to the tool's name the same way. A tool's API key comes from `tools.<name>.apiKey` in config.json (not from generation settings), resolved by `Providers.resolveToolApiKey` and reaching the tool as `ToolContext.apiKey()`; key values must never appear in tool results. Production code passes `defaultToolFetch`, which refuses private and local destinations at connection time. Tests pass `testToolContext()` from `src/tools/test-helpers.ts` (in-memory blobs and cache, exposed as `blobs` and `caches`; no API key unless `apiKey` is given, invalidations recorded in `invalidatedApiKeys`) with a mock `fetch`, or `createGuardedFetch({ resolve })` with a fake resolver. `web_fetch` caches the raw response per requested URL (`cacheMaxAge` option) and redoes the extraction on a hit. `web_fetch` loads jsdom lazily (`web-fetch/article.ts`), and likewise the PDF text extraction (`web-fetch/pdf.ts`, unpdf with the CMaps and standard fonts of `pdfjs-dist`, pinned to the pdf.js version unpdf bundles); keep both out of the static import graph so server startup stays fast. PDF test fixtures are built from code by `pdfBytes` in `web-fetch/fixtures.ts`.
 
-Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package as a Vitest project).
+Tooling lives at the root: `tsconfig.base.json` (extended by every package), `biome.json`, `vitest.config.ts` (runs every package but `packages/e2e` as a Vitest project).
+
+## E2E tests
+
+`packages/e2e` (`@caw/e2e`) holds Playwright Test specs (`tests/*.spec.ts`, Chromium only). `pnpm e2e` runs them against the built web app, so run `pnpm --filter @caw/web build` first (the server fixture fails with that hint when `packages/web/dist` is missing); extra arguments go to `playwright test` (`pnpm e2e tests/chat.spec.ts`, `--headed`, `--ui`). Install the browser once with `pnpm --filter @caw/e2e exec playwright install chromium`.
+
+- Import `test` / `expect` from `src/fixtures.ts`. Each test gets `llm` (a `FakeLlm` from `src/fake-llm.ts`), `server` (`startTestServer` from `src/server.ts`: `startServer` in the test process on port 0 with a fresh temporary data directory and `packages/web/dist`; `url`, `dataDir`, `warnings`), `api` (a Hono RPC client for the server) and a `baseURL` pointing at the server, so `page.goto("/")` opens the app. The server's `config.json` comes from the `serverConfig` option (default `e2eConfig`: an `openai-compatible` provider `fake` whose `baseURL` is the fake LLM, model `fake-model`, and a default preset using it); change it with `test.use({ serverConfig })`.
+- `FakeLlm` is an OpenAI-compatible HTTP server (`/v1/chat/completions`, `/v1/models` from `llm.models`) in the test process, so requests go through the real driver and raw data recording. Title generation requests (last user message `TITLE_REQUEST`) and replies are answered from separate queues: `llm.reply(text)` answers the next reply at once, `llm.replyError(status, message)` with an HTTP error (429 and 5xx are retried by the server with backoff; use 4xx for an immediate failure), `llm.replyStream()` holds it open and returns a `ReplyStream` (`request`, `send(text)`, `finish()`, `abort()`), and `llm.title(text)` answers the next title request; otherwise `defaultReply` / `defaultTitle` are sent. Every request is kept in `llm.requests` (`kind`, `body`, `lastUserText`; `llm.requestsOf(kind)`).
+- Seed data through the API with the helpers in `src/api.ts` (`createConversation`, `sendMessage`) or `api` directly.
+- Wait with locator assertions (auto-waiting) and `expect.poll`; never use fixed `page.waitForTimeout` sleeps.
 
 ## Styling (web)
 
@@ -41,7 +50,7 @@ Run before considering a change done:
 pnpm lint && pnpm typecheck && pnpm test
 ```
 
-For web changes also run `pnpm --filter @caw/web build`.
+For web changes also run `pnpm --filter @caw/web build`, then `pnpm e2e` where Chromium is installed.
 
 `pnpm format` applies Biome formatting. `pnpm exec biome check --write .` also applies safe lint fixes (e.g. import extensions and import sorting).
 
