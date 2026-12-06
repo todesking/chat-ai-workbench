@@ -140,6 +140,8 @@ export type FakeLlmOptions = {
 export class FakeLlm {
 	readonly requests: LlmRequest[] = [];
 	models: string[] = [MODEL_FALLBACK];
+	// When set, `/v1/models` answers with this HTTP error.
+	modelsError: { status: number; message: string } | undefined;
 	defaultReply: string;
 	defaultTitle: string;
 	readonly #queues: Record<LlmRequestKind, FakeResponse[]> = {
@@ -232,6 +234,12 @@ export class FakeLlm {
 	async #handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const path = new URL(req.url ?? "/", "http://localhost").pathname;
 		if (req.method === "GET" && path === "/v1/models") {
+			if (this.modelsError !== undefined) {
+				sendJson(res, this.modelsError.status, {
+					error: { message: this.modelsError.message, type: "fake_error" },
+				});
+				return;
+			}
 			sendJson(res, 200, {
 				object: "list",
 				data: this.models.map((id) => ({

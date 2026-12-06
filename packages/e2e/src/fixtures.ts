@@ -80,4 +80,11 @@ export const test = browserBase.extend<E2eFixtures>({
 	},
 });
 
+// Replaces the server's config.json in the enclosing file or describe block.
+// (A function given to `test.use` directly would be taken for a fixture.)
+export function useServerConfig(build: (llmURL: string) => Config): void {
+	// biome-ignore lint/correctness/noEmptyPattern: see the fixtures above
+	test.use({ serverConfig: async ({}, use) => use(build) });
+}
+
 export { expect } from "@playwright/test";

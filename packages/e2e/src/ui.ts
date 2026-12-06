@@ -44,3 +44,49 @@ export async function chooseRegenerate(
 	await message.getByRole("button", { name: "Regenerate" }).click();
 	await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
+
+// Opens the composer's generation settings dialog and returns it.
+export async function openComposerSettings(page: Page): Promise<Locator> {
+	await composer(page)
+		.getByRole("button", { name: "Generation settings" })
+		.click();
+	return page.getByRole("dialog", { name: "Generation settings" });
+}
+
+// The model field (`ModelCombobox`) of a settings editor in `scope`.
+export function modelField(scope: Locator): Locator {
+	return scope.getByRole("combobox", { name: "Model", exact: true });
+}
+
+// The search box of the open model list.
+export function modelSearch(page: Page): Locator {
+	return page.getByRole("combobox", { name: "Search models" });
+}
+
+// The listed models of the open model list.
+export function modelOptions(page: Page): Locator {
+	return page
+		.getByRole("listbox")
+		.getByRole("option")
+		.filter({ hasNotText: /^(Use ".*"|Clear the model)$/ });
+}
+
+// Picks `model` in the model field of the settings editor in `scope`.
+export async function chooseModel(
+	page: Page,
+	scope: Locator,
+	model: string,
+): Promise<void> {
+	await modelField(scope).click();
+	await modelSearch(page).fill(model);
+	await page.getByRole("option", { name: model, exact: true }).click();
+}
+
+// Opens a reply's generation details in the side panel and returns it.
+export async function openGenerationDetails(
+	page: Page,
+	message: Locator,
+): Promise<Locator> {
+	await message.getByRole("button", { name: "Generation details" }).click();
+	return page.getByRole("dialog", { name: "Generation details" });
+}
