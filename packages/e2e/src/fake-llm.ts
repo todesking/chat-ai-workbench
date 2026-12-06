@@ -206,6 +206,17 @@ export class FakeLlm {
 		this.enqueue("title", { kind: "text", text });
 	}
 
+	titleError(status: number, message: string): void {
+		this.enqueue("title", { kind: "error", status, message });
+	}
+
+	// Holds the next title request open; the test sends its chunks.
+	titleStream(): ReplyStream {
+		const stream = new ReplyStream();
+		this.enqueue("title", { kind: "stream", stream });
+		return stream;
+	}
+
 	requestsOf(kind: LlmRequestKind): LlmRequest[] {
 		return this.requests.filter((r) => r.kind === kind);
 	}

@@ -13,9 +13,51 @@ export type E2eFixtures = {
 	api: ApiClient;
 };
 
+// The single-process Chromium of the agent sandbox (see playwright.config.ts)
+// crashes when it needs a second renderer, which the next test's context
+// does, so there each test launches its own browser.
+const sandboxBase = base.extend({
+	context: async (
+		{
+			playwright,
+			browserName,
+			contextOptions,
+			baseURL,
+			viewport,
+			userAgent,
+			deviceScaleFactor,
+			isMobile,
+			hasTouch,
+			permissions,
+			locale,
+			colorScheme,
+		},
+		use,
+	) => {
+		// Launched with the config's launch options.
+		const browser = await playwright[browserName].launch();
+		const context = await browser.newContext({
+			...contextOptions,
+			baseURL,
+			viewport,
+			userAgent,
+			deviceScaleFactor,
+			isMobile,
+			hasTouch,
+			permissions,
+			locale,
+			colorScheme,
+		});
+		await use(context);
+		await browser.close();
+	},
+});
+
+const browserBase = process.env.SANDBOX_RUNTIME === "1" ? sandboxBase : base;
+
 // Each test gets its own fake LLM and app server (fresh data directory);
 // `baseURL` points at the server, so `page.goto("/")` opens the app.
-export const test = base.extend<E2eFixtures>({
+export const test = browserBase.extend<E2eFixtures>({
 	// Playwright requires an object pattern as the fixture's first parameter.
 	// biome-ignore lint/correctness/noEmptyPattern: see above
 	serverConfig: [async ({}, use) => use(e2eConfig), { option: true }],
