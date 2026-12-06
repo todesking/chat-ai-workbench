@@ -50,7 +50,10 @@ test("opens a conversation by its URL and shows a failed reply", async ({
 	llm.replyError(400, "The fake model refused");
 	await page.getByRole("textbox", { name: "Message" }).fill("Follow-up");
 	await page.getByRole("button", { name: "Send" }).click();
-	await expect(page.getByText("The fake model refused")).toBeVisible();
+	// The provider's raw response, folded below, also holds the message.
+	await expect(
+		page.getByText("The fake model refused", { exact: true }),
+	).toBeVisible();
 	await expect
 		.poll(() => llm.requestsOf("reply").map((r) => r.lastUserText))
 		.toEqual(["Seeded question", "Follow-up"]);
