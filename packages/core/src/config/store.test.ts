@@ -240,6 +240,39 @@ describe("ConfigStore external edits", () => {
 		await edited;
 	});
 
+	it("reloads a config file that is deleted and created again", async () => {
+		const store = open({ watch: true, watchDebounceMs: 20 });
+		const written = waitFor(
+			store,
+			(e) => e.type === "change" && e.config.defaultPresetId === "a",
+		);
+		writeJson(store.paths.configPath, { ...validConfig, defaultPresetId: "a" });
+		await written;
+
+		const deleted = waitFor(
+			store,
+			(e) => e.type === "error" && e.error.kind === "missing",
+		);
+		rmSync(store.paths.configPath);
+		await deleted;
+		expect(store.getConfig().defaultPresetId).toBe("a");
+
+		const recreated = waitFor(
+			store,
+			(e) => e.type === "change" && e.config.defaultPresetId === "b",
+		);
+		writeJson(store.paths.configPath, { ...validConfig, defaultPresetId: "b" });
+		await recreated;
+		expect(store.getLoadError()).toBeNull();
+
+		const edited = waitFor(
+			store,
+			(e) => e.type === "change" && e.config.defaultPresetId === "c",
+		);
+		writeJson(store.paths.configPath, { ...validConfig, defaultPresetId: "c" });
+		await edited;
+	});
+
 	it("follows a symlinked config file", async () => {
 		mkdirSync(join(tmp, "dotfiles"));
 		const real = join(tmp, "dotfiles", "config.json");
