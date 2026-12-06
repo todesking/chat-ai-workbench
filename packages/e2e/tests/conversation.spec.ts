@@ -273,7 +273,7 @@ test("keeps the reply's last row above the composer while reading it", async ({
 		reply.getByText("Line 80", { exact: true }),
 	).not.toBeInViewport();
 	const model = reply.getByText(/^fake-model/);
-	const copy = reply.getByRole("button", { name: "Copy" });
+	const copy = reply.getByRole("button", { name: "Copy", exact: true });
 	await expect(model).toBeInViewport();
 	await expect(copy).toBeInViewport();
 
