@@ -16,9 +16,15 @@ export function messageBox(page: Page): Locator {
 	return page.getByRole("textbox", { name: "Message", exact: true }).first();
 }
 
-// The composer's form (text box, settings and Send / Stop).
+// The composer's form (text box, settings and Send / Stop) on the home page
+// or the main thread (which comes before the aside pane's).
 export function composer(page: Page): Locator {
-	return page.locator("form").filter({ has: messageBox(page) });
+	return page
+		.locator("form")
+		.filter({
+			has: page.getByRole("textbox", { name: "Message", exact: true }),
+		})
+		.first();
 }
 
 export function userMessages(page: Page): Locator {
@@ -89,4 +95,53 @@ export async function openGenerationDetails(
 ): Promise<Locator> {
 	await message.getByRole("button", { name: "Generation details" }).click();
 	return page.getByRole("dialog", { name: "Generation details" });
+}
+
+// The aside pane: beside the main thread on wide screens, a sheet over it
+// otherwise.
+export function asidePane(page: Page): Locator {
+	return page
+		.getByRole("complementary", { name: "Aside" })
+		.or(page.getByRole("dialog", { name: "Aside", exact: true }));
+}
+
+export function asideMessageBox(page: Page): Locator {
+	return asidePane(page).getByRole("textbox", { name: "Message", exact: true });
+}
+
+export function asideUserMessages(page: Page): Locator {
+	return asidePane(page).getByRole("article", { name: "User message" });
+}
+
+export function asideAssistantMessages(page: Page): Locator {
+	return asidePane(page).getByRole("article", { name: "Assistant message" });
+}
+
+// Types into the aside pane's composer and sends.
+export async function sendInAside(page: Page, text: string): Promise<void> {
+	await asideMessageBox(page).fill(text);
+	await asidePane(page).getByRole("button", { name: "Send" }).click();
+}
+
+// The "Ask" button shown next to a selection in a reply.
+export function askButton(page: Page): Locator {
+	return page
+		.getByRole("dialog", { name: "Ask about the selection" })
+		.getByRole("button", { name: "Ask" });
+}
+
+// The initial text of a new aside's composer for `quote`.
+export function asideDraftText(quote: string): string {
+	const lines = quote.split("\n").map((line) => `> ${line}`);
+	return `${lines.join("\n")}\n\nここについて詳しく説明して`;
+}
+
+// Waits for the CSS animations of `locator` and its descendants (such as a
+// popover's opening zoom) to finish, so that its box is final.
+export async function animationsFinished(locator: Locator): Promise<void> {
+	await locator.evaluate(async (element) => {
+		await Promise.all(
+			element.getAnimations({ subtree: true }).map((a) => a.finished),
+		);
+	});
 }
