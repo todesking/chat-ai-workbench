@@ -51,6 +51,31 @@ export async function sendMessage(
 	);
 }
 
+// Posts the root of an aside about `quote` under the reply `sourceId` and
+// starts its reply.
+export async function sendAside(
+	api: ApiClient,
+	conversationId: string,
+	sourceId: string,
+	quote: string,
+	text: string,
+) {
+	return parseResponse(
+		api.api.conversations[":id"].messages.$post({
+			param: { id: conversationId },
+			json: {
+				parentId: sourceId,
+				message: {
+					role: "user",
+					content: [{ type: "text", text }],
+					aside: { quote },
+				},
+				generate: {},
+			},
+		}),
+	);
+}
+
 // Starts another reply to the user message `userMessageId` (a sibling of
 // its existing replies).
 export async function regenerate(
@@ -88,4 +113,14 @@ export async function waitForConversation(
 		.toBe(true);
 	if (conversation === undefined) throw new Error("Not polled");
 	return conversation;
+}
+
+// The message of `role` in the result of a message post.
+export function postedMessage(
+	result: Awaited<ReturnType<typeof sendMessage>>,
+	role: "user" | "assistant",
+) {
+	const message = result.messages.find((m) => m.role === role);
+	if (message === undefined) throw new Error(`No ${role} message posted`);
+	return message;
 }
