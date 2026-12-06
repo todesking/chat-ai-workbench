@@ -16,9 +16,15 @@ export function messageBox(page: Page): Locator {
 	return page.getByRole("textbox", { name: "Message", exact: true }).first();
 }
 
-// The composer's form (text box, settings and Send / Stop).
+// The composer's form (text box, settings and Send / Stop) on the home page
+// or the main thread (which comes before the aside pane's).
 export function composer(page: Page): Locator {
-	return page.locator("form").filter({ has: messageBox(page) });
+	return page
+		.locator("form")
+		.filter({
+			has: page.getByRole("textbox", { name: "Message", exact: true }),
+		})
+		.first();
 }
 
 export function userMessages(page: Page): Locator {
