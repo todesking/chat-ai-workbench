@@ -1,0 +1,101 @@
+import type { Page } from "@playwright/test";
+import {
+	createConversation,
+	getConversation,
+	sendMessage,
+} from "../src/api.ts";
+import { expect, restartTest as test } from "../src/fixtures.ts";
+import { assistantMessages } from "../src/ui.ts";
+
+// Chromium's EventSource reconnects 3 s after a dropped connection, and the
+// page subscribes again 1 s after a failed subscription at first, so no
+// request in this window means that neither is pending.
+const QUIET_WINDOW_MS = 4000;
+
+// Counts the page's requests to a generation's event stream.
+function eventRequests(page: Page, generationId: string) {
+	const path = `/api/generations/${generationId}/events`;
+	const requests: string[] = [];
+	page.on("request", (request) => {
+		if (new URL(request.url()).pathname === path) requests.push(request.url());
+	});
+	return requests;
+}
+
+async function expectNoMoreRequests(page: Page, requests: unknown[]) {
+	const count = requests.length;
+	// A fixed wait: the test needs a period without requests.
+	await page.waitForTimeout(QUIET_WINDOW_MS);
+	expect(requests.length).toBe(count);
+}
+
+// A conversation whose reply is being generated with "Partial answer" saved,
+// open on the page.
+async function openPartialReply(
+	page: Page,
+	api: Parameters<typeof createConversation>[0],
+	llm: { replyStream(): { send(text: string): Promise<void> } },
+) {
+	const conversation = await createConversation(api, { title: "Restart" });
+	const stream = llm.replyStream();
+	const posted = await sendMessage(api, conversation.id, null, "Question");
+	const generationId = posted.generation?.id;
+	if (generationId === undefined) throw new Error("No generation");
+	const requests = eventRequests(page, generationId);
+	await page.goto(`/c/${conversation.id}`);
+	const reply = assistantMessages(page).first();
+	await stream.send("Partial answer");
+	await expect(reply.getByText("Partial answer")).toBeVisible();
+	// Saved by the periodic flush, so that it survives a crash.
+	await expect
+		.poll(async () =>
+			JSON.stringify((await getConversation(api, conversation.id)).messages),
+		)
+		.toContain("Partial answer");
+	return { conversation, reply, requests };
+}
+
+test("shows a reply interrupted by a server crash as failed once the server is back", async ({
+	page,
+	api,
+	llm,
+	childServer,
+}) => {
+	const { reply, requests } = await openPartialReply(page, api, llm);
+
+	await childServer.stop("SIGKILL");
+	await childServer.start();
+	await expect(
+		reply.getByText("The generation was interrupted by a server shutdown"),
+	).toBeVisible({ timeout: 15_000 });
+	await expect(reply.getByText("Partial answer")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	// Subscribed again after the crash.
+	expect(requests.length).toBeGreaterThan(1);
+
+	await expectNoMoreRequests(page, requests);
+});
+
+test("shows a reply aborted by a server shutdown once the server is back", async ({
+	page,
+	api,
+	llm,
+	childServer,
+}) => {
+	const { reply, requests } = await openPartialReply(page, api, llm);
+
+	// The page may miss the aborted event, as the shutdown closes the
+	// connections right after the generation is aborted.
+	await childServer.stop("SIGTERM");
+	await childServer.start();
+	await expect(reply.getByText("Aborted", { exact: true })).toBeVisible({
+		timeout: 15_000,
+	});
+	await expect(reply.getByText("Partial answer")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	await expectNoMoreRequests(page, requests);
+
+	await page.reload();
+	await expect(reply.getByText("Aborted", { exact: true })).toBeVisible();
+	await expect(reply.getByText("Partial answer")).toBeVisible();
+});
