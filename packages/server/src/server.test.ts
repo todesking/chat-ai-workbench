@@ -14,9 +14,10 @@ import {
 	createConversation,
 	createGeneration,
 	openDatabase,
+	type ToolFetch,
 } from "@caw/core";
 import { mockLlm } from "@caw/core/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import { ChatGptLoginSchema, GenerationSchema } from "./schemas.ts";
 import { type RunningServer, startServer } from "./server.ts";
@@ -165,6 +166,67 @@ describe("startServer", () => {
 		});
 		stream.text("Hello");
 		stream.finish();
+	});
+
+	it("gives tools the toolFetch passed to it", async () => {
+		writeFileSync(
+			join(dataDir, "config.json"),
+			JSON.stringify({
+				providers: {
+					p: { type: "openai-compatible", baseURL: "http://127.0.0.1:1/v1" },
+				},
+				presets: [
+					{
+						id: "p",
+						name: "P",
+						settings: { provider: "p", model: "m", tools: { web_fetch: {} } },
+					},
+				],
+				defaultPresetId: "p",
+			}),
+		);
+		const fetched: string[] = [];
+		const toolFetch: ToolFetch = async (url) => {
+			fetched.push(url);
+			return new Response("local page", {
+				status: 200,
+				headers: { "content-type": "text/plain" },
+			});
+		};
+		const llm = mockLlm();
+		server = await start({ runner: { streamLlm: llm.streamLlm, toolFetch } });
+		const created = await fetch(`${server.url}/api/conversations`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ title: "Chat" }),
+		});
+		const { id } = z.object({ id: z.string() }).parse(await created.json());
+		const posted = await fetch(
+			`${server.url}/api/conversations/${id}/messages`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					message: { role: "user", content: [{ type: "text", text: "Hi" }] },
+					generate: {},
+				}),
+			},
+		);
+		expect(posted.status).toBe(201);
+		const first = await llm.next();
+		// Resolves to a loopback address, which the default fetch refuses.
+		first.toolCall("call_1", "web_fetch", { url: "http://localhost/page" });
+		first.finish("tool-calls");
+		// The tool runs before the next step starts.
+		const second = await vi.waitFor(() => llm.next());
+		expect(fetched).toEqual(["http://localhost/page"]);
+		expect(second.request.messages.at(-1)?.content.at(-1)).toMatchObject({
+			type: "tool-result",
+			isError: false,
+			output: { status: 200 },
+		});
+		second.text("Done");
+		second.finish();
 	});
 
 	it("redirects the ChatGPT sign-in to the port it listens on", async () => {

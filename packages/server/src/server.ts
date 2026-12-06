@@ -30,7 +30,12 @@ export type StartServerOptions = {
 	webRoot?: string | null;
 	env?: Record<string, string | undefined>;
 	logger?: Logger;
-	runner?: Pick<GenerationRunnerOptions, "streamLlm" | "adapterOptions">;
+	// Not settable from the CLI or the environment: `toolFetch` replaces the
+	// fetch that refuses local destinations (E2E tests use it).
+	runner?: Pick<
+		GenerationRunnerOptions,
+		"streamLlm" | "adapterOptions" | "toolFetch"
+	>;
 };
 
 export type RunningServer = {
