@@ -269,9 +269,8 @@ async function seedReplies(api: ApiClient, llm: FakeLlm, count: number) {
 
 const LIST_SCROLL_TOP = 400;
 
-// Filters the list to replies, scrolls it, opens a row and goes back with
-// the details page's link.
-async function openAndComeBack(page: Page) {
+// Filters the list to replies and scrolls it.
+async function openScrolledList(page: Page): Promise<Locator> {
 	await page.goto("/generations");
 	await expect(generationRows(page)).toHaveCount(31);
 	await page.getByLabel("Purpose", { exact: true }).click();
@@ -286,6 +285,16 @@ async function openAndComeBack(page: Page) {
 	await main.evaluate((e, top) => {
 		e.scrollTop = top;
 	}, LIST_SCROLL_TOP);
+	return main;
+}
+
+// Opens a row of the scrolled list and goes back with the details page's
+// link, or with the browser's back button.
+async function openAndComeBack(
+	page: Page,
+	{ back = "link" }: { back?: "link" | "browser" } = {},
+) {
+	const main = await openScrolledList(page);
 	const row = generationRows(page).filter({ hasText: "Answer 10" });
 	await expect(row).toBeInViewport();
 	await row.getByRole("cell").last().click();
@@ -293,8 +302,13 @@ async function openAndComeBack(page: Page) {
 	await expect(
 		page.getByRole("heading", { name: "Generation", level: 1 }),
 	).toBeVisible();
+	await expect.poll(() => main.evaluate((e) => e.scrollTop)).toBe(0);
 
-	await main.getByRole("link", { name: "Generations" }).click();
+	if (back === "link") {
+		await main.getByRole("link", { name: "Generations" }).click();
+	} else {
+		await page.goBack();
+	}
 	await expect(page).toHaveURL(/\/generations\?purpose=reply$/);
 	await expect(generationRows(page)).toHaveCount(30);
 	return main;
@@ -313,16 +327,65 @@ test("keeps the list's filters when coming back from a generation", async ({
 	).toHaveCount(1);
 });
 
-// Fails: the list comes back scrolled to the top (`scrollTop` 0 instead of
-// 400), as nothing restores the scroll position of the layout's scrolling
-// `main`.
-test.fixme("keeps the list's scroll position when coming back from a generation", async ({
+test("keeps the list's scroll position when coming back from a generation", async ({
 	page,
 	api,
 	llm,
 }) => {
 	await seedReplies(api, llm, 30);
 	const main = await openAndComeBack(page);
+	await expect
+		.poll(() => main.evaluate((e) => e.scrollTop))
+		.toBe(LIST_SCROLL_TOP);
+	await expect(
+		generationRows(page).filter({ hasText: "Answer 10" }),
+	).toBeInViewport();
+
+	// Again with the browser after going forward to the generation.
+	await page.goForward();
+	await expect(page).toHaveURL(/\/generations\/[^/?]+$/);
+	await expect(
+		page.getByRole("heading", { name: "Generation", level: 1 }),
+	).toBeVisible();
+	await page.goBack();
+	await expect(generationRows(page)).toHaveCount(30);
+	await expect
+		.poll(() => main.evaluate((e) => e.scrollTop))
+		.toBe(LIST_SCROLL_TOP);
+});
+
+test("keeps the list's scroll position when going back in the browser", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await seedReplies(api, llm, 30);
+	const main = await openAndComeBack(page, { back: "browser" });
+	await expect
+		.poll(() => main.evaluate((e) => e.scrollTop))
+		.toBe(LIST_SCROLL_TOP);
+});
+
+test("starts a new visit to the list at the top", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await seedReplies(api, llm, 30);
+	const main = await openScrolledList(page);
+
+	// A new visit to the list, though it is as long as the scrolled one.
+	await page
+		.getByRole("navigation", { name: "Logs" })
+		.getByRole("link", { name: "Generations" })
+		.click();
+	await expect(page).toHaveURL(/\/generations$/);
+	await expect(generationRows(page)).toHaveCount(31);
+	await expect.poll(() => main.evaluate((e) => e.scrollTop)).toBe(0);
+
+	// Coming back to the filtered list restores its place.
+	await page.goBack();
+	await expect(page).toHaveURL(/\/generations\?purpose=reply$/);
 	await expect
 		.poll(() => main.evaluate((e) => e.scrollTop))
 		.toBe(LIST_SCROLL_TOP);
