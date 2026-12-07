@@ -203,6 +203,51 @@ test("quotes the whole paragraph on a triple click after inline math", async ({
 	await askAndExpectQuote(page, INTRO);
 });
 
+test("quotes the whole paragraph with inline math on a triple click beside its line", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	const end = await textPoint(message, "here.", "end", { center: true });
+	const paragraph = await boxOf(message.locator("p").first());
+	// Blank space on the paragraph's line, where the paragraph is the target.
+	const x = Math.min(end.x + 40, paragraph.x + paragraph.width - 4);
+	expect(x).toBeGreaterThan(end.x + 8);
+	await page.mouse.click(x, end.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Intro paragraph with .* here\.$/s);
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, INTRO);
+});
+
+test("quotes the whole paragraph with inline math on a triple click on an aside mark", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const marked = "Marked para with \\(m\\) math and markedword end.";
+	const { message } = await openReply(
+		page,
+		api,
+		llm,
+		`${marked}\n\n$$\nE = mc^2\n$$`,
+		[{ quote: "markedword", answer: "About the word." }],
+	);
+	const mark = message.locator("mark", { hasText: "markedword" });
+	await expect(mark).toBeVisible();
+	// The first click opens the aside, which moves the line, so the other
+	// clicks land beside it.
+	const word = await textPoint(mark, "markedword", "start", { center: true });
+	await page.mouse.click(word.x, word.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Marked para with .* end\.$/s);
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, marked);
+});
+
 test("shows Ask for a selection made with the keyboard", async ({
 	page,
 	api,
