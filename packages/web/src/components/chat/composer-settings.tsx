@@ -89,7 +89,7 @@ export function ComposerSettings({
 						variant="ghost"
 						size="xs"
 						aria-label="Preset"
-						className="min-w-0 shrink"
+						className="max-w-1/2 min-w-0"
 					>
 						<span className="truncate">{presetLabel(status)}</span>
 						{status.kind === "modified" && (
