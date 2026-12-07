@@ -150,11 +150,13 @@ export function leafAfterPost(result: PostMessagesResult): string | undefined {
 
 // Adds the created messages to the cached conversation so the streaming
 // reply shows up without waiting for a refetch. Like the server, it moves
-// the active leaf unless the new leaf is in an aside.
+// the active leaf unless the new leaf is in an aside, or `keepActiveLeaf`
+// is set (a branch switch made later is still to reach the server).
 export function addPostedMessages(
 	queryClient: QueryClient,
 	conversationId: string,
 	result: PostMessagesResult,
+	{ keepActiveLeaf = false }: { keepActiveLeaf?: boolean } = {},
 ) {
 	queryClient.setQueryData<ConversationDetail>(
 		queryKeys.conversation(conversationId),
@@ -167,6 +169,7 @@ export function addPostedMessages(
 			];
 			const leaf = leafAfterPost(result);
 			const moves =
+				!keepActiveLeaf &&
 				leaf !== undefined &&
 				!isInAside(new Map(messages.map((m) => [m.id, m])), leaf);
 			return {

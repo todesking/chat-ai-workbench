@@ -764,6 +764,218 @@ describe("ConversationPage", () => {
 			expect(screen.queryByText("Reply a2")).toBeNull();
 		});
 
+		function deferred() {
+			let resolve = () => {};
+			const promise = new Promise<void>((r) => {
+				resolve = r;
+			});
+			return { promise, resolve };
+		}
+
+		// Like `branchedApi("a1b")`, with posts that add `u3` and its reply
+		// `a3` under the given parent and move the active leaf there. Requests
+		// wait for their gate, and PATCH requests fail with `patchError`.
+		function postingApi({
+			patchGate,
+			postGate,
+			patchError,
+		}: {
+			patchGate?: Promise<void>;
+			postGate?: Promise<void>;
+			patchError?: Reply;
+		}) {
+			let detail = conversation(branched(), { activeLeafId: "a1b" });
+			const parentOf = (body: unknown) =>
+				typeof body === "object" &&
+				body !== null &&
+				"parentId" in body &&
+				typeof body.parentId === "string"
+					? body.parentId
+					: "";
+			const routes: ApiRoute[] = [
+				detailRoute(() => detail),
+				[
+					"PATCH",
+					/^\/api\/conversations\/c1$/,
+					async ({ body }) => {
+						await patchGate;
+						if (patchError !== undefined) return patchError;
+						if (
+							typeof body === "object" &&
+							body !== null &&
+							"activeLeafId" in body &&
+							typeof body.activeLeafId === "string"
+						) {
+							detail = { ...detail, activeLeafId: body.activeLeafId };
+						}
+						const { messages: _, ...rest } = detail;
+						return rest;
+					},
+				],
+				[
+					"POST",
+					/^\/api\/conversations\/c1\/messages$/,
+					async ({ body }) => {
+						await postGate;
+						const messages = [
+							user("u3", parentOf(body), "Sent after switching", 6),
+							assistant("a3", "u3", 7),
+						];
+						detail = {
+							...detail,
+							activeLeafId: "a3",
+							messages: [...detail.messages, ...messages],
+						};
+						return { messages, generation: null };
+					},
+				],
+			];
+			return routes;
+		}
+
+		async function switchAndSend() {
+			const reply = await screen.findByRole("article", {
+				name: "Assistant message",
+			});
+			await userEvent.click(
+				within(reply).getByRole("button", { name: "Previous version" }),
+			);
+			expect(await screen.findByText("Reply a2")).toBeInTheDocument();
+			await userEvent.type(
+				screen.getByRole("textbox", { name: "Message" }),
+				"Sent after switching",
+			);
+			await userEvent.click(screen.getByRole("button", { name: "Send" }));
+		}
+
+		it("posts a message sent while switching after the switch settles", async () => {
+			const gate = deferred();
+			const api = mockApi(postingApi({ patchGate: gate.promise }));
+			await renderApp("/c/c1");
+			await switchAndSend();
+			const methods = () =>
+				api.requests
+					.filter((r) => r.method !== "GET")
+					.map((r) => `${r.method} ${r.path}`);
+			await waitFor(() =>
+				expect(methods()).toEqual(["PATCH /api/conversations/c1"]),
+			);
+			expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
+				"Sent after switching",
+			);
+
+			gate.resolve();
+			expect(await screen.findByText("Reply a3")).toBeInTheDocument();
+			expect(methods()).toEqual([
+				"PATCH /api/conversations/c1",
+				"POST /api/conversations/c1/messages",
+			]);
+			expect(api.requests.find((r) => r.method === "POST")?.body).toEqual({
+				parentId: "a2",
+				message: {
+					role: "user",
+					content: [{ type: "text", text: "Sent after switching" }],
+				},
+				generate: {},
+			});
+			expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
+			const postIndex = api.requests.findIndex((r) => r.method === "POST");
+			await waitFor(() =>
+				expect(
+					api.requests
+						.slice(postIndex)
+						.some(
+							(r) => r.method === "GET" && r.path === "/api/conversations/c1",
+						),
+				).toBe(true),
+			);
+			expect(screen.getByText("Sent after switching")).toBeInTheDocument();
+			expect(screen.getByText("Reply a3")).toBeInTheDocument();
+			expect(screen.getByText("Reply a2")).toBeInTheDocument();
+		});
+
+		it("still posts to the chosen branch when the switch fails", async () => {
+			const gate = deferred();
+			const api = mockApi(
+				postingApi({
+					patchGate: gate.promise,
+					patchError: new Reply(400, {
+						error: { code: "invalid_reference", message: "Bad leaf" },
+					}),
+				}),
+			);
+			await renderApp("/c/c1");
+			await switchAndSend();
+			gate.resolve();
+			expect(await screen.findByText("Bad leaf")).toBeInTheDocument();
+			expect(await screen.findByText("Reply a3")).toBeInTheDocument();
+			expect(api.requests.find((r) => r.method === "POST")?.body).toMatchObject(
+				{ parentId: "a2" },
+			);
+			const postIndex = api.requests.findIndex((r) => r.method === "POST");
+			await waitFor(() =>
+				expect(
+					api.requests
+						.slice(postIndex)
+						.some(
+							(r) => r.method === "GET" && r.path === "/api/conversations/c1",
+						),
+				).toBe(true),
+			);
+			expect(screen.getByText("Reply a3")).toBeInTheDocument();
+			expect(screen.queryByText("Reply a1b")).toBeNull();
+		});
+
+		it("switches after a pending post and keeps the chosen branch", async () => {
+			const gate = deferred();
+			const patchGate = deferred();
+			const api = mockApi(
+				postingApi({ postGate: gate.promise, patchGate: patchGate.promise }),
+			);
+			await renderApp("/c/c1");
+			await userEvent.type(
+				await screen.findByRole("textbox", { name: "Message" }),
+				"Sent after switching",
+			);
+			await userEvent.click(screen.getByRole("button", { name: "Send" }));
+			await waitFor(() =>
+				expect(api.requests.some((r) => r.method === "POST")).toBe(true),
+			);
+			const reply = screen.getByRole("article", { name: "Assistant message" });
+			await userEvent.click(
+				within(reply).getByRole("button", { name: "Previous version" }),
+			);
+			expect(await screen.findByText("Reply a2")).toBeInTheDocument();
+			expect(api.requests.some((r) => r.method === "PATCH")).toBe(false);
+
+			gate.resolve();
+			await waitFor(() =>
+				expect(api.requests.find((r) => r.method === "PATCH")?.body).toEqual({
+					activeLeafId: "a2",
+				}),
+			);
+			expect(api.requests.find((r) => r.method === "POST")?.body).toMatchObject(
+				{ parentId: "a1b" },
+			);
+			// The posted reply does not take over while the switch is pending.
+			expect(screen.getByText("Reply a2")).toBeInTheDocument();
+			expect(screen.queryByText("Reply a3")).toBeNull();
+
+			patchGate.resolve();
+			const patchIndex = api.requests.findIndex((r) => r.method === "PATCH");
+			await waitFor(() =>
+				expect(
+					api.requests
+						.slice(patchIndex)
+						.some(
+							(r) => r.method === "GET" && r.path === "/api/conversations/c1",
+						),
+				).toBe(true),
+			);
+			expect(screen.getByText("Reply a2")).toBeInTheDocument();
+			expect(screen.queryByText("Reply a3")).toBeNull();
+		});
+
 		it("edits a user message as a new sibling", async () => {
 			const detail = conversation(branched(), { activeLeafId: "a2" });
 			const api = mockApi([

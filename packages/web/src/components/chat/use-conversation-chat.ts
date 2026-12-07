@@ -90,6 +90,12 @@ type ThreadOptions = {
 	onPosted: (result: PostMessagesResult) => void | Promise<void>;
 	onSwitch: (leafId: string) => void;
 	onRefresh: () => void;
+	// Posts run in this mutation scope, one at a time with branch switches.
+	scope: { id: string };
+	// Whether a branch switch is queued, so that a post must not move the
+	// cached active leaf.
+	switchPending: () => boolean;
+	onPostSettled: () => void;
 };
 
 // One displayed branch (the main thread or the aside pane) and the
@@ -107,6 +113,9 @@ function useThread({
 	onPosted,
 	onSwitch,
 	onRefresh,
+	scope,
+	switchPending,
+	onPostSettled,
 }: ThreadOptions) {
 	const queryClient = useQueryClient();
 	// Unsent changes to the generation settings, kept as a merge patch so
@@ -132,6 +141,7 @@ function useThread({
 	// A function body is resolved first, so that failing to build the request
 	// is shown like a failed post.
 	const post = useMutation({
+		scope,
 		mutationFn: async (
 			body: PostMessagesBody | (() => Promise<PostMessagesBody>),
 		) =>
@@ -140,13 +150,16 @@ function useThread({
 				typeof body === "function" ? await body() : body,
 			),
 		onSuccess: async (result) => {
-			addPostedMessages(queryClient, conversationId, result);
+			addPostedMessages(queryClient, conversationId, result, {
+				keepActiveLeaf: switchPending(),
+			});
 			void queryClient.invalidateQueries({
 				queryKey: queryKeys.conversationList,
 			});
 			setEditingId(null);
 			await onPosted(result);
 		},
+		onSettled: onPostSettled,
 	});
 
 	const selectSibling = (siblings: readonly Message[], index: number) => {
@@ -341,11 +354,33 @@ export function useConversationChat(
 		void setSearch(withoutFocus, true);
 	};
 
+	// Branch switches and posts (of both threads) run one at a time in the
+	// order they were made, so that a PATCH of the active leaf cannot reach
+	// the server after a post made later and move the leaf back.
+	const scope = { id: `conversation:${conversationId}` };
 	const switchKey = ["switch-branch", conversationId];
+	const switchPending = () =>
+		queryClient.isMutating({ mutationKey: switchKey }) > 0;
+	const switched = useRef(false);
+	// Refetch once the last queued switch or post settles after a switch, so
+	// that a refetch which raced with the PATCH cannot leave a stale active
+	// leaf behind, and none started before a queued post drops its messages.
+	const settleScope = () => {
+		const pending = queryClient.isMutating({
+			predicate: (mutation) => mutation.options.scope?.id === scope.id,
+		});
+		if (pending > 1 || !switched.current) return;
+		switched.current = false;
+		void queryClient.invalidateQueries({
+			queryKey: queryKeys.conversation(conversationId),
+		});
+	};
 	const switchBranch = useMutation({
 		mutationKey: switchKey,
+		scope,
 		mutationFn: (leafId: string) => setActiveLeaf(conversationId, leafId),
 		onMutate: async (leafId) => {
+			switched.current = true;
 			const key = queryKeys.conversation(conversationId);
 			await queryClient.cancelQueries({ queryKey: key });
 			queryClient.setQueryData<ConversationDetail>(key, (old) =>
@@ -353,14 +388,7 @@ export function useConversationChat(
 			);
 			clearFocus();
 		},
-		// Refetch once the last switch settles so that a refetch which raced
-		// with the PATCH cannot leave a stale active leaf behind.
-		onSettled: () => {
-			if (queryClient.isMutating({ mutationKey: switchKey }) > 1) return;
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversation(conversationId),
-			});
-		},
+		onSettled: settleScope,
 	});
 
 	const leaf = path.at(-1);
@@ -377,6 +405,9 @@ export function useConversationChat(
 		onPosted: () => clearFocus(),
 		onSwitch: (leafId) => switchBranch.mutate(leafId),
 		onRefresh: refresh,
+		scope,
+		switchPending,
+		onPostSettled: settleScope,
 	});
 
 	const asideLeaf = asidePath.at(-1);
@@ -402,6 +433,9 @@ export function useConversationChat(
 		},
 		onSwitch: (leafId) => void showAside(leafId, true),
 		onRefresh: refresh,
+		scope,
+		switchPending,
+		onPostSettled: settleScope,
 	});
 
 	const reset = () => {
