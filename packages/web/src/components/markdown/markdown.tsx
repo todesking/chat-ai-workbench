@@ -19,6 +19,7 @@ import {
 	type MathDelimiterEdit,
 	mathDelimiterEdits,
 } from "./math-delimiters.ts";
+import { listenToTripleClicks } from "./paragraph-selection.ts";
 import {
 	listenToMarks,
 	MARK_ID_ATTRIBUTE,
@@ -373,7 +374,9 @@ export function Markdown({
 		(root: HTMLDivElement) => {
 			const unregister = registerSourceRoot(root, source);
 			const unlisten = listenToMarks(root, (id) => openMark.current?.(id));
+			const unlistenClicks = listenToTripleClicks(root);
 			return () => {
+				unlistenClicks();
 				unlisten();
 				unregister();
 			};

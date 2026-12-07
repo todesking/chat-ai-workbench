@@ -169,10 +169,9 @@ test("shows Ask after a double or triple click", async ({ page, api, llm }) => {
 	);
 });
 
-// Fails: Chromium's triple click ends the selection at the start of the
-// KaTeX MathML of the inline math (`<mi>x</mi>`, offset 0), so the selection
-// and the quote stop at the math instead of covering the paragraph.
-test.fixme("quotes the whole paragraph with inline math on a triple click", async ({
+// Chromium's own paragraph selection stops at the block boxes inside KaTeX's
+// output.
+test("quotes the whole paragraph with inline math on a triple click", async ({
 	page,
 	api,
 	llm,
@@ -180,9 +179,108 @@ test.fixme("quotes the whole paragraph with inline math on a triple click", asyn
 	const { message } = await openReply(page, api, llm);
 	const intro = await textPoint(message, "Intro", "start", { center: true });
 	await page.mouse.click(intro.x, intro.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Intro paragraph with .* here\.$/s);
 	await expect(askButton(page)).toBeVisible();
 	await askAndExpectQuote(page, INTRO);
 });
+
+test("quotes the whole paragraph on a triple click after inline math", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	// Chromium starts this paragraph at the end of the math.
+	const after = await textPoint(message, "here.", "start", { center: true });
+	await page.mouse.click(after.x, after.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Intro paragraph with .* here\.$/s);
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, INTRO);
+});
+
+test("quotes the whole paragraph with inline math on a triple click beside its line", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	const end = await textPoint(message, "here.", "end", { center: true });
+	const paragraph = await boxOf(message.locator("p").first());
+	// Blank space on the paragraph's line, where the paragraph is the target.
+	const x = Math.min(end.x + 40, paragraph.x + paragraph.width - 4);
+	expect(x).toBeGreaterThan(end.x + 8);
+	await page.mouse.click(x, end.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Intro paragraph with .* here\.$/s);
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, INTRO);
+});
+
+test("quotes the whole paragraph with inline math on a triple click on an aside mark", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const marked = "Marked para with \\(m\\) math and markedword end.";
+	const { message } = await openReply(
+		page,
+		api,
+		llm,
+		`${marked}\n\n$$\nE = mc^2\n$$`,
+		[{ quote: "markedword", answer: "About the word." }],
+	);
+	const mark = message.locator("mark", { hasText: "markedword" });
+	await expect(mark).toBeVisible();
+	// The first click opens the aside, which moves the line, so the other
+	// clicks land beside it.
+	const word = await textPoint(mark, "markedword", "start", { center: true });
+	await page.mouse.click(word.x, word.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Marked para with .* end\.$/s);
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, marked);
+});
+
+for (const direction of ["down", "up"] as const) {
+	test(`quotes all the paragraphs of a triple-click drag ${direction} from inline math`, async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const paragraphs = [
+			"First para with \\(m\\) math end.",
+			"Second plain para end.",
+			"Third para words end.",
+		];
+		const { message } = await openReply(
+			page,
+			api,
+			llm,
+			// The selection of a reply's last paragraph runs out of its text.
+			[...paragraphs, "Last plain para end."].join("\n\n"),
+		);
+		const first = await textPoint(message, "First", "start", { center: true });
+		const third = await textPoint(message, "Third", "start");
+		const [from, to] = direction === "down" ? [first, third] : [third, first];
+		await page.mouse.click(from.x, from.y, { clickCount: 2 });
+		await page.mouse.down({ clickCount: 3 });
+		await page.mouse.move(to.x, to.y, { steps: 8 });
+		await page.mouse.up({ clickCount: 3 });
+		await expect
+			.poll(() => selectedText(page))
+			.toMatch(
+				/^First para with .* math end\.\s+Second plain para end\.\s+Third para words end\.\s*$/s,
+			);
+		await expect(askButton(page)).toBeVisible();
+		await askAndExpectQuote(page, paragraphs.join("\n\n"));
+	});
+}
 
 test("shows Ask for a selection made with the keyboard", async ({
 	page,
