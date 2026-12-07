@@ -172,7 +172,7 @@ test("shows Ask after a double or triple click", async ({ page, api, llm }) => {
 // Fails: Chromium's triple click ends the selection at the start of the
 // KaTeX MathML of the inline math (`<mi>x</mi>`, offset 0), so the selection
 // and the quote stop at the math instead of covering the paragraph.
-test.fixme("quotes the whole paragraph with inline math on a triple click", async ({
+test("quotes the whole paragraph with inline math on a triple click", async ({
 	page,
 	api,
 	llm,
@@ -180,6 +180,25 @@ test.fixme("quotes the whole paragraph with inline math on a triple click", asyn
 	const { message } = await openReply(page, api, llm);
 	const intro = await textPoint(message, "Intro", "start", { center: true });
 	await page.mouse.click(intro.x, intro.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Intro paragraph with .* here\.$/s);
+	await expect(askButton(page)).toBeVisible();
+	await askAndExpectQuote(page, INTRO);
+});
+
+test("quotes the whole paragraph on a triple click after inline math", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	// Chromium starts this paragraph at the end of the math.
+	const after = await textPoint(message, "here.", "start", { center: true });
+	await page.mouse.click(after.x, after.y, { clickCount: 3 });
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Intro paragraph with .* here\.$/s);
 	await expect(askButton(page)).toBeVisible();
 	await askAndExpectQuote(page, INTRO);
 });
