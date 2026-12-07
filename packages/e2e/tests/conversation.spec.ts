@@ -322,11 +322,9 @@ test("keeps the reply's last row above the composer while reading it", async ({
 	await expect(copy).toBeInViewport();
 });
 
-// Suspected bug from a review: a reply finished so fast that the refetch of
-// the conversation (already complete) arrives before its stream does.
-// Reproduced: the page drops the stream without its end event, so it never
-// polls for the title, and the title saved meanwhile is not shown until the
-// conversation is fetched again (it fails at the heading below).
+// The refetch of the conversation shows the reply complete before its stream
+// arrives, so the page drops the stream without its end event; the title
+// saved meanwhile must still come through polling.
 test("polls for the title when the refetch beats the reply's stream", async ({
 	page,
 	api,
