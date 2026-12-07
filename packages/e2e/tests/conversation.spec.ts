@@ -92,7 +92,7 @@ test("titles a new conversation in the sidebar and the header", async ({
 	await page.goto("/");
 	await send(page, "Plan a trip to Kyoto");
 	await reply.send("Visit the temples.");
-	// Ends the reply only once the page follows its stream.
+	// Ends the reply through the stream that the page follows.
 	await expect(page.getByText("Visit the temples.")).toBeVisible();
 	await reply.finish();
 	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
