@@ -11,6 +11,7 @@ import {
 	assistantMessages,
 	chooseRegenerate,
 	composer,
+	messageBox,
 	send,
 	userMessages,
 } from "../src/ui.ts";
@@ -217,15 +218,12 @@ test("regenerates a reply with the model it was sent with", async ({
 	expect(sentModels(llm)).toEqual(["fake-model", "other-model", "other-model"]);
 });
 
-// Suspected bug from a review: a message sent right after a branch switch,
-// before the switch's request has reached the server, is not on the branch
-// shown after a reload. The switch's PATCH is held here until the message has
-// been posted.
-// Reproduced: the message is saved under the switched-to reply, but the
-// switch's PATCH, arriving last, moves the active leaf back to that reply, so
-// the reload shows it without the new messages (it fails at the user message
-// below).
-test.fixme("shows a message sent right after switching branches after a reload", async ({
+// A message sent right after a branch switch, before the switch's request
+// has reached the server, must not be followed by that request: arriving
+// last, it would move the active leaf back to the switched-to reply, so the
+// reload would show it without the new messages. The page sends the message
+// once the switch has settled.
+test("shows a message sent right after switching branches after a reload", async ({
 	page,
 	api,
 	llm,
@@ -237,20 +235,24 @@ test.fixme("shows a message sent right after switching branches after a reload",
 	const reply = assistantMessages(page).first();
 	await expect(reply.getByText("2/2")).toBeVisible();
 
-	let posted = () => {};
-	const messagePosted = new Promise<void>((resolve) => {
-		posted = resolve;
+	// Hold the switch's PATCH until the message has been sent, and record
+	// when the PATCH is answered and the POST is sent.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
 	});
 	await page.route(/\/api\/conversations\/[^/?]+$/, async (route) => {
-		if (route.request().method() !== "PATCH") return route.continue();
-		await messagePosted;
+		if (route.request().method() === "PATCH") await held;
 		await route.continue();
 	});
-	page.on("response", (response) => {
-		const request = response.request();
+	const order: string[] = [];
+	page.on("request", (request) => {
 		if (request.method() === "POST" && request.url().endsWith("/messages")) {
-			posted();
+			order.push("POST");
 		}
+	});
+	page.on("response", (response) => {
+		if (response.request().method() === "PATCH") order.push("PATCH");
 	});
 	const switched = page.waitForResponse(
 		(response) => response.request().method() === "PATCH",
@@ -260,7 +262,15 @@ test.fixme("shows a message sent right after switching branches after a reload",
 	await expect(reply.getByText("Answer one")).toBeVisible();
 	llm.reply("Reply after the switch");
 	await send(page, "Sent right after switching");
+	// The send waits for the switch, keeping the text until it is posted.
+	await expect(messageBox(page)).toHaveValue("Sent right after switching");
+	release();
 	await switched;
+	await expect(userMessages(page).nth(1)).toContainText(
+		"Sent right after switching",
+	);
+	await expect(messageBox(page)).toHaveValue("");
+	expect(order).toEqual(["PATCH", "POST"]);
 	const saved = await waitForConversation(api, conversation.id);
 	const answerOne = saved.messages.find((m) =>
 		JSON.stringify(m.content).includes("Answer one"),
