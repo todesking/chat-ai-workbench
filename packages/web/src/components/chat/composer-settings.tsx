@@ -89,7 +89,7 @@ export function ComposerSettings({
 						variant="ghost"
 						size="xs"
 						aria-label="Preset"
-						className="max-w-1/2 min-w-0"
+						className="min-w-0 shrink"
 					>
 						<span className="truncate">{presetLabel(status)}</span>
 						{status.kind === "modified" && (
@@ -113,8 +113,9 @@ export function ComposerSettings({
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{/* Keeps up to 4rem of the model name while the preset name shrinks. */}
 			<span
-				className="truncate text-xs text-muted-foreground"
+				className="max-w-fit shrink-0 grow basis-16 truncate text-xs text-muted-foreground"
 				title={`${settings.provider} / ${settings.model}`}
 			>
 				{settings.model}
