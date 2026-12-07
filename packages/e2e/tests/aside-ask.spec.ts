@@ -169,9 +169,8 @@ test("shows Ask after a double or triple click", async ({ page, api, llm }) => {
 	);
 });
 
-// Fails: Chromium's triple click ends the selection at the start of the
-// KaTeX MathML of the inline math (`<mi>x</mi>`, offset 0), so the selection
-// and the quote stop at the math instead of covering the paragraph.
+// Chromium's own paragraph selection stops at the block boxes inside KaTeX's
+// output.
 test("quotes the whole paragraph with inline math on a triple click", async ({
 	page,
 	api,
@@ -247,6 +246,41 @@ test("quotes the whole paragraph with inline math on a triple click on an aside 
 	await expect(askButton(page)).toBeVisible();
 	await askAndExpectQuote(page, marked);
 });
+
+for (const direction of ["down", "up"] as const) {
+	test(`quotes all the paragraphs of a triple-click drag ${direction} from inline math`, async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const paragraphs = [
+			"First para with \\(m\\) math end.",
+			"Second plain para end.",
+			"Third para words end.",
+		];
+		const { message } = await openReply(
+			page,
+			api,
+			llm,
+			// The selection of a reply's last paragraph runs out of its text.
+			[...paragraphs, "Last plain para end."].join("\n\n"),
+		);
+		const first = await textPoint(message, "First", "start", { center: true });
+		const third = await textPoint(message, "Third", "start");
+		const [from, to] = direction === "down" ? [first, third] : [third, first];
+		await page.mouse.click(from.x, from.y, { clickCount: 2 });
+		await page.mouse.down({ clickCount: 3 });
+		await page.mouse.move(to.x, to.y, { steps: 8 });
+		await page.mouse.up({ clickCount: 3 });
+		await expect
+			.poll(() => selectedText(page))
+			.toMatch(
+				/^First para with .* math end\.\s+Second plain para end\.\s+Third para words end\.\s*$/s,
+			);
+		await expect(askButton(page)).toBeVisible();
+		await askAndExpectQuote(page, paragraphs.join("\n\n"));
+	});
+}
 
 test("shows Ask for a selection made with the keyboard", async ({
 	page,
