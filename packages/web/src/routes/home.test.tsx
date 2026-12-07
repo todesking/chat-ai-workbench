@@ -52,6 +52,7 @@ const assistantMessage = {
 describe("HomePage", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		vi.useRealTimers();
 	});
 
 	it("creates a conversation on the first send and opens it", async () => {
@@ -170,6 +171,62 @@ describe("HomePage", () => {
 				generate: { settings: { system: null } },
 			}),
 		);
+	});
+
+	it("polls for the title when the reply is done by the time the new conversation is fetched", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		let title: string | null = null;
+		const api = mockApi([
+			["POST", /^\/api\/conversations$/, () => conversation],
+			[
+				"POST",
+				/^\/api\/conversations\/new1\/messages$/,
+				() => ({
+					messages: [userMessage, assistantMessage],
+					generation: { id: "g1", assistantMessageId: "a1" },
+				}),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/new1$/,
+				() => ({
+					...conversation,
+					title,
+					activeLeafId: "a1",
+					messages: [
+						userMessage,
+						{
+							...assistantMessage,
+							content: [{ type: "text", text: "Quick reply" }],
+							status: "complete",
+							generation: {
+								...assistantMessage.generation,
+								status: "complete",
+								finishReason: "stop",
+							},
+						},
+					],
+				}),
+			],
+		]);
+		const { router } = await renderApp("/");
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		await user.type(
+			await screen.findByRole("textbox", { name: "Message" }),
+			"Hello{Control>}{Enter}{/Control}",
+		);
+		await waitFor(() => expect(router.state.location.pathname).toBe("/c/new1"));
+		expect(await screen.findByText("Quick reply")).toBeInTheDocument();
+		const detailCalls = () =>
+			api.requests.filter((r) => r.path === "/api/conversations/new1").length;
+		const before = detailCalls();
+
+		title = "Generated title";
+		await vi.advanceTimersByTimeAsync(2500);
+		expect(
+			await screen.findByRole("heading", { name: "Generated title" }),
+		).toBeInTheDocument();
+		expect(detailCalls()).toBeGreaterThan(before);
 	});
 
 	it("tells when there is no default preset", async () => {
