@@ -607,11 +607,7 @@ test.describe("in a narrow composer", () => {
 	test.describe("with a long preset name too", () => {
 		useServerConfig(narrowComposerConfig(LONG_PRESET));
 
-		// Fails: the preset button keeps its full width (the Button's
-		// `shrink-0` wins over its `min-w-0`), so the name is not shortened.
-		// At 360 px the button (352 px) runs out of the toolbar (303 px), the
-		// bottom row overflows, and the model name shrinks to nothing.
-		test.fixme("keeps the bottom row within the width and shortens the preset name", async ({
+		test("keeps the bottom row within the width and shortens the preset name", async ({
 			page,
 		}) => {
 			await expectNarrowComposerFits(page);
