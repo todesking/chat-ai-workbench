@@ -252,4 +252,76 @@ describe("quoteOfRange", () => {
 		);
 		expect(quoteOfRange(across)).toBeNull();
 	});
+	describe("with an end outside the rendering", () => {
+		// A reply: a heading, blank space, the text and a line of details.
+		function reply(source: string) {
+			const { container } = render(
+				<article>
+					<p>Heading</p>
+					<div> </div>
+					<Markdown source={source} sourcePositions />
+					<p>model · 2 tok</p>
+				</article>,
+			);
+			const [heading, blank, , details] =
+				container.querySelectorAll("article > *");
+			if (heading == null || blank == null || details == null) {
+				throw new Error("no reply");
+			}
+			return { container, heading, blank, details };
+		}
+
+		// A range from `from` in the text to the start of the details line, as a
+		// triple click on the last paragraph gives.
+		function toDetails(source: string, from: string) {
+			const { container, details } = reply(source);
+			const node = textNode(container, from);
+			const range = document.createRange();
+			range.setStart(node, node.data.indexOf(from));
+			range.setEnd(details, 0);
+			return quoteOfRange(range)?.quote;
+		}
+
+		it("quotes up to the end of the text when only blank space follows", () => {
+			expect(
+				toDetails("Opening words.\n\nClosing plain words.", "Closing"),
+			).toBe("Closing plain words.");
+			expect(
+				toDetails("Opening words.\n\nClosing with $$x^2$$ math.", "Closing"),
+			).toBe("Closing with $$x^2$$ math.");
+			expect(toDetails("Intro.\n\n- first item\n- last item", "last")).toBe(
+				"last item",
+			);
+			expect(
+				toDetails("Intro.\n\n| A | B |\n| - | - |\n| one | two |", "two"),
+			).toBe("two");
+			expect(
+				toDetails(
+					"Intro.\n\n```ts\nconst a = 1;\nconst b = 2;\n```",
+					"const b",
+				),
+			).toBe("const b = 2;");
+		});
+
+		it("quotes from the start of the text when only blank space precedes", () => {
+			const { container, blank } = reply("First words.\n\nSecond words.");
+			const node = textNode(container, "First");
+			const range = document.createRange();
+			range.setStart(blank, 0);
+			range.setEnd(node, "First".length);
+			expect(quoteOfRange(range)?.quote).toBe("First");
+		});
+
+		it("quotes nothing when text outside the rendering is selected", () => {
+			const { container, heading, details } = reply("Some words.");
+			const node = textNode(container, "Some");
+			const range = document.createRange();
+			range.setStart(node, 0);
+			range.setEnd(textNode(details, "model"), 2);
+			expect(quoteOfRange(range)).toBeNull();
+			range.setStart(textNode(heading, "Heading"), 3);
+			range.setEnd(node, 4);
+			expect(quoteOfRange(range)).toBeNull();
+		});
+	});
 });
