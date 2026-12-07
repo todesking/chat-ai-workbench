@@ -546,14 +546,14 @@ const LONG_PRESET = "A preset with a rather long name for narrow composers";
 const LONG_MODEL =
 	"vendor/a-model-with-an-extremely-long-name-2026-12-01-preview";
 
-function narrowComposerConfig(presetName: string) {
+function composerConfig(presetName: string, model = LONG_MODEL) {
 	return (llmURL: string): Config => ({
 		...e2eConfig(llmURL),
 		presets: [
 			{
 				id: DEFAULT_PRESET_ID,
 				name: presetName,
-				settings: { provider: PROVIDER, model: LONG_MODEL },
+				settings: { provider: PROVIDER, model },
 			},
 		],
 	});
@@ -597,7 +597,7 @@ test.describe("in a narrow composer", () => {
 	test.use({ viewport: { width: 665, height: 800 } });
 
 	test.describe("with a long model name", () => {
-		useServerConfig(narrowComposerConfig("Short"));
+		useServerConfig(composerConfig("Short"));
 
 		test("keeps the bottom row within the width and the preset name whole", async ({
 			page,
@@ -612,7 +612,7 @@ test.describe("in a narrow composer", () => {
 	});
 
 	test.describe("with a long preset name too", () => {
-		useServerConfig(narrowComposerConfig(LONG_PRESET));
+		useServerConfig(composerConfig(LONG_PRESET));
 
 		test("keeps the bottom row within the width and shortens the preset name", async ({
 			page,
@@ -624,5 +624,24 @@ test.describe("in a narrow composer", () => {
 			await expect(name).toBeVisible();
 			expect(await overflows(name)).toBe(true);
 		});
+	});
+});
+
+test.describe("in a wide composer with a long preset name", () => {
+	test.use({ viewport: { width: 1280, height: 800 } });
+	useServerConfig(composerConfig(LONG_PRESET, "fake-model"));
+
+	test("shows the preset and model names whole", async ({ page }) => {
+		await page.goto("/");
+		const form = composer(page);
+		const name = form
+			.getByRole("button", { name: "Preset" })
+			.getByText(LONG_PRESET);
+		const model = form.getByText("fake-model", { exact: true });
+		await expect(name).toBeVisible();
+		await expect(model).toBeVisible();
+		expect(await overflows(name)).toBe(false);
+		expect(await overflows(model)).toBe(false);
+		expect(await overflows(form)).toBe(false);
 	});
 });
