@@ -92,7 +92,7 @@ test("titles a new conversation in the sidebar and the header", async ({
 	await page.goto("/");
 	await send(page, "Plan a trip to Kyoto");
 	await reply.send("Visit the temples.");
-	// Ends the reply only once the page follows its stream.
+	// Ends the reply through the stream that the page follows.
 	await expect(page.getByText("Visit the temples.")).toBeVisible();
 	await reply.finish();
 	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
@@ -106,6 +106,26 @@ test("titles a new conversation in the sidebar and the header", async ({
 	await expect(heading(page, "Trip to Kyoto")).toBeVisible();
 	await expect(
 		sidebar(page).getByRole("link", { name: "Trip to Kyoto" }),
+	).toBeVisible();
+});
+
+test("titles a new conversation whose reply comes at once", async ({
+	page,
+	llm,
+}) => {
+	llm.reply("Right away.");
+	const title = llm.titleStream();
+	await page.goto("/");
+	await send(page, "Answer quickly");
+	await expect(assistantMessages(page).getByText("Right away.")).toBeVisible();
+	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
+	await expect(heading(page, "New conversation")).toBeVisible();
+
+	await title.send("Quick answer");
+	await title.finish();
+	await expect(heading(page, "Quick answer")).toBeVisible();
+	await expect(
+		sidebar(page).getByRole("link", { name: "Quick answer" }),
 	).toBeVisible();
 });
 
@@ -302,12 +322,10 @@ test("keeps the reply's last row above the composer while reading it", async ({
 	await expect(copy).toBeInViewport();
 });
 
-// Suspected bug from a review: a reply finished so fast that the refetch of
-// the conversation (already complete) arrives before its stream does.
-// Reproduced: the page drops the stream without its end event, so it never
-// polls for the title, and the title saved meanwhile is not shown until the
-// conversation is fetched again (it fails at the heading below).
-test.fixme("polls for the title when the refetch beats the reply's stream", async ({
+// The refetch of the conversation shows the reply complete before its stream
+// arrives, so the page drops the stream without its end event; the title
+// saved meanwhile must still come through polling.
+test("polls for the title when the refetch beats the reply's stream", async ({
 	page,
 	api,
 	llm,

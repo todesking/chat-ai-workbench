@@ -45,10 +45,7 @@ import {
 } from "../../lib/queries.ts";
 import { generateRequest } from "../../lib/settings-form.ts";
 import type { SiblingNavigation } from "./message-view.tsx";
-import {
-	type GenerationEndHandler,
-	useGenerationStreams,
-} from "./use-generation-streams.ts";
+import { useGenerationStreams } from "./use-generation-streams.ts";
 
 export const TITLE_POLL_INTERVAL_MS = 2000;
 export const TITLE_POLL_TIMEOUT_MS = 30_000;
@@ -292,25 +289,36 @@ export function useConversationChat(
 	};
 
 	const mainStreaming = streamingGenerations(path);
-	const onStreamEnd: GenerationEndHandler = (id, _reason, lastEvent) => {
-		const current = queryClient.getQueryData<ConversationDetail>(
-			queryKeys.conversation(conversationId),
-		);
-		// Titles are generated after the first reply on the main thread; poll
-		// until one appears.
-		if (
-			lastEvent?.type === "finished" &&
-			current?.title === null &&
-			mainStreaming.includes(id)
-		) {
-			setTitleDeadline(Date.now() + TITLE_POLL_TIMEOUT_MS);
-		}
-		refresh();
-	};
 	const live = useGenerationStreams(
 		[...mainStreaming, ...streamingGenerations(asidePath)],
-		onStreamEnd,
+		refresh,
 	);
+
+	// A reply on the main thread of an untitled conversation starts a title
+	// generation, so poll once a reply seen streaming on it is complete. This
+	// is checked in the fetched data, not at the stream's end, since a refetch
+	// that shows the reply done first drops the stream. Replies already done
+	// when the page opened start nothing.
+	const seenStreaming = useRef(new Set<string>());
+	useEffect(() => {
+		if (conversation.data === undefined) return;
+		const seen = seenStreaming.current;
+		let completed = false;
+		for (const message of conversation.data.messages) {
+			if (
+				message.generationId === null ||
+				message.status === "streaming" ||
+				!seen.delete(message.generationId)
+			) {
+				continue;
+			}
+			if (message.status === "complete") completed = true;
+		}
+		for (const id of streamingGenerations(path)) seen.add(id);
+		if (completed && conversation.data.title === null) {
+			setTitleDeadline(Date.now() + TITLE_POLL_TIMEOUT_MS);
+		}
+	}, [conversation.data, path]);
 
 	useListRefreshOnTitle(queryClient, conversation.data?.title ?? null);
 

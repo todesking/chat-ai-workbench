@@ -8,6 +8,7 @@ import type {
 	Message,
 } from "../lib/api-types.ts";
 import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
+import { queryKeys } from "../lib/queries.ts";
 import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
 
 const streams = vi.hoisted(() => ({
@@ -448,6 +449,59 @@ describe("ConversationPage", () => {
 			await screen.findByRole("heading", { name: "Generated title" }),
 		).toBeInTheDocument();
 		await waitFor(() => expect(listCalls()).toBeGreaterThan(listBefore));
+	});
+
+	it("polls for the title when a refetch shows the reply done before its stream ends", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		let detail = conversation(
+			[
+				user("u1", null, "Question", 1),
+				assistant("a1", "u1", 2, { content: [], status: "streaming" }),
+			],
+			{ title: null },
+		);
+		const api = mockApi([detailRoute(() => detail)]);
+		const { queryClient } = await renderApp("/c/c1");
+		await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
+
+		detail = conversation(
+			[user("u1", null, "Question", 1), assistant("a1", "u1", 2)],
+			{ title: null },
+		);
+		await queryClient.invalidateQueries({
+			queryKey: queryKeys.conversation("c1"),
+		});
+		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
+		await waitFor(() => expect(streams.closed).toContain("g-a1"));
+
+		detail = { ...detail, title: "Generated title" };
+		const detailCalls = () =>
+			api.requests.filter((r) => r.path === "/api/conversations/c1").length;
+		const before = detailCalls();
+		await vi.advanceTimersByTimeAsync(2500);
+		expect(
+			await screen.findByRole("heading", { name: "Generated title" }),
+		).toBeInTheDocument();
+		expect(detailCalls()).toBeGreaterThan(before);
+	});
+
+	it("does not poll for the title of an untitled conversation opened after its reply", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const api = mockApi([
+			detailRoute(() =>
+				conversation(
+					[user("u1", null, "Question", 1), assistant("a1", "u1", 2)],
+					{ title: null },
+				),
+			),
+		]);
+		await renderApp("/c/c1");
+		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(
+			api.requests.filter((r) => r.path === "/api/conversations/c1"),
+		).toHaveLength(1);
 	});
 
 	it("shows errors with the provider response", async () => {
