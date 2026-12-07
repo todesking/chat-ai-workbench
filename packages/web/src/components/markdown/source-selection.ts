@@ -105,22 +105,64 @@ export function sourceRootOf(node: Node): Element | null {
 	return element?.closest(`[${SOURCE_ROOT_ATTRIBUTE}]`) ?? null;
 }
 
+type Boundary = { node: Node; offset: number };
+
+// Whether the text between two points is blank.
+function blankBetween(from: Boundary, to: Boundary): boolean {
+	const range = (from.node.ownerDocument ?? document).createRange();
+	range.setStart(from.node, from.offset);
+	range.setEnd(to.node, to.offset);
+	return range.toString().trim() === "";
+}
+
+// The root a range quotes and its ends within it. An end outside the root is
+// moved to the root's edge when only blank text lies between them, as when a
+// triple-click selection of the last paragraph ends after the root.
+function rangeInRoot(
+	range: Range,
+): { root: Element; start: Boundary; end: Boundary } | null {
+	let start: Boundary = {
+		node: range.startContainer,
+		offset: range.startOffset,
+	};
+	let end: Boundary = { node: range.endContainer, offset: range.endOffset };
+	const startRoot = sourceRootOf(start.node);
+	const endRoot = sourceRootOf(end.node);
+	if (startRoot !== null && endRoot !== null && startRoot !== endRoot) {
+		return null;
+	}
+	const root = startRoot ?? endRoot;
+	if (root === null) return null;
+	if (startRoot === null) {
+		const edge = { node: root, offset: 0 };
+		if (!blankBetween(start, edge)) return null;
+		start = edge;
+	}
+	if (endRoot === null) {
+		const edge = { node: root, offset: root.childNodes.length };
+		if (!blankBetween(edge, end)) return null;
+		end = edge;
+	}
+	return { root, start, end };
+}
+
 // The source quoted by a selection range within one `Markdown` rendered with
 // positions, or null when the range is not in one or quotes nothing.
 export function quoteOfRange(
 	range: Range,
 ): { root: Element; quote: string } | null {
-	const root = sourceRootOf(range.startContainer);
-	if (root === null || sourceRootOf(range.endContainer) !== root) return null;
+	const within = rangeInRoot(range);
+	if (within === null) return null;
+	const { root } = within;
 	const source = sourceOfRoot(root);
 	if (source === undefined) return null;
 	const start = sourcePoint(
 		root,
-		range.startContainer,
-		range.startOffset,
+		within.start.node,
+		within.start.offset,
 		"start",
 	);
-	const end = sourcePoint(root, range.endContainer, range.endOffset, "end");
+	const end = sourcePoint(root, within.end.node, within.end.offset, "end");
 	if (start === null || end === null) return null;
 	const quote = sourceQuote(source, start, end);
 	return quote === "" ? null : { root, quote };
