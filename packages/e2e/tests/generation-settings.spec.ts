@@ -599,8 +599,15 @@ test.describe("in a narrow composer", () => {
 	test.describe("with a long model name", () => {
 		useServerConfig(narrowComposerConfig("Short"));
 
-		test("keeps the bottom row within the width", async ({ page }) => {
+		test("keeps the bottom row within the width and the preset name whole", async ({
+			page,
+		}) => {
 			await expectNarrowComposerFits(page);
+			const name = composer(page)
+				.getByRole("button", { name: "Preset" })
+				.getByText("Short", { exact: true });
+			await expect(name).toBeVisible();
+			expect(await overflows(name)).toBe(false);
 		});
 	});
 
