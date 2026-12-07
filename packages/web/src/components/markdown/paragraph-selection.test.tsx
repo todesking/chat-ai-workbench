@@ -29,6 +29,31 @@ function katexHtml(root: Element, nth = 0): Element {
 	return found;
 }
 
+function textOf(root: Element, text: string): Text {
+	const element = elementWith(root, text);
+	const node = [...element.childNodes].find(
+		(child) => child instanceof Text && child.data.includes(text),
+	);
+	if (!(node instanceof Text)) throw new Error(`no text node with ${text}`);
+	return node;
+}
+
+function paragraphOf(root: Element, text: string): Element {
+	const paragraph = elementWith(root, text).closest("p");
+	if (paragraph === null) throw new Error(`no paragraph with ${text}`);
+	return paragraph;
+}
+
+function collapsedAt(node: Node, offset: number): Range {
+	const range = document.createRange();
+	range.setStart(node, offset);
+	return range;
+}
+
+function quoteOf(range: Range | null): string | undefined {
+	return range === null ? undefined : quoteOfRange(range)?.quote;
+}
+
 function paragraphQuote(root: Element, target: Element): string | undefined {
 	const range = mathParagraphRange(root, target);
 	if (range === null) return undefined;
@@ -91,12 +116,33 @@ describe("mathParagraphRange", () => {
 		expect(paragraphQuote(root, katexHtml(root))).toBe("$$\nE = mc^2\n$$");
 	});
 
-	it("ignores clicks outside the root and on blocks", () => {
+	it("ignores clicks outside the root", () => {
 		const root = renderRoot(INTRO);
 		expect(mathParagraphRange(root, document.body)).toBeNull();
-		const paragraph = root.querySelector("p");
-		if (paragraph === null) throw new Error("no paragraph");
+	});
+
+	it("finds the paragraph from the selection when a block is clicked", () => {
+		const root = renderRoot(`${INTRO}\n\nNext paragraph.`);
+		const paragraph = paragraphOf(root, "Intro");
 		expect(mathParagraphRange(root, paragraph)).toBeNull();
+		// Chromium starts the paragraph after the math, or in its MathML.
+		const afterMath = collapsedAt(textOf(root, " here."), 0);
+		expect(quoteOf(mathParagraphRange(root, paragraph, afterMath))).toBe(INTRO);
+		const mathml = root.querySelector(".katex-mathml mi");
+		if (mathml === null) throw new Error("no MathML");
+		const inMath = collapsedAt(mathml, 0);
+		expect(quoteOf(mathParagraphRange(root, paragraph, inMath))).toBe(INTRO);
+		const atParagraph = collapsedAt(paragraph, 0);
+		expect(quoteOf(mathParagraphRange(root, paragraph, atParagraph))).toBe(
+			INTRO,
+		);
+	});
+
+	it("leaves a clicked block alone when the selection has no math", () => {
+		const root = renderRoot(`${INTRO}\n\nNext paragraph.`);
+		const paragraph = paragraphOf(root, "Next");
+		const selected = collapsedAt(textOf(root, "Next"), 0);
+		expect(mathParagraphRange(root, paragraph, selected)).toBeNull();
 	});
 });
 
@@ -114,6 +160,14 @@ describe("triple clicks", () => {
 	it("select a paragraph with inline math whole", () => {
 		const root = renderRoot(`${INTRO}\n\nNext paragraph.`);
 		fireEvent.click(elementWith(root, " here."), { detail: 3 });
+		expect(selectedQuote()).toBe(INTRO);
+	});
+
+	it("select it from the browser's selection when the paragraph is clicked", () => {
+		const root = renderRoot(`${INTRO}\n\nNext paragraph.`);
+		const here = textOf(root, " here.");
+		document.getSelection()?.setBaseAndExtent(here, 0, here, here.length);
+		fireEvent.click(paragraphOf(root, "Intro"), { detail: 3 });
 		expect(selectedQuote()).toBe(INTRO);
 	});
 

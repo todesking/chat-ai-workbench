@@ -53,16 +53,38 @@ function isBlank(node: Node): boolean {
 	);
 }
 
-// The paragraph of `target` within `root`, from its first character to its
-// last, when it contains inline math; null otherwise.
+// The node to find the paragraph from: the clicked inline element, or the
+// start of the browser's paragraph selection when a block was clicked (blank
+// space next to a line, or a line moved under the pointer between clicks).
+function anchorOf(target: Element, selected: Range | null): Node | null {
+	const math = target.closest(MATH_SELECTOR);
+	if (math !== null) return math;
+	if (!isBlockLevel(displayOf(target))) return target;
+	if (selected === null) return null;
+	const container = selected.startContainer;
+	const node =
+		container.nodeType === Node.TEXT_NODE
+			? container
+			: (container.childNodes[selected.startOffset] ?? container);
+	const element = node instanceof Element ? node : node.parentElement;
+	const nodeMath = element?.closest(MATH_SELECTOR);
+	if (nodeMath != null) return nodeMath;
+	if (node instanceof Element && isBlockLevel(displayOf(node))) return null;
+	return node;
+}
+
+// The paragraph clicked at `target` within `root`, from its first character
+// to its last, when it contains inline math; null otherwise. `selected` is
+// the browser's selection of the paragraph.
 export function mathParagraphRange(
 	root: Element,
 	target: Element,
+	selected: Range | null = null,
 ): Range | null {
-	const math = target.closest(MATH_SELECTOR);
-	const anchor = math ?? target;
-	if (!root.contains(anchor) || anchor === root) return null;
-	if (math === null && isBlockLevel(displayOf(anchor))) return null;
+	const anchor = anchorOf(target, selected);
+	if (anchor === null || !root.contains(anchor) || anchor === root) {
+		return null;
+	}
 	let block = anchor.parentElement;
 	while (block !== null && block !== root && !isBlockLevel(displayOf(block))) {
 		block = block.parentElement;
@@ -101,9 +123,11 @@ export function mathParagraphRange(
 export function listenToTripleClicks(root: HTMLElement): () => void {
 	const onClick = (event: MouseEvent) => {
 		if (event.detail < 3 || !(event.target instanceof Element)) return;
-		const range = mathParagraphRange(root, event.target);
 		const selection = root.ownerDocument.getSelection();
-		if (range === null || selection === null) return;
+		if (selection === null) return;
+		const selected = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+		const range = mathParagraphRange(root, event.target, selected);
+		if (range === null) return;
 		selection.setBaseAndExtent(
 			range.startContainer,
 			range.startOffset,
