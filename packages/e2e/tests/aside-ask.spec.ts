@@ -247,6 +247,76 @@ test("quotes the whole paragraph with inline math on a triple click on an aside 
 	await askAndExpectQuote(page, marked);
 });
 
+// Chromium ends the selection of a reply's last paragraph (or code line) after
+// its text, at the start of the reply's last row.
+const LAST_BLOCKS: {
+	name: string;
+	reply: string;
+	click: string;
+	selected: RegExp;
+	quote: string;
+}[] = [
+	{
+		name: "paragraph",
+		reply: REPLY,
+		click: "Closing",
+		selected: /^Closing paragraph with several plain words\.\s*$/,
+		quote: "Closing paragraph with several plain words.",
+	},
+	{
+		name: "paragraph with inline math",
+		reply:
+			"Opening para with \\(a\\) math.\n\nClosing para with \\(x^2\\) math end.",
+		click: "Closing",
+		selected: /^Closing para with .* math end\.\s*$/s,
+		quote: "Closing para with \\(x^2\\) math end.",
+	},
+	{
+		name: "list item",
+		reply: "Opening para with \\(a\\) math.\n\n- first item\n- last item here",
+		click: "last item",
+		selected: /^last item here\s*$/,
+		quote: "last item here",
+	},
+	{
+		name: "code line",
+		reply:
+			"Opening para with \\(a\\) math.\n\n```ts\nconst first = 1;\nconst last = 2;\n```",
+		click: "last",
+		selected: /^const last = 2;\s*$/,
+		quote: "const last = 2;",
+	},
+];
+
+for (const { name, reply, click, selected, quote } of LAST_BLOCKS) {
+	test(`quotes the reply's last ${name} on a triple click`, async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { message } = await openReply(page, api, llm, reply);
+		const point = await textPoint(message, click, "start", { center: true });
+		await page.mouse.click(point.x, point.y, { clickCount: 3 });
+		await expect.poll(() => selectedText(page)).toMatch(selected);
+		await expect(askButton(page)).toBeVisible();
+		await askAndExpectQuote(page, quote);
+	});
+}
+
+test("shows no Ask for a selection running into the reply's last row", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	await dragSelect(page, message, "Closing", "fake-model");
+	await expect
+		.poll(() => selectedText(page))
+		.toMatch(/^Closing paragraph .*fake-model$/s);
+	await nextFrames(page);
+	await expect(askButton(page)).toHaveCount(0);
+});
+
 for (const direction of ["down", "up"] as const) {
 	test(`quotes all the paragraphs of a triple-click drag ${direction} from inline math`, async ({
 		page,
