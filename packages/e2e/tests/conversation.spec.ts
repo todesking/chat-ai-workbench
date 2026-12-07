@@ -109,6 +109,26 @@ test("titles a new conversation in the sidebar and the header", async ({
 	).toBeVisible();
 });
 
+test("titles a new conversation whose reply comes at once", async ({
+	page,
+	llm,
+}) => {
+	llm.reply("Right away.");
+	const title = llm.titleStream();
+	await page.goto("/");
+	await send(page, "Answer quickly");
+	await expect(assistantMessages(page).getByText("Right away.")).toBeVisible();
+	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
+	await expect(heading(page, "New conversation")).toBeVisible();
+
+	await title.send("Quick answer");
+	await title.finish();
+	await expect(heading(page, "Quick answer")).toBeVisible();
+	await expect(
+		sidebar(page).getByRole("link", { name: "Quick answer" }),
+	).toBeVisible();
+});
+
 test("deletes a conversation and restores it with Undo", async ({
 	page,
 	api,
