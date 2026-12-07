@@ -7,6 +7,7 @@ import {
 	redirect,
 } from "@tanstack/react-router";
 import { AppLayout } from "./components/layout/app-layout.tsx";
+import { MAIN_ID } from "./components/layout/use-main-scroll-restoration.ts";
 import { validateConversationSearch } from "./lib/conversation-search.ts";
 import {
 	type GenerationListSearch,
@@ -130,6 +131,7 @@ export function createAppRouter(
 		routeTree,
 		context: { queryClient },
 		defaultPreload: "intent",
+		scrollToTopSelectors: [`#${MAIN_ID}`],
 		...options,
 	});
 }
