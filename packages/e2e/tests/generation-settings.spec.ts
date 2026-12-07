@@ -15,6 +15,7 @@ import {
 	PROVIDER,
 } from "../src/server.ts";
 import {
+	animationsFinished,
 	assistantMessages,
 	chooseModel,
 	chooseRegenerate,
@@ -392,13 +393,13 @@ test.describe("the model field", () => {
 		const list = listbox(page);
 		await expect(list).toBeVisible();
 		await expect(modelOptions(page).first()).toBeVisible();
+		const popover = page.locator("[data-slot=popover-content]");
+		await animationsFinished(popover);
 		const viewport = page.viewportSize();
 		if (viewport === null) throw new Error("No viewport");
 		await expect
 			.poll(async () => {
-				const box = await page
-					.locator("[data-slot=popover-content]")
-					.boundingBox();
+				const box = await popover.boundingBox();
 				return (
 					box !== null &&
 					box.x >= 0 &&
@@ -488,12 +489,9 @@ test.describe("the model field", () => {
 			await expectModelListUsable(page, dialog);
 		});
 
-		// Fails: in viewports where neither side of the field has room for
-		// the list's fixed maximum height (`max-h-72`), the popover keeps
-		// opening below and runs off the bottom (e.g. at 520 px high its box
-		// ends at 584 px), as its height is not limited to the available
-		// space.
-		test.fixme(`keeps the list within a low viewport in ${name}`, async ({
+		// Neither side of the field has room for the list's full height at
+		// these heights, so the popover must shrink to the space it is given.
+		test(`keeps the list within a low viewport in ${name}`, async ({
 			page,
 			api,
 			llm,
