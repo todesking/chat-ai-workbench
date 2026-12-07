@@ -199,4 +199,25 @@ describe("addPostedMessages", () => {
 		expect(detail?.activeLeafId).toBe("a1");
 		expect(detail?.messages).toHaveLength(8);
 	});
+
+	it("keeps the active leaf when asked to", () => {
+		const queryClient = cached(base);
+		addPostedMessages(
+			queryClient,
+			"c1",
+			{
+				messages: [
+					message("u2", "a1", "user"),
+					message("a2", "u2", "assistant"),
+				],
+				generation: { id: "g", assistantMessageId: "a2" },
+			},
+			{ keepActiveLeaf: true },
+		);
+		const detail = queryClient.getQueryData<ConversationDetail>(
+			queryKeys.conversation("c1"),
+		);
+		expect(detail?.activeLeafId).toBe("a1");
+		expect(detail?.messages).toHaveLength(4);
+	});
 });
