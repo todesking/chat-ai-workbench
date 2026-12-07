@@ -307,7 +307,7 @@ test("keeps the reply's last row above the composer while reading it", async ({
 // Reproduced: the page drops the stream without its end event, so it never
 // polls for the title, and the title saved meanwhile is not shown until the
 // conversation is fetched again (it fails at the heading below).
-test.fixme("polls for the title when the refetch beats the reply's stream", async ({
+test("polls for the title when the refetch beats the reply's stream", async ({
 	page,
 	api,
 	llm,
