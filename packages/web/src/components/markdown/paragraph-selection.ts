@@ -74,8 +74,8 @@ function anchorOf(target: Element, selected: Range | null): Node | null {
 }
 
 // The paragraph clicked at `target` within `root`, from its first character
-// to its last, when it contains inline math; null otherwise. `selected` is
-// the browser's selection of the paragraph.
+// to its last, when it contains inline math and holds all the text of the
+// browser's selection `selected`; null otherwise.
 export function mathParagraphRange(
 	root: Element,
 	target: Element,
@@ -116,7 +116,25 @@ export function mathParagraphRange(
 	} else {
 		range.setEndAfter(end);
 	}
+	if (selected !== null && extendsBeyond(selected, range)) return null;
 	return range;
+}
+
+// Whether `selected` has text outside `paragraph`, as a triple-click drag over
+// several paragraphs does (a paragraph's selection may end at the next one).
+function extendsBeyond(selected: Range, paragraph: Range): boolean {
+	const gap = paragraph.cloneRange();
+	if (selected.compareBoundaryPoints(Range.START_TO_START, paragraph) < 0) {
+		gap.setStart(selected.startContainer, selected.startOffset);
+		gap.setEnd(paragraph.startContainer, paragraph.startOffset);
+		if (gap.toString().trim() !== "") return true;
+	}
+	if (selected.compareBoundaryPoints(Range.END_TO_END, paragraph) > 0) {
+		gap.setStart(paragraph.endContainer, paragraph.endOffset);
+		gap.setEnd(selected.endContainer, selected.endOffset);
+		if (gap.toString().trim() !== "") return true;
+	}
+	return false;
 }
 
 // Makes triple-clicks in `root` select a paragraph with inline math whole.

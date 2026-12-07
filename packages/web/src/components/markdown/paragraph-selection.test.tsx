@@ -63,6 +63,13 @@ function paragraphQuote(root: Element, target: Element): string | undefined {
 const INTRO =
 	"Intro paragraph with **bold words** and inline math \\(x^2 + y^2\\) here.";
 
+const THREE = [
+	"Zeroth plain para end.",
+	"First para with $$m$$ math end.",
+	"Second plain para end.",
+	"Third para words end.",
+].join("\n\n");
+
 describe("mathParagraphRange", () => {
 	it("takes a paragraph with inline math whole wherever it is clicked", () => {
 		const root = renderRoot(`${INTRO}\n\nNext paragraph.`);
@@ -144,6 +151,46 @@ describe("mathParagraphRange", () => {
 		const selected = collapsedAt(textOf(root, "Next"), 0);
 		expect(mathParagraphRange(root, paragraph, selected)).toBeNull();
 	});
+
+	it("keeps a selection running out of the paragraph's text", () => {
+		const root = renderRoot(THREE);
+		const first = textOf(root, "First");
+		const last = textOf(root, "Third");
+		const selected = document.createRange();
+		selected.setStart(first, 0);
+		selected.setEnd(last, last.length);
+		// A triple-click drag over several paragraphs is clicked on their parent.
+		expect(mathParagraphRange(root, root, selected)).toBeNull();
+		expect(
+			mathParagraphRange(root, elementWith(root, "First"), selected),
+		).toBeNull();
+		const before = document.createRange();
+		before.setStart(textOf(root, "Zeroth"), 2);
+		before.setEnd(textOf(root, " math end."), 3);
+		expect(mathParagraphRange(root, root, before)).toBeNull();
+	});
+
+	it("takes a selection ending at the start of the next paragraph", () => {
+		const root = renderRoot(THREE);
+		const selected = document.createRange();
+		selected.setStart(textOf(root, " math end."), 0);
+		selected.setEnd(textOf(root, "Second"), 0);
+		expect(quoteOf(mathParagraphRange(root, root, selected))).toBe(
+			"First para with $$m$$ math end.",
+		);
+	});
+
+	it("keeps a selection running into the next table row", () => {
+		const root = renderRoot(
+			"| A | B |\n| --- | --- |\n| cell $$t$$ tail | plain |\n| row2 | x |",
+		);
+		const selected = document.createRange();
+		selected.setStart(textOf(root, "cell"), 0);
+		selected.setEnd(textOf(root, "row2"), 4);
+		const body = root.querySelector("tbody");
+		if (body === null) throw new Error("no table body");
+		expect(mathParagraphRange(root, body, selected)).toBeNull();
+	});
 });
 
 describe("triple clicks", () => {
@@ -169,6 +216,17 @@ describe("triple clicks", () => {
 		document.getSelection()?.setBaseAndExtent(here, 0, here, here.length);
 		fireEvent.click(paragraphOf(root, "Intro"), { detail: 3 });
 		expect(selectedQuote()).toBe(INTRO);
+	});
+
+	it("keep a selection over several paragraphs", () => {
+		const root = renderRoot(THREE);
+		const first = textOf(root, "First");
+		const last = textOf(root, "Third");
+		document.getSelection()?.setBaseAndExtent(last, last.length, first, 0);
+		fireEvent.click(root, { detail: 3 });
+		expect(selectedQuote()).toBe(
+			"First para with $$m$$ math end.\n\nSecond plain para end.\n\nThird para words end.",
+		);
 	});
 
 	it("leave the selection of single and double clicks alone", () => {
