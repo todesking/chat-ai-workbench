@@ -68,6 +68,19 @@ export function Composer({
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		const { nativeEvent } = event;
+		if (event.key === "Escape") {
+			if (
+				generating &&
+				onStop !== undefined &&
+				!stopping &&
+				!nativeEvent.isComposing &&
+				nativeEvent.keyCode !== 229
+			) {
+				event.preventDefault();
+				onStop();
+			}
+			return;
+		}
 		if (
 			isSubmitKey(
 				{
@@ -118,7 +131,7 @@ export function Composer({
 						{submitKeyHint(submitKey)}
 					</p>
 					{generating ? (
-						<IconTooltip label="Stop">
+						<IconTooltip label="Stop (Esc)">
 							<Button
 								type="button"
 								variant="secondary"

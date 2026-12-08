@@ -113,6 +113,52 @@ describe("Composer", () => {
 		expect(onSubmit).not.toHaveBeenCalled();
 	});
 
+	describe("Escape", () => {
+		const renderGenerating = (props: {
+			generating?: boolean;
+			stopping?: boolean;
+		}) => {
+			const onStop = vi.fn();
+			render(
+				<Composer
+					submitKey="enter"
+					onSubmit={vi.fn(async () => {})}
+					onStop={onStop}
+					{...props}
+				/>,
+			);
+			return { onStop, textbox: screen.getByRole("textbox") };
+		};
+
+		it("stops the generation", () => {
+			const { onStop, textbox } = renderGenerating({ generating: true });
+			fireEvent.keyDown(textbox, { key: "Escape" });
+			expect(onStop).toHaveBeenCalledTimes(1);
+		});
+
+		it("does nothing when not generating", () => {
+			const { onStop, textbox } = renderGenerating({});
+			fireEvent.keyDown(textbox, { key: "Escape" });
+			expect(onStop).not.toHaveBeenCalled();
+		});
+
+		it("does nothing while stopping", () => {
+			const { onStop, textbox } = renderGenerating({
+				generating: true,
+				stopping: true,
+			});
+			fireEvent.keyDown(textbox, { key: "Escape" });
+			expect(onStop).not.toHaveBeenCalled();
+		});
+
+		it("does nothing while an IME is composing", () => {
+			const { onStop, textbox } = renderGenerating({ generating: true });
+			fireEvent.keyDown(textbox, { key: "Escape", isComposing: true });
+			fireEvent.keyDown(textbox, { key: "Escape", keyCode: 229 });
+			expect(onStop).not.toHaveBeenCalled();
+		});
+	});
+
 	it("starts from the initial text with the caret at the end", () => {
 		render(
 			<Composer
