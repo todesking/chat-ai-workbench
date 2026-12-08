@@ -238,6 +238,65 @@ describe("web_fetch", () => {
 		});
 	});
 
+	describe("XML", () => {
+		const xml = '<?xml version="1.0"?>\n<feed><title>T</title>  <e/></feed>';
+
+		for (const type of [
+			"text/xml",
+			"application/xml",
+			"application/rss+xml",
+			"application/atom+xml; charset=utf-8",
+		]) {
+			it(`accepts ${type} as is`, async () => {
+				const ctx = testToolContext({
+					fetch: routes({ "https://example.com/x": html(xml, type) }),
+				});
+				const result = await run(ctx, "https://example.com/x");
+				expect(result.isError).toBeUndefined();
+				expect(bodyText(ctx, result)).toBe(xml);
+				expect(result.body?.mediaType).toBe("application/xml; charset=utf-8");
+			});
+		}
+
+		it("still extracts application/xhtml+xml as HTML", async () => {
+			const ctx = testToolContext({
+				fetch: routes({
+					"https://example.com/x": html(
+						"<html><head><title>Hi</title></head><body><article><h1>Hi</h1><p>Some text for the article body that is long enough to extract.</p></article></body></html>",
+						"application/xhtml+xml",
+					),
+				}),
+			});
+			const result = await run(ctx, "https://example.com/x");
+			expect(result.isError).toBeUndefined();
+			expect(result.body?.mediaType).toBe("text/markdown; charset=utf-8");
+		});
+
+		it("gives the same result from the cache", async () => {
+			const fetch = routes({
+				"https://example.com/x": html(xml, "application/rss+xml"),
+			});
+			const ctx = testToolContext({ fetch });
+			const first = await run(ctx, "https://example.com/x");
+			const second = await run(ctx, "https://example.com/x");
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(second.output).toMatchObject({ cached: true });
+			expect(bodyText(ctx, second)).toBe(xml);
+			expect(second.body).toEqual(first.body);
+			expect(second.body?.mediaType).toBe("application/xml; charset=utf-8");
+		});
+
+		it("asks for XML in the accept header", async () => {
+			const fetch = routes({
+				"https://example.com/x": html(xml, "text/xml"),
+			});
+			await run(testToolContext({ fetch }), "https://example.com/x");
+			expect(fetch.mock.calls[0]?.[1].headers.accept).toContain(
+				"application/xml;q=0.8,text/xml;q=0.8",
+			);
+		});
+	});
+
 	it("truncates the body to maxChars code points", async () => {
 		const ctx = testToolContext({
 			fetch: routes({
