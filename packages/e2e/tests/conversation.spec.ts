@@ -205,6 +205,35 @@ test("loads more conversations when the sidebar is scrolled", async ({
 	).toBeVisible();
 });
 
+test("cuts long titles in the sidebar short of the menu button", async ({
+	page,
+	api,
+}) => {
+	const long = (name: string) =>
+		`${name} ${"about a very long subject that does not fit ".repeat(4)}`.trim();
+	const other = await createConversation(api, { title: long("Other") });
+	const open = await createConversation(api, { title: long("Open") });
+	await page.goto(`/c/${open.id}`);
+
+	// The open conversation is shown in bold.
+	for (const conversation of [open, other]) {
+		const title = conversation.title ?? "";
+		const link = sidebar(page).getByRole("link", { name: title, exact: true });
+		await expect(link).toHaveAttribute("title", title);
+		const text = link.locator("span");
+		// Cut on one line, not wrapped.
+		expect(await text.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(
+			true,
+		);
+		const box = await text.boundingBox();
+		const menu = await sidebar(page)
+			.getByRole("button", { name: `Actions for ${title}` })
+			.boundingBox();
+		if (box === null || menu === null) throw new Error("Not laid out");
+		expect(box.x + box.width).toBeLessThanOrEqual(menu.x);
+	}
+});
+
 // Resolves once the end marker below the main thread's messages is (or is
 // not) in view. The app's own observer of the marker was created before this
 // one, so it has been notified by then too.
