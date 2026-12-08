@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { useDocumentTitle } from "./use-document-title.ts";
 
 export function Page({
 	title,
@@ -15,6 +16,7 @@ export function Page({
 	wide?: boolean;
 	children?: ReactNode;
 }) {
+	useDocumentTitle(title);
 	return (
 		<div
 			className={cn(
