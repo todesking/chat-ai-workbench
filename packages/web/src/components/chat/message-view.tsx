@@ -189,7 +189,7 @@ function ErrorBox({
 	providerName: string | undefined;
 }) {
 	return (
-		<div className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive">
+		<div className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm break-words text-destructive">
 			<p>{error?.message ?? "The generation failed"}</p>
 			{error !== null && LINKED_ERROR_CODES.has(error.code) && (
 				<ErrorLinks error={error} providerName={providerName} />
