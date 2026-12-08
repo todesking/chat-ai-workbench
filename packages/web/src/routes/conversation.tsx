@@ -11,6 +11,7 @@ import { useConversationChat } from "../components/chat/use-conversation-chat.ts
 import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
+import { useDocumentTitle } from "../components/layout/use-document-title.ts";
 import {
 	LazyGenerationDetailsSheet,
 	LazySelectionAsk,
@@ -101,6 +102,10 @@ export function ConversationPage({
 	const composer = useComposerHeight();
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
 	const mainColumn = useRef<HTMLElement>(null);
+	// While loading or failed, the `Page` shown instead sets the title.
+	useDocumentTitle(
+		conversation.isSuccess ? (conversation.data.title ?? UNTITLED) : undefined,
+	);
 
 	if (conversation.isPending) {
 		return (

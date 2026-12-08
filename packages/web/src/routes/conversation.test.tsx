@@ -181,6 +181,59 @@ describe("ConversationPage", () => {
 		expect(within(reply).getByText("thoughts").tagName).toBe("EM");
 	});
 
+	it("shows the conversation's title in the browser tab and follows it", async () => {
+		let detail = conversation([user("u1", null, "Question", 1)], {
+			title: null,
+		});
+		mockApi([detailRoute(() => detail)]);
+		const { queryClient } = await renderApp("/c/c1");
+		expect(
+			await screen.findByRole("heading", { name: "New conversation" }),
+		).toBeInTheDocument();
+		expect(document.title).toBe("New conversation - Chat AI Workbench");
+
+		detail = { ...detail, title: "Generated title" };
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: queryKeys.conversation("c1"),
+			}),
+		);
+		expect(
+			await screen.findByRole("heading", { name: "Generated title" }),
+		).toBeInTheDocument();
+		expect(document.title).toBe("Generated title - Chat AI Workbench");
+	});
+
+	it("titles the browser tab like the page while loading and on errors", async () => {
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations\/c1$/,
+				async () => {
+					await held;
+					return new Reply(404, {
+						error: { code: "not_found", message: "No conversation" },
+					});
+				},
+			],
+		]);
+		await renderApp("/c/c1");
+		expect(
+			await screen.findByRole("heading", { name: "Loading..." }),
+		).toBeInTheDocument();
+		expect(document.title).toBe("Loading... - Chat AI Workbench");
+
+		release();
+		expect(
+			await screen.findByText("This conversation does not exist."),
+		).toBeInTheDocument();
+		expect(document.title).toBe("Conversation - Chat AI Workbench");
+	});
+
 	it("keeps only the reply toolbar above the composer", async () => {
 		const observers: FakeObserver[] = [];
 		const observed: Element[] = [];
