@@ -10,6 +10,7 @@ import {
 	seedConversation,
 	sendUserMessage,
 } from "../lib/chat-api.ts";
+import { HOME_DRAFT_KEY } from "../lib/composer-draft.ts";
 import {
 	appSettingsQuery,
 	DEFAULT_SUBMIT_KEY,
@@ -75,6 +76,7 @@ export function HomePage() {
 				submitKey={submitKey}
 				onSubmit={(text) => start.mutateAsync(text)}
 				autoFocus
+				draftKey={HOME_DRAFT_KEY}
 				toolbar={
 					<ComposerSettings
 						base={base}

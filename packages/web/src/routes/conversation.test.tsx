@@ -1472,6 +1472,103 @@ describe("ConversationPage", () => {
 		});
 	});
 
+	describe("drafts", () => {
+		const message = () => screen.getByRole("textbox", { name: "Message" });
+
+		function twoConversations(post?: ApiRoute) {
+			return mockApi([
+				detailRoute(() =>
+					conversation([
+						user("u1", null, "Question", 1),
+						assistant("a1", "u1", 2),
+					]),
+				),
+				[
+					"GET",
+					/^\/api\/conversations\/c2$/,
+					() =>
+						conversation(
+							[user("v1", null, "Other question", 1), assistant("b1", "v1", 2)],
+							{ id: "c2", title: "Other" },
+						),
+				],
+				...(post === undefined ? [] : [post]),
+			]);
+		}
+
+		async function open(
+			router: Awaited<ReturnType<typeof renderApp>>["router"],
+			conversationId: string,
+			shown: string,
+		) {
+			await act(() =>
+				router.navigate({
+					to: "/c/$conversationId",
+					params: { conversationId },
+				}),
+			);
+			expect(await screen.findByText(shown)).toBeInTheDocument();
+		}
+
+		it("keeps the unsent text when coming back from other pages", async () => {
+			twoConversations();
+			const { router } = await renderApp("/c/c1");
+			const user_ = userEvent.setup();
+			await user_.type(
+				await screen.findByRole("textbox", { name: "Message" }),
+				"Half-written{Enter}message",
+			);
+
+			await act(() => router.navigate({ to: "/" }));
+			expect(
+				await screen.findByRole("heading", { name: "New chat" }),
+			).toBeInTheDocument();
+			expect(message()).toHaveValue("");
+
+			await open(router, "c2", "Other question");
+			expect(message()).toHaveValue("");
+			await user_.type(message(), "For c2");
+
+			await open(router, "c1", "Question");
+			expect(message()).toHaveValue("Half-written\nmessage");
+
+			await open(router, "c2", "Other question");
+			expect(message()).toHaveValue("For c2");
+		});
+
+		it("forgets the text once it is sent", async () => {
+			twoConversations([
+				"POST",
+				/^\/api\/conversations\/c1\/messages$/,
+				() => ({
+					messages: [
+						user("u2", "a1", "Follow-up", 3),
+						assistant(
+							"a2",
+							"u2",
+							3,
+							{ content: [], status: "streaming" },
+							{ status: "running", usage: null, finishReason: null },
+						),
+					],
+					generation: { id: "g-a2", assistantMessageId: "a2" },
+				}),
+			]);
+			const { router } = await renderApp("/c/c1");
+			const user_ = userEvent.setup();
+			await user_.type(
+				await screen.findByRole("textbox", { name: "Message" }),
+				"Follow-up",
+			);
+			await user_.keyboard("{Meta>}{Enter}{/Meta}");
+			await waitFor(() => expect(message()).toHaveValue(""));
+
+			await open(router, "c2", "Other question");
+			await open(router, "c1", "Question");
+			expect(message()).toHaveValue("");
+		});
+	});
+
 	it("reports a missing conversation", async () => {
 		mockApi();
 		await renderApp("/c/c1");

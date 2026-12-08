@@ -448,6 +448,65 @@ describe("aside pane", () => {
 		expect(requests.some((r) => r.method === "PATCH")).toBe(false);
 	});
 
+	it("keeps the unsent text of each aside root, but not of a draft", async () => {
+		const messages = [
+			...base(),
+			user("x2", "a1", "Explain x2", 7, "the quote"),
+			assistant("xb1", "x2", 8),
+		];
+		mockApi(asideApi(messages).routes);
+		const { router } = await renderApp("/c/c1?aside=xb1");
+		const paneMessage = () =>
+			within(asidePane()).getByRole("textbox", { name: "Message" });
+		const user_ = userEvent.setup();
+		await screen.findByRole("complementary", { name: "Aside" });
+		await user_.type(paneMessage(), "About x2");
+
+		await user_.click(
+			within(asidePane()).getByRole("button", { name: "Previous version" }),
+		);
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "xa1" }),
+		);
+		expect(paneMessage()).toHaveValue("");
+		await user_.type(paneMessage(), "About x1");
+
+		await act(() => router.navigate({ to: "/" }));
+		expect(
+			await screen.findByRole("heading", { name: "New chat" }),
+		).toBeInTheDocument();
+		await act(() =>
+			router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c1" },
+				search: { aside: "xa1" },
+			}),
+		);
+		await waitFor(() => expect(paneMessage()).toHaveValue("About x1"));
+		expect(
+			within(mainThread()).getByRole("textbox", { name: "Message" }),
+		).toHaveValue("");
+		await user_.click(
+			within(asidePane()).getByRole("button", { name: "Next version" }),
+		);
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "xb1" }),
+		);
+		expect(paneMessage()).toHaveValue("About x2");
+
+		// A new aside's draft is not saved.
+		const before = sessionStorage.length;
+		selectText(await findReply(mainThread, "a2"), "Reply");
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		await waitFor(() =>
+			expect(paneMessage()).toHaveValue(
+				"> Reply\n\nここについて詳しく説明して",
+			),
+		);
+		await user_.type(paneMessage(), " more");
+		expect(sessionStorage.length).toBe(before);
+	});
+
 	it("goes back from a nested aside to the outer one", async () => {
 		const messages = [
 			...base(),
