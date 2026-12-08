@@ -91,7 +91,7 @@ function UserMessage({
 		>
 			{editor ?? (
 				<>
-					<div className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
+					<div className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap">
 						{messageText(message.content)}
 					</div>
 					<Toolbar {...controls} />
