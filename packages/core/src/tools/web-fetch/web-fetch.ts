@@ -44,7 +44,7 @@ const REQUEST_HEADERS = {
 	"user-agent":
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 	accept:
-		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,application/json;q=0.8,application/pdf;q=0.8,*/*;q=0.1",
+		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,application/json;q=0.8,application/xml;q=0.8,text/xml;q=0.8,application/pdf;q=0.8,*/*;q=0.1",
 };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -228,6 +228,14 @@ function isJsonMediaType(mediaType: string): boolean {
 	);
 }
 
+function isXmlMediaType(mediaType: string): boolean {
+	return (
+		mediaType === "application/xml" ||
+		mediaType === "text/xml" ||
+		mediaType.endsWith("+xml")
+	);
+}
+
 // The kind of page for a Content-Type header, or "octet-stream" when the
 // body decides it. Undefined when the type is not handled.
 function declaredKind(
@@ -236,7 +244,11 @@ function declaredKind(
 	if (contentType === undefined) return undefined;
 	const { mediaType } = contentType;
 	if (HTML_MEDIA_TYPES.includes(mediaType)) return "html";
-	if (TEXT_MEDIA_TYPES.includes(mediaType) || isJsonMediaType(mediaType)) {
+	if (
+		TEXT_MEDIA_TYPES.includes(mediaType) ||
+		isJsonMediaType(mediaType) ||
+		isXmlMediaType(mediaType)
+	) {
 		return "text";
 	}
 	if (PDF_MEDIA_TYPES.includes(mediaType)) return "pdf";
@@ -421,6 +433,9 @@ async function extractBody(
 		const { mediaType } = type.contentType;
 		if (isJsonMediaType(mediaType)) {
 			return { text, mediaType: "application/json; charset=utf-8" };
+		}
+		if (isXmlMediaType(mediaType)) {
+			return { text, mediaType: "application/xml; charset=utf-8" };
 		}
 		return {
 			text,
