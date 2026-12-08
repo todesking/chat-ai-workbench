@@ -1,5 +1,21 @@
-import { createConversation, sendMessage } from "../src/api.ts";
+import type { Locator } from "@playwright/test";
+import {
+	createConversation,
+	postedMessage,
+	sendAside,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
+import {
+	animationsFinished,
+	asideAssistantMessages,
+	asidePane,
+	asideUserMessages,
+	assistantMessages,
+	mainThread,
+	userMessages,
+} from "../src/ui.ts";
 
 test("streams a reply in a new conversation and shows it after a reload", async ({
 	page,
@@ -58,3 +74,131 @@ test("opens a conversation by its URL and shows a failed reply", async ({
 		.poll(() => llm.requestsOf("reply").map((r) => r.lastUserText))
 		.toEqual(["Seeded question", "Follow-up"]);
 });
+
+// No spaces, hyphens or other break opportunities after the scheme.
+const LONG_URL = `https://example.com/${"abcdefghij".repeat(30)}`;
+
+async function boxOf(locator: Locator) {
+	const box = await locator.boundingBox();
+	if (box === null) throw new Error("Not visible");
+	return box;
+}
+
+// Checks that the text of `locator` is not cut off on the right.
+async function expectNotCut(locator: Locator) {
+	expect(
+		await locator.evaluate((e) => e.scrollWidth - e.clientWidth),
+	).toBeLessThanOrEqual(0);
+}
+
+// Checks that `scroller` does not scroll sideways and that each of `items`
+// lies within its width.
+async function expectWithinWidth(scroller: Locator, items: Locator[]) {
+	await expectNotCut(scroller);
+	const frame = await boxOf(scroller);
+	for (const item of items) {
+		const box = await boxOf(item);
+		expect(box.x).toBeGreaterThanOrEqual(frame.x);
+		expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+	}
+}
+
+for (const [name, viewport] of [
+	["a wide screen", { width: 1280, height: 720 }],
+	["a narrow screen", { width: 600, height: 900 }],
+] as const) {
+	test.describe(`on ${name}`, () => {
+		test.use({ viewport });
+
+		test("wraps a long URL in the messages instead of overflowing the thread", async ({
+			page,
+			api,
+			llm,
+		}) => {
+			const reply = `See ${LONG_URL} and \`${LONG_URL}\`.`;
+			llm.reply(reply);
+			const conversation = await createConversation(api, { title: "URLs" });
+			const posted = await sendMessage(api, conversation.id, null, LONG_URL);
+			await waitForConversation(api, conversation.id);
+			llm.reply(reply);
+			await sendAside(
+				api,
+				conversation.id,
+				postedMessage(posted, "assistant").id,
+				LONG_URL,
+				LONG_URL,
+			);
+			const { messages } = await waitForConversation(api, conversation.id);
+			const asideReplyId = messages.at(-1)?.id;
+
+			await page.goto(`/c/${conversation.id}`);
+			const userText = userMessages(page).getByText(LONG_URL, { exact: true });
+			const replyMessage = assistantMessages(page);
+			await expect(replyMessage.getByRole("link")).toBeVisible();
+			await expectWithinWidth(mainThread(page), [
+				userText,
+				replyMessage.getByRole("link", { name: LONG_URL }),
+				replyMessage.locator("code", { hasText: LONG_URL }),
+			]);
+
+			await userMessages(page).getByRole("button", { name: "Edit" }).click();
+			const editor = mainThread(page).getByRole("textbox", {
+				name: "Edit message",
+			});
+			await expect(editor).toHaveValue(LONG_URL);
+			await expectWithinWidth(mainThread(page), [editor]);
+			await page.keyboard.press("Escape");
+			await expect(editor).toHaveCount(0);
+
+			// The quotes listed under "1 aside" show their first two lines.
+			await replyMessage.getByRole("button", { name: "1 aside" }).click();
+			const menu = page.getByRole("menu");
+			await animationsFinished(menu);
+			const listed = menu.getByText(LONG_URL, { exact: true });
+			await expectNotCut(listed);
+			await expectWithinWidth(menu, [listed]);
+			await page.keyboard.press("Escape");
+			await expect(menu).toHaveCount(0);
+
+			await page.goto(`/c/${conversation.id}?aside=${asideReplyId}`);
+			await expect(asideAssistantMessages(page)).toHaveAttribute(
+				"aria-busy",
+				"false",
+			);
+			await animationsFinished(asidePane(page));
+			const quote = asidePane(page)
+				.getByText(LONG_URL, { exact: true })
+				.first();
+			// The quote shows its first two lines rather than one cut-off line.
+			await expectNotCut(quote);
+			await expectWithinWidth(asidePane(page), [
+				quote,
+				asideUserMessages(page).getByText(LONG_URL, { exact: true }),
+				asideAssistantMessages(page).getByRole("link", { name: LONG_URL }),
+				asideAssistantMessages(page).locator("code", { hasText: LONG_URL }),
+			]);
+		});
+
+		test("wraps a long URL in a failed reply's error", async ({
+			page,
+			api,
+			llm,
+		}) => {
+			const message = `Refused ${LONG_URL}`;
+			llm.replyError(400, message);
+			const conversation = await createConversation(api, { title: "Error" });
+			await sendMessage(api, conversation.id, null, "Question");
+			await waitForConversation(api, conversation.id);
+
+			await page.goto(`/c/${conversation.id}`);
+			const reply = assistantMessages(page);
+			const error = reply.getByText(message, { exact: true });
+			await expect(error).toBeVisible();
+			await reply.getByText("Provider response").click();
+			const details = reply.locator("pre");
+			await expect(details).toContainText(LONG_URL);
+			await expectWithinWidth(mainThread(page), [error, details]);
+			await expectNotCut(details);
+		});
+	});
+}

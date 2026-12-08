@@ -34,7 +34,7 @@ export function AsideListMenu({ groups, onOpen }: AsideList) {
 						onSelect={() => onOpen(group.latestLeafId)}
 						className="flex-col items-start gap-0.5"
 					>
-						<span className="line-clamp-2 border-l-2 pl-2">
+						<span className="line-clamp-2 border-l-2 pl-2 wrap-anywhere">
 							{quotePreview(group.quote)}
 						</span>
 						<span className="pl-2 text-xs text-muted-foreground">

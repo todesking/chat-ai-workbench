@@ -63,7 +63,7 @@ export function AsidePane({
 					className="h-auto min-w-0 flex-1 justify-start py-1 text-left font-normal whitespace-normal"
 					onClick={() => onShowSource(pane.sourceId)}
 				>
-					<span className="line-clamp-2 border-l-2 pl-2 text-muted-foreground">
+					<span className="line-clamp-2 border-l-2 pl-2 wrap-anywhere text-muted-foreground">
 						{quotePreview(pane.quote)}
 					</span>
 				</Button>
