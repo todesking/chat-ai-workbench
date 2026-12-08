@@ -203,4 +203,118 @@ describe("Composer", () => {
 		render(<Composer submitKey="enter" onSubmit={vi.fn(async () => {})} />);
 		expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
 	});
+
+	describe("drafts", () => {
+		const message = () => screen.getByRole("textbox", { name: "Message" });
+
+		it("saves the text under draftKey and restores it on mount", async () => {
+			const { unmount } = render(
+				<Composer
+					submitKey="enter"
+					onSubmit={vi.fn(async () => {})}
+					draftKey="k1"
+					initialText="initial"
+				/>,
+			);
+			expect(message()).toHaveValue("initial");
+			await userEvent.clear(message());
+			expect(sessionStorage.getItem("k1")).toBeNull();
+			await userEvent.type(message(), "draft");
+			expect(sessionStorage.getItem("k1")).toBe("draft");
+			unmount();
+
+			render(
+				<Composer
+					submitKey="enter"
+					onSubmit={vi.fn(async () => {})}
+					draftKey="k1"
+					initialText="initial"
+				/>,
+			);
+			expect(message()).toHaveValue("draft");
+		});
+
+		it("removes the draft after a successful send only", async () => {
+			let fail = true;
+			const onSubmit = vi.fn(async () => {
+				if (fail) throw new Error("failed");
+			});
+			render(<Composer submitKey="enter" onSubmit={onSubmit} draftKey="k1" />);
+			await userEvent.type(message(), "hello{Enter}");
+			await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+			expect(message()).toHaveValue("hello");
+			expect(sessionStorage.getItem("k1")).toBe("hello");
+
+			fail = false;
+			await userEvent.type(message(), "{Enter}");
+			await waitFor(() => expect(message()).toHaveValue(""));
+			expect(sessionStorage.getItem("k1")).toBeNull();
+		});
+
+		it("removes the draft when the send unmounts the composer", async () => {
+			let unmountComposer = () => {};
+			const onSubmit = vi.fn(async () => unmountComposer());
+			const { unmount } = render(
+				<Composer submitKey="enter" onSubmit={onSubmit} draftKey="k1" />,
+			);
+			unmountComposer = unmount;
+			await userEvent.type(message(), "hello");
+			expect(sessionStorage.getItem("k1")).toBe("hello");
+			await userEvent.keyboard("{Enter}");
+			await waitFor(() => expect(sessionStorage.getItem("k1")).toBeNull());
+		});
+
+		it("does not save without draftKey", async () => {
+			render(<Composer submitKey="enter" onSubmit={vi.fn(async () => {})} />);
+			await userEvent.type(message(), "hello");
+			expect(sessionStorage.length).toBe(0);
+		});
+
+		it("shows the draft of another key and keeps the text when a key is set", async () => {
+			sessionStorage.setItem("k2", "second");
+			const composer = (draftKey: string | undefined) => (
+				<Composer
+					submitKey="enter"
+					onSubmit={vi.fn(async () => {})}
+					draftKey={draftKey}
+				/>
+			);
+			const { rerender } = render(composer(undefined));
+			await userEvent.type(message(), "unsaved");
+			rerender(composer("k1"));
+			expect(message()).toHaveValue("unsaved");
+			expect(sessionStorage.getItem("k1")).toBeNull();
+			await userEvent.type(message(), "!");
+			expect(sessionStorage.getItem("k1")).toBe("unsaved!");
+
+			rerender(composer("k2"));
+			expect(message()).toHaveValue("second");
+			rerender(composer("k1"));
+			expect(message()).toHaveValue("unsaved!");
+		});
+
+		it("keeps working when sessionStorage throws", async () => {
+			const spies = [
+				vi.spyOn(Storage.prototype, "getItem"),
+				vi.spyOn(Storage.prototype, "setItem"),
+				vi.spyOn(Storage.prototype, "removeItem"),
+			];
+			for (const spy of spies) {
+				spy.mockImplementation(() => {
+					throw new DOMException("Denied", "SecurityError");
+				});
+			}
+			try {
+				const onSubmit = vi.fn(async () => {});
+				render(
+					<Composer submitKey="enter" onSubmit={onSubmit} draftKey="k1" />,
+				);
+				await userEvent.type(message(), "hello{Enter}");
+				expect(onSubmit).toHaveBeenCalledWith("hello");
+				await waitFor(() => expect(message()).toHaveValue(""));
+			} finally {
+				for (const spy of spies) spy.mockRestore();
+			}
+		});
+	});
 });

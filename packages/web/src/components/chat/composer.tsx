@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
+import { readDraft, writeDraft } from "../../lib/composer-draft.ts";
 import {
 	isSubmitKey,
 	submitKeyDescription,
@@ -25,6 +26,7 @@ export function Composer({
 	disabled = false,
 	autoFocus = false,
 	initialText = "",
+	draftKey,
 	toolbar,
 }: {
 	submitKey: SubmitKey;
@@ -36,11 +38,26 @@ export function Composer({
 	disabled?: boolean;
 	// Focuses the text box on mount with the caret at the end.
 	autoFocus?: boolean;
+	// Used when there is no saved draft.
 	initialText?: string;
+	// Saves the unsent text under this key and restores it on mount. Changing
+	// it to another key shows that key's draft instead; setting it where
+	// there was none keeps the text, which is saved from the next change.
+	draftKey?: string;
 	// Controls shown at the start of the bottom row.
 	toolbar?: ReactNode;
 }) {
-	const [text, setText] = useState(initialText);
+	const [text, setText] = useState(
+		() =>
+			(draftKey === undefined ? undefined : readDraft(draftKey)) ?? initialText,
+	);
+	const [loadedKey, setLoadedKey] = useState(draftKey);
+	if (draftKey !== loadedKey) {
+		setLoadedKey(draftKey);
+		if (draftKey !== undefined && loadedKey !== undefined) {
+			setText(readDraft(draftKey) ?? "");
+		}
+	}
 	const [submitting, setSubmitting] = useState(false);
 	const textarea = useRef<HTMLTextAreaElement>(null);
 
@@ -58,6 +75,9 @@ export function Composer({
 		setSubmitting(true);
 		try {
 			await onSubmit(text.trim());
+			// Also when the composer was unmounted by the send, as on the home
+			// page.
+			if (draftKey !== undefined) writeDraft(draftKey, "");
 			setText("");
 		} catch {
 			// The mutation shows the error.
@@ -115,7 +135,10 @@ export function Composer({
 				placeholder="Send a message"
 				className="max-h-64 resize-none border-0 shadow-none focus-visible:ring-0"
 				value={text}
-				onChange={(event) => setText(event.target.value)}
+				onChange={(event) => {
+					setText(event.target.value);
+					if (draftKey !== undefined) writeDraft(draftKey, event.target.value);
+				}}
 				onKeyDown={onKeyDown}
 				disabled={disabled}
 				readOnly={submitting}

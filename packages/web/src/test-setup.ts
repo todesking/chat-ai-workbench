@@ -4,6 +4,8 @@ import { afterEach } from "vitest";
 
 afterEach(() => {
 	cleanup();
+	// Composers keep their drafts there.
+	if (typeof window !== "undefined") window.sessionStorage.clear();
 });
 
 if (typeof window !== "undefined") {
