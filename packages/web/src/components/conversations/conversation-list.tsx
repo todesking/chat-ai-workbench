@@ -78,8 +78,9 @@ function ConversationItem({
 				activeOptions={{ includeSearch: false }}
 				className="block rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
 				activeProps={{ className: "bg-sidebar-accent font-medium" }}
+				title={title}
 			>
-				<span className="truncate">{title}</span>
+				<span className="block truncate">{title}</span>
 			</Link>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
