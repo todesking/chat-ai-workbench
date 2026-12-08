@@ -18,6 +18,7 @@ import {
 } from "../components/settings/lazy.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
+import { conversationDraftKey } from "../lib/composer-draft.ts";
 import { validateConversationSearch } from "../lib/conversation-search.ts";
 import { appSettingsQuery, DEFAULT_SUBMIT_KEY } from "../lib/queries.ts";
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from "../lib/use-media-query.ts";
@@ -174,7 +175,12 @@ export function ConversationPage({
 							ref={composer}
 							className="sticky bottom-0 z-10 bg-background px-6 pb-6"
 						>
-							<ThreadComposer thread={main} submitKey={submitKey} autoFocus />
+							<ThreadComposer
+								thread={main}
+								submitKey={submitKey}
+								autoFocus
+								draftKey={conversationDraftKey(conversationId)}
+							/>
 						</div>
 					</div>
 				</section>

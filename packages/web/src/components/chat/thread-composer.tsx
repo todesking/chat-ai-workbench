@@ -11,11 +11,13 @@ export function ThreadComposer({
 	submitKey,
 	autoFocus,
 	initialText,
+	draftKey,
 }: {
 	thread: Thread;
 	submitKey: SubmitKey;
 	autoFocus?: boolean;
 	initialText?: string;
+	draftKey?: string;
 }) {
 	const { effective } = thread;
 	return (
@@ -38,6 +40,7 @@ export function ThreadComposer({
 			onStop={thread.stop}
 			autoFocus={autoFocus}
 			initialText={initialText}
+			draftKey={draftKey}
 		/>
 	);
 }

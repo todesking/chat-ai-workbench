@@ -228,6 +228,8 @@ export type AsidePane = {
 	quote: string;
 	// Changes whenever another aside or a new draft is opened in the pane.
 	session: number;
+	// The root of the shown aside; undefined for a draft.
+	rootId: string | undefined;
 	// Set when the aside was opened from inside another aside.
 	outerId: string | undefined;
 	thread: Thread;
@@ -459,6 +461,7 @@ export function useConversationChat(
 					kind: draft === null ? "branch" : "draft",
 					...source,
 					session,
+					rootId: draft === null ? branch?.root.id : undefined,
 					outerId: isInAside(byId, source.sourceId)
 						? source.sourceId
 						: undefined,

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi, Reply, renderApp } from "../test-utils.tsx";
@@ -227,6 +227,58 @@ describe("HomePage", () => {
 			await screen.findByRole("heading", { name: "Generated title" }),
 		).toBeInTheDocument();
 		expect(detailCalls()).toBeGreaterThan(before);
+	});
+
+	it("keeps the unsent text across pages until it is sent", async () => {
+		mockApi([
+			["POST", /^\/api\/conversations$/, () => conversation],
+			[
+				"POST",
+				/^\/api\/conversations\/new1\/messages$/,
+				() => ({
+					messages: [userMessage, assistantMessage],
+					generation: { id: "g1", assistantMessageId: "a1" },
+				}),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/new1$/,
+				() => ({
+					...conversation,
+					activeLeafId: "a1",
+					messages: [userMessage, assistantMessage],
+				}),
+			],
+		]);
+		const { router } = await renderApp("/");
+		const user = userEvent.setup();
+		const message = () => screen.getByRole("textbox", { name: "Message" });
+		const openHome = async () => {
+			await act(() => router.navigate({ to: "/" }));
+			expect(
+				await screen.findByRole("heading", { name: "New chat" }),
+			).toBeInTheDocument();
+		};
+		await user.type(
+			await screen.findByRole("textbox", { name: "Message" }),
+			"Hello",
+		);
+
+		await act(() =>
+			router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "new1" },
+			}),
+		);
+		expect(await screen.findByText("Generating...")).toBeInTheDocument();
+		expect(message()).toHaveValue("");
+		await openHome();
+		expect(message()).toHaveValue("Hello");
+
+		await user.keyboard("{Control>}{Enter}{/Control}");
+		await waitFor(() => expect(router.state.location.pathname).toBe("/c/new1"));
+		await openHome();
+		expect(message()).toHaveValue("");
 	});
 
 	it("tells when there is no default preset", async () => {

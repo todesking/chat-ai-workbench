@@ -1,6 +1,7 @@
 import { ArrowLeft, X } from "lucide-react";
 import type { Message, SubmitKey } from "../../lib/api-types.ts";
 import { asideComposerText } from "../../lib/chat-api.ts";
+import { asideDraftKey } from "../../lib/composer-draft.ts";
 import type { AsideGroup } from "../../lib/conversation-tree.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { quotePreview } from "../../lib/message-text.ts";
@@ -42,6 +43,11 @@ export function AsidePane({
 	// Written on this pane's box, so the replies in it stick above its own
 	// composer.
 	const composer = useComposerHeight();
+	// Drafts of an aside not created yet are not saved.
+	const draftKey =
+		pane.rootId === undefined
+			? undefined
+			: asideDraftKey(conversationId, pane.rootId);
 
 	return (
 		<div className="flex min-h-full flex-col">
@@ -99,6 +105,7 @@ export function AsidePane({
 					thread={thread}
 					submitKey={submitKey}
 					autoFocus={pane.kind === "draft"}
+					draftKey={draftKey}
 					initialText={
 						pane.kind === "draft" ? asideComposerText(pane.quote) : undefined
 					}
