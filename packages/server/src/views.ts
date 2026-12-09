@@ -2,6 +2,7 @@ import {
 	type Config,
 	type Conversation,
 	type Db,
+	findAncestorGeneration,
 	type Generation,
 	type GenerationListItem,
 	getGenerations,
@@ -86,6 +87,10 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 
 export function generationView(db: Db, row: Generation): GenerationView {
 	const message = getMessageByGenerationId(db, row.id);
+	const previous =
+		row.purpose === "reply" && message?.parentId != null
+			? findAncestorGeneration(db, message.parentId)
+			: undefined;
 	return {
 		id: row.id,
 		conversationId: row.conversationId,
@@ -104,6 +109,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,
+		previousGenerationId: previous?.generation.id ?? null,
 		output: row.output,
 		steps: row.steps,
 	};

@@ -5,6 +5,7 @@ import {
 	createGeneration,
 	GenerationEventSchema,
 	getMessage,
+	getMessageByGenerationId,
 	type MessageContent,
 	saveGenerationRaw,
 	softDeleteConversation,
@@ -506,6 +507,82 @@ describe("GET /api/generations/:id", () => {
 			GenerationSchema,
 		);
 		expect(recorded.steps).toEqual(steps);
+	});
+
+	it("returns the generation of the previous reply up the tree", async () => {
+		async function replyUnder(
+			parentId: string,
+			aside?: { quote: string },
+		): Promise<string> {
+			const result = await expectJson(
+				t.json("POST", `/api/conversations/${conversationId}/messages`, {
+					parentId,
+					message: { role: "user", content: text("more"), aside },
+					generate: {},
+				}),
+				201,
+				PostMessagesResultSchema,
+			);
+			const stream = await t.nextStream();
+			stream.text("answer");
+			stream.finish();
+			await t.runner.idle();
+			if (!result.generation) throw new Error("no reply");
+			return result.generation.id;
+		}
+		async function previousOf(generationId: string) {
+			const generation = await expectJson(
+				t.request(`/api/generations/${generationId}`),
+				200,
+				GenerationSchema,
+			);
+			return generation.previousGenerationId;
+		}
+		function messageOf(generationId: string) {
+			const id = getMessageByGenerationId(t.db, generationId)?.id;
+			if (id === undefined) throw new Error("no message");
+			return id;
+		}
+
+		const first = await send();
+		first.stream.finish();
+		await t.runner.idle();
+		const second = await replyUnder(first.assistant.id);
+		const user = addMessage(t.db, {
+			conversationId,
+			parentId: messageOf(second),
+			role: "user",
+			content: text("manual question"),
+		});
+		const manual = addMessage(t.db, {
+			conversationId,
+			parentId: user.id,
+			role: "assistant",
+			content: text("manual answer"),
+		});
+		const third = await replyUnder(manual.id);
+		const asideReply = await replyUnder(first.assistant.id, {
+			quote: "hi",
+		});
+
+		expect(await previousOf(first.generationId)).toBeNull();
+		expect(await previousOf(second)).toBe(first.generationId);
+		expect(await previousOf(third)).toBe(second);
+		expect(await previousOf(asideReply)).toBe(first.generationId);
+		expect(await previousOf(await replyUnder(messageOf(asideReply)))).toBe(
+			asideReply,
+		);
+
+		const title = await expectJson(
+			t.request(`/api/conversations/${conversationId}/title-generations`, {
+				method: "POST",
+			}),
+			202,
+			GenerationSchema,
+		);
+		expect(title.previousGenerationId).toBeNull();
+		await t.runner.idle();
+		expect(await previousOf(title.id)).toBeNull();
 	});
 
 	it("returns 404 for unknown generations", async () => {

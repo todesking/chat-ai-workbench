@@ -127,6 +127,10 @@ export const GenerationSchema = z
 			description:
 				"The assistant message written by the generation (null for title generations)",
 		}),
+		previousGenerationId: z.string().nullable().openapi({
+			description:
+				"The generation of the nearest ancestor assistant message of the reply, the one its settings were resolved from (null for the first reply and for title generations)",
+		}),
 		// Null while running and for generations recorded before outputs were
 		// stored. Title generations hold the output before normalization.
 		output: MessageContentSchema.nullable(),
