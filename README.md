@@ -35,7 +35,15 @@ pnpm --filter @caw/web dev       # web UI only
 pnpm --filter @caw/web build     # production build into packages/web/dist
 ```
 
-The web dev proxy expects the API server on port 8787. It forwards requests from pages served by the Vite dev server (same origin, on a local host, whatever port Vite picked) with the API server's own `Origin`; requests from any other origin are forwarded unchanged and rejected by the API server (`packages/web/dev-proxy.ts`).
+The web dev proxy expects the API server on port 8787. It forwards requests from pages served by the Vite dev server (same origin, on a local host, an IP address or a host in `CAW_DEV_ALLOWED_HOSTS`, whatever port Vite picked) with the API server's own `Origin`; requests from any other origin are forwarded unchanged and rejected by the API server (`packages/web/dev-proxy.ts`).
+
+To open the dev server from another device (e.g. over Tailscale), set its address with `CAW_DEV_HOST` rather than `--host` (the root `pnpm dev` passes its arguments to the API server as well, which rejects them):
+
+```sh
+CAW_DEV_HOST="$(tailscale ip -4)" pnpm dev
+```
+
+Pages reached by an IP address work as is. To use a hostname (such as a MagicDNS name), list it in `CAW_DEV_ALLOWED_HOSTS` (comma-separated, in the syntax of Vite's `server.allowedHosts`, where `.example.com` also allows subdomains); it is passed to Vite's host check and to the proxy. Anyone who can reach the dev server can use the whole API, including the configured API keys, so bind it to an address only you can reach rather than `0.0.0.0`.
 
 ## Data directory
 
