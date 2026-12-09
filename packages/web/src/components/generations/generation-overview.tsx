@@ -1,4 +1,8 @@
-import type { GenerationSettings } from "@caw/core/settings";
+import {
+	type GenerationSettings,
+	getPresetStatus,
+	type Preset,
+} from "@caw/core/settings";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -14,6 +18,7 @@ import {
 	usageEntries,
 } from "../../lib/generation-details.ts";
 import { presetsQuery } from "../../lib/queries.ts";
+import { Button } from "../ui/button.tsx";
 import {
 	Table,
 	TableBody,
@@ -136,10 +141,42 @@ function Steps({ rows }: { rows: StepRow[] }) {
 	);
 }
 
+// The preset's name, marked when the settings differ from its current values.
+function PresetField({
+	settings,
+	presetId,
+	presets,
+	onViewDiff,
+}: {
+	settings: GenerationSettings;
+	presetId: string | null;
+	presets: Preset[] | undefined;
+	onViewDiff: () => void;
+}) {
+	const label = presetLabel(presetId, presets) ?? "None";
+	if (
+		presets === undefined ||
+		getPresetStatus(settings, presets).kind !== "modified"
+	) {
+		return label;
+	}
+	return (
+		<span className="flex flex-wrap items-center gap-2">
+			{label}
+			<span className="text-xs font-medium text-warning">Modified</span>
+			<Button type="button" variant="outline" size="xs" onClick={onViewDiff}>
+				View diff
+			</Button>
+		</span>
+	);
+}
+
 export function GenerationOverview({
 	generation: g,
+	onViewPresetDiff,
 }: {
 	generation: GenerationData;
+	onViewPresetDiff: () => void;
 }) {
 	const presets = useQuery(presetsQuery);
 	const usage = usageEntries(g.usage);
@@ -163,7 +200,16 @@ export function GenerationOverview({
 					["Status", g.status],
 					["Purpose", g.purpose],
 					["Provider / model", `${g.provider} / ${g.model}`],
-					["Preset", presetLabel(g.presetId, presets.data) ?? "None"],
+					[
+						"Preset",
+						<PresetField
+							key="preset"
+							settings={g.settings}
+							presetId={g.presetId}
+							presets={presets.data}
+							onViewDiff={onViewPresetDiff}
+						/>,
+					],
 					["Started", formatTimestamp(g.startedAt)],
 					["Duration", formatElapsed(g.startedAt, g.finishedAt)],
 					["Finish reason", g.finishReason ?? "-"],
