@@ -36,6 +36,7 @@ function snapshot(
 		startedAt: 1000,
 		finishedAt: 2500,
 		messageId: "a2",
+		previousGenerationId: null,
 		output: [{ type: "text", text: "Second **answer**" }],
 		steps: null,
 		...overrides,
