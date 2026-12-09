@@ -6,6 +6,7 @@ import { createGeneration } from "./db/generations.ts";
 import { addMessage } from "./db/messages.ts";
 import type { GenerationSettings } from "./settings.ts";
 import {
+	findAncestorGeneration,
 	resolveEffectiveSettings,
 	resolveGenerationSettings,
 	type SettingsContext,
@@ -220,6 +221,70 @@ describe("resolveEffectiveSettings", () => {
 		expect(() =>
 			resolveEffectiveSettings(context, conversationId, foreign),
 		).toThrow(expect.objectContaining({ code: "invalid_reference" }));
+	});
+});
+
+describe("findAncestorGeneration", () => {
+	function found(messageId: string) {
+		const result = findAncestorGeneration(db, messageId);
+		return (
+			result && {
+				generationId: result.generation.id,
+				messageId: result.message.id,
+			}
+		);
+	}
+
+	it("finds the generation of the nearest assistant message at or above", () => {
+		const g1 = generation(settingsAt("m1"));
+		const g2 = generation(settingsAt("m2"));
+		const u1 = message(null, "user");
+		const a1 = message(u1, "assistant", g1);
+		const u2 = message(a1, "user");
+		const a2 = message(u2, "assistant", g2);
+
+		expect(found(u1)).toBeUndefined();
+		expect(found(a1)).toEqual({ generationId: g1, messageId: a1 });
+		expect(found(u2)).toEqual({ generationId: g1, messageId: a1 });
+		expect(found(a2)).toEqual({ generationId: g2, messageId: a2 });
+		expect(found("missing")).toBeUndefined();
+	});
+
+	it("skips assistant messages without a generation or whose generation is gone", () => {
+		const g1 = generation(settingsAt("m1"));
+		const g2 = generation(settingsAt("m2"));
+		const u1 = message(null, "user");
+		const a1 = message(u1, "assistant", g1);
+		const u2 = message(a1, "user");
+		const manual = message(u2, "assistant");
+		const u3 = message(manual, "user");
+		const a3 = message(u3, "assistant", g2);
+		const u4 = message(a3, "user");
+		db.$client.pragma("foreign_keys = OFF");
+		db.$client.prepare("DELETE FROM generations WHERE id = ?").run(g2);
+		db.$client.pragma("foreign_keys = ON");
+
+		expect(found(u4)).toEqual({ generationId: g1, messageId: a1 });
+		expect(
+			resolveEffectiveSettings(context, conversationId, u4).source,
+		).toEqual({ type: "generation", generationId: g1, messageId: a1 });
+	});
+
+	it("goes on past the root of an aside", () => {
+		const g1 = generation(settingsAt("m1"));
+		const u1 = message(null, "user");
+		const a1 = message(u1, "assistant", g1);
+		clock += 1;
+		const asideRoot = addMessage(db, {
+			conversationId,
+			parentId: a1,
+			role: "user",
+			content: [{ type: "text", text: "aside" }],
+			aside: { quote: "quoted" },
+			now: clock,
+		}).id;
+
+		expect(found(asideRoot)).toEqual({ generationId: g1, messageId: a1 });
 	});
 });
 

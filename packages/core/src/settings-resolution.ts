@@ -4,6 +4,7 @@ import type { Db } from "./db/database.ts";
 import { RepositoryError } from "./db/errors.ts";
 import { getGeneration } from "./db/generations.ts";
 import { getPathToRoot } from "./db/messages.ts";
+import type { Generation, Message } from "./db/schema.ts";
 import {
 	applySettingsChanges,
 	type GenerationSettings,
@@ -26,6 +27,35 @@ export type EffectiveSettings = {
 	settings: GenerationSettings;
 	source: EffectiveSettingsSource;
 };
+
+export type AncestorGeneration = {
+	generation: Generation;
+	message: Message;
+};
+
+// The generation of the nearest assistant message at or above `messageId`
+// whose generation still exists (asides included: the search goes on past
+// an aside's root).
+export function findAncestorGeneration(
+	db: Db,
+	messageId: string,
+): AncestorGeneration | undefined {
+	return nearestGenerationOnPath(db, getPathToRoot(db, messageId));
+}
+
+function nearestGenerationOnPath(
+	db: Db,
+	path: Message[],
+): AncestorGeneration | undefined {
+	for (const message of path.toReversed()) {
+		if (message.role !== "assistant" || message.generationId === null) {
+			continue;
+		}
+		const generation = getGeneration(db, message.generationId);
+		if (generation !== undefined) return { generation, message };
+	}
+	return undefined;
+}
 
 // The settings a new generation under `parentId` (null for a new root)
 // starts from: the nearest ancestor assistant message with a generation,
@@ -50,18 +80,14 @@ export function resolveEffectiveSettings(
 				`message ${parentId} does not belong to conversation ${conversationId}`,
 			);
 		}
-		for (const message of path.toReversed()) {
-			if (message.role !== "assistant" || message.generationId === null) {
-				continue;
-			}
-			const generation = getGeneration(db, message.generationId);
-			if (generation === undefined) continue;
+		const found = nearestGenerationOnPath(db, path);
+		if (found !== undefined) {
 			return {
-				settings: generation.settings,
+				settings: found.generation.settings,
 				source: {
 					type: "generation",
-					generationId: generation.id,
-					messageId: message.id,
+					generationId: found.generation.id,
+					messageId: found.message.id,
 				},
 			};
 		}
