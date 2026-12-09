@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
 	type ApiClient,
 	createConversation,
+	postedMessage,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
@@ -160,6 +161,94 @@ test("shows the outputs of replies and title generations", async ({
 	await expect(main.getByRole("list", { name: "Output" })).toHaveText(
 		/Logged title/,
 	);
+});
+
+test("shows the settings diffs against the preset and the previous reply", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Diffs" });
+	llm.reply("First answer");
+	const first = await sendMessage(api, conversation.id, null, "Question 1", {
+		system: "Be brief.\nAnswer in English.",
+		params: { temperature: 0.7 },
+	});
+	const firstUserId = postedMessage(first, "user").id;
+	const firstSaved = await waitForConversation(api, conversation.id);
+	const firstReply = firstSaved.messages.find(
+		(m) => m.role === "assistant" && m.parentId === firstUserId,
+	);
+	if (firstReply?.generationId == null) throw new Error("No first reply");
+	llm.reply("Second answer");
+	await sendMessage(api, conversation.id, firstReply.id, "Question 2", {
+		params: { temperature: 0.2 },
+	});
+	await waitForConversation(api, conversation.id);
+
+	await page.goto(`/c/${conversation.id}`);
+	await expect(assistantMessages(page)).toHaveCount(2);
+	await expect(assistantMessages(page).last()).toHaveAttribute(
+		"aria-busy",
+		"false",
+	);
+
+	let details = await openGenerationDetails(
+		page,
+		assistantMessages(page).first(),
+	);
+	const preset = field(details, "Preset");
+	await expect(preset).toContainText("Modified");
+	await preset.getByRole("button", { name: "View diff" }).click();
+	await expect(details.getByRole("tab", { name: "Diff" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await expect(
+		details.getByText('Compared with the current values of preset "Fake".'),
+	).toBeVisible();
+	const presetRows = details
+		.getByRole("table", { name: "Settings differences" })
+		.locator("tbody")
+		.getByRole("row");
+	await expect(presetRows).toHaveCount(1);
+	await expect(presetRows.first().getByRole("cell")).toHaveText([
+		"params.temperature",
+		"Added",
+		"Unset",
+		"0.7",
+	]);
+	const promptDiff = details.getByRole("region", {
+		name: "System prompt differences",
+	});
+	await expect(promptDiff.locator("ins")).toHaveText([
+		"Be brief.",
+		"Answer in English.",
+	]);
+	await expect(promptDiff.locator("del")).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(details).toBeHidden();
+
+	details = await openGenerationDetails(page, assistantMessages(page).last());
+	await details.getByRole("tab", { name: "Diff" }).click();
+	await details.getByRole("combobox", { name: "Compare with" }).click();
+	await page.getByRole("option", { name: "Previous reply" }).click();
+	const previousRows = details
+		.getByRole("table", { name: "Settings differences" })
+		.locator("tbody")
+		.getByRole("row");
+	await expect(previousRows).toHaveCount(1);
+	await expect(previousRows.first().getByRole("cell")).toHaveText([
+		"params.temperature",
+		"Changed",
+		"0.7",
+		"0.2",
+	]);
+	await expect(
+		details.getByRole("region", { name: "System prompt" }),
+	).toContainText("No differences.");
+	await details.getByRole("link", { name: "previous reply" }).click();
+	await expect(page).toHaveURL(`/generations/${firstReply.generationId}`);
 });
 
 test("changes a listed generation's status when it finishes", async ({
