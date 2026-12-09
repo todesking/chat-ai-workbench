@@ -89,7 +89,12 @@ function routes(
 				{
 					id: "p1",
 					name: "Preset One",
-					settings: { provider: "p", model: "model-1" },
+					settings: {
+						provider: "p",
+						model: "model-1",
+						system: "Be brief",
+						params: { temperature: 0.5 },
+					},
 				},
 			],
 		],
@@ -472,6 +477,7 @@ describe("generation page", () => {
 		await overview();
 		expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
 			"Overview",
+			"Diff",
 			"Input",
 			"Output",
 			"Raw data",
