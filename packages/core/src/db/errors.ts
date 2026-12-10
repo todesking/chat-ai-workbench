@@ -1,6 +1,7 @@
 export type RepositoryErrorCode =
 	| "not_found"
 	| "invalid_cursor"
+	| "invalid_query"
 	| "invalid_reference"
 	| "immutable";
 

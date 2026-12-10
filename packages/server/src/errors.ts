@@ -99,6 +99,7 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 			case "not_found":
 				return new ApiError(404, "not_found", error.message);
 			case "invalid_cursor":
+			case "invalid_query":
 			case "invalid_reference":
 				return new ApiError(400, error.code, error.message);
 			case "immutable":
