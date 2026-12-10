@@ -1,6 +1,6 @@
 import type { SearchSegment } from "@caw/core/shared";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { SearchHit, SearchItem } from "../../lib/api-types.ts";
 import { searchHitLink, searchTitleLink } from "../../lib/search-page.ts";
 
@@ -36,7 +36,7 @@ export function Highlighted({ segments }: { segments: SearchSegment[] }) {
 			</mark>
 		) : (
 			// biome-ignore lint/suspicious/noArrayIndexKey: segments never move
-			<span key={index}>{segment.text}</span>
+			<Fragment key={index}>{segment.text}</Fragment>
 		),
 	);
 }
