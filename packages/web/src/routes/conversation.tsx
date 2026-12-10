@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { Activity } from "lucide-react";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { Activity, Search, X } from "lucide-react";
 import { type ReactNode, Suspense, useRef, useState } from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
 import { AsidePane } from "../components/chat/aside-pane.tsx";
@@ -9,6 +9,8 @@ import { ThreadMessages } from "../components/chat/thread-messages.tsx";
 import { useComposerHeight } from "../components/chat/use-composer-height.ts";
 import { useConversationChat } from "../components/chat/use-conversation-chat.ts";
 import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
+import { useScrollToHit } from "../components/chat/use-scroll-to-hit.ts";
+import { useSearchHighlight } from "../components/chat/use-search-highlight.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { useDocumentTitle } from "../components/layout/use-document-title.ts";
@@ -19,7 +21,10 @@ import {
 import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { conversationDraftKey } from "../lib/composer-draft.ts";
-import { validateConversationSearch } from "../lib/conversation-search.ts";
+import {
+	validateConversationSearch,
+	withoutSearchHit,
+} from "../lib/conversation-search.ts";
 import { appSettingsQuery, DEFAULT_SUBMIT_KEY } from "../lib/queries.ts";
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from "../lib/use-media-query.ts";
 
@@ -29,13 +34,17 @@ export function ConversationRoute() {
 	const { conversationId } = route.useParams();
 	// The router keeps unvalidated keys from the URL alongside the validated
 	// ones, so the search is validated again here.
-	const { m, aside } = route.useSearch({ select: validateConversationSearch });
+	const { m, aside, hit, q } = route.useSearch({
+		select: validateConversationSearch,
+	});
 	return (
 		<ConversationPage
 			key={conversationId}
 			conversationId={conversationId}
 			messageId={m}
 			asideId={aside}
+			hitId={hit}
+			searchQuery={q}
 		/>
 	);
 }
@@ -84,14 +93,46 @@ function AsideFrame({
 	);
 }
 
+// The search a conversation was opened from, with a button that drops it
+// (`hit` and `q`) from the URL.
+function SearchChip({
+	query,
+	onClear,
+}: {
+	query: string;
+	onClear: () => void;
+}) {
+	return (
+		<div className="flex max-w-1/3 min-w-0 items-center gap-1 rounded-md border bg-muted py-0.5 pr-0.5 pl-2 text-xs text-muted-foreground">
+			<Search className="size-3 shrink-0" />
+			<span className="truncate">Search: {query}</span>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label="Clear search"
+				title="Clear search"
+				onClick={onClear}
+			>
+				<X />
+			</Button>
+		</div>
+	);
+}
+
 export function ConversationPage({
 	conversationId,
 	messageId,
 	asideId,
+	hitId,
+	searchQuery,
 }: {
 	conversationId: string;
 	messageId: string | undefined;
 	asideId?: string;
+	// From the search page: the message to scroll to and the terms to
+	// highlight.
+	hitId?: string;
+	searchQuery?: string;
 }) {
 	const [detailsId, setDetailsId] = useState<string | null>(null);
 
@@ -100,6 +141,9 @@ export function ConversationPage({
 	const settings = useQuery(appSettingsQuery);
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
 	const end = useScrollToEnd(main.path.length, main.leafLive?.content);
+	useScrollToHit(hitId, conversation.isSuccess);
+	useSearchHighlight(searchQuery);
+	const navigate = useNavigate();
 	const composer = useComposerHeight();
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
 	const mainColumn = useRef<HTMLElement>(null);
@@ -137,6 +181,14 @@ export function ConversationPage({
 		article?.scrollIntoView({ block: "start", behavior: "smooth" });
 	};
 
+	const clearSearch = () =>
+		void navigate({
+			to: "/c/$conversationId",
+			params: { conversationId },
+			search: withoutSearchHit,
+			replace: true,
+		});
+
 	const shared = {
 		conversationId,
 		submitKey,
@@ -156,10 +208,13 @@ export function ConversationPage({
 					className="min-w-0 flex-1 overflow-y-auto"
 				>
 					<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
-						<header className="sticky top-0 z-10 flex items-center justify-between gap-4 bg-background px-6 pt-6 pb-3">
-							<h1 className="truncate text-xl font-semibold">
+						<header className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3">
+							<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
 								{conversation.data.title ?? UNTITLED}
 							</h1>
+							{searchQuery !== undefined && (
+								<SearchChip query={searchQuery} onClear={clearSearch} />
+							)}
 							<Button asChild variant="ghost" size="sm" className="shrink-0">
 								<Link to="/generations" search={{ conversationId }}>
 									<Activity />

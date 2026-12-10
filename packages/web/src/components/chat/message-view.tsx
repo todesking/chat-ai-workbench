@@ -91,7 +91,10 @@ function UserMessage({
 		>
 			{editor ?? (
 				<>
-					<div className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap">
+					<div
+						data-message-text=""
+						className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
+					>
 						{messageText(message.content)}
 					</div>
 					<Toolbar {...controls} />
@@ -120,13 +123,15 @@ function Part({
 	switch (part.type) {
 		case "text":
 			return (
-				<Markdown
-					source={part.text}
-					className="text-sm"
-					sourcePositions={settled}
-					marks={marks}
-					onOpenMark={onOpenMark}
-				/>
+				<div data-message-text="">
+					<Markdown
+						source={part.text}
+						className="text-sm"
+						sourcePositions={settled}
+						marks={marks}
+						onOpenMark={onOpenMark}
+					/>
+				</div>
 			);
 		case "file":
 			return (
