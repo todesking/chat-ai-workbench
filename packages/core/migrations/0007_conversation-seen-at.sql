@@ -1,0 +1,1 @@
+ALTER TABLE `conversations` ADD `seen_at` integer;

@@ -1,6 +1,6 @@
 import {
 	type Config,
-	type Conversation,
+	type ConversationWithStatus,
 	type Db,
 	findAncestorGeneration,
 	type Generation,
@@ -36,7 +36,7 @@ export type ProviderView = z.infer<typeof ProviderSchema>;
 export type AppSettingsView = z.infer<typeof AppSettingsSchema>;
 
 export function conversationSummaryView(
-	row: Conversation,
+	row: ConversationWithStatus,
 ): ConversationSummaryView {
 	return {
 		id: row.id,
@@ -44,10 +44,14 @@ export function conversationSummaryView(
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 		deletedAt: row.deletedAt,
+		running: row.running,
+		unseenResult: row.unseenResult,
 	};
 }
 
-export function conversationView(row: Conversation): ConversationView {
+export function conversationView(
+	row: ConversationWithStatus,
+): ConversationView {
 	return {
 		...conversationSummaryView(row),
 		activeLeafId: row.activeLeafId,

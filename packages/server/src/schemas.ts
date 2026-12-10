@@ -56,6 +56,13 @@ export const ConversationSummarySchema = z
 		createdAt: Timestamp,
 		updatedAt: Timestamp,
 		deletedAt: Timestamp.nullable(),
+		running: z.boolean().openapi({
+			description: "Whether a reply generation of the conversation is running",
+		}),
+		unseenResult: z.enum(["complete", "error"]).nullable().openapi({
+			description:
+				"The status of the newest reply generation that finished after the user last saw the conversation (aborted ones are skipped); null when there is none",
+		}),
 	})
 	.openapi("ConversationSummary");
 

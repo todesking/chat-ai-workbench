@@ -27,6 +27,7 @@ import {
 	userMessageBody,
 } from "../../lib/chat-api.ts";
 import { withAside, withoutFocus } from "../../lib/conversation-search.ts";
+import { hasStreamingReply } from "../../lib/conversation-status.ts";
 import {
 	type AsideGroup,
 	asideBranch,
@@ -46,6 +47,7 @@ import {
 import { generateRequest } from "../../lib/settings-form.ts";
 import type { SiblingNavigation } from "./message-view.tsx";
 import { useGenerationStreams } from "./use-generation-streams.ts";
+import { useMarkSeen } from "./use-mark-seen.ts";
 
 export const TITLE_POLL_INTERVAL_MS = 2000;
 export const TITLE_POLL_TIMEOUT_MS = 30_000;
@@ -336,6 +338,7 @@ export function useConversationChat(
 	}, [conversation.data, path]);
 
 	useListRefreshOnTitle(queryClient, conversation.data?.title ?? null);
+	useMarkSeen(conversationId, hasStreamingReply(messages));
 
 	const setSearch = (
 		update: (search: Record<string, unknown>) => Record<string, unknown>,

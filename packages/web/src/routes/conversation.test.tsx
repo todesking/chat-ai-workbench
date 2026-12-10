@@ -112,6 +112,8 @@ function conversation(
 		createdAt: 1,
 		updatedAt: 1,
 		deletedAt: null,
+		running: false,
+		unseenResult: null,
 		activeLeafId: messages.at(-1)?.id ?? null,
 		defaultSettings: null,
 		messages,

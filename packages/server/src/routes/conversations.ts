@@ -1,12 +1,15 @@
 import {
+	type Conversation,
 	createConversation,
 	getConversation,
 	listConversations,
 	listMessages,
+	markConversationSeen,
 	resolveEffectiveSettings,
 	restoreConversation,
 	softDeleteConversation,
 	updateConversation,
+	withConversationStatus,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
@@ -159,6 +162,20 @@ const restoreRoute = createRoute({
 	},
 });
 
+const seenRoute = createRoute({
+	method: "post",
+	path: "/conversations/{id}/seen",
+	tags,
+	summary: "Record that the user saw the conversation",
+	description:
+		"Sets the time the conversation was last seen, which decides `unseenResult` in the list, without changing `updatedAt`. Posting messages records it too. Fails with 404 for a missing or deleted conversation.",
+	request: { params: IdParamSchema },
+	responses: {
+		204: { description: "Recorded" },
+		...errorResponses,
+	},
+});
+
 const postMessagesRoute = createRoute({
 	method: "post",
 	path: "/conversations/{id}/messages",
@@ -235,6 +252,8 @@ function requireConversation<T>(value: T | undefined, id: string): T {
 
 export function conversationRoutes(deps: AppDeps) {
 	const { db, config, runner } = deps;
+	const view = (row: Conversation) =>
+		conversationView(withConversationStatus(db, row));
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const { cursor, limit, includeDeleted, deletedOnly } =
@@ -259,14 +278,14 @@ export function conversationRoutes(deps: AppDeps) {
 				title: body.title,
 				defaultSettings: body.defaultSettings,
 			});
-			return c.json(conversationView(conversation), 201);
+			return c.json(view(conversation), 201);
 		})
 		.openapi(getRoute, (c) => {
 			const { id } = c.req.valid("param");
 			const conversation = requireConversation(getConversation(db, id), id);
 			return c.json(
 				{
-					...conversationView(conversation),
+					...view(conversation),
 					messages: messageViews(db, listMessages(db, id)),
 				},
 				200,
@@ -278,7 +297,7 @@ export function conversationRoutes(deps: AppDeps) {
 				updateConversation(db, id, c.req.valid("json")),
 				id,
 			);
-			return c.json(conversationView(conversation), 200);
+			return c.json(view(conversation), 200);
 		})
 		.openapi(deleteRoute, (c) => {
 			const { id } = c.req.valid("param");
@@ -286,12 +305,19 @@ export function conversationRoutes(deps: AppDeps) {
 				softDeleteConversation(db, id),
 				id,
 			);
-			return c.json(conversationView(conversation), 200);
+			return c.json(view(conversation), 200);
 		})
 		.openapi(restoreRoute, (c) => {
 			const { id } = c.req.valid("param");
 			const conversation = requireConversation(restoreConversation(db, id), id);
-			return c.json(conversationView(conversation), 200);
+			return c.json(view(conversation), 200);
+		})
+		.openapi(seenRoute, (c) => {
+			const { id } = c.req.valid("param");
+			if (!markConversationSeen(db, id)) {
+				throw notFound(`conversation ${id} not found`);
+			}
+			return c.body(null, 204);
 		})
 		.openapi(postMessagesRoute, (c) => {
 			const { id } = c.req.valid("param");

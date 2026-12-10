@@ -6,6 +6,7 @@ import {
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { ApiError, apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
+import { hasRunningConversation } from "./conversation-status.ts";
 import {
 	type GenerationListSearch,
 	generationListParams,
@@ -40,6 +41,7 @@ export const queryKeys = {
 	blobText: (hash: string) => ["blobs", hash, "text"] as const,
 };
 
+// Polled while a listed conversation has a running reply.
 export const conversationListQuery = infiniteQueryOptions({
 	queryKey: queryKeys.conversationList,
 	queryFn: ({ pageParam }) =>
@@ -54,6 +56,8 @@ export const conversationListQuery = infiniteQueryOptions({
 	// "" requests the first page.
 	initialPageParam: "",
 	getNextPageParam: (page) => page.nextCursor ?? undefined,
+	refetchInterval: (query) =>
+		hasRunningConversation(query.state.data?.pages) ? LIST_REFETCH_MS : false,
 });
 
 export const trashQuery = infiniteQueryOptions({

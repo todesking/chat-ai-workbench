@@ -4,11 +4,16 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
-import { Ellipsis } from "lucide-react";
+import { cn } from "cn";
+import { Ellipsis, LoaderCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { apiCall, client } from "../../lib/api.ts";
 import type { ConversationSummary } from "../../lib/api-types.ts";
+import {
+	type ConversationMark,
+	conversationMark,
+} from "../../lib/conversation-status.ts";
 import { groupByDate } from "../../lib/date-groups.ts";
 import { conversationListQuery, queryKeys } from "../../lib/queries.ts";
 import { Button } from "../ui/button.tsx";
@@ -58,29 +63,66 @@ function useDeleteConversation() {
 	});
 }
 
+const MARK_LABELS: Record<ConversationMark, string> = {
+	generating: "Generating",
+	complete: "New reply",
+	error: "Reply failed",
+};
+
+function StatusMark({ mark }: { mark: ConversationMark }) {
+	return (
+		<span className="flex size-4 shrink-0 items-center justify-center">
+			{mark === "generating" ? (
+				<LoaderCircle
+					aria-hidden
+					className="size-3.5 animate-spin text-muted-foreground"
+				/>
+			) : (
+				<span
+					aria-hidden
+					className={cn(
+						"size-2 rounded-full",
+						mark === "complete" ? "bg-primary" : "bg-destructive",
+					)}
+				/>
+			)}
+			<span className="sr-only">{MARK_LABELS[mark]}</span>
+		</span>
+	);
+}
+
 function ConversationItem({
 	conversation,
+	open,
 	regeneratingTitle,
 	onRegenerateTitle,
 	onDelete,
 }: {
 	conversation: ConversationSummary;
+	open: boolean;
 	regeneratingTitle: boolean;
 	onRegenerateTitle: (id: string) => void;
 	onDelete: (id: string) => void;
 }) {
 	const title = conversation.title ?? UNTITLED;
+	const mark = conversationMark(conversation, open);
 	return (
 		<li className="relative">
 			<Link
 				to="/c/$conversationId"
 				params={{ conversationId: conversation.id }}
 				activeOptions={{ includeSearch: false }}
-				className="block rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
+				className="flex items-center gap-1 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
 				activeProps={{ className: "bg-sidebar-accent font-medium" }}
 				title={title}
 			>
-				<span className="block truncate">{title}</span>
+				{mark !== null && (
+					<>
+						<StatusMark mark={mark} />
+						{/* Parts the label from the title in the link's name. */}{" "}
+					</>
+				)}
+				<span className="min-w-0 flex-1 truncate">{title}</span>
 			</Link>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
@@ -113,6 +155,9 @@ export function ConversationList() {
 	const list = useInfiniteQuery(conversationListQuery);
 	const remove = useDeleteConversation();
 	const titles = useTitleRegeneration();
+	const matchRoute = useMatchRoute();
+	const openMatch = matchRoute({ to: "/c/$conversationId" });
+	const openId = openMatch === false ? undefined : openMatch.conversationId;
 	const sentinel = useRef<HTMLDivElement>(null);
 	const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
 
@@ -165,6 +210,7 @@ export function ConversationList() {
 							<ConversationItem
 								key={conversation.id}
 								conversation={conversation}
+								open={conversation.id === openId}
 								regeneratingTitle={titles.running.has(conversation.id)}
 								onRegenerateTitle={titles.start}
 								onDelete={(id) => remove.mutate(id)}

@@ -9,7 +9,15 @@ function conversation(
 	title: string | null,
 	deletedAt: number | null,
 ): ConversationSummary {
-	return { id, title, createdAt: 1, updatedAt: 2, deletedAt };
+	return {
+		id,
+		title,
+		createdAt: 1,
+		updatedAt: 2,
+		deletedAt,
+		running: false,
+		unseenResult: null,
+	};
 }
 
 describe("trash page", () => {

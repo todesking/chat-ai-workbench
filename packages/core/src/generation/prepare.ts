@@ -1,5 +1,9 @@
 import type { Config } from "../config/schema.ts";
-import { getConversation, updateConversation } from "../db/conversations.ts";
+import {
+	getConversation,
+	markConversationSeen,
+	updateConversation,
+} from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import { createGeneration } from "../db/generations.ts";
@@ -112,6 +116,7 @@ export function prepareMessages(
 				`conversation ${conversationId} not found`,
 			);
 		}
+		markConversationSeen(db, conversationId, now);
 		const parentId =
 			input.parentId === undefined ? conversation.activeLeafId : input.parentId;
 		const parent = parentId === null ? undefined : getMessage(db, parentId);
