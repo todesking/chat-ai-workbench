@@ -27,6 +27,8 @@ export const conversations = sqliteTable(
 		createdAt: integer("created_at").notNull(),
 		updatedAt: integer("updated_at").notNull(),
 		deletedAt: integer("deleted_at"),
+		// When the user last saw the conversation (null: never recorded).
+		seenAt: integer("seen_at"),
 		activeLeafId: text("active_leaf_id").references(
 			(): AnySQLiteColumn => messages.id,
 			{ onDelete: "set null" },

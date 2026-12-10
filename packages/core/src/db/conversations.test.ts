@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { GenerationPurpose, GenerationStatus } from "../shared/json.ts";
 import {
 	createConversation,
 	getConversation,
+	getConversationWithStatus,
 	listConversations,
+	markConversationSeen,
 	restoreConversation,
 	softDeleteConversation,
 	updateConversation,
+	withConversationStatus,
 } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
+import { createGeneration, updateGeneration } from "./generations.ts";
 import { addMessage } from "./messages.ts";
 
 let db: Db;
@@ -214,5 +219,142 @@ describe("updateConversation", () => {
 		expect(() =>
 			updateConversation(db, a.id, { activeLeafId: msg.id }),
 		).toThrow(expect.objectContaining({ code: "invalid_reference" }));
+	});
+});
+
+describe("conversation status", () => {
+	function generation(
+		conversationId: string,
+		purpose: GenerationPurpose,
+		status: GenerationStatus,
+		finishedAt: number | null,
+		startedAt = 10,
+	) {
+		const created = createGeneration(db, {
+			conversationId,
+			purpose,
+			settings,
+			providerSnapshot: { type: "openai" },
+			inputMessageIds: [],
+			now: startedAt,
+		});
+		updateGeneration(db, created.id, { status, finishedAt });
+		return created;
+	}
+
+	function statusOf(id: string) {
+		const item = listConversations(db).items.find((c) => c.id === id);
+		return item && { running: item.running, unseenResult: item.unseenResult };
+	}
+
+	function seenConversation(seenAt: number) {
+		const conv = createConversation(db, { now: 1 });
+		markConversationSeen(db, conv.id, seenAt);
+		return conv.id;
+	}
+
+	it("is idle for a conversation without generations", () => {
+		const id = seenConversation(100);
+		expect(statusOf(id)).toEqual({ running: false, unseenResult: null });
+	});
+
+	it("is running while a reply generation runs", () => {
+		const id = seenConversation(100);
+		generation(id, "reply", "running", null);
+		expect(statusOf(id)).toEqual({ running: true, unseenResult: null });
+	});
+
+	it("ignores title generations", () => {
+		const id = seenConversation(100);
+		generation(id, "title", "running", null);
+		generation(id, "title", "complete", 200);
+		generation(id, "title", "error", 300);
+		expect(statusOf(id)).toEqual({ running: false, unseenResult: null });
+	});
+
+	it("reports the newest reply that finished after seen_at", () => {
+		const complete = seenConversation(100);
+		generation(complete, "reply", "error", 150);
+		generation(complete, "reply", "complete", 200);
+		expect(statusOf(complete)).toEqual({
+			running: false,
+			unseenResult: "complete",
+		});
+
+		const failed = seenConversation(100);
+		generation(failed, "reply", "complete", 150);
+		generation(failed, "reply", "error", 200);
+		expect(statusOf(failed)?.unseenResult).toBe("error");
+	});
+
+	it("ignores replies that finished before seen_at", () => {
+		const id = seenConversation(100);
+		generation(id, "reply", "complete", 50);
+		generation(id, "reply", "error", 100);
+		expect(statusOf(id)?.unseenResult).toBeNull();
+	});
+
+	it("skips aborted replies", () => {
+		const onlyAborted = seenConversation(100);
+		generation(onlyAborted, "reply", "aborted", 200);
+		expect(statusOf(onlyAborted)?.unseenResult).toBeNull();
+
+		const abortedLast = seenConversation(100);
+		generation(abortedLast, "reply", "error", 150);
+		generation(abortedLast, "reply", "aborted", 200);
+		expect(statusOf(abortedLast)?.unseenResult).toBe("error");
+	});
+
+	it("reports no unseen result when seen_at was never recorded", () => {
+		const conv = createConversation(db, { now: 1 });
+		generation(conv.id, "reply", "complete", 200);
+		expect(statusOf(conv.id)).toEqual({ running: false, unseenResult: null });
+	});
+
+	it("reports both a running reply and an earlier unseen result", () => {
+		const id = seenConversation(100);
+		generation(id, "reply", "complete", 200);
+		generation(id, "reply", "running", null, 300);
+		expect(statusOf(id)).toEqual({ running: true, unseenResult: "complete" });
+	});
+
+	it("is the same outside the list", () => {
+		const id = seenConversation(100);
+		generation(id, "reply", "running", null);
+		generation(id, "reply", "error", 200);
+		const conv = getConversation(db, id);
+		if (conv === undefined) throw new Error("missing");
+		const expected = { ...conv, running: true, unseenResult: "error" };
+		expect(getConversationWithStatus(db, id)).toEqual(expected);
+		expect(withConversationStatus(db, conv)).toEqual(expected);
+		expect(getConversationWithStatus(db, "missing")).toBeUndefined();
+	});
+
+	it("is computed for the trash too", () => {
+		const id = seenConversation(100);
+		generation(id, "reply", "complete", 200);
+		softDeleteConversation(db, id, 300);
+		expect(
+			listConversations(db, { deletedOnly: true }).items[0]?.unseenResult,
+		).toBe("complete");
+	});
+});
+
+describe("markConversationSeen", () => {
+	it("sets seen_at without touching updated_at", () => {
+		const conv = createConversation(db, { now: 100 });
+		expect(markConversationSeen(db, conv.id, 500)).toBe(true);
+		expect(getConversation(db, conv.id)).toMatchObject({
+			seenAt: 500,
+			updatedAt: 100,
+		});
+	});
+
+	it("refuses missing and deleted conversations", () => {
+		const conv = createConversation(db, { now: 100 });
+		softDeleteConversation(db, conv.id, 200);
+		expect(markConversationSeen(db, conv.id, 500)).toBe(false);
+		expect(getConversation(db, conv.id)?.seenAt).toBeNull();
+		expect(markConversationSeen(db, "missing", 500)).toBe(false);
 	});
 });

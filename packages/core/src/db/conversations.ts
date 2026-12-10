@@ -1,4 +1,14 @@
-import { and, desc, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	getTableColumns,
+	isNotNull,
+	isNull,
+	lt,
+	or,
+	sql,
+} from "drizzle-orm";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
@@ -40,6 +50,79 @@ export function getConversation(db: Db, id: string): Conversation | undefined {
 	return db.select().from(conversations).where(eq(conversations.id, id)).get();
 }
 
+// The state of a conversation's reply generations (title generations are not
+// counted). unseenResult is the status of the newest reply generation that
+// finished after seen_at, aborted ones aside (null when there is none or
+// seen_at was never recorded).
+export type ConversationStatus = {
+	running: boolean;
+	unseenResult: "complete" | "error" | null;
+};
+
+export type ConversationWithStatus = Conversation & ConversationStatus;
+
+// Written as plain SQL: drizzle leaves column names unqualified in a
+// single-table select, which breaks the correlated subqueries.
+const statusColumns = {
+	running:
+		sql<boolean>`exists (select 1 from generations g where g.conversation_id = conversations.id and g.purpose = 'reply' and g.status = 'running')`.mapWith(
+			(v) => v === 1,
+		),
+	unseenResult: sql<
+		ConversationStatus["unseenResult"]
+	>`case when conversations.seen_at is null then null else (select g.status from generations g where g.conversation_id = conversations.id and g.purpose = 'reply' and g.status in ('complete', 'error') and g.finished_at > conversations.seen_at order by g.finished_at desc, g.id desc limit 1) end`,
+};
+
+const columnsWithStatus = {
+	...getTableColumns(conversations),
+	...statusColumns,
+};
+
+export function getConversationWithStatus(
+	db: Db,
+	id: string,
+): ConversationWithStatus | undefined {
+	return db
+		.select(columnsWithStatus)
+		.from(conversations)
+		.where(eq(conversations.id, id))
+		.get();
+}
+
+// Adds the status of the conversation to a row read or written elsewhere.
+export function withConversationStatus(
+	db: Db,
+	row: Conversation,
+): ConversationWithStatus {
+	const status = db
+		.select(statusColumns)
+		.from(conversations)
+		.where(eq(conversations.id, row.id))
+		.get();
+	return {
+		...row,
+		running: status?.running ?? false,
+		unseenResult: status?.unseenResult ?? null,
+	};
+}
+
+// Records that the user saw the conversation. updated_at is left untouched so
+// the list order does not change. Returns false if the conversation does not
+// exist or is deleted.
+export function markConversationSeen(
+	db: Db,
+	id: string,
+	now: number = Date.now(),
+): boolean {
+	const updated = db
+		.update(conversations)
+		.set({ seenAt: now })
+		.where(and(eq(conversations.id, id), isNull(conversations.deletedAt)))
+		.returning({ id: conversations.id })
+		.get();
+	return updated !== undefined;
+}
+
 export type ListConversationsOptions = {
 	limit?: number;
 	cursor?: string;
@@ -50,7 +133,7 @@ export type ListConversationsOptions = {
 };
 
 export type ConversationPage = {
-	items: Conversation[];
+	items: ConversationWithStatus[];
 	nextCursor: string | undefined;
 };
 
@@ -76,7 +159,7 @@ export function listConversations(
 			? undefined
 			: isNull(conversations.deletedAt);
 	const rows = db
-		.select()
+		.select(columnsWithStatus)
 		.from(conversations)
 		.where(
 			and(

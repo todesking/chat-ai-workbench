@@ -523,6 +523,23 @@ describe("postMessages", () => {
 		});
 	});
 
+	it("records that the user saw the conversation", async () => {
+		expect(getConversation(db, conversationId)?.seenAt).toBeNull();
+		const { user } = await exchange(null, "Q", "A");
+		const seenAt = getConversation(db, conversationId)?.seenAt;
+		expect(seenAt).toBe(user.createdAt);
+		post({ parentId: user.id, generate: {} });
+		expect(getConversation(db, conversationId)?.seenAt).toBeGreaterThan(
+			seenAt ?? Number.POSITIVE_INFINITY,
+		);
+		await llm.next();
+	});
+
+	it("leaves seen_at alone when the request fails", () => {
+		expect(() => post({ parentId: "missing", generate: {} })).toThrow();
+		expect(getConversation(db, conversationId)?.seenAt).toBeNull();
+	});
+
 	it("rejects invalid requests", () => {
 		expect(() => post({})).toThrow(
 			expect.objectContaining({ code: "empty_request" }),

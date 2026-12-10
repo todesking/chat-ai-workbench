@@ -50,6 +50,13 @@
       "when": 1796055949386,
       "tag": "0006_message-aside",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796870687787,
+      "tag": "0007_conversation-seen-at",
+      "breakpoints": true
     }
   ]
 }
