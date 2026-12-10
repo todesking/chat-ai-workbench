@@ -28,6 +28,25 @@ describe("validateConversationSearch", () => {
 		expect(validateConversationSearch({ aside: null })).toEqual({});
 	});
 
+	it("keeps only a non-empty hit", () => {
+		expect(validateConversationSearch({ hit: "x" })).toEqual({ hit: "x" });
+		expect(validateConversationSearch({ hit: 12 })).toEqual({ hit: "12" });
+		expect(validateConversationSearch({ hit: "" })).toEqual({});
+		expect(validateConversationSearch({ hit: { a: 1 } })).toEqual({});
+	});
+
+	it("keeps a non-empty q as text", () => {
+		expect(validateConversationSearch({ q: "two words" })).toEqual({
+			q: "two words",
+		});
+		expect(validateConversationSearch({ q: " " })).toEqual({ q: " " });
+		expect(validateConversationSearch({ q: 12 })).toEqual({ q: "12" });
+		expect(validateConversationSearch({ q: true })).toEqual({ q: "true" });
+		expect(validateConversationSearch({ q: "" })).toEqual({});
+		expect(validateConversationSearch({ q: ["x"] })).toEqual({});
+		expect(validateConversationSearch({ q: null })).toEqual({});
+	});
+
 	it("keeps m and aside together", () => {
 		expect(validateConversationSearch({ m: "a", aside: "b" })).toEqual({
 			m: "a",
@@ -48,11 +67,30 @@ describe("withAside", () => {
 		expect(withAside({ m: "a", aside: "x" }, undefined)).toEqual({ m: "a" });
 		expect(withAside({ other: 1 }, "y")).toEqual({ aside: "y" });
 	});
+
+	it("keeps hit and q", () => {
+		expect(withAside({ m: "a", hit: "h", q: "word" }, "y")).toEqual({
+			m: "a",
+			aside: "y",
+			hit: "h",
+			q: "word",
+		});
+		expect(withAside({ aside: "x", hit: "h", q: "word" }, undefined)).toEqual({
+			hit: "h",
+			q: "word",
+		});
+	});
 });
 
 describe("withoutFocus", () => {
 	it("drops m and keeps aside", () => {
 		expect(withoutFocus({ m: "a", aside: "x" })).toEqual({ aside: "x" });
 		expect(withoutFocus({ m: "a" })).toEqual({});
+	});
+
+	it("keeps hit and q", () => {
+		expect(
+			withoutFocus({ m: "a", aside: "x", hit: "h", q: "word", other: 1 }),
+		).toEqual({ aside: "x", hit: "h", q: "word" });
 	});
 });

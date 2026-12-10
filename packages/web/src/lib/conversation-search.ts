@@ -1,6 +1,14 @@
+import { searchQueryParam } from "./search-page.ts";
+
 // `m` focuses a branch of the main thread, `aside` a branch of an aside shown
-// in the aside pane.
-export type ConversationSearch = { m?: string; aside?: string };
+// in the aside pane. `hit` (a message to scroll to) and `q` (the terms to
+// highlight) come from the search page.
+export type ConversationSearch = {
+	m?: string;
+	aside?: string;
+	hit?: string;
+	q?: string;
+};
 
 function messageId(value: unknown): string | undefined {
 	if (typeof value === "string" && value !== "") return value;
@@ -13,25 +21,31 @@ export function validateConversationSearch(
 ): ConversationSearch {
 	const m = messageId(search.m);
 	const aside = messageId(search.aside);
+	const hit = messageId(search.hit);
+	const q = searchQueryParam(search.q);
 	return {
 		...(m === undefined ? {} : { m }),
 		...(aside === undefined ? {} : { aside }),
+		...(hit === undefined ? {} : { hit }),
+		...(q === undefined ? {} : { q }),
 	};
 }
 
-// The search with `aside` replaced (dropped when undefined), keeping `m`.
+// The search with `aside` replaced (dropped when undefined), keeping the rest.
 export function withAside(
 	search: Record<string, unknown>,
 	aside: string | undefined,
 ): ConversationSearch {
-	const { m } = validateConversationSearch(search);
-	return validateConversationSearch({ m, aside });
+	return validateConversationSearch({
+		...validateConversationSearch(search),
+		aside,
+	});
 }
 
-// The search without `m`, keeping `aside`.
+// The search without `m`, keeping the rest.
 export function withoutFocus(
 	search: Record<string, unknown>,
 ): ConversationSearch {
-	const { aside } = validateConversationSearch(search);
-	return validateConversationSearch({ aside });
+	const { m: _, ...rest } = validateConversationSearch(search);
+	return rest;
 }
