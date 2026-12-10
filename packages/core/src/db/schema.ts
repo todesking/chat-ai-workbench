@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
 	type AnySQLiteColumn,
 	blob,
@@ -6,6 +7,7 @@ import {
 	primaryKey,
 	sqliteTable,
 	text,
+	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import type { GenerationSettings, JsonValue } from "../settings.ts";
 import type { GenerationErrorInfo } from "../shared/generation-events.ts";
@@ -152,6 +154,31 @@ export const toolCache = sqliteTable(
 		updatedAt: integer("updated_at").notNull(),
 	},
 	(t) => [primaryKey({ columns: [t.tool, t.key] })],
+);
+
+// The text searched by search_fts: one row per conversation title and one
+// per message (its text parts). Kept in sync by triggers written in a custom
+// migration (search-fts), not by application code.
+export const searchDocuments = sqliteTable(
+	"search_documents",
+	{
+		// Explicit INTEGER PRIMARY KEY so that VACUUM keeps the FTS rowids.
+		id: integer("id").primaryKey(),
+		conversationId: text("conversation_id")
+			.notNull()
+			.references(() => conversations.id, { onDelete: "cascade" }),
+		// Null for the title row.
+		messageId: text("message_id")
+			.unique()
+			.references(() => messages.id, { onDelete: "cascade" }),
+		body: text("body").notNull(),
+	},
+	(t) => [
+		index("search_documents_conversation_id_idx").on(t.conversationId),
+		uniqueIndex("search_documents_title_idx")
+			.on(t.conversationId)
+			.where(sql`message_id IS NULL`),
+	],
 );
 
 export type Conversation = typeof conversations.$inferSelect;
