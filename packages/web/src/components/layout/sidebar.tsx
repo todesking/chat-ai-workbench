@@ -1,17 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps } from "@tanstack/react-router";
+import {
+	Link,
+	type LinkProps,
+	useMatch,
+	useNavigate,
+} from "@tanstack/react-router";
 import {
 	Activity,
 	KeyRound,
 	Layers,
 	MessageSquarePlus,
+	Search,
 	Settings,
 	Trash2,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { apiCall, client } from "../../lib/api.ts";
+import { validateSearchPageSearch } from "../../lib/search-page.ts";
 import { ConversationList } from "../conversations/conversation-list.tsx";
 import { Button } from "../ui/button.tsx";
+import { Input } from "../ui/input.tsx";
 
 function NavLink({
 	to,
@@ -48,6 +56,47 @@ function ServerStatus() {
 	);
 }
 
+// Opens the search page on Enter, and shows the page's query while it is open.
+function SidebarSearch() {
+	const navigate = useNavigate();
+	const pageQuery = useMatch({
+		from: "/search",
+		shouldThrow: false,
+		select: (match) => validateSearchPageSearch(match.search).q ?? "",
+	});
+	const [value, setValue] = useState(pageQuery ?? "");
+
+	useEffect(() => {
+		setValue(pageQuery ?? "");
+	}, [pageQuery]);
+
+	return (
+		<search>
+			<form
+				className="relative"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (value.trim() === "") return;
+					void navigate({ to: "/search", search: { q: value } });
+				}}
+			>
+				<Search
+					aria-hidden
+					className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+				/>
+				<Input
+					type="search"
+					aria-label="Search conversations"
+					placeholder="Search"
+					className="pl-8"
+					value={value}
+					onChange={(event) => setValue(event.target.value)}
+				/>
+			</form>
+		</search>
+	);
+}
+
 export function Sidebar() {
 	return (
 		<aside className="flex w-64 shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground">
@@ -57,6 +106,7 @@ export function Sidebar() {
 					New chat
 				</Link>
 			</Button>
+			<SidebarSearch />
 			<section
 				aria-label="Conversations"
 				className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
