@@ -3,7 +3,8 @@ import { type RefObject, useEffect } from "react";
 
 export const MAIN_ID = "app-main";
 
-function historyKey(location: ParsedLocation): string {
+// Identifies a history entry (kept across reloads by the history state).
+export function historyKey(location: ParsedLocation): string {
 	return location.state.__TSR_key ?? location.href;
 }
 

@@ -49,3 +49,11 @@ export function withoutFocus(
 	const { m: _, ...rest } = validateConversationSearch(search);
 	return rest;
 }
+
+// The search without `hit` and `q` (the search page's), keeping the rest.
+export function withoutSearchHit(
+	search: Record<string, unknown>,
+): ConversationSearch {
+	const { hit: _, q: __, ...rest } = validateConversationSearch(search);
+	return rest;
+}

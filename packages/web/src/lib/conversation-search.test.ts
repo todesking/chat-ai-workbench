@@ -3,6 +3,7 @@ import {
 	validateConversationSearch,
 	withAside,
 	withoutFocus,
+	withoutSearchHit,
 } from "./conversation-search.ts";
 
 describe("validateConversationSearch", () => {
@@ -92,5 +93,14 @@ describe("withoutFocus", () => {
 		expect(
 			withoutFocus({ m: "a", aside: "x", hit: "h", q: "word", other: 1 }),
 		).toEqual({ aside: "x", hit: "h", q: "word" });
+	});
+});
+
+describe("withoutSearchHit", () => {
+	it("drops hit and q and keeps m and aside", () => {
+		expect(
+			withoutSearchHit({ m: "a", aside: "b", hit: "h", q: "word", other: 1 }),
+		).toEqual({ m: "a", aside: "b" });
+		expect(withoutSearchHit({ hit: "h", q: "word" })).toEqual({});
 	});
 });

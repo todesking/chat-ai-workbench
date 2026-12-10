@@ -160,6 +160,13 @@
 	body {
 		@apply bg-background font-sans text-foreground antialiased;
 	}
+
+	/* Search terms in a conversation opened from the search page (see
+	   useSearchHighlight), like the search page's marks. */
+	::highlight(search-match) {
+		background-color: var(--search-match);
+		color: var(--foreground);
+	}
 }
 
 /* Sticks to the top edge of the conversation composer (see useComposerHeight). */
