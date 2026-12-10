@@ -129,6 +129,44 @@ test("titles a new conversation whose reply comes at once", async ({
 	).toBeVisible();
 });
 
+test("marks a reply generated in another conversation in the sidebar", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const other = await createConversation(api, { title: "Other chat" });
+	const story = await createConversation(api, { title: "Long story" });
+	const link = (name: string) =>
+		sidebar(page).getByRole("link", { name, exact: true });
+	const reply = llm.replyStream();
+	await page.goto(`/c/${story.id}`);
+	await send(page, "Tell me a story");
+	await reply.send("Once upon a time,");
+	await expect(page.getByText("Once upon a time,")).toBeVisible();
+
+	await link("Other chat").click();
+	await expect(heading(page, "Other chat")).toBeVisible();
+	await expect(link("Generating Long story")).toBeVisible();
+
+	await reply.send(" there was a fox.");
+	await reply.finish();
+	await expect(link("New reply Long story")).toBeVisible();
+	await expect(link("Other chat")).toBeVisible();
+
+	await link("New reply Long story").click();
+	await expect(
+		page.getByText("Once upon a time, there was a fox."),
+	).toBeVisible();
+	await expect(link("Long story")).toBeVisible();
+	// Seen on the server too: leaving it again shows no mark.
+	await link("Other chat").click();
+	await expect(heading(page, "Other chat")).toBeVisible();
+	await page.reload();
+	await expect(link("Other chat")).toBeVisible();
+	await expect(link("Long story")).toBeVisible();
+	expect((await getConversation(api, other.id)).unseenResult).toBeNull();
+});
+
 test("deletes a conversation and restores it with Undo", async ({
 	page,
 	api,
