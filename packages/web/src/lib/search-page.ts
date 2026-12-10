@@ -1,4 +1,6 @@
-import { type ConversationSearchHit, splitSearchQuery } from "@caw/core/shared";
+// Loaded by the router and the sidebar, so nothing here may pull in the
+// schemas of `@caw/core/shared` (types only); see search-terms.ts.
+import type { ConversationSearchHit } from "@caw/core/shared";
 import type { ConversationSearch } from "./conversation-search.ts";
 
 // The search page's URL search: the query as typed.
@@ -23,11 +25,6 @@ export function validateSearchPageSearch(
 ): SearchPageSearch {
 	const q = searchQueryParam(search.q);
 	return q === undefined ? {} : { q };
-}
-
-// Whether the query has a term to search for (blank queries are not sent).
-export function hasSearchTerms(q: string | undefined): q is string {
-	return q !== undefined && splitSearchQuery(q).length > 0;
 }
 
 export function searchTitleLink(conversationId: string, q: string) {

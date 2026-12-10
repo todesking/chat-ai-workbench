@@ -7,10 +7,10 @@ import { Button } from "../components/ui/button.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { searchQuery } from "../lib/queries.ts";
 import {
-	hasSearchTerms,
 	SEARCH_DEBOUNCE_MS,
 	validateSearchPageSearch,
 } from "../lib/search-page.ts";
+import { hasSearchTerms } from "../lib/search-terms.ts";
 
 const route = getRouteApi("/search");
 

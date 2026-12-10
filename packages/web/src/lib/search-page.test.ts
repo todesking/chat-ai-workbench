@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	hasSearchTerms,
 	searchHitLink,
 	searchTitleLink,
 	validateSearchPageSearch,
@@ -29,17 +28,6 @@ describe("validateSearchPageSearch", () => {
 		expect(validateSearchPageSearch({ q: { a: 1 } })).toEqual({});
 		expect(validateSearchPageSearch({ q: Number.NaN })).toEqual({});
 		expect(validateSearchPageSearch({})).toEqual({});
-	});
-});
-
-describe("hasSearchTerms", () => {
-	it("is false for missing and blank queries", () => {
-		expect(hasSearchTerms(undefined)).toBe(false);
-		expect(hasSearchTerms("")).toBe(false);
-		expect(hasSearchTerms(" 　\t")).toBe(false);
-		expect(hasSearchTerms('""')).toBe(false);
-		expect(hasSearchTerms("word")).toBe(true);
-		expect(hasSearchTerms(' "a phrase" ')).toBe(true);
 	});
 });
 
