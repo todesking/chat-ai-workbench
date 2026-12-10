@@ -151,6 +151,8 @@ describe("addPostedMessages", () => {
 			createdAt: 1,
 			updatedAt: 1,
 			deletedAt: null,
+			running: false,
+			unseenResult: null,
 			activeLeafId: "a1",
 			defaultSettings: null,
 			messages,

@@ -1,7 +1,11 @@
 import {
 	addMessage,
 	createConversation,
+	createGeneration,
+	getConversation,
+	markConversationSeen,
 	softDeleteConversation,
+	updateGeneration,
 } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -49,7 +53,15 @@ describe("GET /api/conversations", () => {
 			ConversationPageSchema,
 		);
 		expect(page1.items).toEqual([
-			{ id: c3, title: "c3", createdAt: 3, updatedAt: 3, deletedAt: null },
+			{
+				id: c3,
+				title: "c3",
+				createdAt: 3,
+				updatedAt: 3,
+				deletedAt: null,
+				running: false,
+				unseenResult: null,
+			},
 		]);
 		expect(page1.nextCursor).toEqual(expect.any(String));
 
@@ -85,7 +97,15 @@ describe("GET /api/conversations", () => {
 			ConversationPageSchema,
 		);
 		expect(page1.items).toEqual([
-			{ id: c1, title: "c1", createdAt: 1, updatedAt: 1, deletedAt: 200 },
+			{
+				id: c1,
+				title: "c1",
+				createdAt: 1,
+				updatedAt: 1,
+				deletedAt: 200,
+				running: false,
+				unseenResult: null,
+			},
 		]);
 		expect(page1.nextCursor).toEqual(expect.any(String));
 
@@ -106,6 +126,51 @@ describe("GET /api/conversations", () => {
 		);
 		expect(ids(withIncludeDeleted.items)).toEqual([c1, c3]);
 		expect(ids(withIncludeDeleted.items)).not.toContain(c2);
+	});
+
+	it("reports running reply generations and unseen results", async () => {
+		const running = createConversation(t.db, { title: "running", now: 1 }).id;
+		const finished = createConversation(t.db, { title: "done", now: 2 }).id;
+		await t.json("POST", `/api/conversations/${running}/messages`, {
+			message: { role: "user", content: text("hi") },
+			generate: {},
+		});
+		await t.nextStream();
+		markConversationSeen(t.db, finished, 100);
+		const generation = createGeneration(t.db, {
+			conversationId: finished,
+			purpose: "reply",
+			settings: { provider: "mock", model: "model-1" },
+			providerSnapshot: { type: "openai-compatible" },
+			inputMessageIds: [],
+			now: 150,
+		});
+		updateGeneration(t.db, generation.id, {
+			status: "error",
+			finishedAt: 200,
+		});
+
+		const page = await expectJson(
+			t.request("/api/conversations"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(
+			page.items.map(({ id, running, unseenResult }) => ({
+				id,
+				running,
+				unseenResult,
+			})),
+		).toEqual([
+			{ id: running, running: true, unseenResult: null },
+			{ id: finished, running: false, unseenResult: "error" },
+		]);
+		const detail = await expectJson(
+			t.request(`/api/conversations/${running}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(detail.running).toBe(true);
 	});
 
 	it("rejects invalid query parameters and cursors", async () => {
@@ -426,6 +491,60 @@ describe("DELETE /api/conversations/:id and restore", () => {
 			404,
 			"not_found",
 		);
+	});
+});
+
+describe("POST /api/conversations/:id/seen", () => {
+	it("records the time without changing updatedAt", async () => {
+		const id = createConversation(t.db, { title: "t", now: 1 }).id;
+		markConversationSeen(t.db, id, 100);
+		const generation = createGeneration(t.db, {
+			conversationId: id,
+			purpose: "reply",
+			settings: { provider: "mock", model: "model-1" },
+			providerSnapshot: { type: "openai-compatible" },
+			inputMessageIds: [],
+			now: 150,
+		});
+		updateGeneration(t.db, generation.id, {
+			status: "complete",
+			finishedAt: 200,
+		});
+		const before = await expectJson(
+			t.request("/api/conversations"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(before.items[0]?.unseenResult).toBe("complete");
+
+		const res = await t.json("POST", `/api/conversations/${id}/seen`);
+		expect(res.status).toBe(204);
+		expect(await res.text()).toBe("");
+		const conversation = getConversation(t.db, id);
+		expect(conversation?.seenAt).toBeGreaterThan(200);
+		expect(conversation?.updatedAt).toBe(1);
+		const after = await expectJson(
+			t.request("/api/conversations"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(after.items[0]).toMatchObject({ updatedAt: 1, unseenResult: null });
+	});
+
+	it("returns 404 for missing and deleted conversations", async () => {
+		await expectError(
+			t.json("POST", "/api/conversations/missing/seen"),
+			404,
+			"not_found",
+		);
+		const id = createConversation(t.db).id;
+		softDeleteConversation(t.db, id);
+		await expectError(
+			t.json("POST", `/api/conversations/${id}/seen`),
+			404,
+			"not_found",
+		);
+		expect(getConversation(t.db, id)?.seenAt).toBeNull();
 	});
 });
 
