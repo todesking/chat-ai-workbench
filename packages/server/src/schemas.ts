@@ -78,6 +78,57 @@ export const ConversationPageSchema = z
 	})
 	.openapi("ConversationPage");
 
+const SearchSegmentSchema = z
+	.object({
+		text: z.string(),
+		match: z.boolean().openapi({
+			description: "Whether the text is an occurrence of a search term",
+		}),
+	})
+	.openapi("SearchSegment");
+
+export const SearchHitSchema = z
+	.object({
+		messageId: z.string(),
+		role: z.enum(["user", "assistant"]),
+		createdAt: Timestamp,
+		segments: z.array(SearchSegmentSchema),
+		branch: z.enum(["active", "other", "aside"]).openapi({
+			description:
+				"`active`: on the path from the active leaf to the root; `aside`: an aside's root or below it; `other`: any other branch",
+		}),
+		asideSource: z
+			.object({ id: z.string(), onActiveBranch: z.boolean() })
+			.nullable()
+			.openapi({
+				description:
+					"For `aside` hits, the reply quoted by the outermost aside containing the hit; otherwise null",
+			}),
+	})
+	.openapi("SearchHit");
+
+export const SearchItemSchema = z
+	.object({
+		conversation: ConversationSummarySchema,
+		title: z.array(SearchSegmentSchema).nullable().openapi({
+			description: "The title's segments when a term occurs in it, else null",
+		}),
+		hitCount: z.number().int().openapi({
+			description: "The number of messages in which a term occurs",
+		}),
+		hits: z.array(SearchHitSchema).openapi({
+			description: "The oldest three of those messages",
+		}),
+	})
+	.openapi("SearchItem");
+
+export const SearchPageSchema = z
+	.object({
+		items: z.array(SearchItemSchema),
+		nextCursor: z.string().nullable(),
+	})
+	.openapi("SearchPage");
+
 export const MessageGenerationSchema = z
 	.object({
 		id: z.string(),
