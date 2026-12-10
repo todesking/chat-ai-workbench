@@ -12,6 +12,7 @@ import { conversationRoutes } from "./routes/conversations.ts";
 import { generationRoutes } from "./routes/generations.ts";
 import { presetRoutes } from "./routes/presets.ts";
 import { providerRoutes } from "./routes/providers.ts";
+import { searchRoutes } from "./routes/search.ts";
 import { toolRoutes } from "./routes/tools.ts";
 
 export type { AppDeps } from "./router.ts";
@@ -29,6 +30,7 @@ export function createApiApp(deps: AppDeps) {
 		.route("/", configRoutes(deps))
 		.route("/", blobRoutes(deps))
 		.route("/", toolRoutes(deps))
+		.route("/", searchRoutes(deps))
 		.doc("/openapi.json", {
 			openapi: "3.0.0",
 			info: { title: "Chat AI Workbench API", version: API_VERSION },
