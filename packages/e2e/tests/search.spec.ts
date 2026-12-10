@@ -1,10 +1,34 @@
+import type { Page } from "@playwright/test";
 import {
+	type ApiClient,
 	createConversation,
 	postedMessage,
+	sendAside,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
+import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
+import { asidePane, mainThread } from "../src/ui.ts";
+
+// A reply long enough that the end of the thread is far from its start.
+const LONG_REPLY = Array.from(
+	{ length: 40 },
+	(_, i) => `Paragraph ${i + 1} about the history of the islands.`,
+).join("\n\n");
+
+// The number of ranges highlighted as search terms on the page.
+async function highlightCount(page: Page): Promise<number> {
+	return page.evaluate(() => CSS.highlights.get("search-match")?.size ?? 0);
+}
+
+// The link of the search result hit showing `text`.
+function hitLink(page: Page, text: string) {
+	return page
+		.getByRole("list", { name: "Hits" })
+		.getByRole("link")
+		.filter({ hasText: text });
+}
 
 test("searches conversations from the sidebar", async ({ page, api, llm }) => {
 	const kyoto = await createConversation(api, { title: "Kyoto day trip" });
@@ -54,4 +78,113 @@ test("searches conversations from the sidebar", async ({ page, api, llm }) => {
 	await expect(page.getByRole("article", { name: "User message" })).toHaveText(
 		/Which train goes from Osaka to Kyoto\?/,
 	);
+});
+
+test("opens a hit on another branch from the search page", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Islands" });
+	llm.reply("There are many islands.");
+	const first = await sendMessage(
+		api,
+		conversation.id,
+		null,
+		"Tell me about islands",
+	);
+	const replyId = postedMessage(first, "assistant").id;
+	await waitForConversation(api, conversation.id);
+	llm.reply(LONG_REPLY);
+	const hit = await sendMessage(
+		api,
+		conversation.id,
+		replyId,
+		"What is the capital of Zanzibar?",
+	);
+	const hitId = postedMessage(hit, "user").id;
+	await waitForConversation(api, conversation.id);
+	// A sibling question moves the active leaf off the hit's branch.
+	llm.reply("Madagascar is the largest.");
+	await sendMessage(api, conversation.id, replyId, "Which one is the largest?");
+	await waitForConversation(api, conversation.id);
+
+	await page.goto("/search?q=zanzibar");
+	const link = hitLink(page, "What is the capital of Zanzibar?");
+	await expect(link).toContainText("Other branch");
+	await link.click();
+
+	await expect(page).toHaveURL(
+		new RegExp(`/c/${conversation.id}\\?.*hit=${hitId}`),
+	);
+	const message = mainThread(page).locator(
+		`article[data-message-id="${hitId}"]`,
+	);
+	await expect(message).toHaveText(/What is the capital of Zanzibar\?/);
+	await expect(message).toBeInViewport();
+	await expect(mainThread(page)).not.toContainText("Which one is the largest?");
+	await expect(page.getByText("Search: zanzibar")).toBeVisible();
+	await expect.poll(() => highlightCount(page)).toBe(1);
+
+	// Clearing the search keeps the branch and drops the highlight.
+	await page.getByRole("button", { name: "Clear search" }).click();
+	await expect(page).not.toHaveURL(/[?&](hit|q)=/);
+	await expect(message).toBeVisible();
+	await expect.poll(() => highlightCount(page)).toBe(0);
+});
+
+// Opens a hit in an aside from the search page and checks that the aside
+// pane (a sheet on narrow screens) shows it.
+async function openAsideHit({
+	page,
+	api,
+	llm,
+}: {
+	page: Page;
+	api: ApiClient;
+	llm: FakeLlm;
+}) {
+	const conversation = await createConversation(api, { title: "Spices" });
+	llm.reply("The islands trade cloves and nutmeg.");
+	const first = await sendMessage(
+		api,
+		conversation.id,
+		null,
+		"What do the islands trade?",
+	);
+	const replyId = postedMessage(first, "assistant").id;
+	await waitForConversation(api, conversation.id);
+	llm.reply(LONG_REPLY);
+	const aside = await sendAside(
+		api,
+		conversation.id,
+		replyId,
+		"cloves",
+		"Are the cloves from Zanzibar?",
+	);
+	const hitId = postedMessage(aside, "user").id;
+	await waitForConversation(api, conversation.id);
+
+	await page.goto("/search?q=zanzibar");
+	const link = hitLink(page, "Are the cloves from Zanzibar?");
+	await expect(link).toContainText("Aside");
+	await link.click();
+
+	await expect(page).toHaveURL(
+		new RegExp(`/c/${conversation.id}\\?.*aside=${hitId}`),
+	);
+	const message = asidePane(page).locator(
+		`article[data-message-id="${hitId}"]`,
+	);
+	await expect(message).toHaveText(/Are the cloves from Zanzibar\?/);
+	await expect(message).toBeInViewport();
+	await expect.poll(() => highlightCount(page)).toBe(1);
+}
+
+test("opens a hit in an aside from the search page", openAsideHit);
+
+test.describe("on a narrow screen", () => {
+	test.use({ viewport: { width: 800, height: 900 } });
+
+	test("opens a hit in the aside sheet from the search page", openAsideHit);
 });
