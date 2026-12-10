@@ -13,6 +13,7 @@ import {
 	type GenerationListSearch,
 	validateGenerationListSearch,
 } from "./lib/generation-list.ts";
+import { validateSearchPageSearch } from "./lib/search-page.ts";
 import { HomePage } from "./routes/home.tsx";
 import { NotFoundPage } from "./routes/not-found.tsx";
 
@@ -47,6 +48,16 @@ const generationListRoute = createRoute({
 	component: lazyRouteComponent(
 		() => import("./routes/generations.tsx"),
 		"GenerationsPage",
+	),
+});
+
+const searchRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/search",
+	validateSearch: validateSearchPageSearch,
+	component: lazyRouteComponent(
+		() => import("./routes/search.tsx"),
+		"SearchPage",
 	),
 });
 
@@ -112,6 +123,7 @@ const trashRoute = createRoute({
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	conversationRoute,
+	searchRoute,
 	generationListRoute,
 	generationRoute,
 	settingsRoute.addChildren([
