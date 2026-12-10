@@ -57,6 +57,8 @@
 	/* Marks on the parts of a reply that asides were opened from. */
 	--highlight: light-dark(oklch(0.95 0.05 90), oklch(0.32 0.04 90));
 	--highlight-strong: light-dark(oklch(0.9 0.09 90), oklch(0.4 0.07 90));
+	/* Occurrences of search terms. */
+	--search-match: light-dark(oklch(0.88 0.1 55), oklch(0.42 0.09 55));
 	/* Removed and added lines and values of diffs, and their changed words. */
 	--diff-removed: light-dark(oklch(0.96 0.03 25), oklch(0.27 0.05 25));
 	--diff-removed-strong: light-dark(oklch(0.88 0.08 25), oklch(0.4 0.1 25));
@@ -108,6 +110,7 @@
 	--color-code-background: var(--code-background);
 	--color-highlight: var(--highlight);
 	--color-highlight-strong: var(--highlight-strong);
+	--color-search-match: var(--search-match);
 	--color-diff-removed: var(--diff-removed);
 	--color-diff-removed-strong: var(--diff-removed-strong);
 	--color-diff-added: var(--diff-added);

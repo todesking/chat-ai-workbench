@@ -3,7 +3,11 @@ import {
 	type Preset,
 	PresetSettingsSchema,
 } from "@caw/core/settings";
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+	infiniteQueryOptions,
+	keepPreviousData,
+	queryOptions,
+} from "@tanstack/react-query";
 import { ApiError, apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
 import { hasRunningConversation } from "./conversation-status.ts";
@@ -13,6 +17,7 @@ import {
 	hasRunningGeneration,
 	LIST_REFETCH_MS,
 } from "./generation-list.ts";
+import { SEARCH_PAGE_SIZE } from "./search-page.ts";
 
 const PAGE_SIZE = 50;
 const TRASH_PAGE_SIZE = 200;
@@ -30,6 +35,7 @@ export const queryKeys = {
 	generationList: (filters: GenerationListSearch) =>
 		["generations", "list", filters] as const,
 	generation: (id: string) => ["generations", id] as const,
+	search: (q: string) => ["search", q] as const,
 	generationRaw: (id: string, step: number) =>
 		["generations", id, "raw", step] as const,
 	generationInput: (id: string) => ["generations", id, "input"] as const,
@@ -140,6 +146,29 @@ export function generationListQuery(filters: GenerationListSearch) {
 		getNextPageParam: (page) => page.nextCursor ?? undefined,
 		refetchInterval: (query) =>
 			hasRunningGeneration(query.state.data?.pages) ? LIST_REFETCH_MS : false,
+	});
+}
+
+// The previous query's results stay shown while the next one loads, so each
+// page carries the query it was found with.
+export function searchQuery(q: string) {
+	return infiniteQueryOptions({
+		queryKey: queryKeys.search(q),
+		queryFn: async ({ pageParam }) => {
+			const page = await apiCall(
+				client.api.search.$get({
+					query: {
+						q,
+						limit: String(SEARCH_PAGE_SIZE),
+						...(pageParam === "" ? {} : { cursor: pageParam }),
+					},
+				}),
+			);
+			return { ...page, q };
+		},
+		initialPageParam: "",
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
+		placeholderData: keepPreviousData,
 	});
 }
 
