@@ -3,6 +3,8 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ConversationSummary } from "../../lib/api-types.ts";
+import { LIST_REFETCH_MS } from "../../lib/generation-list.ts";
 import type { GenerationStreamHandlers } from "../../lib/generation-stream.ts";
 import { mockApi, Reply, renderApp } from "../../test-utils.tsx";
 
@@ -55,13 +57,138 @@ function titleGeneration(id: string, conversationId: string) {
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function summary(id: string, title: string | null, updatedAt: number) {
-	return { id, title, createdAt: updatedAt, updatedAt, deletedAt: null };
+function summary(
+	id: string,
+	title: string | null,
+	updatedAt: number,
+	status: Pick<ConversationSummary, "running" | "unseenResult"> = {
+		running: false,
+		unseenResult: null,
+	},
+): ConversationSummary {
+	return {
+		id,
+		title,
+		createdAt: updatedAt,
+		updatedAt,
+		deletedAt: null,
+		...status,
+	};
 }
 
 describe("ConversationList", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		vi.useRealTimers();
+	});
+
+	it("marks running replies and unseen results", async () => {
+		const now = Date.now();
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations$/,
+				() => ({
+					items: [
+						summary("a", "Busy", now, { running: true, unseenResult: "error" }),
+						summary("b", "Answered", now, {
+							running: false,
+							unseenResult: "complete",
+						}),
+						summary("c", "Failed", now, {
+							running: false,
+							unseenResult: "error",
+						}),
+						summary("d", "Quiet", now),
+					],
+					nextCursor: null,
+				}),
+			],
+		]);
+		await renderApp("/settings/providers");
+		const list = screen.getByRole("region", { name: "Conversations" });
+		const link = (title: string) =>
+			within(list).getByRole("link", { name: new RegExp(title) });
+		await within(list).findByRole("link", { name: /Busy/ });
+		expect(link("Busy")).toHaveAccessibleName("Generating Busy");
+		expect(link("Answered")).toHaveAccessibleName("New reply Answered");
+		expect(link("Failed")).toHaveAccessibleName("Reply failed Failed");
+		expect(link("Quiet")).toHaveAccessibleName("Quiet");
+		expect(link("Busy")).toHaveAttribute("title", "Busy");
+	});
+
+	it("shows no unseen result for the open conversation", async () => {
+		const now = Date.now();
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations$/,
+				() => ({
+					items: [
+						summary("c1", "Open", now, {
+							running: false,
+							unseenResult: "complete",
+						}),
+						summary("c2", "Busy", now, { running: true, unseenResult: null }),
+					],
+					nextCursor: null,
+				}),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/(c1|c2)$/,
+				({ params }) => ({
+					...summary(params[0] ?? "", params[0] ?? "", now),
+					activeLeafId: null,
+					defaultSettings: null,
+					messages: [],
+				}),
+			],
+		]);
+		await renderApp("/c/c1");
+		const list = screen.getByRole("region", { name: "Conversations" });
+		expect(
+			await within(list).findByRole("link", { name: "Open" }),
+		).toBeInTheDocument();
+		await userEvent.click(within(list).getByRole("link", { name: /Busy/ }));
+		expect(
+			await within(list).findByRole("link", { name: "New reply Open" }),
+		).toBeInTheDocument();
+		// A running reply is shown even in the open conversation.
+		expect(
+			within(list).getByRole("link", { name: "Generating Busy" }),
+		).toBeInTheDocument();
+	});
+
+	it("polls the list only while a reply is running", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const now = Date.now();
+		let running = true;
+		const api = mockApi([
+			[
+				"GET",
+				/^\/api\/conversations$/,
+				() => ({
+					items: [summary("a", "Chat", now, { running, unseenResult: null })],
+					nextCursor: null,
+				}),
+			],
+		]);
+		const listCalls = () =>
+			api.requests.filter((r) => r.path === "/api/conversations").length;
+		await renderApp("/settings/providers");
+		await screen.findByRole("link", { name: "Generating Chat" });
+		const first = listCalls();
+
+		running = false;
+		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS);
+		await waitFor(() => expect(listCalls()).toBe(first + 1));
+		expect(
+			await screen.findByRole("link", { name: "Chat" }),
+		).toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS * 3);
+		expect(listCalls()).toBe(first + 1);
 	});
 
 	it("groups conversations by date and labels untitled ones", async () => {

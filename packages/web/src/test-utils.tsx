@@ -48,12 +48,18 @@ const DEFAULT_ROUTES: ApiRoute[] = [
 	["GET", /^\/api\/tools$/, () => []],
 ];
 
+const SEEN_PATH = /^\/api\/conversations\/([^/]+)\/seen$/;
+
 // Stubs fetch with handlers matched against the method and path; later routes
 // take precedence over earlier ones and over the defaults. A handler's value
-// is sent as JSON, except for a Response, which is sent as is.
+// is sent as JSON, except for a Response, which is sent as is. The
+// conversation page's POST /seen requests are answered with 204 unless a route
+// handles them, and are then listed in `seen` (the conversation ids) instead
+// of `requests`.
 export function mockApi(routes: ApiRoute[] = []) {
 	const all = [...routes].reverse().concat(DEFAULT_ROUTES);
 	const requests: ApiRequest[] = [];
+	const seen: string[] = [];
 	const fetchMock = vi.fn(
 		async (input: RequestInfo | URL, init?: RequestInit) => {
 			const request =
@@ -68,6 +74,15 @@ export function mockApi(routes: ApiRoute[] = []) {
 				url,
 				body: text === "" ? undefined : JSON.parse(text),
 			};
+			const handled = all.some(
+				([method, pattern]) =>
+					method === request.method && pattern.test(url.pathname),
+			);
+			const seenMatch = SEEN_PATH.exec(url.pathname);
+			if (!handled && request.method === "POST" && seenMatch?.[1]) {
+				seen.push(seenMatch[1]);
+				return new Response(null, { status: 204 });
+			}
 			for (const [method, pattern, handler] of all) {
 				const match = pattern.exec(url.pathname);
 				if (method !== request.method || match === null) continue;
@@ -94,7 +109,7 @@ export function mockApi(routes: ApiRoute[] = []) {
 		},
 	);
 	vi.stubGlobal("fetch", fetchMock);
-	return { fetch: fetchMock, requests };
+	return { fetch: fetchMock, requests, seen };
 }
 
 export async function renderApp(path: string) {
