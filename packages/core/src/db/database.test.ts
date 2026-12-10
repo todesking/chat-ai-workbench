@@ -285,3 +285,59 @@ describe("tool steps migration", () => {
 		}
 	});
 });
+
+describe("search index migrations", () => {
+	it("index the titles and messages that existed before them", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0008_search-documents",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, title, created_at, updated_at)
+				VALUES ('c1', '既存の会話タイトル', 1, 1), ('c2', NULL, 2, 2);
+				INSERT INTO messages (id, conversation_id, role, content, status, created_at)
+				VALUES
+					('m1', 'c1', 'user', '[{"type":"text","text":"first line"},{"type":"reasoning","text":"thought"},{"type":"text","text":"second line"}]', 'complete', 1),
+					('m2', 'c2', 'assistant', '[{"type":"text","text":"日本語の本文です"}]', 'complete', 2),
+					('m3', 'c2', 'assistant', '[]', 'complete', 3);
+			`);
+
+			migrateDatabase(db);
+
+			expect(
+				db.$client
+					.prepare(
+						"SELECT conversation_id, message_id, body FROM search_documents ORDER BY conversation_id, message_id",
+					)
+					.raw()
+					.all(),
+			).toEqual([
+				["c1", null, "既存の会話タイトル"],
+				["c1", "m1", "first line\nsecond line"],
+				["c2", "m2", "日本語の本文です"],
+				["c2", "m3", ""],
+			]);
+			const match = (phrase: string) =>
+				db.$client
+					.prepare(
+						"SELECT coalesce(d.message_id, d.conversation_id) FROM search_fts JOIN search_documents d ON d.id = search_fts.rowid WHERE search_fts MATCH ? ORDER BY d.id",
+					)
+					.pluck()
+					.all(`"${phrase}"`);
+			expect(match("会話タイトル")).toEqual(["c1"]);
+			expect(match("second line")).toEqual(["m1"]);
+			expect(match("本文です")).toEqual(["m2"]);
+			expect(match("thought")).toEqual([]);
+			db.$client
+				.prepare(
+					"INSERT INTO search_fts(search_fts, rank) VALUES ('integrity-check', 1)",
+				)
+				.run();
+		} finally {
+			db.$client.close();
+		}
+	});
+});
