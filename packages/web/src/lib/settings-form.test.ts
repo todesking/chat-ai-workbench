@@ -432,7 +432,7 @@ describe("generateRequest", () => {
 	it("leaves out an empty patch", () => {
 		expect(generateRequest({})).toEqual({});
 		expect(generateRequest({ model: "m" })).toEqual({
-			settings: { model: "m" },
+			patch: { model: "m" },
 		});
 	});
 });
@@ -446,7 +446,7 @@ describe("sameSettingsRequest", () => {
 		};
 		expect(sameSettingsRequest(reply, base)).toEqual({
 			ok: true,
-			generate: { settings: { model: "gpt-y", params: { temperature: 0.2 } } },
+			generate: { patch: { model: "gpt-y", params: { temperature: 0.2 } } },
 		});
 	});
 
@@ -454,7 +454,7 @@ describe("sameSettingsRequest", () => {
 		const { system: _, ...reply } = base;
 		expect(sameSettingsRequest(reply, base)).toEqual({
 			ok: true,
-			generate: { settings: { system: null } },
+			generate: { patch: { system: null } },
 		});
 	});
 

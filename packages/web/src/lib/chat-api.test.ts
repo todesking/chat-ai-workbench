@@ -57,8 +57,8 @@ describe("asideRootBody", () => {
 
 	it("passes generation options through", () => {
 		expect(
-			asideRootBody("a1", "q", "Why?", { settings: { model: "m" } }).generate,
-		).toEqual({ settings: { model: "m" } });
+			asideRootBody("a1", "q", "Why?", { patch: { model: "m" } }).generate,
+		).toEqual({ patch: { model: "m" } });
 	});
 });
 
@@ -117,8 +117,8 @@ describe("regenerateBody", () => {
 
 	it("passes generation options through", () => {
 		expect(
-			regenerateBody({ parentId: "u1" }, { settings: { model: "m" } }),
-		).toEqual({ parentId: "u1", generate: { settings: { model: "m" } } });
+			regenerateBody({ parentId: "u1" }, { patch: { model: "m" } }),
+		).toEqual({ parentId: "u1", generate: { patch: { model: "m" } } });
 	});
 });
 

@@ -289,7 +289,7 @@ describe("findAncestorGeneration", () => {
 });
 
 describe("resolveGenerationSettings", () => {
-	it("applies the requested changes to the effective settings", () => {
+	it("applies the patch to the effective settings by default", () => {
 		const g1 = generation({
 			provider: "anthropic",
 			model: "m1",
@@ -302,9 +302,11 @@ describe("resolveGenerationSettings", () => {
 
 		expect(
 			resolveGenerationSettings(context, conversationId, u2, {
-				model: "m2",
-				system: null,
-				params: { topP: null, maxOutputTokens: 256 },
+				patch: {
+					model: "m2",
+					system: null,
+					params: { topP: null, maxOutputTokens: 256 },
+				},
 			}),
 		).toEqual({
 			provider: "anthropic",
@@ -319,10 +321,10 @@ describe("resolveGenerationSettings", () => {
 		});
 	});
 
-	it("fails with invalid_settings when the changes violate the schema", () => {
+	it("fails with invalid_settings when the patch violates the schema", () => {
 		expect(() =>
 			resolveGenerationSettings(context, conversationId, null, {
-				provider: null,
+				patch: { provider: null },
 			}),
 		).toThrow(
 			expect.objectContaining({
@@ -333,8 +335,60 @@ describe("resolveGenerationSettings", () => {
 		);
 		expect(() =>
 			resolveGenerationSettings(context, conversationId, null, {
-				params: { temperature: "hot" },
+				patch: { params: { temperature: "hot" } },
 			}),
 		).toThrow(expect.objectContaining({ code: "invalid_settings" }));
+	});
+
+	it("starts from the snapshot of a generation, also of another conversation", () => {
+		const own = conversationId;
+		conversationId = createConversation(db, { now: 2 }).id;
+		const g1 = generation({ ...settingsAt("other"), system: "s" });
+		conversationId = own;
+		const u1 = message(null, "user");
+		const base = { type: "generation", generationId: g1 } as const;
+
+		expect(resolveGenerationSettings(context, own, u1, { base })).toEqual({
+			...settingsAt("other"),
+			system: "s",
+		});
+		expect(
+			resolveGenerationSettings(context, own, u1, {
+				base,
+				patch: { system: null, maxSteps: 2 },
+			}),
+		).toEqual({ ...settingsAt("other"), maxSteps: 2 });
+	});
+
+	it("starts from the current values of a preset", () => {
+		const g1 = generation({ ...settingsAt("m1"), presetId: preset.id });
+		const a1 = message(message(null, "user"), "assistant", g1);
+		const base = { type: "preset", presetId: preset.id } as const;
+
+		expect(
+			resolveGenerationSettings(context, conversationId, a1, { base }),
+		).toEqual({ ...preset.settings, presetId: preset.id });
+		expect(
+			resolveGenerationSettings(context, conversationId, a1, {
+				base,
+				patch: { model: "m2" },
+			}),
+		).toEqual({ ...preset.settings, presetId: preset.id, model: "m2" });
+	});
+
+	it("rejects an unknown generation or preset", () => {
+		for (const base of [
+			{ type: "generation", generationId: "missing" },
+			{ type: "preset", presetId: "missing" },
+		] as const) {
+			expect(() =>
+				resolveGenerationSettings(context, conversationId, null, { base }),
+			).toThrow(
+				expect.objectContaining({
+					name: "RepositoryError",
+					code: "invalid_reference",
+				}),
+			);
+		}
 	});
 });

@@ -554,7 +554,7 @@ describe("title regeneration", () => {
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Question") },
-			generate: settings === undefined ? {} : { settings },
+			generate: settings === undefined ? {} : { patch: settings },
 		});
 		const stream = await llm.next();
 		stream.text("Answer");

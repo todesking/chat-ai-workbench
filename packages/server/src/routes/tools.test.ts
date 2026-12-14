@@ -114,7 +114,7 @@ describe("generations with tools", () => {
 			ctx.json("POST", `/api/conversations/${conversationId}/messages`, {
 				parentId: null,
 				message: { role: "user", content: [{ type: "text", text: "Q" }] },
-				generate: { settings: { tools: { echo: {} } } },
+				generate: { patch: { tools: { echo: {} } } },
 			}),
 			201,
 			PostMessagesResultSchema,

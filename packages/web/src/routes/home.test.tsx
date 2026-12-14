@@ -166,7 +166,7 @@ describe("HomePage", () => {
 			).toEqual({
 				parentId: null,
 				message: { role: "user", content: [{ type: "text", text: "Hello" }] },
-				generate: { settings: { system: null } },
+				generate: { patch: { system: null } },
 			}),
 		);
 	});

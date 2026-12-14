@@ -571,7 +571,7 @@ describe("GET /api/conversations/:id/effective-settings", () => {
 			t.json("POST", `/api/conversations/${id}/messages`, {
 				parentId: null,
 				message: { role: "user", content: text("hi") },
-				generate: { settings: { model: "model-2" } },
+				generate: { patch: { model: "model-2" } },
 			}),
 			201,
 			PostMessagesResultSchema,

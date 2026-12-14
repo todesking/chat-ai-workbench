@@ -143,7 +143,7 @@ describe("postMessages", () => {
 		const result = post({
 			parentId: null,
 			message: { role: "user", content: text("Hello") },
-			generate: { settings: { params: { temperature: 0.5 } } },
+			generate: { patch: { params: { temperature: 0.5 } } },
 		});
 		const [user, assistant] = result.messages;
 		expect(result.messages).toHaveLength(2);
@@ -282,7 +282,7 @@ describe("postMessages", () => {
 		const first = await exchange(null, "Question", "Answer");
 		const result = post({
 			parentId: first.user.id,
-			generate: { settings: { model: "model-2" } },
+			generate: { patch: { model: "model-2" } },
 		});
 		expect(result.messages).toHaveLength(1);
 		const [assistant] = result.messages;
@@ -309,7 +309,7 @@ describe("postMessages", () => {
 		const first = post({
 			parentId: null,
 			message: { role: "user", content: text("A") },
-			generate: { settings: { system: "Custom" } },
+			generate: { patch: { system: "Custom" } },
 		});
 		const stream = await llm.next();
 		stream.text("B");
@@ -575,14 +575,14 @@ describe("postMessages", () => {
 			post({
 				parentId: null,
 				message: { role: "user", content: text("x") },
-				generate: { settings: { provider: "unknown" } },
+				generate: { patch: { provider: "unknown" } },
 			}),
 		).toThrow(GenerationRequestError);
 		expect(() =>
 			post({
 				parentId: null,
 				message: { role: "user", content: text("x") },
-				generate: { settings: { model: 1 } },
+				generate: { patch: { model: 1 } },
 			}),
 		).toThrow(expect.objectContaining({ code: "invalid_settings" }));
 		expect(listMessages(db, conversationId)).toHaveLength(0);
@@ -887,7 +887,7 @@ describe("execution", () => {
 		const result = post({
 			parentId: null,
 			message: { role: "user", content: text("Q") },
-			generate: { settings: { provider: "other", model: "m" } },
+			generate: { patch: { provider: "other", model: "m" } },
 		});
 		const id = result.generation?.id ?? "";
 		const stream = await llm.next();

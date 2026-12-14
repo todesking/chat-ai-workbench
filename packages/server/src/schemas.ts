@@ -334,6 +334,32 @@ export const UpdateConversationBodySchema = z
 	})
 	.openapi("UpdateConversationBody");
 
+export const SettingsBaseSchema = z
+	.discriminatedUnion("type", [
+		z.strictObject({ type: z.literal("position") }).openapi({
+			description: "The effective settings at the generation's position",
+		}),
+		z
+			.strictObject({
+				type: z.literal("generation"),
+				generationId: z.string().min(1),
+			})
+			.openapi({
+				description:
+					"The settings snapshot of a generation, of any conversation",
+			}),
+		z
+			.strictObject({
+				type: z.literal("preset"),
+				presetId: z.string().min(1),
+			})
+			.openapi({ description: "The current values of a preset" }),
+	])
+	.openapi("SettingsBase", {
+		description:
+			"What the settings start from. An unknown generation or preset fails with 400 invalid_reference",
+	});
+
 export const PostMessagesBodySchema = z
 	.strictObject({
 		parentId: z.string().min(1).nullable().openapi({
@@ -348,8 +374,15 @@ export const PostMessagesBodySchema = z
 			})
 			.optional(),
 		generate: z
-			.strictObject({ settings: MergePatchSchema.optional() })
-			.optional(),
+			.strictObject({
+				base: SettingsBaseSchema.optional(),
+				patch: MergePatchSchema.optional(),
+			})
+			.optional()
+			.openapi({
+				description:
+					"Generates a reply with the settings of `base` (default: the position) with `patch` applied",
+			}),
 	})
 	.openapi("PostMessagesBody");
 

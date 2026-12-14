@@ -25,10 +25,10 @@ export async function getConversation(api: ApiClient, conversationId: string) {
 }
 
 // The `generate` member of a message post: the position's effective settings
-// (the default preset unless changed), with `settings` (a JSON Merge Patch)
+// (the default preset unless changed), with `patch` (a JSON Merge Patch)
 // applied when given.
-function generate(settings: JsonObject | undefined) {
-	return settings === undefined ? {} : { settings };
+function generate(patch: JsonObject | undefined) {
+	return patch === undefined ? {} : { patch };
 }
 
 // Posts a user message and starts its reply.
@@ -37,7 +37,7 @@ export async function sendMessage(
 	conversationId: string,
 	parentId: string | null,
 	text: string,
-	settings?: JsonObject,
+	patch?: JsonObject,
 ) {
 	return parseResponse(
 		api.api.conversations[":id"].messages.$post({
@@ -45,7 +45,7 @@ export async function sendMessage(
 			json: {
 				parentId,
 				message: { role: "user", content: [{ type: "text", text }] },
-				generate: generate(settings),
+				generate: generate(patch),
 			},
 		}),
 	);
@@ -82,12 +82,12 @@ export async function regenerate(
 	api: ApiClient,
 	conversationId: string,
 	userMessageId: string,
-	settings?: JsonObject,
+	patch?: JsonObject,
 ) {
 	return parseResponse(
 		api.api.conversations[":id"].messages.$post({
 			param: { id: conversationId },
-			json: { parentId: userMessageId, generate: generate(settings) },
+			json: { parentId: userMessageId, generate: generate(patch) },
 		}),
 	);
 }

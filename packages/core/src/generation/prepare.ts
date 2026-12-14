@@ -171,7 +171,7 @@ export function prepareMessages(
 			{ db, config },
 			conversationId,
 			previous.id,
-			input.generate.settings,
+			input.generate,
 		);
 		const generation = createGenerationRecord(db, config, {
 			conversationId,

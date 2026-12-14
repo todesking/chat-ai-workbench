@@ -317,7 +317,7 @@ describe("generation settings in a conversation", () => {
 		expect(posts(api)[0]).toEqual({
 			parentId: "a2",
 			message: { role: "user", content: [{ type: "text", text: "Next" }] },
-			generate: { settings: { params: { temperature: null, topK: 40 } } },
+			generate: { patch: { params: { temperature: null, topK: 40 } } },
 		});
 		const bar = await composer();
 		await waitFor(() =>
@@ -362,7 +362,7 @@ describe("generation settings in a conversation", () => {
 		await waitFor(() => expect(posts(api)).toHaveLength(1));
 		expect(posts(api)[0]).toMatchObject({
 			generate: {
-				settings: { model: "model-p2", presetId: "p2", params: null },
+				patch: { model: "model-p2", presetId: "p2", params: null },
 			},
 		});
 	});
@@ -411,7 +411,7 @@ describe("generation settings in a conversation", () => {
 		expect(posts(api)[0]).toEqual({
 			parentId: "u2",
 			generate: {
-				settings: {
+				patch: {
 					model: "model-a2",
 					system: null,
 					params: { temperature: 0.5 },
@@ -516,7 +516,7 @@ describe("generation settings in a conversation", () => {
 		expect(posts(api)[0]).toEqual({
 			parentId: "u2",
 			generate: {
-				settings: {
+				patch: {
 					model: "model-a2",
 					system: "New",
 					params: { temperature: 0.5 },
@@ -539,7 +539,7 @@ describe("generation settings in a conversation", () => {
 		expect(posts(api)[0]).toEqual({
 			parentId: "u2",
 			generate: {
-				settings: { model: "model-p2", presetId: "p2", system: null },
+				patch: { model: "model-p2", presetId: "p2", system: null },
 			},
 		});
 	});

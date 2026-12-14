@@ -427,7 +427,7 @@ export function isEmptyPatch(patch: JsonObject): boolean {
 
 // The `generate` member of a request carrying the changes.
 export function generateRequest(patch: JsonObject): GenerateRequest {
-	return isEmptyPatch(patch) ? {} : { settings: patch };
+	return isEmptyPatch(patch) ? {} : { patch };
 }
 
 export type SameSettingsResult =
