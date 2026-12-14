@@ -30,6 +30,26 @@ describe("GET /api/health", () => {
 });
 
 describe("GET /api/openapi.json", () => {
+	it("does not take on the nullability of the places generations are used in", async () => {
+		const doc = await expectJson(
+			t.request("/api/openapi.json"),
+			200,
+			z.looseObject({
+				components: z.looseObject({
+					schemas: z.record(z.string(), z.record(z.string(), z.unknown())),
+				}),
+			}),
+		);
+		const { Generation, MessageGeneration } = doc.components.schemas;
+		expect(Generation).toMatchObject({ type: "object" });
+		expect(Generation).not.toHaveProperty("nullable");
+		expect(MessageGeneration).toMatchObject({
+			type: "object",
+			description: "Summary of the generation that wrote an assistant message",
+		});
+		expect(MessageGeneration).not.toHaveProperty("nullable");
+	});
+
 	it("publishes the OpenAPI document for every route", async () => {
 		const doc = await expectJson(
 			t.request("/api/openapi.json"),

@@ -26,6 +26,12 @@ import { z } from "@hono/zod-openapi";
 // JSON schema makes the generator emit a $ref instead of recursing forever.
 z.ZodType.prototype.openapi.call(JsonValueSchema, "JsonValue");
 
+// For named schemas: the generator builds a component from its first use, so
+// `.nullable()` there would make the component itself nullable.
+function orNull<S extends z.ZodType>(schema: S) {
+	return z.union([schema, z.null()]);
+}
+
 export const ErrorSchema = z
 	.object({
 		error: z.object({
@@ -151,7 +157,7 @@ export const MessageSchema = z
 		createdAt: Timestamp,
 		// Set on the root of an aside only.
 		aside: MessageAsideSchema.nullable(),
-		generation: MessageGenerationSchema.nullable().openapi({
+		generation: orNull(MessageGenerationSchema).openapi({
 			description:
 				"The generation that writes the message; its `status` is the message's state (`running` while the reply is being generated). Null for messages not written by a generation, which are always complete",
 		}),
@@ -353,7 +359,7 @@ export const PostMessagesResultSchema = z
 			description:
 				"The created messages, parent first (with the reply being generated last)",
 		}),
-		generation: GenerationSchema.nullable().openapi({
+		generation: orNull(GenerationSchema).openapi({
 			description:
 				"The started generation (`messageId` is the reply's id); null when none was requested",
 		}),
