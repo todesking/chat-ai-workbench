@@ -136,6 +136,22 @@ export const generationRaw = sqliteTable(
 	(t) => [primaryKey({ columns: [t.generationId, t.step] })],
 );
 
+// The response chunks of a step, in rows of consecutive chunks appended while
+// streaming.
+export const generationRawChunks = sqliteTable(
+	"generation_raw_chunks",
+	{
+		generationId: text("generation_id")
+			.notNull()
+			.references(() => generations.id, { onDelete: "cascade" }),
+		step: integer("step").notNull(),
+		// The position of the row's first chunk within the step, from 0.
+		seq: integer("seq").notNull(),
+		chunks: text("chunks", { mode: "json" }).$type<ResponseChunk[]>().notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.generationId, t.step, t.seq] })],
+);
+
 export const blobs = sqliteTable("blobs", {
 	hash: text("hash").primaryKey(),
 	mediaType: text("media_type").notNull(),
