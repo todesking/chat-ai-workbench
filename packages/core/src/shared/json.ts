@@ -158,4 +158,7 @@ export const ResponseChunkSchema = z.strictObject({
 });
 export type ResponseChunk = z.infer<typeof ResponseChunkSchema>;
 
+// The position of a response chunk within its step.
+export const ChunkSeqSchema = z.number().int().nonnegative();
+
 export const ResponseChunksSchema = z.array(ResponseChunkSchema);

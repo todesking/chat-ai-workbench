@@ -120,7 +120,7 @@ export const generations = sqliteTable(
 	],
 );
 
-// The raw request and response of each step (LLM call) of a generation.
+// The raw request of each step (LLM call) of a generation.
 export const generationRaw = sqliteTable(
 	"generation_raw",
 	{
@@ -129,9 +129,6 @@ export const generationRaw = sqliteTable(
 			.references(() => generations.id, { onDelete: "cascade" }),
 		step: integer("step").notNull().default(0),
 		requestBody: text("request_body").notNull(),
-		responseChunks: text("response_chunks", { mode: "json" })
-			.$type<ResponseChunk[]>()
-			.notNull(),
 	},
 	(t) => [primaryKey({ columns: [t.generationId, t.step] })],
 );
@@ -200,5 +197,4 @@ export const searchDocuments = sqliteTable(
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Generation = typeof generations.$inferSelect;
-export type GenerationRaw = typeof generationRaw.$inferSelect;
 export type StoredBlob = typeof blobs.$inferSelect;
