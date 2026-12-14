@@ -3,6 +3,7 @@ import type { ConfigStore } from "../config/store.ts";
 import type { Db } from "../db/database.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
+import { toEventIterator } from "../event-iterator.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
 import type { LlmAdapterOptions, LlmRequest, LlmStream } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
@@ -19,10 +20,9 @@ import type { ToolFetch } from "../tools/types.ts";
 import { defaultToolFetch } from "../tools/web-fetch/guarded-fetch.ts";
 import { GenerationRequestError } from "./errors.ts";
 import { GenerationEventHub } from "./event-hub.ts";
-import {
-	type GenerationEventBuffer,
-	type GenerationEventObserver,
-	toEventIterator,
+import type {
+	GenerationEventBuffer,
+	GenerationEventObserver,
 } from "./events.ts";
 import {
 	type ExecutionEnvironment,
