@@ -3,6 +3,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
+import { subscribeAppEvents } from "./lib/app-event-stream.ts";
 import { createQueryClient } from "./lib/query.ts";
 import { createAppRouter } from "./router.tsx";
 
@@ -124,6 +125,18 @@ export async function renderApp(path: string) {
 	);
 	await router.load();
 	return { ...result, router, queryClient };
+}
+
+// The application's event stream as the app last subscribed to it (it is
+// mocked in test-setup.ts and never opens on its own).
+export function appEvents() {
+	const { calls, results } = vi.mocked(subscribeAppEvents).mock;
+	const handlers = calls.at(-1)?.[0];
+	const result = results.at(-1);
+	if (handlers === undefined || result?.type !== "return") {
+		throw new Error("not subscribed to the application's events");
+	}
+	return { ...handlers, unsubscribe: result.value };
 }
 
 // Opens a model combobox, searches for `name` and picks it: the listed model

@@ -4,6 +4,7 @@ import { Toaster } from "../ui/sonner.tsx";
 import { TooltipProvider } from "../ui/tooltip.tsx";
 import { ConfigBanner } from "./config-banner.tsx";
 import { Sidebar } from "./sidebar.tsx";
+import { useAppEvents } from "./use-app-events.ts";
 import {
 	MAIN_ID,
 	useMainScrollRestoration,
@@ -12,6 +13,7 @@ import {
 export function AppLayout() {
 	const main = useRef<HTMLElement | null>(null);
 	useMainScrollRestoration(main);
+	useAppEvents();
 	return (
 		<TooltipProvider>
 			<div className="flex h-dvh flex-col overflow-hidden">

@@ -26,12 +26,14 @@ export const queryKeys = {
 	conversations: ["conversations"] as const,
 	conversationList: ["conversations", "list"] as const,
 	trash: ["conversations", "trash"] as const,
+	conversationDetails: ["conversations", "detail"] as const,
 	conversation: (id: string) => ["conversations", "detail", id] as const,
 	appSettings: ["config", "app"] as const,
 	configStatus: ["config", "status"] as const,
 	// Under the conversation so that refreshing it refreshes these too.
 	effectiveSettings: (id: string, parentId: string | null) =>
 		["conversations", "detail", id, "effective-settings", parentId] as const,
+	generationLists: ["generations", "list"] as const,
 	generationList: (filters: GenerationListSearch) =>
 		["generations", "list", filters] as const,
 	generation: (id: string) => ["generations", id] as const,
