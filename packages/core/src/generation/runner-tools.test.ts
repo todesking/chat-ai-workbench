@@ -29,6 +29,7 @@ import {
 	mockLlm,
 	settle,
 	testProviders,
+	withStatus,
 } from "./test-helpers.ts";
 import { TITLE_REQUEST } from "./title.ts";
 
@@ -260,7 +261,7 @@ describe("tool steps", () => {
 			toolResult,
 			{ type: "text", text: "Done" },
 		];
-		expect(getMessage(db, assistantMessageId)).toMatchObject({
+		expect(withStatus(db, getMessage(db, assistantMessageId))).toMatchObject({
 			status: "complete",
 			content,
 		});
@@ -504,7 +505,7 @@ describe("tool steps", () => {
 				input: { id: "never" },
 			},
 		];
-		expect(getMessage(db, assistantMessageId)).toMatchObject({
+		expect(withStatus(db, getMessage(db, assistantMessageId))).toMatchObject({
 			status: "aborted",
 			content,
 		});
@@ -552,7 +553,7 @@ describe("tool steps", () => {
 			result,
 			{ type: "text", text: "Partial" },
 		];
-		expect(getMessage(db, assistantMessageId)).toMatchObject({
+		expect(withStatus(db, getMessage(db, assistantMessageId))).toMatchObject({
 			status: "error",
 			content,
 		});
@@ -594,7 +595,9 @@ describe("tool steps", () => {
 				],
 			},
 		});
-		expect(getMessage(db, assistantMessageId)?.status).toBe("error");
+		expect(withStatus(db, getMessage(db, assistantMessageId))?.status).toBe(
+			"error",
+		);
 	});
 
 	it("records one step for a generation without tools", async () => {

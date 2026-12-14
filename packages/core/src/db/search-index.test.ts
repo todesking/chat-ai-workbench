@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MessageContent } from "../shared/json.ts";
 import { createConversation, updateConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
+import { createGeneration } from "./generations.ts";
 import { addMessage, updateStreamingMessage } from "./messages.ts";
 import { searchDocuments } from "./schema.ts";
 
@@ -55,14 +56,14 @@ function match(phrase: string): string[] {
 function add(
 	conversationId: string,
 	content: MessageContent,
-	status: "streaming" | "complete" = "complete",
+	generationId?: string,
 ) {
 	return addMessage(db, {
 		conversationId,
 		parentId: null,
 		role: "assistant",
 		content,
-		status,
+		generationId,
 		now: 10,
 	});
 }
@@ -129,7 +130,14 @@ describe("message documents", () => {
 
 	it("follows updateStreamingMessage", () => {
 		const c = createConversation(db, { now: 1 });
-		const m = add(c.id, [], "streaming");
+		const generation = createGeneration(db, {
+			conversationId: c.id,
+			purpose: "reply",
+			settings: { provider: "p", model: "m" },
+			providerSnapshot: { type: "openai" },
+			inputMessageIds: [],
+		});
+		const m = add(c.id, [], generation.id);
 		expect(match("hello")).toEqual([]);
 		updateStreamingMessage(db, m.id, {
 			content: [{ type: "text", text: "hello world" }],
@@ -137,7 +145,6 @@ describe("message documents", () => {
 		expect(match("hello")).toEqual([m.id]);
 		updateStreamingMessage(db, m.id, {
 			content: [{ type: "text", text: "goodbye moon" }],
-			status: "complete",
 		});
 		expect(match("hello")).toEqual([]);
 		expect(match("world")).toEqual([]);

@@ -9,6 +9,7 @@ import {
 	getMessageGenerations,
 	type Message,
 	type MessageContent,
+	messageStatus,
 	type ProviderConfig,
 	submitKey,
 } from "@caw/core";
@@ -59,7 +60,8 @@ export function conversationView(
 	};
 }
 
-// Attaches the generation summary to assistant messages.
+// Attaches the generation summary to assistant messages and takes the status
+// of every message from it.
 export function messageViews(db: Db, rows: Message[]): MessageView[] {
 	const ids = rows.flatMap((m) => (m.generationId ? [m.generationId] : []));
 	const summaries = new Map<string, MessageGenerationView>();
@@ -74,19 +76,22 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 			error: g.error,
 		});
 	}
-	return rows.map((m) => ({
-		id: m.id,
-		conversationId: m.conversationId,
-		parentId: m.parentId,
-		role: m.role,
-		content: m.content,
-		status: m.status,
-		generationId: m.generationId,
-		createdAt: m.createdAt,
-		aside: m.aside,
-		generation:
-			m.generationId === null ? null : (summaries.get(m.generationId) ?? null),
-	}));
+	return rows.map((m) => {
+		const generation =
+			m.generationId === null ? null : (summaries.get(m.generationId) ?? null);
+		return {
+			id: m.id,
+			conversationId: m.conversationId,
+			parentId: m.parentId,
+			role: m.role,
+			content: m.content,
+			status: messageStatus(generation),
+			generationId: m.generationId,
+			createdAt: m.createdAt,
+			aside: m.aside,
+			generation,
+		};
+	});
 }
 
 export function generationView(db: Db, row: Generation): GenerationView {

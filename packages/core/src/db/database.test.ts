@@ -263,7 +263,7 @@ describe("openMemoryDatabase", () => {
 			expect(() =>
 				db.$client
 					.prepare(
-						"INSERT INTO messages (id, conversation_id, role, content, status, created_at) VALUES ('m', 'missing', 'user', '[]', 'complete', 1)",
+						"INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m', 'missing', 'user', '[]', 1)",
 					)
 					.run(),
 			).toThrow(/FOREIGN KEY/);

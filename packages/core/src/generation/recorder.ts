@@ -4,7 +4,7 @@ import {
 	saveRequestBody,
 	updateGeneration,
 } from "../db/generations.ts";
-import { updateStreamingMessage } from "../db/messages.ts";
+import { getMessage, updateStreamingMessage } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { LlmRawData, LlmStream } from "../llm/types.ts";
@@ -188,11 +188,10 @@ export class GenerationRecorder {
 		const steps = progress.steps.map((step) => step.record);
 		try {
 			this.#db.transaction(() => {
+				// Written first: the message can no longer change once the
+				// generation has finished.
 				if (messageId !== null) {
-					updateStreamingMessage(this.#db, messageId, {
-						content,
-						status: outcome.status,
-					});
+					updateStreamingMessage(this.#db, messageId, { content });
 				}
 				updateGeneration(this.#db, generation.id, {
 					status: outcome.status,
@@ -276,9 +275,9 @@ export class GenerationRecorder {
 		state.savedChunks = raw.responseChunks.length;
 	}
 
-	// Stores only the error status, so that the event matches what the
-	// database holds. If even that fails, recovery at the next startup marks
-	// the rows as interrupted.
+	// Stores only the error status and returns the content last saved, so that
+	// the event matches what the database holds. If even that fails, recovery at
+	// the next startup marks the generation as interrupted.
 	#saveFailure(cause: unknown): GenerationEventData {
 		const generation = this.#generation;
 		const messageId = this.#messageId;
@@ -289,16 +288,14 @@ export class GenerationRecorder {
 		let content: MessageContent | null = null;
 		try {
 			content = this.#db.transaction(() => {
-				const message =
-					messageId === null
-						? undefined
-						: updateStreamingMessage(this.#db, messageId, { status: "error" });
 				updateGeneration(this.#db, generation.id, {
 					status: "error",
 					error,
 					finishedAt: this.#now(),
 				});
-				return message?.content ?? null;
+				return messageId === null
+					? null
+					: (getMessage(this.#db, messageId)?.content ?? null);
 			});
 		} catch (minimalError) {
 			this.#logger.warn(

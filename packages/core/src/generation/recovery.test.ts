@@ -12,6 +12,7 @@ import {
 	updateStreamingMessage,
 } from "../db/messages.ts";
 import { recoverInterruptedGenerations } from "./recovery.ts";
+import { withStatus } from "./test-helpers.ts";
 
 let db: Db;
 
@@ -24,7 +25,7 @@ afterEach(() => {
 });
 
 describe("recoverInterruptedGenerations", () => {
-	it("marks streaming messages and running generations as errors, keeping content", () => {
+	it("marks running generations, and so their messages, as errors, keeping content", () => {
 		const conversationId = createConversation(db, { now: 1 }).id;
 		const user = addMessage(db, {
 			conversationId,
@@ -50,7 +51,6 @@ describe("recoverInterruptedGenerations", () => {
 			parentId: user.id,
 			role: "assistant",
 			content: [],
-			status: "streaming",
 			generationId: running.id,
 			now: 5,
 		});
@@ -59,11 +59,10 @@ describe("recoverInterruptedGenerations", () => {
 		});
 
 		expect(recoverInterruptedGenerations(db, 100)).toEqual({
-			messages: 1,
 			generations: 1,
 		});
 
-		const message = getMessage(db, streaming.id);
+		const message = withStatus(db, getMessage(db, streaming.id));
 		expect(message?.status).toBe("error");
 		expect(message?.content).toEqual([{ type: "text", text: "partial" }]);
 		const recovered = getGeneration(db, running.id);
@@ -73,9 +72,8 @@ describe("recoverInterruptedGenerations", () => {
 		expect(recovered?.output).toBeNull();
 		expect(recovered?.error?.code).toBe("interrupted");
 		expect(getGeneration(db, finished.id)?.status).toBe("complete");
-		expect(getMessage(db, user.id)?.status).toBe("complete");
+		expect(withStatus(db, getMessage(db, user.id))?.status).toBe("complete");
 		expect(recoverInterruptedGenerations(db, 200)).toEqual({
-			messages: 0,
 			generations: 0,
 		});
 	});

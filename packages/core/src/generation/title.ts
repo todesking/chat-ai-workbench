@@ -2,7 +2,11 @@ import type { Config } from "../config/schema.ts";
 import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
-import { getMessage, hasAsideAncestor } from "../db/messages.ts";
+import {
+	getMessage,
+	getMessageStatus,
+	hasAsideAncestor,
+} from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { Logger } from "../logger.ts";
@@ -179,7 +183,7 @@ export class TitleGenerations {
 					`Conversation ${conversationId} has no messages`,
 				);
 			}
-			if (leaf.status === "streaming") {
+			if (getMessageStatus(db, leaf) === "streaming") {
 				throw new GenerationRequestError(
 					"parent_streaming",
 					`Message ${leaf.id} is still being generated`,

@@ -219,7 +219,6 @@ describe("title generation", () => {
 			conversationId,
 			parentId: question.id,
 			role: "assistant",
-			status: "aborted",
 			content: [
 				{
 					type: "tool-call",
