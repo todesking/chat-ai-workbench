@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MessageRole } from "../shared/json.ts";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
-import { createGeneration } from "./generations.ts";
+import { createGeneration, updateGeneration } from "./generations.ts";
 import {
 	addMessage,
 	findLatestLeaf,
 	getMessage,
 	getMessageByGenerationId,
+	getMessageStatus,
 	getMessages,
 	getPathToRoot,
 	hasAsideAncestor,
@@ -36,6 +37,17 @@ function add(parentId: string | null, now: number, role: MessageRole = "user") {
 		parentId,
 		role,
 		content: [{ type: "text", text: `at ${now}` }],
+		now,
+	});
+}
+
+function addGeneration(now: number) {
+	return createGeneration(db, {
+		conversationId,
+		purpose: "reply",
+		settings: { provider: "p", model: "m" },
+		providerSnapshot: { type: "openai" },
+		inputMessageIds: [],
 		now,
 	});
 }
@@ -79,10 +91,9 @@ describe("addMessage / getMessage / listMessages", () => {
 				},
 				{ type: "text", text: "hello" },
 			],
-			status: "streaming",
 			now: 20,
 		});
-		expect(root.status).toBe("complete");
+		expect(getMessageStatus(db, root)).toBe("complete");
 		expect(getMessage(db, reply.id)).toEqual(reply);
 		expect(listMessages(db, conversationId)).toEqual([root, reply]);
 		expect(getMessage(db, "missing")).toBeUndefined();
@@ -134,7 +145,6 @@ describe("addMessage / getMessage / listMessages", () => {
 			parentId: root.id,
 			role: "assistant",
 			content: [],
-			status: "streaming",
 			generationId: generation.id,
 			now: 20,
 		});
@@ -203,6 +213,29 @@ describe("asides", () => {
 });
 
 describe("getMessageByGenerationId", () => {
+	it("is unique: a generation writes at most one message", () => {
+		const user = add(null, 10);
+		const generation = addGeneration(11);
+		const reply = () =>
+			addMessage(db, {
+				conversationId,
+				parentId: user.id,
+				role: "assistant",
+				content: [],
+				generationId: generation.id,
+			});
+		const first = reply();
+		expect(reply).toThrow(/UNIQUE constraint failed: messages.generation_id/);
+		expect(listMessages(db, conversationId).map((m) => m.id)).toEqual([
+			user.id,
+			first.id,
+		]);
+		// Messages without a generation do not conflict.
+		add(user.id, 20, "assistant");
+		add(user.id, 30, "assistant");
+		expect(listMessages(db, conversationId)).toHaveLength(4);
+	});
+
 	it("finds the message written by a generation", () => {
 		const user = add(null, 10);
 		const generation = createGeneration(db, {
@@ -218,7 +251,6 @@ describe("getMessageByGenerationId", () => {
 			parentId: user.id,
 			role: "assistant",
 			content: [],
-			status: "streaming",
 			generationId: generation.id,
 			now: 12,
 		});
@@ -228,49 +260,48 @@ describe("getMessageByGenerationId", () => {
 });
 
 describe("updateStreamingMessage", () => {
-	it("updates content and status while streaming, then refuses changes", () => {
+	it("updates content while the generation runs, then refuses changes", () => {
 		const root = add(null, 10);
+		const generation = addGeneration(11);
 		const reply = addMessage(db, {
 			conversationId,
 			parentId: root.id,
 			role: "assistant",
 			content: [],
-			status: "streaming",
+			generationId: generation.id,
 			now: 20,
 		});
 		const partial = updateStreamingMessage(db, reply.id, {
 			content: [{ type: "text", text: "par" }],
 		});
 		expect(partial.content).toEqual([{ type: "text", text: "par" }]);
-		expect(partial.status).toBe("streaming");
+		expect(getMessageStatus(db, partial)).toBe("streaming");
 
-		const done = updateStreamingMessage(db, reply.id, {
+		updateStreamingMessage(db, reply.id, {
 			content: [{ type: "text", text: "partial" }],
-			status: "complete",
 		});
-		expect(done.status).toBe("complete");
-
-		expect(() =>
-			updateStreamingMessage(db, reply.id, {
-				content: [{ type: "text", text: "rewritten" }],
-			}),
-		).toThrow(expect.objectContaining({ code: "immutable" }));
-		expect(() =>
-			updateStreamingMessage(db, reply.id, { status: "streaming" }),
-		).toThrow(expect.objectContaining({ code: "immutable" }));
-		expect(getMessage(db, reply.id)?.content).toEqual([
-			{ type: "text", text: "partial" },
-		]);
+		for (const status of ["complete", "error", "aborted"] as const) {
+			updateGeneration(db, generation.id, { status });
+			expect(getMessageStatus(db, reply)).toBe(status);
+			expect(() =>
+				updateStreamingMessage(db, reply.id, {
+					content: [{ type: "text", text: "rewritten" }],
+				}),
+			).toThrow(expect.objectContaining({ code: "immutable" }));
+			expect(getMessage(db, reply.id)?.content).toEqual([
+				{ type: "text", text: "partial" },
+			]);
+		}
 	});
 
-	it("refuses messages created as complete and unknown ids", () => {
+	it("refuses messages without a generation and unknown ids", () => {
 		const root = add(null, 10);
 		expect(() => updateStreamingMessage(db, root.id, { content: [] })).toThrow(
 			expect.objectContaining({ code: "immutable" }),
 		);
-		expect(() => updateStreamingMessage(db, "missing", {})).toThrow(
-			expect.objectContaining({ code: "not_found" }),
-		);
+		expect(() =>
+			updateStreamingMessage(db, "missing", { content: [] }),
+		).toThrow(expect.objectContaining({ code: "not_found" }));
 	});
 });
 

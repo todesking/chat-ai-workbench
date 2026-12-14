@@ -56,9 +56,8 @@ export const messages = sqliteTable(
 		content: text("content", { mode: "json" })
 			.$type<MessageContent>()
 			.notNull(),
-		status: text("status", {
-			enum: ["streaming", "complete", "error", "aborted"],
-		}).notNull(),
+		// The generation that writes the message; it alone holds the message's
+		// state (see messageStatus).
 		generationId: text("generation_id").references(() => generations.id, {
 			onDelete: "set null",
 		}),
@@ -69,7 +68,7 @@ export const messages = sqliteTable(
 	(t) => [
 		index("messages_conversation_id_idx").on(t.conversationId),
 		index("messages_parent_id_idx").on(t.parentId),
-		index("messages_generation_id_idx").on(t.generationId),
+		uniqueIndex("messages_generation_id_idx").on(t.generationId),
 	],
 );
 

@@ -1,5 +1,8 @@
 import { resolvedProvider } from "../config/providers.ts";
 import type { Config } from "../config/schema.ts";
+import type { Db } from "../db/database.ts";
+import { getMessageStatus } from "../db/messages.ts";
+import type { Message } from "../db/schema.ts";
 import type {
 	LlmError,
 	LlmEvent,
@@ -8,8 +11,14 @@ import type {
 	LlmStream,
 } from "../llm/types.ts";
 import type { JsonValue } from "../settings.ts";
-import type { GenerationUsage, ProviderMetadata } from "../shared/json.ts";
+import type {
+	GenerationUsage,
+	MessageStatus,
+	ProviderMetadata,
+} from "../shared/json.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
+
+export { migrationsBefore } from "../db/test-helpers.ts";
 
 // A hand-driven LlmStream: tests push events and the runner consumes them.
 // Aborting the request signal ends it with `error {code: "aborted"}`, like
@@ -187,4 +196,11 @@ export function testProviders(
 		resolveToolApiKey: options.toolApiKey ?? (async () => undefined),
 		invalidateToolApiKey: options.invalidateToolApiKey ?? (() => {}),
 	};
+}
+
+export function withStatus(
+	db: Db,
+	message: Message | undefined,
+): (Message & { status: MessageStatus }) | undefined {
+	return message && { ...message, status: getMessageStatus(db, message) };
 }

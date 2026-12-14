@@ -80,11 +80,28 @@ export function getGeneration(db: Db, id: string): Generation | undefined {
 	return db.select().from(generations).where(eq(generations.id, id)).get();
 }
 
+// What a message shows of the generation that wrote it.
+export type MessageGeneration = Pick<
+	Generation,
+	"id" | "provider" | "modelId" | "status" | "usage" | "finishReason" | "error"
+>;
+
 // Unknown ids are skipped; the order is unspecified.
-export function getGenerations(db: Db, ids: readonly string[]): Generation[] {
+export function getMessageGenerations(
+	db: Db,
+	ids: readonly string[],
+): MessageGeneration[] {
 	if (ids.length === 0) return [];
 	return db
-		.select()
+		.select({
+			id: generations.id,
+			provider: generations.provider,
+			modelId: generations.modelId,
+			status: generations.status,
+			usage: generations.usage,
+			finishReason: generations.finishReason,
+			error: generations.error,
+		})
 		.from(generations)
 		.where(inArray(generations.id, [...new Set(ids)]))
 		.all();

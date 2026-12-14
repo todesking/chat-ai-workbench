@@ -303,7 +303,6 @@ describe("startServer", () => {
 			parentId: user.id,
 			role: "assistant",
 			content: [{ type: "text", text: "partial" }],
-			status: "streaming",
 			generationId: generation.id,
 		});
 		database.close();

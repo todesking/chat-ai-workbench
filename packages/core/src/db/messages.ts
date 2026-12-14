@@ -12,6 +12,7 @@ import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import {
 	conversations,
+	type Generation,
 	generations,
 	type Message,
 	messages,
@@ -22,7 +23,6 @@ export type AddMessageInput = {
 	parentId: string | null;
 	role: MessageRole;
 	content: MessageContent;
-	status?: MessageStatus;
 	generationId?: string | null;
 	// Marks the message as the root of an aside.
 	aside?: MessageAside | null;
@@ -90,7 +90,6 @@ export function addMessage(db: Db, input: AddMessageInput): Message {
 				parentId: input.parentId,
 				role: input.role,
 				content,
-				status: input.status ?? "complete",
 				generationId: input.generationId ?? null,
 				createdAt: now,
 				aside,
@@ -140,45 +139,59 @@ export function listMessages(db: Db, conversationId: string): Message[] {
 		.all();
 }
 
-export type UpdateStreamingMessageInput = {
-	content?: MessageContent;
-	status?: MessageStatus;
-};
+// A message is in the state of the generation that writes it. One without a
+// generation is complete.
+export function messageStatus(
+	generation: Pick<Generation, "status"> | null | undefined,
+): MessageStatus {
+	if (generation == null) return "complete";
+	return generation.status === "running" ? "streaming" : generation.status;
+}
 
-// Only messages still in `streaming` status can change; finished messages
+export function getMessageStatus(
+	db: Db,
+	message: Pick<Message, "generationId">,
+): MessageStatus {
+	if (message.generationId === null) return messageStatus(null);
+	return messageStatus(
+		db
+			.select({ status: generations.status })
+			.from(generations)
+			.where(eq(generations.id, message.generationId))
+			.get(),
+	);
+}
+
+// Only messages whose generation is running can change; finished messages
 // are immutable.
 export function updateStreamingMessage(
 	db: Db,
 	id: string,
-	input: UpdateStreamingMessageInput,
+	input: { content: MessageContent },
 ): Message {
-	const values: Partial<typeof messages.$inferInsert> = {};
-	if (input.content !== undefined) {
-		values.content = MessageContentSchema.parse(input.content);
-	}
-	if (input.status !== undefined) values.status = input.status;
+	const content = MessageContentSchema.parse(input.content);
 	return db.transaction((tx) => {
-		const current = tx.select().from(messages).where(eq(messages.id, id)).get();
+		const current = tx
+			.select({ generationId: messages.generationId })
+			.from(messages)
+			.where(eq(messages.id, id))
+			.get();
 		if (current === undefined) {
 			throw new RepositoryError("not_found", `message ${id} not found`);
 		}
-		if (current.status !== "streaming") {
+		const status = getMessageStatus(db, current);
+		if (status !== "streaming") {
 			throw new RepositoryError(
 				"immutable",
-				`message ${id} is ${current.status} and can no longer change`,
+				`message ${id} is ${status} and can no longer change`,
 			);
 		}
-		if (Object.keys(values).length === 0) return current;
-		const updated = tx
+		return tx
 			.update(messages)
-			.set(values)
-			.where(and(eq(messages.id, id), eq(messages.status, "streaming")))
+			.set({ content })
+			.where(eq(messages.id, id))
 			.returning()
 			.get();
-		if (updated === undefined) {
-			throw new RepositoryError("immutable", `message ${id} changed status`);
-		}
-		return updated;
 	});
 }
 

@@ -26,6 +26,7 @@ import {
 	mockLlm,
 	settle,
 	testProviders,
+	withStatus,
 } from "./test-helpers.ts";
 
 const config: Config = {
@@ -144,13 +145,13 @@ describe("postMessages", () => {
 		});
 		const [user, assistant] = result.messages;
 		expect(result.messages).toHaveLength(2);
-		expect(user).toMatchObject({
+		expect(withStatus(db, user)).toMatchObject({
 			role: "user",
 			parentId: null,
 			status: "complete",
 			content: text("Hello"),
 		});
-		expect(assistant).toMatchObject({
+		expect(withStatus(db, assistant)).toMatchObject({
 			role: "assistant",
 			parentId: user?.id,
 			status: "streaming",
@@ -201,7 +202,7 @@ describe("postMessages", () => {
 		stream.finish("stop", { inputTokens: 3, outputTokens: 4 });
 		await runner.wait(result.generation?.id ?? "");
 
-		expect(getMessage(db, assistant?.id ?? "")).toMatchObject({
+		expect(withStatus(db, getMessage(db, assistant?.id ?? ""))).toMatchObject({
 			status: "complete",
 			content: text("Hi there"),
 		});
@@ -255,7 +256,9 @@ describe("postMessages", () => {
 		expect(user).toMatchObject({ parentId: null, content: text("Edited") });
 		expect(assistant?.parentId).toBe(user?.id);
 		expect(getMessage(db, first.user.id)?.content).toEqual(text("Original"));
-		expect(getMessage(db, first.assistant.id)?.status).toBe("complete");
+		expect(withStatus(db, getMessage(db, first.assistant.id))?.status).toBe(
+			"complete",
+		);
 		expect(
 			getGeneration(db, result.generation?.id ?? "")?.inputMessageIds,
 		).toEqual([user?.id]);
@@ -273,7 +276,7 @@ describe("postMessages", () => {
 		});
 		expect(result.messages).toHaveLength(1);
 		const [assistant] = result.messages;
-		expect(assistant).toMatchObject({
+		expect(withStatus(db, assistant)).toMatchObject({
 			role: "assistant",
 			parentId: first.user.id,
 			status: "streaming",
@@ -321,7 +324,7 @@ describe("postMessages", () => {
 			message: { role: "assistant", content: text("Written by hand") },
 		});
 		expect(result.generation).toBeUndefined();
-		expect(result.messages).toEqual([
+		expect(result.messages.map((m) => withStatus(db, m))).toEqual([
 			expect.objectContaining({
 				role: "assistant",
 				parentId: user?.id,
@@ -340,7 +343,7 @@ describe("postMessages", () => {
 	it("adds a user message only", () => {
 		const result = post({ message: { role: "user", content: text("Note") } });
 		expect(result.generation).toBeUndefined();
-		expect(result.messages).toEqual([
+		expect(result.messages.map((m) => withStatus(db, m))).toEqual([
 			expect.objectContaining({
 				role: "user",
 				parentId: null,
@@ -707,7 +710,7 @@ describe("execution", () => {
 		expect(getGenerationRaw(db, id)).toBeUndefined();
 
 		vi.advanceTimersByTime(1000);
-		expect(getMessage(db, messageId)).toMatchObject({
+		expect(withStatus(db, getMessage(db, messageId))).toMatchObject({
 			status: "streaming",
 			content: [
 				{
@@ -757,7 +760,10 @@ describe("execution", () => {
 		expect(runner.isRunning(id)).toBe(false);
 		expect(runner.abort(id)).toBe(false);
 		expect(
-			getMessage(db, result.generation?.assistantMessageId ?? ""),
+			withStatus(
+				db,
+				getMessage(db, result.generation?.assistantMessageId ?? ""),
+			),
 		).toMatchObject({ status: "aborted", content: text("Half") });
 		expect(getGeneration(db, id)).toMatchObject({
 			status: "aborted",
@@ -827,7 +833,10 @@ describe("execution", () => {
 		await runner.wait(id);
 
 		expect(
-			getMessage(db, result.generation?.assistantMessageId ?? ""),
+			withStatus(
+				db,
+				getMessage(db, result.generation?.assistantMessageId ?? ""),
+			),
 		).toMatchObject({ status: "error", content: text("Some") });
 		const generation = getGeneration(db, id);
 		expect(generation?.status).toBe("error");
@@ -923,7 +932,10 @@ describe("execution", () => {
 			message: "command failed",
 		});
 		expect(
-			getMessage(db, result.generation?.assistantMessageId ?? "")?.status,
+			withStatus(
+				db,
+				getMessage(db, result.generation?.assistantMessageId ?? ""),
+			)?.status,
 		).toBe("error");
 		await failing.close();
 	});
@@ -1038,7 +1050,7 @@ describe("execution", () => {
 			stream.finish();
 			await runner.wait(id);
 
-			expect(getMessage(db, messageId)).toMatchObject({
+			expect(withStatus(db, getMessage(db, messageId))).toMatchObject({
 				status: "error",
 				content: text("Saved"),
 			});

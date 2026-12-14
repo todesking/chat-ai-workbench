@@ -13,7 +13,7 @@ import {
 	softDeleteConversation,
 	updateGeneration,
 } from "@caw/core";
-import { settle } from "@caw/core/testing";
+import { settle, withStatus } from "@caw/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	AbortResultSchema,
@@ -909,7 +909,7 @@ describe("POST /api/generations/:id/abort", () => {
 			status: "aborted",
 			finishedAt: expect.any(Number),
 		});
-		expect(getMessage(t.db, assistant.id)).toMatchObject({
+		expect(withStatus(t.db, getMessage(t.db, assistant.id))).toMatchObject({
 			status: "aborted",
 			content: text("partial"),
 		});

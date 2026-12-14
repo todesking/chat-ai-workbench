@@ -10,6 +10,7 @@ import { createGeneration } from "../db/generations.ts";
 import {
 	addMessage,
 	getMessage,
+	getMessageStatus,
 	getPathToRoot,
 	hasAsideAncestor,
 } from "../db/messages.ts";
@@ -120,7 +121,7 @@ export function prepareMessages(
 		const parentId =
 			input.parentId === undefined ? conversation.activeLeafId : input.parentId;
 		const parent = parentId === null ? undefined : getMessage(db, parentId);
-		if (parent?.status === "streaming") {
+		if (parent !== undefined && getMessageStatus(db, parent) === "streaming") {
 			throw new GenerationRequestError(
 				"parent_streaming",
 				`Message ${parent.id} is still being generated`,
@@ -187,7 +188,6 @@ export function prepareMessages(
 			parentId: previous.id,
 			role: "assistant",
 			content: [],
-			status: "streaming",
 			generationId: generation.id,
 			now,
 		});
