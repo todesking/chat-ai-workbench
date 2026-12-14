@@ -6,8 +6,7 @@ import {
 	type BetterSQLite3Database,
 	drizzle,
 } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import { readMigrationFiles } from "drizzle-orm/migrator";
+import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import { backupDatabase } from "./backup.ts";
 import * as schema from "./schema.ts";
 
@@ -62,14 +61,64 @@ function lastAppliedMigration(db: Db): number | undefined {
 		: undefined;
 }
 
+function pendingMigrations(db: Db, migrationsFolder: string): MigrationMeta[] {
+	const last = lastAppliedMigration(db);
+	return readMigrationFiles({ migrationsFolder }).filter(
+		(m) => last === undefined || last < m.folderMillis,
+	);
+}
+
 export function hasPendingMigrations(
 	db: Db,
 	migrationsFolder: string = DEFAULT_MIGRATIONS_FOLDER,
 ): boolean {
-	const last = lastAppliedMigration(db);
-	return readMigrationFiles({ migrationsFolder }).some(
-		(m) => last === undefined || last < m.folderMillis,
-	);
+	return pendingMigrations(db, migrationsFolder).length > 0;
+}
+
+function assertNoForeignKeyViolations(db: Db): void {
+	const violations = db.$client
+		.prepare<[], { table: string; count: number }>(
+			`SELECT "table", count(*) AS count FROM pragma_foreign_key_check GROUP BY "table" ORDER BY "table"`,
+		)
+		.all();
+	if (violations.length === 0) return;
+	const summary = violations.map((v) => `${v.table} (${v.count})`).join(", ");
+	throw new Error(`Migrations left foreign key violations in: ${summary}`);
+}
+
+// Same bookkeeping as drizzle's migrate(), which cannot be used because it runs
+// with foreign keys enabled: dropping a table to rebuild it would cascade to
+// the rows that reference it. The pragma has no effect inside a transaction.
+function applyMigrations(db: Db, migrationsFolder: string): void {
+	const sqlite = db.$client;
+	sqlite.pragma("foreign_keys = OFF");
+	try {
+		sqlite
+			.transaction(() => {
+				sqlite
+					.prepare(
+						`CREATE TABLE IF NOT EXISTS "${MIGRATIONS_TABLE}" (
+				id SERIAL PRIMARY KEY,
+				hash text NOT NULL,
+				created_at numeric
+			)`,
+					)
+					.run();
+				const record = sqlite.prepare(
+					`INSERT INTO "${MIGRATIONS_TABLE}" ("hash", "created_at") VALUES (?, ?)`,
+				);
+				for (const migration of pendingMigrations(db, migrationsFolder)) {
+					for (const statement of migration.sql) {
+						sqlite.prepare(statement).run();
+					}
+					record.run(migration.hash, migration.folderMillis);
+				}
+				assertNoForeignKeyViolations(db);
+			})
+			.immediate();
+	} finally {
+		sqlite.pragma("foreign_keys = ON");
+	}
 }
 
 export type MigrateOptions = {
@@ -86,15 +135,17 @@ export function migrateDatabase(
 	const migrationsFolder =
 		options.migrationsFolder ?? DEFAULT_MIGRATIONS_FOLDER;
 	if (!hasPendingMigrations(db, migrationsFolder)) return undefined;
+	const hadTables = hasUserTables(db);
 	let backupPath: string | undefined;
-	if (options.backupsDir !== undefined && hasUserTables(db)) {
+	if (options.backupsDir !== undefined && hadTables) {
 		backupPath = backupDatabase(db, {
 			backupsDir: options.backupsDir,
 			suffix: "pre-migration",
 			now: options.now,
 		});
 	}
-	migrate(db, { migrationsFolder, migrationsTable: MIGRATIONS_TABLE });
+	applyMigrations(db, migrationsFolder);
+	if (hadTables) db.$client.exec("VACUUM");
 	return backupPath;
 }
 
