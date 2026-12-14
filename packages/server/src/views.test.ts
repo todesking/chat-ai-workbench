@@ -122,13 +122,17 @@ describe("conversations recorded when messages had their own status", () => {
 				started_at, finished_at, attempts, output)
 			VALUES
 				('g1', 'c1', 'reply', 'p', 'm', '{}', '{}', '["m1"]', 'complete',
-					'{"inputTokens":3,"outputTokens":4}', 'stop', NULL, 2, 3, '[]', '[{"type":"text","text":"done"}]'),
+					'{"inputTokens":3,"outputTokens":4}', 'stop', NULL, 2, 3,
+					'[{"startedAt":2,"finishedAt":3,"status":200}]', '[{"type":"text","text":"done"}]'),
 				('g2', 'c1', 'reply', 'p', 'm', '{}', '{}', '["m1"]', 'error',
-					NULL, NULL, '{"code":"rate_limited","message":"Too many","status":429}', 3, 4, '[]', '[]'),
+					NULL, NULL, '{"code":"rate_limited","message":"Too many","status":429}', 3, 4,
+					'[{"startedAt":3,"finishedAt":4,"status":429}]', '[]'),
 				('g3', 'c1', 'reply', 'q', 'n', '{}', '{}', '["m1"]', 'aborted',
-					NULL, NULL, NULL, 4, 5, '[]', '[{"type":"text","text":"half"}]'),
+					NULL, NULL, NULL, 4, 5,
+					'[{"startedAt":4,"finishedAt":5}]', '[{"type":"text","text":"half"}]'),
 				('g4', 'c1', 'title', 'p', 'm', '{}', '{}', '["m1","m2"]', 'complete',
-					NULL, 'stop', NULL, 5, 6, '[]', '[{"type":"text","text":"Old"}]'),
+					NULL, 'stop', NULL, 5, 6,
+					'[{"startedAt":5,"finishedAt":6,"status":200}]', '[{"type":"text","text":"Old"}]'),
 				('g5', 'c1', 'reply', 'p', 'm', '{}', '{}', '["m1"]', 'running',
 					NULL, NULL, NULL, 7, NULL, '[]', NULL);
 			INSERT INTO messages (id, conversation_id, parent_id, role, content, status, generation_id, created_at, aside)

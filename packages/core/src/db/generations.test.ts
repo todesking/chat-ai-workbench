@@ -3,6 +3,7 @@ import { getBlob, putBlob } from "./blobs.ts";
 import { createConversation, softDeleteConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
+import { saveGenerationStep } from "./generation-steps.ts";
 import {
 	appendResponseChunks,
 	type CreateGenerationInput,
@@ -57,8 +58,6 @@ describe("generations", () => {
 			status: "running",
 			startedAt: 100,
 			finishedAt: null,
-			usage: null,
-			attempts: [],
 			inputMessageIds: ["a", "b"],
 			providerSnapshot: { type: "openai-compatible", baseURL: "http://x/v1" },
 		});
@@ -66,29 +65,21 @@ describe("generations", () => {
 		expect(getGeneration(db, "missing")).toBeUndefined();
 	});
 
-	it("updates status, usage, finish reason, error, attempts, finish time and output", () => {
+	it("updates status, error, finish time and output", () => {
 		const generation = create();
 		const updated = updateGeneration(db, generation.id, {
 			status: "error",
-			usage: { inputTokens: 3, outputTokens: 5 },
-			finishReason: "stop",
 			error: { code: "unknown", message: "boom" },
-			attempts: [
-				{ startedAt: 100, finishedAt: 110, status: 503, error: "busy" },
-				{ startedAt: 120 },
-			],
 			finishedAt: 200,
 			output: [{ type: "text", text: "partial" }],
 		});
 		expect(updated).toMatchObject({
 			status: "error",
-			usage: { inputTokens: 3, outputTokens: 5 },
-			finishReason: "stop",
 			error: { code: "unknown", message: "boom" },
 			finishedAt: 200,
 			output: [{ type: "text", text: "partial" }],
 		});
-		expect(getGeneration(db, generation.id)?.attempts).toHaveLength(2);
+		expect(getGeneration(db, generation.id)).toEqual(updated);
 		expect(
 			updateGeneration(db, "missing", { status: "aborted" }),
 		).toBeUndefined();
@@ -130,44 +121,6 @@ describe("generations", () => {
 		expect(getGeneration(db, generation.id)?.error).toBeNull();
 	});
 
-	it("starts without steps, then records and clears them", () => {
-		const generation = create();
-		expect(generation.steps).toBeNull();
-		const steps = [
-			{
-				startedAt: 100,
-				finishedAt: 150,
-				attempts: [{ startedAt: 100, finishedAt: 110, status: 200 }],
-				usage: { inputTokens: 3, outputTokens: 5 },
-				finishReason: "tool-calls",
-				toolRuns: [
-					{
-						toolCallId: "call_1",
-						toolName: "web_fetch",
-						startedAt: 120,
-						finishedAt: 140,
-						isError: false,
-					},
-				],
-			},
-			{ startedAt: 150, attempts: [{ startedAt: 150 }], toolRuns: [] },
-		];
-		expect(updateGeneration(db, generation.id, { steps })?.steps).toEqual(
-			steps,
-		);
-		expect(getGeneration(db, generation.id)?.steps).toEqual(steps);
-		expect(() =>
-			updateGeneration(db, generation.id, {
-				// @ts-expect-error missing toolRuns
-				steps: [{ startedAt: 1, attempts: [] }],
-			}),
-		).toThrow();
-		expect(getGeneration(db, generation.id)?.steps).toEqual(steps);
-		expect(
-			updateGeneration(db, generation.id, { steps: null })?.steps,
-		).toBeNull();
-	});
-
 	it("gets several generations by id, skipping unknown ones", () => {
 		const a = create();
 		const b = create();
@@ -180,9 +133,14 @@ describe("generations", () => {
 		const a = create();
 		updateGeneration(db, a.id, {
 			status: "complete",
+			output: [{ type: "text", text: "long output" }],
+		});
+		saveGenerationStep(db, a.id, 0, {
+			startedAt: 100,
+			attempts: [{ startedAt: 100 }],
 			usage: { inputTokens: 1 },
 			finishReason: "stop",
-			output: [{ type: "text", text: "long output" }],
+			toolRuns: [],
 		});
 		expect(getMessageGenerations(db, [a.id])).toEqual([
 			{
@@ -331,14 +289,27 @@ describe("listGenerations", () => {
 		});
 		updateGeneration(db, reply.id, {
 			status: "complete",
-			usage: { inputTokens: 3, outputTokens: 4 },
-			finishReason: "stop",
-			attempts: [
-				{ startedAt: 10, finishedAt: 11, status: 503, error: "busy" },
-				{ startedAt: 12, finishedAt: 20, status: 200 },
-			],
 			finishedAt: 20,
 			output: [{ type: "text", text: "hi" }],
+		});
+		saveGenerationStep(db, reply.id, 0, {
+			startedAt: 10,
+			finishedAt: 13,
+			attempts: [
+				{ startedAt: 10, finishedAt: 11, status: 503, error: "busy" },
+				{ startedAt: 12, finishedAt: 13, status: 200 },
+			],
+			usage: { inputTokens: 1, outputTokens: 4, raw: { in: 1 } },
+			finishReason: "tool-calls",
+			toolRuns: [{ toolCallId: "call_1", toolName: "t", startedAt: 13 }],
+		});
+		saveGenerationStep(db, reply.id, 1, {
+			startedAt: 14,
+			finishedAt: 20,
+			attempts: [{ startedAt: 14, finishedAt: 20, status: 200 }],
+			usage: { inputTokens: 2 },
+			finishReason: "stop",
+			toolRuns: [],
 		});
 		const message = addMessage(db, {
 			conversationId: titled,
@@ -389,7 +360,7 @@ describe("listGenerations", () => {
 				usage: { inputTokens: 3, outputTokens: 4 },
 				finishReason: "stop",
 				error: null,
-				attemptCount: 2,
+				attemptCount: 3,
 				startedAt: 10,
 				finishedAt: 20,
 				output: [{ type: "text", text: "hi" }],

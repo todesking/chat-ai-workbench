@@ -31,13 +31,12 @@ function snapshot(
 		usage: null,
 		finishReason: "stop",
 		error: null,
-		attempts: [],
 		startedAt: 1000,
 		finishedAt: 2000,
 		messageId: `m-${id}`,
 		previousGenerationId: null,
 		output: [],
-		steps: null,
+		steps: [],
 		...overrides,
 	};
 }

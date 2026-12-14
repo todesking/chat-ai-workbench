@@ -1,0 +1,267 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { GenerationStep } from "../shared/json.ts";
+import { createConversation } from "./conversations.ts";
+import { type Db, openMemoryDatabase } from "./database.ts";
+import {
+	getGenerationSteps,
+	saveGenerationStep,
+	stepTotals,
+	sumUsage,
+	withStepTotals,
+} from "./generation-steps.ts";
+import { createGeneration } from "./generations.ts";
+
+let db: Db;
+let conversationId: string;
+
+beforeEach(() => {
+	db = openMemoryDatabase();
+	conversationId = createConversation(db, { now: 1 }).id;
+});
+
+afterEach(() => {
+	db.$client.close();
+});
+
+function create(): string {
+	return createGeneration(db, {
+		conversationId,
+		purpose: "reply",
+		settings: { provider: "p", model: "m" },
+		providerSnapshot: { type: "openai" },
+		inputMessageIds: [],
+	}).id;
+}
+
+function save(id: string, steps: readonly GenerationStep[]): void {
+	steps.forEach((step, index) => {
+		saveGenerationStep(db, id, index, step);
+	});
+}
+
+function rowCounts() {
+	return db.$client
+		.prepare(
+			"SELECT (SELECT count(*) FROM generation_steps), (SELECT count(*) FROM generation_attempts), (SELECT count(*) FROM generation_tool_runs)",
+		)
+		.raw()
+		.get();
+}
+
+const providerUsage = {
+	prompt_tokens: 100,
+	prompt_tokens_details: { cached_tokens: 40, ratio: 0.5 },
+	service_tier: "日本",
+	cost: null,
+};
+
+const steps: GenerationStep[] = [
+	{
+		startedAt: 100,
+		finishedAt: 150,
+		attempts: [
+			{ startedAt: 100, finishedAt: 105, status: 503, error: "HTTP 503" },
+			{ startedAt: 110, finishedAt: 112, error: "network error" },
+			{ startedAt: 115, finishedAt: 120, status: 200 },
+		],
+		usage: {
+			inputTokens: 100,
+			outputTokens: 20,
+			totalTokens: 120,
+			reasoningTokens: 0,
+			cachedInputTokens: 40,
+			cacheWriteInputTokens: 7,
+			raw: providerUsage,
+		},
+		finishReason: "tool-calls",
+		toolRuns: [
+			{
+				toolCallId: "call_2",
+				toolName: "web_fetch",
+				startedAt: 121,
+				finishedAt: 140,
+				isError: true,
+			},
+			{
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				startedAt: 121,
+				finishedAt: 130,
+				isError: false,
+			},
+		],
+	},
+	{ startedAt: 151, attempts: [{ startedAt: 152 }], toolRuns: [] },
+];
+
+describe("sumUsage", () => {
+	it("sums the reported token counts and leaves raw out", () => {
+		expect(sumUsage([])).toBeNull();
+		expect(sumUsage([undefined, {}])).toBeNull();
+		expect(sumUsage([{ raw: { a: 1 } }])).toEqual({});
+		expect(
+			sumUsage([
+				{ inputTokens: 1, outputTokens: 2, raw: { a: 1 } },
+				undefined,
+				{ inputTokens: 3, cacheWriteInputTokens: 4 },
+			]),
+		).toEqual({ inputTokens: 4, outputTokens: 2, cacheWriteInputTokens: 4 });
+	});
+});
+
+describe("generation steps", () => {
+	it("are read back as saved", () => {
+		const id = create();
+		expect(getGenerationSteps(db, id)).toEqual([]);
+		save(id, steps);
+		expect(getGenerationSteps(db, id)).toEqual(steps);
+		expect(JSON.parse(JSON.stringify(getGenerationSteps(db, id)))).toEqual(
+			JSON.parse(JSON.stringify(steps)),
+		);
+		expect(getGenerationSteps(db, create())).toEqual([]);
+	});
+
+	it("keep the token counts in columns and the provider's usage apart", () => {
+		const id = create();
+		save(id, steps);
+		expect(
+			db.$client.prepare("SELECT * FROM generation_steps ORDER BY step").get(),
+		).toEqual({
+			generation_id: id,
+			step: 0,
+			started_at: 100,
+			finished_at: 150,
+			finish_reason: "tool-calls",
+			input_tokens: 100,
+			output_tokens: 20,
+			total_tokens: 120,
+			reasoning_tokens: 0,
+			cached_input_tokens: 40,
+			cache_write_input_tokens: 7,
+			provider_usage: JSON.stringify(providerUsage),
+		});
+	});
+
+	it("are replaced one at a time", () => {
+		const id = create();
+		const other = create();
+		save(id, steps);
+		save(other, steps);
+		const updated: GenerationStep = {
+			startedAt: 151,
+			finishedAt: 160,
+			attempts: [{ startedAt: 152, finishedAt: 159, status: 200 }],
+			finishReason: "stop",
+			toolRuns: [],
+		};
+		saveGenerationStep(db, id, 1, updated);
+		expect(getGenerationSteps(db, id)).toEqual([steps[0], updated]);
+		saveGenerationStep(db, id, 0, { startedAt: 1, attempts: [], toolRuns: [] });
+		expect(getGenerationSteps(db, id)).toEqual([
+			{ startedAt: 1, attempts: [], toolRuns: [] },
+			updated,
+		]);
+		expect(getGenerationSteps(db, other)).toEqual(steps);
+	});
+
+	it("keep the order of more than ten attempts and tool runs", () => {
+		const id = create();
+		const step: GenerationStep = {
+			startedAt: 0,
+			attempts: Array.from({ length: 12 }, (_, i) => ({ startedAt: i })),
+			toolRuns: Array.from({ length: 12 }, (_, i) => ({
+				toolCallId: `call_${i}`,
+				toolName: "t",
+				startedAt: i,
+			})),
+		};
+		save(id, [step]);
+		expect(getGenerationSteps(db, id)).toEqual([step]);
+	});
+
+	it("reject invalid records and positions", () => {
+		const id = create();
+		save(id, steps);
+		expect(() =>
+			// @ts-expect-error missing toolRuns
+			saveGenerationStep(db, id, 0, { startedAt: 1, attempts: [] }),
+		).toThrow();
+		for (const index of [-1, 0.5]) {
+			expect(() =>
+				saveGenerationStep(db, id, index, {
+					startedAt: 1,
+					attempts: [],
+					toolRuns: [],
+				}),
+			).toThrow();
+		}
+		expect(() =>
+			saveGenerationStep(db, "missing", 0, {
+				startedAt: 1,
+				attempts: [],
+				toolRuns: [],
+			}),
+		).toThrow(/FOREIGN KEY/);
+		expect(getGenerationSteps(db, id)).toEqual(steps);
+	});
+
+	it("are deleted with the generation", () => {
+		save(create(), steps);
+		expect(rowCounts()).toEqual([2, 4, 2]);
+		db.$client.prepare("DELETE FROM generations").run();
+		expect(rowCounts()).toEqual([0, 0, 0]);
+	});
+});
+
+describe("withStepTotals", () => {
+	it("adds the summed usage and the last step's finish reason", () => {
+		const none = create();
+		const running = create();
+		const finished = create();
+		const unreported = create();
+		save(running, steps);
+		save(
+			finished,
+			steps.map((step, i) =>
+				i === 0
+					? step
+					: {
+							...step,
+							usage: { inputTokens: 5, outputTokens: 6 },
+							finishReason: "stop",
+						},
+			),
+		);
+		save(unreported, [
+			{ startedAt: 1, attempts: [], finishReason: "stop", toolRuns: [] },
+		]);
+		const first = {
+			inputTokens: 100,
+			outputTokens: 20,
+			totalTokens: 120,
+			reasoningTokens: 0,
+			cachedInputTokens: 40,
+			cacheWriteInputTokens: 7,
+		};
+		expect(
+			withStepTotals(
+				db,
+				[finished, none, running, unreported].map((id) => ({ id })),
+			),
+		).toEqual([
+			{
+				id: finished,
+				usage: { ...first, inputTokens: 105, outputTokens: 26 },
+				finishReason: "stop",
+			},
+			{ id: none, usage: null, finishReason: null },
+			{ id: running, usage: first, finishReason: null },
+			{ id: unreported, usage: null, finishReason: "stop" },
+		]);
+		expect(withStepTotals(db, [])).toEqual([]);
+		expect(stepTotals(getGenerationSteps(db, running))).toEqual({
+			usage: first,
+			finishReason: null,
+		});
+	});
+});

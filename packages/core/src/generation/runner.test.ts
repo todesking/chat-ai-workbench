@@ -9,6 +9,7 @@ import { ConfigStore } from "../config/store.ts";
 import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
+import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
 import { getGeneration, getGenerationRaw } from "../db/generations.ts";
 import { getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
@@ -209,12 +210,19 @@ describe("postMessages", () => {
 		const finished = getGeneration(db, result.generation?.id ?? "");
 		expect(finished).toMatchObject({
 			status: "complete",
-			finishReason: "stop",
-			usage: { inputTokens: 3, outputTokens: 4 },
 			error: null,
-			attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 			output: text("Hi there"),
 		});
+		expect(getGenerationSteps(db, result.generation?.id ?? "")).toEqual([
+			{
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+				usage: { inputTokens: 3, outputTokens: 4 },
+				finishReason: "stop",
+				toolRuns: [],
+			},
+		]);
 		expect(finished?.finishedAt).toBeGreaterThan(finished?.startedAt ?? 0);
 		const raw = getGenerationRaw(db, result.generation?.id ?? "");
 		expect(raw?.requestBody).toBe('{"mock":true}');
@@ -768,8 +776,11 @@ describe("execution", () => {
 		expect(getGeneration(db, id)).toMatchObject({
 			status: "aborted",
 			error: null,
-			finishReason: null,
 			output: text("Half"),
+		});
+		expect(stepTotals(getGenerationSteps(db, id))).toEqual({
+			usage: null,
+			finishReason: null,
 		});
 		expect(getGeneration(db, id)?.finishedAt).not.toBeNull();
 		expect((await events).at(-1)).toEqual({
@@ -841,7 +852,9 @@ describe("execution", () => {
 		const generation = getGeneration(db, id);
 		expect(generation?.status).toBe("error");
 		expect(generation?.output).toEqual(text("Some"));
-		expect(generation?.attempts).toHaveLength(2);
+		expect(getGenerationSteps(db, id).map((step) => step.attempts)).toEqual([
+			stream.rawData.attempts,
+		]);
 		expect(generation?.error).toEqual({
 			code: "stream_error",
 			message: "Connection lost",
@@ -1057,11 +1070,16 @@ describe("execution", () => {
 			const generation = getGeneration(db, id);
 			expect(generation).toMatchObject({
 				status: "error",
-				usage: null,
-				finishReason: null,
-				attempts: [],
 				output: null,
 			});
+			// The step stays as the last flush saved it.
+			expect(getGenerationSteps(db, id)).toEqual([
+				{
+					startedAt: expect.any(Number),
+					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+					toolRuns: [],
+				},
+			]);
 			expect(generation?.finishedAt).not.toBeNull();
 			const error = generation?.error;
 			expect(error?.code).toBe(SAVE_FAILED_ERROR_CODE);

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
 	type AnySQLiteColumn,
 	blob,
+	foreignKey,
 	index,
 	integer,
 	primaryKey,
@@ -12,9 +13,6 @@ import {
 import type { GenerationSettings, JsonValue } from "../settings.ts";
 import type { GenerationErrorInfo } from "../shared/generation-events.ts";
 import type {
-	GenerationAttempt,
-	GenerationStep,
-	GenerationUsage,
 	MessageAside,
 	MessageContent,
 	ProviderSnapshot,
@@ -95,20 +93,13 @@ export const generations = sqliteTable(
 		status: text("status", {
 			enum: ["running", "complete", "error", "aborted"],
 		}).notNull(),
-		usage: text("usage", { mode: "json" }).$type<GenerationUsage>(),
-		finishReason: text("finish_reason"),
 		error: text("error", { mode: "json" }).$type<GenerationErrorInfo>(),
 		startedAt: integer("started_at").notNull(),
 		finishedAt: integer("finished_at"),
-		attempts: text("attempts", { mode: "json" })
-			.$type<GenerationAttempt[]>()
-			.notNull(),
-		// The output parts recorded when the generation finished (null while
-		// running and for generations recorded before this column existed).
+		// The output parts recorded when the generation finished. Null while
+		// running, when the generation was cut off or its result could not be
+		// saved, and for old title generations.
 		output: text("output", { mode: "json" }).$type<MessageContent>(),
-		// One entry per LLM call (null for generations recorded before this
-		// column existed).
-		steps: text("steps", { mode: "json" }).$type<GenerationStep[]>(),
 	},
 	(t) => [
 		index("generations_started_at_idx").on(t.startedAt),
@@ -116,6 +107,74 @@ export const generations = sqliteTable(
 			t.conversationId,
 			t.startedAt,
 		),
+	],
+);
+
+// The LLM calls of a generation, numbered from 0 without gaps. Columns of
+// values that were not reported (or not known yet) are null.
+export const generationSteps = sqliteTable(
+	"generation_steps",
+	{
+		generationId: text("generation_id")
+			.notNull()
+			.references(() => generations.id, { onDelete: "cascade" }),
+		step: integer("step").notNull(),
+		startedAt: integer("started_at").notNull(),
+		finishedAt: integer("finished_at"),
+		finishReason: text("finish_reason"),
+		inputTokens: integer("input_tokens"),
+		outputTokens: integer("output_tokens"),
+		totalTokens: integer("total_tokens"),
+		reasoningTokens: integer("reasoning_tokens"),
+		cachedInputTokens: integer("cached_input_tokens"),
+		cacheWriteInputTokens: integer("cache_write_input_tokens"),
+		// The usage as the provider returned it.
+		providerUsage: text("provider_usage", { mode: "json" }).$type<unknown>(),
+	},
+	(t) => [primaryKey({ columns: [t.generationId, t.step] })],
+);
+
+// The HTTP requests of a step, retries included.
+export const generationAttempts = sqliteTable(
+	"generation_attempts",
+	{
+		generationId: text("generation_id").notNull(),
+		step: integer("step").notNull(),
+		attempt: integer("attempt").notNull(),
+		startedAt: integer("started_at").notNull(),
+		finishedAt: integer("finished_at"),
+		// The HTTP status of the response.
+		status: integer("status"),
+		error: text("error"),
+	},
+	(t) => [
+		primaryKey({ columns: [t.generationId, t.step, t.attempt] }),
+		foreignKey({
+			columns: [t.generationId, t.step],
+			foreignColumns: [generationSteps.generationId, generationSteps.step],
+		}).onDelete("cascade"),
+	],
+);
+
+// The tools run after a step, in the order of their calls.
+export const generationToolRuns = sqliteTable(
+	"generation_tool_runs",
+	{
+		generationId: text("generation_id").notNull(),
+		step: integer("step").notNull(),
+		position: integer("position").notNull(),
+		toolCallId: text("tool_call_id").notNull(),
+		toolName: text("tool_name").notNull(),
+		startedAt: integer("started_at").notNull(),
+		finishedAt: integer("finished_at"),
+		isError: integer("is_error", { mode: "boolean" }),
+	},
+	(t) => [
+		primaryKey({ columns: [t.generationId, t.step, t.position] }),
+		foreignKey({
+			columns: [t.generationId, t.step],
+			foreignColumns: [generationSteps.generationId, generationSteps.step],
+		}).onDelete("cascade"),
 	],
 );
 

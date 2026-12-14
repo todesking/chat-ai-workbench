@@ -9,6 +9,7 @@ import {
 	getMessageByGenerationId,
 	type MessageContent,
 	type ResponseChunk,
+	saveGenerationStep,
 	saveRequestBody,
 	softDeleteConversation,
 	updateGeneration,
@@ -401,11 +402,22 @@ describe("GET /api/generations/:id", () => {
 			usage: { inputTokens: 5, outputTokens: 6 },
 			finishReason: "stop",
 			error: null,
-			attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+			steps: [
+				{
+					startedAt: expect.any(Number),
+					finishedAt: expect.any(Number),
+					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+					usage: { inputTokens: 5, outputTokens: 6 },
+					finishReason: "stop",
+					toolRuns: [],
+				},
+			],
 			finishedAt: expect.any(Number),
 			messageId: assistant.id,
 			output: text("hello"),
 		});
+		const res = await t.request(`/api/generations/${generationId}`);
+		expect(await res.json()).not.toHaveProperty("attempts");
 	});
 
 	it("returns a null output while running and for unrecorded generations", async () => {
@@ -474,14 +486,14 @@ describe("GET /api/generations/:id", () => {
 		expect(generation.output).toEqual(output);
 	});
 
-	it("returns null steps until they are recorded, then the steps", async () => {
+	it("returns no steps until they are recorded, then the steps", async () => {
 		const generationId = addGeneration({ status: "complete" });
 		const generation = await expectJson(
 			t.request(`/api/generations/${generationId}`),
 			200,
 			GenerationSchema,
 		);
-		expect(generation.steps).toBeNull();
+		expect(generation.steps).toEqual([]);
 
 		const steps = [
 			{
@@ -502,7 +514,9 @@ describe("GET /api/generations/:id", () => {
 			},
 			{ startedAt: 5, attempts: [{ startedAt: 5 }], toolRuns: [] },
 		];
-		updateGeneration(t.db, generationId, { steps });
+		steps.forEach((step, index) => {
+			saveGenerationStep(t.db, generationId, index, step);
+		});
 		const recorded = await expectJson(
 			t.request(`/api/generations/${generationId}`),
 			200,
@@ -687,12 +701,13 @@ describe("GET /api/generations/:id/raw", () => {
 
 	it("returns empty raw data for a started step not recorded yet", async () => {
 		const id = addGeneration({});
-		updateGeneration(t.db, id, {
-			steps: [
-				{ startedAt: 1, attempts: [], toolRuns: [] },
-				{ startedAt: 2, attempts: [], toolRuns: [] },
-			],
-		});
+		for (const step of [0, 1]) {
+			saveGenerationStep(t.db, id, step, {
+				startedAt: step,
+				attempts: [],
+				toolRuns: [],
+			});
+		}
 		const raw = await expectJson(
 			t.request(`/api/generations/${id}/raw?step=1`),
 			200,

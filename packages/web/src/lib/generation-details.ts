@@ -125,12 +125,12 @@ export function stepTokens(usage: GenerationStep["usage"]): string {
 }
 
 // The rows of the step table, or null when there is nothing to tabulate: the
-// generation was recorded before steps were stored or made a single LLM call.
+// generation made at most one LLM call.
 export function stepRows(
-	steps: readonly GenerationStep[] | null,
+	steps: readonly GenerationStep[],
 	generationStartedAt: number,
 ): StepRow[] | null {
-	if (steps === null || steps.length < 2) return null;
+	if (steps.length < 2) return null;
 	return steps.map((step, index) => ({
 		number: index + 1,
 		started: `+${formatDuration(step.startedAt - generationStartedAt)}`,

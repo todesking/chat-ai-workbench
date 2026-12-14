@@ -74,7 +74,7 @@ export type ConfigStatus = InferResponseType<
 export type AppSettingsPatch = InferRequestType<
 	typeof client.api.config.app.$patch
 >["json"];
-export type GenerationStep = NonNullable<GenerationSnapshot["steps"]>[number];
+export type GenerationStep = GenerationSnapshot["steps"][number];
 export type ToolRun = GenerationStep["toolRuns"][number];
 export type SearchPage = InferResponseType<typeof client.api.search.$get, 200>;
 export type SearchItem = SearchPage["items"][number];

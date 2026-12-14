@@ -1,7 +1,6 @@
 import {
 	ApiKeySourceSchema,
 	PresetSchema as CorePresetSchema,
-	GenerationAttemptSchema,
 	GenerationPurposeSchema,
 	GenerationSettingsSchema,
 	GenerationStatusSchema,
@@ -178,7 +177,6 @@ export const GenerationSchema = z
 		usage: GenerationUsageSchema.nullable(),
 		finishReason: z.string().nullable(),
 		error: GenerationErrorSchema.nullable(),
-		attempts: z.array(GenerationAttemptSchema),
 		startedAt: Timestamp,
 		finishedAt: Timestamp.nullable(),
 		messageId: z.string().nullable().openapi({
@@ -189,12 +187,13 @@ export const GenerationSchema = z
 			description:
 				"The generation of the nearest ancestor assistant message of the reply, the one its settings were resolved from (null for the first reply and for title generations)",
 		}),
-		// Null while running and for generations recorded before outputs were
-		// stored. Title generations hold the output before normalization.
+		// Null while running, when the generation was cut off or its result could
+		// not be saved, and for old title generations. Title generations hold the
+		// output before normalization.
 		output: MessageContentSchema.nullable(),
-		steps: z.array(GenerationStepSchema).nullable().openapi({
+		steps: z.array(GenerationStepSchema).openapi({
 			description:
-				"One entry per LLM call (null for generations recorded before steps were stored)",
+				"One entry per LLM call (empty when the generation ended before the first one)",
 		}),
 	})
 	.openapi("Generation");

@@ -1,5 +1,6 @@
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
+import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
 import { getGeneration } from "../db/generations.ts";
 import { getMessageByGenerationId } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
@@ -86,8 +87,7 @@ function finalStateEvent(db: Db, generation: Generation): GenerationEventData {
 		case "complete":
 			return {
 				type: "finished",
-				finishReason: generation.finishReason,
-				usage: generation.usage,
+				...stepTotals(getGenerationSteps(db, generation.id)),
 				content,
 			};
 		case "aborted":

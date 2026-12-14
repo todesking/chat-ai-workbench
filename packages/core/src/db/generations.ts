@@ -9,14 +9,8 @@ import {
 } from "../shared/generation-events.ts";
 import {
 	ChunkSeqSchema,
-	type GenerationAttempt,
-	GenerationAttemptsSchema,
 	type GenerationPurpose,
 	type GenerationStatus,
-	type GenerationStep,
-	GenerationStepsSchema,
-	type GenerationUsage,
-	GenerationUsageSchema,
 	InputMessageIdsSchema,
 	type MessageContent,
 	MessageContentSchema,
@@ -29,9 +23,11 @@ import {
 import { uuidv7 } from "../uuid.ts";
 import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
 import type { Db } from "./database.ts";
+import { type StepTotals, withStepTotals } from "./generation-steps.ts";
 import {
 	conversations,
 	type Generation,
+	generationAttempts,
 	generationRaw,
 	generationRawChunks,
 	generations,
@@ -45,7 +41,6 @@ export type CreateGenerationInput = {
 	providerSnapshot: ProviderSnapshot;
 	inputMessageIds: string[];
 	status?: GenerationStatus;
-	attempts?: GenerationAttempt[];
 	now?: number;
 };
 
@@ -70,7 +65,6 @@ export function createGeneration(
 			inputMessageIds: InputMessageIdsSchema.parse(input.inputMessageIds),
 			status: input.status ?? "running",
 			startedAt: now,
-			attempts: GenerationAttemptsSchema.parse(input.attempts ?? []),
 		})
 		.returning()
 		.get();
@@ -83,8 +77,9 @@ export function getGeneration(db: Db, id: string): Generation | undefined {
 // What a message shows of the generation that wrote it.
 export type MessageGeneration = Pick<
 	Generation,
-	"id" | "provider" | "modelId" | "status" | "usage" | "finishReason" | "error"
->;
+	"id" | "provider" | "modelId" | "status" | "error"
+> &
+	StepTotals;
 
 // Unknown ids are skipped; the order is unspecified.
 export function getMessageGenerations(
@@ -92,19 +87,18 @@ export function getMessageGenerations(
 	ids: readonly string[],
 ): MessageGeneration[] {
 	if (ids.length === 0) return [];
-	return db
+	const rows = db
 		.select({
 			id: generations.id,
 			provider: generations.provider,
 			modelId: generations.modelId,
 			status: generations.status,
-			usage: generations.usage,
-			finishReason: generations.finishReason,
 			error: generations.error,
 		})
 		.from(generations)
 		.where(inArray(generations.id, [...new Set(ids)]))
 		.all();
+	return withStepTotals(db, rows);
 }
 
 export type ListGenerationsOptions = {
@@ -129,19 +123,18 @@ export type GenerationListItem = Pick<
 	| "provider"
 	| "modelId"
 	| "status"
-	| "usage"
-	| "finishReason"
 	| "error"
 	| "startedAt"
 	| "finishedAt"
 	| "output"
-> & {
-	conversationTitle: string | null;
-	conversationDeleted: boolean;
-	attemptCount: number;
-	// The assistant message the generation wrote (null for title generations).
-	messageId: string | null;
-};
+> &
+	StepTotals & {
+		conversationTitle: string | null;
+		conversationDeleted: boolean;
+		attemptCount: number;
+		// The assistant message the generation wrote (null for title generations).
+		messageId: string | null;
+	};
 
 export type GenerationPage = {
 	items: GenerationListItem[];
@@ -168,15 +161,13 @@ export function listGenerations(
 			provider: generations.provider,
 			modelId: generations.modelId,
 			status: generations.status,
-			usage: generations.usage,
-			finishReason: generations.finishReason,
 			error: generations.error,
 			startedAt: generations.startedAt,
 			finishedAt: generations.finishedAt,
 			output: generations.output,
 			conversationTitle: conversations.title,
 			conversationDeletedAt: conversations.deletedAt,
-			attemptCount: sql<number>`json_array_length(${generations.attempts})`,
+			attemptCount: sql<number>`(select count(*) from ${generationAttempts} where ${generationAttempts.generationId} = ${generations.id})`,
 			messageId: sql<
 				string | null
 			>`(select ${messages.id} from ${messages} where ${messages.generationId} = ${generations.id} limit 1)`,
@@ -217,12 +208,12 @@ export function listGenerations(
 		.orderBy(desc(generations.startedAt), desc(generations.id))
 		.limit(limit + 1)
 		.all();
-	const items = rows
-		.slice(0, limit)
-		.map(({ conversationDeletedAt, ...row }) => ({
+	const items = withStepTotals(db, rows.slice(0, limit)).map(
+		({ conversationDeletedAt, ...row }) => ({
 			...row,
 			conversationDeleted: conversationDeletedAt !== null,
-		}));
+		}),
+	);
 	const last = items.at(-1);
 	return {
 		items,
@@ -235,13 +226,9 @@ export function listGenerations(
 
 export type UpdateGenerationInput = {
 	status?: GenerationStatus;
-	usage?: GenerationUsage | null;
-	finishReason?: string | null;
 	error?: GenerationErrorInfo | null;
-	attempts?: GenerationAttempt[];
 	finishedAt?: number | null;
 	output?: MessageContent | null;
-	steps?: GenerationStep[] | null;
 };
 
 export function updateGeneration(
@@ -251,29 +238,16 @@ export function updateGeneration(
 ): Generation | undefined {
 	const values: Partial<typeof generations.$inferInsert> = {};
 	if (input.status !== undefined) values.status = input.status;
-	if (input.usage !== undefined) {
-		values.usage =
-			input.usage === null ? null : GenerationUsageSchema.parse(input.usage);
-	}
-	if (input.finishReason !== undefined)
-		values.finishReason = input.finishReason;
 	if (input.error !== undefined) {
 		values.error =
 			input.error === null
 				? null
 				: GenerationErrorInfoSchema.parse(input.error);
 	}
-	if (input.attempts !== undefined) {
-		values.attempts = GenerationAttemptsSchema.parse(input.attempts);
-	}
 	if (input.finishedAt !== undefined) values.finishedAt = input.finishedAt;
 	if (input.output !== undefined) {
 		values.output =
 			input.output === null ? null : MessageContentSchema.parse(input.output);
-	}
-	if (input.steps !== undefined) {
-		values.steps =
-			input.steps === null ? null : GenerationStepsSchema.parse(input.steps);
 	}
 	if (Object.keys(values).length === 0) return getGeneration(db, id);
 	return db

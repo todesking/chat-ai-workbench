@@ -5,12 +5,14 @@ import {
 	findAncestorGeneration,
 	type Generation,
 	type GenerationListItem,
+	getGenerationSteps,
 	getMessageByGenerationId,
 	getMessageGenerations,
 	type Message,
 	type MessageContent,
 	messageStatus,
 	type ProviderConfig,
+	stepTotals,
 	submitKey,
 } from "@caw/core";
 import type { z } from "@hono/zod-openapi";
@@ -95,6 +97,7 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 }
 
 export function generationView(db: Db, row: Generation): GenerationView {
+	const steps = getGenerationSteps(db, row.id);
 	const message = getMessageByGenerationId(db, row.id);
 	const previous =
 		row.purpose === "reply" && message?.parentId != null
@@ -111,16 +114,14 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		providerSnapshot: row.providerSnapshot,
 		inputMessageIds: row.inputMessageIds,
 		status: row.status,
-		usage: row.usage,
-		finishReason: row.finishReason,
+		...stepTotals(steps),
 		error: row.error,
-		attempts: row.attempts,
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,
 		previousGenerationId: previous?.generation.id ?? null,
 		output: row.output,
-		steps: row.steps,
+		steps,
 	};
 }
 

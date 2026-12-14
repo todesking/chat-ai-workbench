@@ -6,7 +6,10 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import type { GenerationSnapshot } from "../../lib/api-types.ts";
+import type {
+	GenerationSnapshot,
+	GenerationStep,
+} from "../../lib/api-types.ts";
 import {
 	conversationLink,
 	displayedSettings,
@@ -57,7 +60,7 @@ function Fields({ items }: { items: Field[] }) {
 	);
 }
 
-function Attempts({ attempts }: { attempts: GenerationData["attempts"] }) {
+function Attempts({ attempts }: { attempts: GenerationStep["attempts"] }) {
 	return (
 		<Table aria-label="Attempts">
 			<TableHeader>
@@ -183,6 +186,7 @@ export function GenerationOverview({
 	const link = conversationLink(g);
 	const settings = displayedSettings(g.settings);
 	const steps = stepRows(g.steps, g.startedAt);
+	const attempts = g.steps.flatMap((step) => step.attempts);
 	const errorFields: Field[] =
 		g.error === null
 			? []
@@ -252,9 +256,9 @@ export function GenerationOverview({
 					<Steps rows={steps} />
 				</Block>
 			)}
-			{g.attempts.length > 0 && (
+			{attempts.length > 0 && (
 				<Block title="Attempts">
-					<Attempts attempts={g.attempts} />
+					<Attempts attempts={attempts} />
 				</Block>
 			)}
 			<Block title="Settings">

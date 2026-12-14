@@ -32,13 +32,21 @@ function snapshot(
 		usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
 		finishReason: "stop",
 		error: null,
-		attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
 		startedAt: 1000,
 		finishedAt: 2500,
 		messageId: "a2",
 		previousGenerationId: null,
 		output: [{ type: "text", text: "Second **answer**" }],
-		steps: null,
+		steps: [
+			{
+				startedAt: 1000,
+				finishedAt: 2500,
+				attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
+				usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+				finishReason: "stop",
+				toolRuns: [],
+			},
+		],
 		...overrides,
 	};
 }
@@ -175,14 +183,21 @@ describe("generation page", () => {
 						status: 429,
 						details: { retryAfter: 3 },
 					},
-					attempts: [
+					steps: [
 						{
 							startedAt: 1000,
-							finishedAt: 1200,
-							status: 503,
-							error: "Service unavailable",
+							finishedAt: 2400,
+							attempts: [
+								{
+									startedAt: 1000,
+									finishedAt: 1200,
+									status: 503,
+									error: "Service unavailable",
+								},
+								{ startedAt: 2000, finishedAt: 2400, status: 429 },
+							],
+							toolRuns: [],
 						},
-						{ startedAt: 2000, finishedAt: 2400, status: 429 },
 					],
 				}),
 			),
@@ -228,8 +243,8 @@ describe("generation page", () => {
 		expect(rows[1]?.slice(2)).toEqual(["400 ms", "429", "-"]);
 	});
 
-	it("leaves out the attempts table without attempts", async () => {
-		mockApi(routes(() => snapshot({ attempts: [] })));
+	it("leaves out the attempts table of a generation that failed before the first LLM call", async () => {
+		mockApi(routes(() => snapshot({ steps: [] })));
 		await renderApp("/generations/g1");
 		const panel = await overview();
 		expect(panel.queryByRole("table")).toBeNull();
@@ -327,9 +342,24 @@ describe("generation page", () => {
 			"2",
 			"-",
 		]);
+
+		// The attempts of all steps, numbered through.
+		const attempts = within(panel.getByRole("table", { name: "Attempts" }))
+			.getAllByRole("row")
+			.slice(1);
+		expect(
+			attempts.map((row) => {
+				const [number, , ...rest] = cells(row);
+				return [number, ...rest];
+			}),
+		).toEqual([
+			["1", "500 ms", "200", "-"],
+			["2", "100 ms", "503", "-"],
+			["3", "1.0 s", "200", "-"],
+		]);
 	});
 
-	it("leaves out the step table for one step or no recorded steps", async () => {
+	it("leaves out the step table for one step", async () => {
 		mockApi(
 			routes(() =>
 				snapshot({
@@ -345,18 +375,11 @@ describe("generation page", () => {
 				}),
 			),
 		);
-		const { unmount } = await renderApp("/generations/g1");
-		let panel = await overview();
+		await renderApp("/generations/g1");
+		const panel = await overview();
 		expect(panel.getByRole("table", { name: "Attempts" })).toBeInTheDocument();
 		expect(panel.queryByRole("table", { name: "Steps" })).toBeNull();
 		expect(panel.queryByRole("region", { name: "Steps" })).toBeNull();
-		unmount();
-
-		mockApi(routes(() => snapshot({ steps: null })));
-		await renderApp("/generations/g1");
-		panel = await overview();
-		expect(panel.getByRole("table", { name: "Attempts" })).toBeInTheDocument();
-		expect(panel.queryByRole("table", { name: "Steps" })).toBeNull();
 	});
 
 	it("shows the input messages in order when the tab is opened", async () => {
@@ -571,7 +594,9 @@ describe("generation page", () => {
 			usage: null,
 			finishReason: null,
 			finishedAt: null,
-			attempts: [{ startedAt: 1000 }],
+			steps: [
+				{ startedAt: 1000, attempts: [{ startedAt: 1000 }], toolRuns: [] },
+			],
 		});
 		const api = mockApi(routes(() => current));
 		const loads = () =>
@@ -702,7 +727,7 @@ describe("generation page", () => {
 	});
 
 	it("has no step choice in the raw data tab for a single step", async () => {
-		const api = mockApi(routes(() => snapshot({ steps: null })));
+		const api = mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
 		await overview();
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
@@ -717,7 +742,7 @@ describe("generation page", () => {
 
 	it("lists the response chunks without a joined view", async () => {
 		mockApi([
-			...routes(() => snapshot({ steps: null })),
+			...routes(() => snapshot()),
 			[
 				"GET",
 				/^\/api\/generations\/[^/]+\/raw$/,
