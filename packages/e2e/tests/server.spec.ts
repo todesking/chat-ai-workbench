@@ -18,7 +18,7 @@ test.describe("server fixture", () => {
 		llm.reply("Seeded reply");
 		const conversation = await createConversation(api);
 		const posted = await sendMessage(api, conversation.id, null, "Question");
-		const assistantId = posted.generation?.assistantMessageId;
+		const assistantId = posted.generation?.messageId;
 
 		await expect
 			.poll(async () => {
@@ -28,7 +28,7 @@ test.describe("server fixture", () => {
 					}),
 				);
 				const reply = current.messages.find((m) => m.id === assistantId);
-				return [reply?.status, reply?.content, current.title];
+				return [reply?.generation?.status, reply?.content, current.title];
 			})
 			.toEqual([
 				"complete",
