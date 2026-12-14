@@ -252,15 +252,12 @@ describe("startServer", () => {
 			.pipeThrough(new TextDecoderStream())
 			.getReader();
 		let received = "";
+		// Rejects if the connection is cut instead of the stream being ended.
 		const ended = (async () => {
-			try {
-				while (true) {
-					const { done, value } = await reader.read();
-					if (done) return;
-					received += value;
-				}
-			} catch {
-				// The connection was cut.
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) return;
+				received += value;
 			}
 		})();
 

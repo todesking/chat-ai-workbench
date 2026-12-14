@@ -20,6 +20,8 @@ import { createApp } from "./app.ts";
 
 export const HOSTNAME = "127.0.0.1";
 
+const CLOSE_GRACE_MS = 100;
+
 export const DEFAULT_WEB_ROOT = fileURLToPath(
 	new URL("../../web/dist", import.meta.url),
 );
@@ -142,8 +144,15 @@ export async function startServer(
 			await runner.close();
 			events.close();
 			await new Promise<void>((resolve) => {
-				server.close(() => resolve());
-				if ("closeAllConnections" in server) server.closeAllConnections();
+				// The ended streams get a moment to reach their clients: the dev
+				// server's proxy does not pass on a connection that is cut.
+				const cut = setTimeout(() => {
+					if ("closeAllConnections" in server) server.closeAllConnections();
+				}, CLOSE_GRACE_MS);
+				server.close(() => {
+					clearTimeout(cut);
+					resolve();
+				});
 			});
 			release();
 		},
