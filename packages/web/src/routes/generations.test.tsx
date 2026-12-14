@@ -431,13 +431,12 @@ function snapshot(): GenerationSnapshot {
 		usage: null,
 		finishReason: "stop",
 		error: null,
-		attempts: [],
 		startedAt: 1000,
 		finishedAt: 2500,
 		messageId: "a1",
 		previousGenerationId: null,
 		output: null,
-		steps: null,
+		steps: [],
 	};
 }
 

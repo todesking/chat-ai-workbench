@@ -46,12 +46,11 @@ function titleGeneration(id: string, conversationId: string) {
 		usage: null,
 		finishReason: null,
 		error: null,
-		attempts: [],
 		startedAt: 1,
 		finishedAt: null,
 		messageId: null,
 		output: null,
-		steps: null,
+		steps: [],
 	};
 }
 

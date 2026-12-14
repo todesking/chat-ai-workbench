@@ -116,7 +116,6 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		status: row.status,
 		...stepTotals(steps),
 		error: row.error,
-		attempts: steps.flatMap((step) => step.attempts),
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,

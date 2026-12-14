@@ -89,7 +89,7 @@ export function GenerationDetails({
 			<TabsContent value="raw" className="min-h-0 overflow-y-auto">
 				<RawData
 					generationId={generationId}
-					stepCount={generation.data.steps?.length ?? 0}
+					stepCount={generation.data.steps.length}
 				/>
 			</TabsContent>
 		</Tabs>

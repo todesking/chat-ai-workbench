@@ -131,8 +131,7 @@ describe("stepRows", () => {
 		toolRuns: [],
 	};
 
-	it("is null for generations without steps or with one step", () => {
-		expect(stepRows(null, 1000)).toBeNull();
+	it("is null for generations with no more than one step", () => {
 		expect(stepRows([], 1000)).toBeNull();
 		expect(stepRows([step], 1000)).toBeNull();
 	});

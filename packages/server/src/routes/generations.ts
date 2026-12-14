@@ -63,7 +63,7 @@ const getRoute = createRoute({
 	method: "get",
 	path: "/generations/{id}",
 	tags,
-	summary: "Get a generation snapshot (settings, input, attempts, usage)",
+	summary: "Get a generation snapshot (settings, input, usage, steps)",
 	request: { params: IdParamSchema },
 	responses: {
 		200: {

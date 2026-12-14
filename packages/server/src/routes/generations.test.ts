@@ -402,11 +402,22 @@ describe("GET /api/generations/:id", () => {
 			usage: { inputTokens: 5, outputTokens: 6 },
 			finishReason: "stop",
 			error: null,
-			attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+			steps: [
+				{
+					startedAt: expect.any(Number),
+					finishedAt: expect.any(Number),
+					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+					usage: { inputTokens: 5, outputTokens: 6 },
+					finishReason: "stop",
+					toolRuns: [],
+				},
+			],
 			finishedAt: expect.any(Number),
 			messageId: assistant.id,
 			output: text("hello"),
 		});
+		const res = await t.request(`/api/generations/${generationId}`);
+		expect(await res.json()).not.toHaveProperty("attempts");
 	});
 
 	it("returns a null output while running and for unrecorded generations", async () => {
