@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
+	AppEventBus,
 	ChatGptAuth,
 	ConfigStore,
 	consoleLogger,
@@ -52,11 +53,14 @@ export async function startServer(
 ): Promise<RunningServer> {
 	const logger = options.logger ?? consoleLogger;
 	const pathOptions = { dataDir: options.dataDir, env: options.env };
+	const events = new AppEventBus({ logger });
 	const chatgptAuth = new ChatGptAuth({
 		path: resolveDataPaths(pathOptions).chatgptAuthPath,
+		events,
 		logger,
 	});
 	const config = ConfigStore.open({ ...pathOptions, logger });
+	config.subscribe(() => events.publish({ type: "config" }));
 	const loadError = config.getLoadError();
 	if (loadError !== null) logger.warn(loadError.message);
 	let providers: Providers;
@@ -65,6 +69,7 @@ export async function startServer(
 		providers = new Providers({
 			config,
 			chatgptAuth,
+			events,
 			env: options.env,
 			logger,
 		});
@@ -79,6 +84,7 @@ export async function startServer(
 		db,
 		config,
 		providers,
+		events,
 		logger,
 		...options.runner,
 	});
@@ -99,6 +105,7 @@ export async function startServer(
 		providers,
 		runner,
 		chatgptAuth,
+		events,
 		backup: database.backup,
 		logger,
 		port: () => listeningPort,
@@ -133,6 +140,7 @@ export async function startServer(
 		async close() {
 			// Aborting the generations ends their event streams.
 			await runner.close();
+			events.close();
 			await new Promise<void>((resolve) => {
 				server.close(() => resolve());
 				if ("closeAllConnections" in server) server.closeAllConnections();

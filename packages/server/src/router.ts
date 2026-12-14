@@ -1,4 +1,5 @@
 import type {
+	AppEventBus,
 	ChatGptAuth,
 	ConfigStore,
 	Db,
@@ -47,6 +48,9 @@ export type AppDeps = {
 	runner: GenerationRunner;
 	// Sign in with ChatGPT for chatgpt providers.
 	chatgptAuth: ChatGptAuthApi;
+	// Where changes are reported; GET /api/events passes them on. The config,
+	// providers, runner and chatgptAuth report theirs to the same bus.
+	events: Pick<AppEventBus, "publish" | "subscribe">;
 	// The listening port, used to validate Host and Origin and to build the
 	// ChatGPT sign-in's redirect URI.
 	port: number | (() => number);

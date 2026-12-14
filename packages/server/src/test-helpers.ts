@@ -2,6 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	type AppEvent,
+	AppEventBus,
+	AppEventSchema,
 	backupDatabase,
 	ChatGptAuth,
 	type ChatGptAuthSource,
@@ -55,6 +58,7 @@ export type TestContext = {
 	nextStream(): Promise<MockLlmStream>;
 	runner: GenerationRunner;
 	chatgptAuth: ChatGptAuth;
+	events: AppEventBus;
 	config: Config;
 	app: ReturnType<typeof createApp>;
 	request(path: string, init?: RequestInit): Promise<Response>;
@@ -85,6 +89,7 @@ export function createTestContext(
 		join(dataDir, "config.json"),
 		`${JSON.stringify(config, null, 2)}\n`,
 	);
+	const events = new AppEventBus({ logger: { warn: () => {} } });
 	const chatgptAuth = new ChatGptAuth({
 		path: resolveDataPaths({ dataDir, env: {} }).chatgptAuthPath,
 		logger: { warn: () => {} },
@@ -94,6 +99,7 @@ export function createTestContext(
 				throw new Error(`unexpected request to ${String(input)}`);
 			}),
 		sleep: async () => {},
+		events,
 	});
 	const store = ConfigStore.open({
 		dataDir,
@@ -101,6 +107,7 @@ export function createTestContext(
 		watch: false,
 		logger: { warn: () => {} },
 	});
+	store.subscribe(() => events.publish({ type: "config" }));
 	const tokens = options.chatgptAuth;
 	const providers = new Providers({
 		config: store,
@@ -112,6 +119,7 @@ export function createTestContext(
 						requestRefresh: (name) => tokens.requestRefresh(name),
 						remove: (name) => chatgptAuth.remove(name),
 					},
+		events,
 		env: {},
 		logger: { warn: () => {} },
 	});
@@ -128,6 +136,7 @@ export function createTestContext(
 		config: store,
 		providers,
 		streamLlm: llm.streamLlm,
+		events,
 		logger: { warn: () => {} },
 		...(options.tools === undefined ? {} : { tools: options.tools }),
 		...(options.eventRetentionMs === undefined
@@ -140,6 +149,7 @@ export function createTestContext(
 		providers,
 		runner,
 		chatgptAuth,
+		events,
 		backup: () => backupDatabase(db, { backupsDir: join(dataDir, "backups") }),
 		port: TEST_PORT,
 		logger: { warn: () => {} },
@@ -164,6 +174,7 @@ export function createTestContext(
 		},
 		runner,
 		chatgptAuth,
+		events,
 		config,
 		app,
 		request,
@@ -179,6 +190,7 @@ export function createTestContext(
 			}),
 		async close() {
 			await runner.close();
+			events.close();
 			db.$client.close();
 			store.close();
 			rmSync(dataDir, { recursive: true, force: true });
@@ -203,10 +215,50 @@ export function parseSse(text: string): SseEvent[] {
 			else if (field === "event") event.event = value;
 			else if (field === "data") data.push(value);
 		}
+		// As in EventSource, a block without data (a comment) is no event.
+		if (data.length === 0) continue;
 		event.data = data.join("\n");
 		events.push(event);
 	}
 	return events;
+}
+
+export type FollowedEvents = {
+	response: Response;
+	// The events sent since the last call.
+	received(): Promise<AppEvent[]>;
+	// Disconnects.
+	close(): Promise<void>;
+};
+
+// Subscribes to GET /api/events.
+export async function followEvents(
+	t: Pick<TestContext, "request" | "events">,
+): Promise<FollowedEvents> {
+	const response = await t.request("/api/events");
+	expect(response.status).toBe(200);
+	if (response.body === null) throw new Error("no body");
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	const end: AppEvent = { type: "chatgpt", provider: "end of received()" };
+	return {
+		response,
+		async received() {
+			t.events.publish(end);
+			const events: AppEvent[] = [];
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) throw new Error("the stream has ended");
+				for (const { id, event, data } of parseSse(decoder.decode(value))) {
+					const parsed = AppEventSchema.parse(JSON.parse(data));
+					expect({ id, event }).toEqual({ event: parsed.type });
+					if (JSON.stringify(parsed) === JSON.stringify(end)) return events;
+					events.push(parsed);
+				}
+			}
+		},
+		close: () => reader.cancel(),
+	};
 }
 
 // Reads a JSON response, checking the status and validating it against the

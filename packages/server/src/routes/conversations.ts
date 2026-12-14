@@ -246,9 +246,11 @@ function requireConversation<T>(value: T | undefined, id: string): T {
 }
 
 export function conversationRoutes(deps: AppDeps) {
-	const { db, config, runner } = deps;
+	const { db, config, runner, events } = deps;
 	const view = (row: Conversation) =>
 		conversationView(withConversationStatus(db, row));
+	const publish = (id: string, detail = true) =>
+		events.publish({ type: "conversation", id, detail });
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const page = listConversations(db, c.req.valid("query"));
@@ -266,6 +268,7 @@ export function conversationRoutes(deps: AppDeps) {
 				title: body.title,
 				defaultSettings: body.defaultSettings,
 			});
+			publish(conversation.id);
 			return c.json(view(conversation), 201);
 		})
 		.openapi(getRoute, (c) => {
@@ -285,6 +288,7 @@ export function conversationRoutes(deps: AppDeps) {
 				updateConversation(db, id, c.req.valid("json")),
 				id,
 			);
+			publish(id);
 			return c.json(view(conversation), 200);
 		})
 		.openapi(deleteRoute, (c) => {
@@ -293,11 +297,13 @@ export function conversationRoutes(deps: AppDeps) {
 				softDeleteConversation(db, id),
 				id,
 			);
+			publish(id);
 			return c.json(view(conversation), 200);
 		})
 		.openapi(restoreRoute, (c) => {
 			const { id } = c.req.valid("param");
 			const conversation = requireConversation(restoreConversation(db, id), id);
+			publish(id);
 			return c.json(view(conversation), 200);
 		})
 		.openapi(seenRoute, (c) => {
@@ -305,6 +311,7 @@ export function conversationRoutes(deps: AppDeps) {
 			if (!markConversationSeen(db, id)) {
 				throw notFound(`conversation ${id} not found`);
 			}
+			publish(id, false);
 			return c.body(null, 204);
 		})
 		.openapi(postMessagesRoute, (c) => {

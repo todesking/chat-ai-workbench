@@ -105,6 +105,7 @@ describe("GET /api/openapi.json", () => {
 				"GET /api/blobs/{hash}",
 				"GET /api/tools",
 				"GET /api/search",
+				"GET /api/events",
 			].sort(),
 		);
 		expect(Object.keys(doc.components.schemas)).toEqual(

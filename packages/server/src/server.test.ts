@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import { ChatGptLoginSchema, GenerationSchema } from "./schemas.ts";
 import { type RunningServer, startServer } from "./server.ts";
-import { expectError, expectJson } from "./test-helpers.ts";
+import { expectError, expectJson, parseSse } from "./test-helpers.ts";
 
 let dataDir: string;
 let server: RunningServer | undefined;
@@ -229,6 +229,74 @@ describe("startServer", () => {
 		});
 		second.text("Done");
 		second.finish();
+	});
+
+	it("reports changes on GET /api/events and ends the streams when closed", async () => {
+		writeFileSync(
+			join(dataDir, "chatgpt-auth.json"),
+			JSON.stringify({ providers: { g: { clientId: "oaiapp_1" } } }),
+			{ mode: 0o600 },
+		);
+		const llm = mockLlm();
+		server = await start({ runner: { streamLlm: llm.streamLlm } });
+		const { url } = server;
+		const send = (method: string, path: string, body?: unknown) =>
+			fetch(`${url}/api${path}`, {
+				method,
+				headers: { "content-type": "application/json" },
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			});
+		const response = await fetch(`${url}/api/events`);
+		if (response.body === null) throw new Error("no body");
+		const reader = response.body
+			.pipeThrough(new TextDecoderStream())
+			.getReader();
+		let received = "";
+		const ended = (async () => {
+			try {
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) return;
+					received += value;
+				}
+			} catch {
+				// The connection was cut.
+			}
+		})();
+
+		const types = () => parseSse(received).map((event) => event.event);
+		const expectTypes = (expected: string[]) =>
+			vi.waitFor(() => expect(types()).toEqual(expected));
+		const expected: string[] = [];
+		await send("PUT", "/providers/g", { type: "chatgpt" });
+		expected.push("config");
+		await send("PUT", "/secrets/s", { value: "sk-test" });
+		expected.push("config");
+		await expectTypes(expected);
+		await send("DELETE", "/providers/g");
+		expected.push("config", "chatgpt");
+		await expectTypes(expected);
+
+		await send("PUT", "/providers/p", { type: "openai" });
+		const created = await send("POST", "/conversations", {
+			title: "Chat",
+			defaultSettings: { provider: "p", model: "m" },
+		});
+		expected.push("config", "conversation");
+		const { id } = z.object({ id: z.string() }).parse(await created.json());
+		const posted = await send("POST", `/conversations/${id}/messages`, {
+			parentId: null,
+			message: { role: "user", content: [{ type: "text", text: "Hi" }] },
+			generate: {},
+		});
+		expect(posted.status).toBe(201);
+		expected.push("generation", "conversation");
+		await expectTypes(expected);
+
+		// Both the event stream and the reply are still open.
+		await server.close();
+		server = undefined;
+		await ended;
 	});
 
 	it("redirects the ChatGPT sign-in to the port it listens on", async () => {
