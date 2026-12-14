@@ -268,7 +268,10 @@ export function useConversationChat(
 		refresh,
 	);
 
-	useMarkSeen(conversationId, hasStreamingReply(messages));
+	useMarkSeen(conversationId, {
+		streaming: hasStreamingReply(messages),
+		unseen: conversation.data && conversation.data.unseenResult !== null,
+	});
 
 	const setSearch = (
 		update: (search: Record<string, unknown>) => Record<string, unknown>,
