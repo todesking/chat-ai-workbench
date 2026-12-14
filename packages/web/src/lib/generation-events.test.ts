@@ -34,7 +34,7 @@ describe("applyGenerationEvent", () => {
 			{ type: "delta", index: 0, text: "Hello" },
 			{ type: "usage", usage: { totalTokens: 12 } },
 		]);
-		expect(state.status).toBe("streaming");
+		expect(state.status).toBe("running");
 		expect(state.content).toEqual([
 			{ type: "reasoning", text: "Thinking" },
 			{ type: "text", text: "Hello" },

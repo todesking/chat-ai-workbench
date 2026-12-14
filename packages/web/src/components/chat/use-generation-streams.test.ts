@@ -158,7 +158,7 @@ describe("useGenerationStreams", () => {
 		// The server replays the retained events to the new subscription.
 		emit("g1", started, partStart, delta);
 		expect(result.current.g1?.content).toEqual([{ type: "text", text: "Hi" }]);
-		expect(result.current.g1?.status).toBe("streaming");
+		expect(result.current.g1?.status).toBe("running");
 	});
 
 	it("does not subscribe again after a terminal event", () => {

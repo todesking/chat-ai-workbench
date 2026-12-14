@@ -22,8 +22,6 @@ function user(
 		parentId,
 		role: "user",
 		content: [{ type: "text", text }],
-		status: "complete",
-		generationId: null,
 		createdAt: at,
 		aside: quote === undefined ? null : { quote },
 		generation: null,
@@ -42,8 +40,6 @@ function assistant(
 		parentId,
 		role: "assistant",
 		content: [{ type: "text", text }],
-		status: "complete",
-		generationId: `g-${id}`,
 		createdAt: at,
 		aside: null,
 		generation: {

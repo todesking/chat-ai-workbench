@@ -25,8 +25,6 @@ const userMessage = {
 	parentId: null,
 	role: "user",
 	content: [{ type: "text", text: "Hello" }],
-	status: "complete",
-	generationId: null,
 	createdAt: 2,
 	aside: null,
 	generation: null,
@@ -38,8 +36,6 @@ const assistantMessage = {
 	parentId: "u1",
 	role: "assistant",
 	content: [],
-	status: "streaming",
-	generationId: "g1",
 	generation: {
 		id: "g1",
 		provider: "p",
@@ -69,7 +65,7 @@ describe("HomePage", () => {
 						? new Reply(500, { error: { code: "internal", message: "Oops" } })
 						: {
 								messages: [userMessage, assistantMessage],
-								generation: { id: "g1", assistantMessageId: "a1" },
+								generation: { id: "g1", messageId: "a1" },
 							},
 			],
 			[
@@ -140,7 +136,7 @@ describe("HomePage", () => {
 				/^\/api\/conversations\/new1\/messages$/,
 				() => ({
 					messages: [userMessage, assistantMessage],
-					generation: { id: "g1", assistantMessageId: "a1" },
+					generation: { id: "g1", messageId: "a1" },
 				}),
 			],
 		]);
@@ -185,7 +181,7 @@ describe("HomePage", () => {
 				/^\/api\/conversations\/new1\/messages$/,
 				() => ({
 					messages: [userMessage, assistantMessage],
-					generation: { id: "g1", assistantMessageId: "a1" },
+					generation: { id: "g1", messageId: "a1" },
 				}),
 			],
 			[
@@ -200,7 +196,6 @@ describe("HomePage", () => {
 						{
 							...assistantMessage,
 							content: [{ type: "text", text: "Quick reply" }],
-							status: "complete",
 							generation: {
 								...assistantMessage.generation,
 								status: "complete",
@@ -239,7 +234,7 @@ describe("HomePage", () => {
 				/^\/api\/conversations\/new1\/messages$/,
 				() => ({
 					messages: [userMessage, assistantMessage],
-					generation: { id: "g1", assistantMessageId: "a1" },
+					generation: { id: "g1", messageId: "a1" },
 				}),
 			],
 			[

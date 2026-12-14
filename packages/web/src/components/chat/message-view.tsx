@@ -11,6 +11,7 @@ import type {
 } from "../../lib/api-types.ts";
 import { asideMarks } from "../../lib/aside-marks.ts";
 import { generationErrorLinks } from "../../lib/chatgpt.ts";
+import { runningGeneration } from "../../lib/conversation-status.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
 import { providersQuery } from "../../lib/queries.ts";
@@ -40,7 +41,7 @@ export function displayedContent(
 	message: Message,
 	live: LiveGeneration | undefined,
 ): Message["content"] {
-	return message.status === "streaming" && live !== undefined
+	return runningGeneration(message) !== null && live !== undefined
 		? live.content
 		: message.content;
 }
@@ -221,8 +222,11 @@ function AssistantMessage({
 	message: Message;
 	live: LiveGeneration | undefined;
 }) {
-	const useLive = message.status === "streaming" && live !== undefined;
-	const status = useLive ? live.status : message.status;
+	const useLive = runningGeneration(message) !== null && live !== undefined;
+	// A reply without a generation was added by hand.
+	const status = useLive
+		? live.status
+		: (message.generation?.status ?? "complete");
 	const content = displayedContent(message, live);
 	const usage = live?.usage ?? message.generation?.usage ?? null;
 	const error = useLive ? live.error : (message.generation?.error ?? null);
@@ -241,7 +245,7 @@ function AssistantMessage({
 	return (
 		<article
 			aria-label="Assistant message"
-			aria-busy={status === "streaming"}
+			aria-busy={status === "running"}
 			data-message-id={message.id}
 			className="flex scroll-mt-20 flex-col gap-2"
 		>
@@ -251,19 +255,19 @@ function AssistantMessage({
 					<ActivityGroup
 						key={group.index}
 						items={group.items}
-						generating={status === "streaming"}
+						generating={status === "running"}
 					/>
 				) : (
 					<Part
 						key={group.index}
 						part={group.part}
-						settled={status !== "streaming"}
+						settled={status !== "running"}
 						marks={marks?.get(group.index)}
 						onOpenMark={controls.asides?.onOpen}
 					/>
 				),
 			)}
-			{status === "streaming" && (
+			{status === "running" && (
 				<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
 					<LoaderCircle className="size-3 animate-spin" />
 					{retrying === null

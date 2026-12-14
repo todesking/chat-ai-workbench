@@ -38,29 +38,25 @@ const question: Message = {
 	parentId: null,
 	role: "user",
 	content: [{ type: "text", text: "Question" }],
-	status: "complete",
-	generationId: null,
 	createdAt: 1,
 	aside: null,
 	generation: null,
 };
 
-function reply(status: "streaming" | "complete"): Message {
+function reply(status: "running" | "complete"): Message {
 	return {
 		id: "a1",
 		conversationId: "c1",
 		parentId: "u1",
 		role: "assistant",
 		content: [{ type: "text", text: status === "complete" ? "Done" : "" }],
-		status,
-		generationId: "g1",
 		createdAt: 2,
 		aside: null,
 		generation: {
 			id: "g1",
 			provider: "p",
 			model: "m",
-			status: status === "complete" ? "complete" : "running",
+			status,
 			usage: null,
 			finishReason: null,
 			error: null,
@@ -70,7 +66,7 @@ function reply(status: "streaming" | "complete"): Message {
 
 function conversation(
 	id: string,
-	status: "streaming" | "complete",
+	status: "running" | "complete",
 ): ConversationDetail {
 	return {
 		id,
@@ -78,7 +74,7 @@ function conversation(
 		createdAt: 1,
 		updatedAt: 1,
 		deletedAt: null,
-		running: status === "streaming",
+		running: status === "running",
 		unseenResult: null,
 		activeLeafId: "a1",
 		defaultSettings: null,
@@ -133,7 +129,7 @@ describe("marking a conversation as seen", () => {
 	});
 
 	it("marks it seen again when a reply ends while the page is visible", async () => {
-		let detail = conversation("c1", "streaming");
+		let detail = conversation("c1", "running");
 		const api = mockApi([["GET", /^\/api\/conversations\/c1$/, () => detail]]);
 		await renderApp("/c/c1");
 		await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
@@ -149,7 +145,7 @@ describe("marking a conversation as seen", () => {
 	});
 
 	it("waits until the page is visible again when a reply ends in the background", async () => {
-		let detail = conversation("c1", "streaming");
+		let detail = conversation("c1", "running");
 		const api = mockApi([["GET", /^\/api\/conversations\/c1$/, () => detail]]);
 		await renderApp("/c/c1");
 		await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
