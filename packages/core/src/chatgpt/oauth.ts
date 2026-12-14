@@ -7,6 +7,7 @@ import {
 	jwtVerify,
 } from "jose";
 import * as z from "zod";
+import type { AppEventPublisher } from "../app-event-bus.ts";
 import type { Logger } from "../logger.ts";
 import {
 	type ChatGptAccount,
@@ -113,6 +114,8 @@ export type ChatGptAuthOptions = {
 	now?: () => number;
 	sleep?: (ms: number) => Promise<void>;
 	revokeRetryDelaysMs?: readonly number[];
+	// Told about sign-ins, sign-outs and sign-ins that are no longer valid.
+	events?: AppEventPublisher;
 };
 
 type PendingLogin = {
@@ -211,6 +214,7 @@ export class ChatGptAuth {
 	readonly #sleep: (ms: number) => Promise<void>;
 	readonly #revokeRetryDelaysMs: readonly number[];
 	readonly #jwks: JWTVerifyGetKey;
+	readonly #events: AppEventPublisher | undefined;
 	readonly #pending = new Map<string, PendingLogin>();
 	readonly #refreshing = new Map<string, Promise<string>>();
 	readonly #refreshRequested = new Set<string>();
@@ -226,6 +230,7 @@ export class ChatGptAuth {
 			((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 		this.#revokeRetryDelaysMs =
 			options.revokeRetryDelaysMs ?? CHATGPT_REVOKE_RETRY_DELAYS_MS;
+		this.#events = options.events;
 		this.#jwks = createRemoteJWKSet(new URL(CHATGPT_JWKS_URL), {
 			[customFetch]: (url, init) => fetchImpl(url, init),
 		});
@@ -388,6 +393,7 @@ export class ChatGptAuth {
 			status: "signed-in",
 		});
 		this.#refreshRequested.delete(provider);
+		this.#signInChanged(provider);
 		return { ok: true, provider };
 	}
 
@@ -428,6 +434,7 @@ export class ChatGptAuth {
 		const account = this.#file.get(provider);
 		if (account !== undefined && account.status !== undefined) {
 			this.#file.set(provider, registrationOf(account));
+			this.#signInChanged(provider);
 		}
 		this.#refreshRequested.delete(provider);
 		return revoked;
@@ -436,11 +443,12 @@ export class ChatGptAuth {
 	// Revokes the refresh token and removes the provider's record.
 	async remove(provider: string): Promise<boolean> {
 		const revoked = await this.#revokeStored(provider);
-		this.#file.delete(provider);
+		const removed = this.#file.delete(provider);
 		this.#refreshRequested.delete(provider);
 		for (const [state, pending] of this.#pending) {
 			if (pending.provider === provider) this.#pending.delete(state);
 		}
+		if (removed) this.#signInChanged(provider);
 		return revoked;
 	}
 
@@ -470,6 +478,12 @@ export class ChatGptAuth {
 		const account = this.#file.get(provider);
 		if (account?.clientId === clientId) return;
 		this.#file.set(provider, { clientId });
+		// A new registration drops the tokens of the previous one.
+		if (account?.status !== undefined) this.#signInChanged(provider);
+	}
+
+	#signInChanged(provider: string): void {
+		this.#events?.publish({ type: "chatgpt", provider });
 	}
 
 	#signedIn(provider: string): ChatGptSignedInAccount {
@@ -510,6 +524,7 @@ export class ChatGptAuth {
 					status: "needs-sign-in",
 				});
 				this.#refreshRequested.delete(provider);
+				this.#signInChanged(provider);
 				throw new ChatGptAuthError(
 					"needs-sign-in",
 					`The ChatGPT sign-in for provider "${provider}" is no longer valid (${error.message}); sign in again`,

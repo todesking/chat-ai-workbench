@@ -10,6 +10,7 @@ import {
 	SignJWT,
 } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { AppEvent } from "../shared/app-events.ts";
 import { type ChatGptAccount, ChatGptAuthFile } from "./auth-file.ts";
 import {
 	CHATGPT_AUTHORIZE_URL,
@@ -49,6 +50,8 @@ let requests: Recorded[];
 let tokenHandler: Handler;
 let revokeHandler: Handler;
 let sleeps: number[];
+// The sign-in status at each published event.
+let changes: { event: AppEvent; status: string }[];
 
 const logger = { warn: (message: string) => warnings.push(message) };
 
@@ -70,7 +73,7 @@ const fakeFetch: typeof fetch = async (input, init) => {
 };
 
 function createAuth(): ChatGptAuth {
-	return new ChatGptAuth({
+	const auth = new ChatGptAuth({
 		path,
 		logger,
 		fetch: fakeFetch,
@@ -78,7 +81,12 @@ function createAuth(): ChatGptAuth {
 		sleep: async (ms) => {
 			sleeps.push(ms);
 		},
+		events: {
+			publish: (event) =>
+				changes.push({ event, status: auth.status("chatgpt").status }),
+		},
 	});
+	return auth;
 }
 
 type IdTokenOptions = {
@@ -181,6 +189,7 @@ beforeEach(() => {
 	warnings = [];
 	requests = [];
 	sleeps = [];
+	changes = [];
 	tokenHandler = () => {
 		throw new Error("unexpected token request");
 	};
@@ -710,5 +719,50 @@ describe("logout and remove", () => {
 			`refresh-secret-${tokenCounter}`,
 		);
 		expect(readFile()).not.toContain("secret");
+	});
+});
+
+describe("app events", () => {
+	const event: AppEvent = { type: "chatgpt", provider: "chatgpt" };
+
+	function save(): void {
+		new ChatGptAuthFile(path, logger).set("chatgpt", signedInAccount());
+	}
+
+	it("reports sign-ins and sign-outs once they are stored", async () => {
+		const auth = createAuth();
+		expect(await login(auth)).toMatchObject({ ok: true });
+		expect(changes).toEqual([{ event, status: "signed-in" }]);
+		await auth.logout("chatgpt");
+		expect(changes.slice(1)).toEqual([{ event, status: "signed-out" }]);
+		await auth.logout("chatgpt");
+		expect(changes).toHaveLength(2);
+		await auth.remove("chatgpt");
+		expect(changes).toHaveLength(3);
+		await auth.remove("chatgpt");
+		expect(changes).toHaveLength(3);
+	});
+
+	it("reports a failed sign-in only if it dropped the previous one", async () => {
+		const auth = createAuth();
+		const failing = { idToken: { nonce: "wrong" } };
+		expect(await login(auth, failing)).toMatchObject({ ok: false });
+		expect(changes).toEqual([]);
+		save();
+		expect(await login(auth, failing)).toMatchObject({ ok: false });
+		expect(changes).toEqual([{ event, status: "signed-out" }]);
+	});
+
+	it("reports a sign-in that is no longer valid, but not a refresh", async () => {
+		save();
+		const auth = createAuth();
+		tokenHandler = () => json(tokenResponse());
+		now += 3600_000;
+		await auth.getAccessToken("chatgpt");
+		expect(changes).toEqual([]);
+		tokenHandler = () => json({ error: "invalid_grant" }, 400);
+		now += 3600_000;
+		await expect(auth.getAccessToken("chatgpt")).rejects.toThrow();
+		expect(changes).toEqual([{ event, status: "needs-sign-in" }]);
 	});
 });

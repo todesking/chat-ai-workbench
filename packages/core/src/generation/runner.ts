@@ -1,3 +1,4 @@
+import type { AppEventPublisher } from "../app-event-bus.ts";
 import type { Providers } from "../config/providers.ts";
 import type { ConfigStore } from "../config/store.ts";
 import type { Db } from "../db/database.ts";
@@ -60,6 +61,9 @@ export type GenerationRunnerOptions = {
 	flushIntervalMs?: number;
 	// How long the events of a finished generation stay available.
 	eventRetentionMs?: number;
+	// Told about started and ended generations and the conversations they
+	// change.
+	events?: AppEventPublisher;
 	logger?: Logger;
 };
 
@@ -105,6 +109,7 @@ export class GenerationRunner {
 	readonly #logger: Logger;
 	readonly #jobs = new Map<string, Job>();
 	readonly #events: GenerationEventHub;
+	readonly #appEvents: AppEventPublisher | undefined;
 	readonly #tools: ToolRegistry;
 	readonly #titles: TitleGenerations;
 	#closing = false;
@@ -121,6 +126,7 @@ export class GenerationRunner {
 			this.#db,
 			options.eventRetentionMs ?? DEFAULT_EVENT_RETENTION_MS,
 		);
+		this.#appEvents = options.events;
 		this.#logger = options.logger ?? consoleLogger;
 		this.#tools = options.tools ?? defaultToolRegistry;
 		this.#env = {
@@ -161,9 +167,13 @@ export class GenerationRunner {
 		const now = this.#now();
 		const config = this.#config.getConfig();
 		const result = prepareMessages(this.#db, config, input, now);
-		if (result.generation === undefined) return { messages: result.messages };
+		if (result.generation === undefined) {
+			this.#conversationChanged(input.conversationId);
+			return { messages: result.messages };
+		}
 		const { generation, assistant } = result.generation;
 		this.#start(generation, assistant.id);
+		this.#conversationChanged(input.conversationId);
 		return {
 			messages: result.messages,
 			generation: { id: generation.id, assistantMessageId: assistant.id },
@@ -270,7 +280,16 @@ export class GenerationRunner {
 				this.#jobs.delete(generation.id);
 				this.#events.release(generation.id);
 			});
+		this.#generationChanged(generation);
 		return job.done;
+	}
+
+	#generationChanged({ id, conversationId }: Generation): void {
+		this.#appEvents?.publish({ type: "generation", id, conversationId });
+	}
+
+	#conversationChanged(id: string): void {
+		this.#appEvents?.publish({ type: "conversation", id, detail: true });
 	}
 
 	async #run(
@@ -324,6 +343,12 @@ export class GenerationRunner {
 		}
 		const event = recorder.finalize(execution, outcome);
 		buffer.push(event);
+		this.#generationChanged(generation);
+		// A finished title generation has set the title, unless it was unusable
+		// or the title had changed.
+		if (generation.purpose === "reply" || event.type === "finished") {
+			this.#conversationChanged(generation.conversationId);
+		}
 		if (
 			event.type === "finished" &&
 			generation.purpose === "reply" &&
