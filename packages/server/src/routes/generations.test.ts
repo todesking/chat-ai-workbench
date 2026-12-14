@@ -17,7 +17,6 @@ import {
 import { settle, withStatus } from "@caw/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-	AbortResultSchema,
 	GenerationInputSchema,
 	GenerationPageSchema,
 	GenerationRawSchema,
@@ -358,7 +357,6 @@ describe("GET /api/generations/:id/input", () => {
 		expect(input.messages[0]).toMatchObject({
 			role: "assistant",
 			content: text("a"),
-			generationId: replyId,
 			generation: { id: replyId, status: "complete", model: "model-1" },
 		});
 		expect(input.missingMessageIds).toEqual(["gone-1", "gone-2"]);
@@ -904,6 +902,14 @@ describe("GET /api/generations/:id/events", () => {
 });
 
 describe("POST /api/generations/:id/abort", () => {
+	function getGeneration(id: string) {
+		return expectJson(
+			t.request(`/api/generations/${id}`),
+			200,
+			GenerationSchema,
+		);
+	}
+
 	it("aborts a running generation and keeps the partial output", async () => {
 		const { generationId, assistant, stream } = await send();
 		const events = subscribe(generationId);
@@ -916,14 +922,16 @@ describe("POST /api/generations/:id/abort", () => {
 		const result = await expectJson(
 			t.json("POST", `/api/generations/${generationId}/abort`),
 			200,
-			AbortResultSchema,
+			GenerationSchema,
 		);
-		expect(result.aborted).toBe(true);
-		expect(result.generation).toMatchObject({
+		expect(result).toMatchObject({
 			id: generationId,
 			status: "aborted",
+			messageId: assistant.id,
+			output: text("partial"),
 			finishedAt: expect.any(Number),
 		});
+		expect(result).toEqual(await getGeneration(generationId));
 		expect(withStatus(t.db, getMessage(t.db, assistant.id))).toMatchObject({
 			status: "aborted",
 			content: text("partial"),
@@ -938,9 +946,26 @@ describe("POST /api/generations/:id/abort", () => {
 		const again = await expectJson(
 			t.json("POST", `/api/generations/${generationId}/abort`),
 			200,
-			AbortResultSchema,
+			GenerationSchema,
 		);
-		expect(again.aborted).toBe(false);
-		expect(again.generation.status).toBe("aborted");
+		expect(again).toEqual(result);
+	});
+
+	it("returns a finished generation as it is", async () => {
+		const { generationId, stream } = await send();
+		stream.text("done");
+		stream.finish();
+		await t.runner.idle();
+		const result = await expectJson(
+			t.json("POST", `/api/generations/${generationId}/abort`),
+			200,
+			GenerationSchema,
+		);
+		expect(result).toMatchObject({
+			id: generationId,
+			status: "complete",
+			output: text("done"),
+		});
+		expect(result).toEqual(await getGeneration(generationId));
 	});
 });

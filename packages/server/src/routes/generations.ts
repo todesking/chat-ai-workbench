@@ -12,7 +12,6 @@ import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
 import {
-	AbortResultSchema,
 	GenerationInputSchema,
 	GenerationPageSchema,
 	GenerationRawSchema,
@@ -22,8 +21,8 @@ import {
 } from "../schemas.ts";
 import {
 	generationSummaryView,
-	generationView,
 	messageViews,
+	storedGenerationView,
 } from "../views.ts";
 
 const tags = ["generations"];
@@ -139,12 +138,12 @@ const abortRoute = createRoute({
 	tags,
 	summary: "Abort a running generation",
 	description:
-		"Stops the request and keeps the partial output as `aborted`. Returns once the generation has been finalized. Aborting a generation that is no longer running is not an error (`aborted: false`).",
+		"Stops the request and keeps the partial output as `aborted`. Returns the generation once it has been finalized; its `status` tells whether it was cut off (it is `complete` or `error` when it ended first). A generation that is no longer running is returned as it is.",
 	request: { params: IdParamSchema },
 	responses: {
 		200: {
 			description: "The generation after the abort",
-			content: { "application/json": { schema: AbortResultSchema } },
+			content: { "application/json": { schema: GenerationSchema } },
 		},
 		...errorResponses,
 	},
@@ -170,7 +169,7 @@ export function generationRoutes(deps: AppDeps) {
 		})
 		.openapi(getRoute, (c) => {
 			const { id } = c.req.valid("param");
-			return c.json(generationView(db, requireGeneration(id)), 200);
+			return c.json(storedGenerationView(db, id), 200);
 		})
 		.openapi(rawRoute, (c) => {
 			const { id } = c.req.valid("param");
@@ -236,11 +235,7 @@ export function generationRoutes(deps: AppDeps) {
 		.openapi(abortRoute, async (c) => {
 			const { id } = c.req.valid("param");
 			requireGeneration(id);
-			const aborted = runner.abort(id);
-			if (aborted) await runner.wait(id);
-			return c.json(
-				{ aborted, generation: generationView(db, requireGeneration(id)) },
-				200,
-			);
+			if (runner.abort(id)) await runner.wait(id);
+			return c.json(storedGenerationView(db, id), 200);
 		});
 }

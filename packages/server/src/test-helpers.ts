@@ -210,7 +210,8 @@ export function parseSse(text: string): SseEvent[] {
 }
 
 // Reads a JSON response, checking the status and validating it against the
-// API schema (so tests also check that responses match the OpenAPI spec).
+// API schema (so tests also check that responses match the OpenAPI spec and
+// hold nothing that it leaves out).
 export async function expectJson<S extends z.ZodType>(
 	response: Response | Promise<Response>,
 	status: number,
@@ -219,7 +220,9 @@ export async function expectJson<S extends z.ZodType>(
 	const res = await response;
 	const body: unknown = await res.json();
 	expect({ status: res.status, body }).toMatchObject({ status });
-	return schema.parse(body);
+	const parsed = schema.parse(body);
+	expect(body).toEqual(parsed);
+	return parsed;
 }
 
 const IssueSchema = z.object({

@@ -10,7 +10,6 @@ import {
 	MessageAsideSchema,
 	MessageContentSchema,
 	MessageRoleSchema,
-	MessageStatusSchema,
 	PresetSettingsSchema,
 	ProviderConfigSchema,
 	ProviderSnapshotSchema,
@@ -149,12 +148,13 @@ export const MessageSchema = z
 		parentId: z.string().nullable(),
 		role: MessageRoleSchema,
 		content: MessageContentSchema,
-		status: MessageStatusSchema,
-		generationId: z.string().nullable(),
 		createdAt: Timestamp,
 		// Set on the root of an aside only.
 		aside: MessageAsideSchema.nullable(),
-		generation: MessageGenerationSchema.nullable(),
+		generation: MessageGenerationSchema.nullable().openapi({
+			description:
+				"The generation that writes the message; its `status` is the message's state (`running` while the reply is being generated). Null for messages not written by a generation, which are always complete",
+		}),
 	})
 	.openapi("Message");
 
@@ -294,15 +294,6 @@ export const ToolInfoSchema = z
 	})
 	.openapi("ToolInfo");
 
-export const AbortResultSchema = z
-	.object({
-		aborted: z.boolean().openapi({
-			description: "Whether a running generation was aborted by this request",
-		}),
-		generation: GenerationSchema,
-	})
-	.openapi("AbortResult");
-
 export const EffectiveSettingsSchema = z
 	.object({
 		settings: GenerationSettingsSchema,
@@ -358,10 +349,14 @@ export const PostMessagesBodySchema = z
 
 export const PostMessagesResultSchema = z
 	.object({
-		messages: z.array(MessageSchema),
-		generation: z
-			.object({ id: z.string(), assistantMessageId: z.string() })
-			.optional(),
+		messages: z.array(MessageSchema).openapi({
+			description:
+				"The created messages, parent first (with the reply being generated last)",
+		}),
+		generation: GenerationSchema.nullable().openapi({
+			description:
+				"The started generation (`messageId` is the reply's id); null when none was requested",
+		}),
 	})
 	.openapi("PostMessagesResult");
 

@@ -71,15 +71,12 @@ describe("POST /api/conversations/:id/messages", () => {
 			role: "user",
 			parentId: null,
 			content: text("hi"),
-			status: "complete",
 			generation: null,
 		});
 		expect(assistant).toMatchObject({
 			role: "assistant",
 			parentId: user?.id,
 			content: [],
-			status: "streaming",
-			generationId: result.generation?.id,
 			generation: {
 				id: result.generation?.id,
 				provider: "mock",
@@ -88,9 +85,15 @@ describe("POST /api/conversations/:id/messages", () => {
 				usage: null,
 			},
 		});
-		expect(result.generation).toEqual({
-			id: assistant?.generationId,
-			assistantMessageId: assistant?.id,
+		expect(result.generation).toMatchObject({
+			conversationId,
+			purpose: "reply",
+			status: "running",
+			settings: { provider: "mock", model: "model-1", system: "Be brief" },
+			inputMessageIds: [user?.id],
+			messageId: assistant?.id,
+			previousGenerationId: null,
+			output: null,
 		});
 		expect(activeLeaf()).toBe(assistant?.id);
 
@@ -110,7 +113,7 @@ describe("POST /api/conversations/:id/messages", () => {
 		});
 		await reply("edited reply");
 		expect(edited.messages[0]?.parentId).toBe(first.assistant.id);
-		expect(activeLeaf()).toBe(edited.generation?.assistantMessageId);
+		expect(activeLeaf()).toBe(edited.generation?.messageId);
 
 		// Editing the first message makes a new root.
 		const root = await postOk({
@@ -144,7 +147,11 @@ describe("POST /api/conversations/:id/messages", () => {
 		expect(sibling).toMatchObject({
 			role: "assistant",
 			parentId: user.id,
-			status: "streaming",
+			generation: { id: regenerated.generation?.id, status: "running" },
+		});
+		expect(regenerated.generation).toMatchObject({
+			messageId: sibling?.id,
+			settings: { model: "model-2" },
 		});
 		expect(sibling?.id).not.toBe(assistant.id);
 		const generationId = regenerated.generation?.id ?? "";
@@ -161,12 +168,12 @@ describe("POST /api/conversations/:id/messages", () => {
 		const user = await postOk({
 			message: { role: "user", content: text("no reply needed") },
 		});
-		expect(user.generation).toBeUndefined();
+		expect(user.generation).toBeNull();
 		expect(user.messages).toEqual([
 			expect.objectContaining({
 				role: "user",
 				parentId: assistant.id,
-				status: "complete",
+				generation: null,
 			}),
 		]);
 		expect(activeLeaf()).toBe(user.messages[0]?.id);
@@ -175,13 +182,11 @@ describe("POST /api/conversations/:id/messages", () => {
 			parentId: user.messages[0]?.id,
 			message: { role: "assistant", content: text("written by hand") },
 		});
-		expect(manual.generation).toBeUndefined();
+		expect(manual.generation).toBeNull();
 		expect(manual.messages).toEqual([
 			expect.objectContaining({
 				role: "assistant",
 				content: text("written by hand"),
-				status: "complete",
-				generationId: null,
 				generation: null,
 			}),
 		]);
@@ -274,7 +279,7 @@ describe("POST /api/conversations/:id/messages", () => {
 		await t.nextStream();
 		await expectError(
 			post({
-				parentId: streaming.generation?.assistantMessageId,
+				parentId: streaming.generation?.messageId,
 				message: { role: "user", content: text("x"), aside: aside("y") },
 				generate: {},
 			}),
@@ -387,7 +392,7 @@ describe("POST /api/conversations/:id/messages", () => {
 			message: { role: "user", content: text("x") },
 			generate: {},
 		});
-		const assistantId = result.generation?.assistantMessageId;
+		const assistantId = result.generation?.messageId;
 		await t.nextStream();
 		for (const body of [
 			{ parentId: assistantId, message: { role: "user", content: text("y") } },

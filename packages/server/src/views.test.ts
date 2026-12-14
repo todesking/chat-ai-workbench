@@ -31,8 +31,8 @@ function getConversation(id: string) {
 	);
 }
 
-describe("message status", () => {
-	it("follows the generation, and is complete without one", async () => {
+describe("messages", () => {
+	it("carry the state of their generation, or no generation", async () => {
 		t = createTestContext();
 		const conversationId = createConversation(t.db).id;
 		const user = addMessage(t.db, {
@@ -70,16 +70,16 @@ describe("message status", () => {
 		});
 
 		const { messages } = await getConversation(conversationId);
-		expect(
-			messages.map((m) => [m.role, m.status, m.generation?.status ?? null]),
-		).toEqual([
-			["user", "complete", null],
-			["assistant", "streaming", "running"],
-			["assistant", "complete", "complete"],
-			["assistant", "error", "error"],
-			["assistant", "aborted", "aborted"],
-			["assistant", "complete", null],
-		]);
+		expect(messages.map((m) => [m.role, m.generation?.status ?? null])).toEqual(
+			[
+				["user", null],
+				["assistant", "running"],
+				["assistant", "complete"],
+				["assistant", "error"],
+				["assistant", "aborted"],
+				["assistant", null],
+			],
+		);
 	});
 });
 
@@ -90,7 +90,6 @@ describe("conversations recorded when messages had their own status", () => {
 		parent_id: string | null;
 		role: string;
 		content: string;
-		status: string;
 		generation_id: string | null;
 		created_at: number;
 		aside: string | null;
@@ -160,8 +159,6 @@ describe("conversations recorded when messages had their own status", () => {
 				parentId: row.parent_id,
 				role: row.role,
 				content: parse(row.content),
-				status: row.status,
-				generationId: row.generation_id,
 				createdAt: row.created_at,
 				aside: parse(row.aside),
 				generation:
@@ -177,14 +174,14 @@ describe("conversations recorded when messages had their own status", () => {
 								error: parse(row.error),
 							},
 			}));
-		expect(before.map((m) => m.status)).toEqual([
-			"complete",
+		expect(before.map((m) => m.generation?.status ?? null)).toEqual([
+			null,
 			"complete",
 			"error",
 			"aborted",
-			"complete",
-			"complete",
-			"streaming",
+			null,
+			null,
+			"running",
 		]);
 
 		migrateDatabase(db);

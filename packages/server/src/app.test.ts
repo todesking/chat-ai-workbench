@@ -34,11 +34,13 @@ describe("GET /api/openapi.json", () => {
 		const doc = await expectJson(
 			t.request("/api/openapi.json"),
 			200,
-			z.object({
+			z.looseObject({
 				openapi: z.string(),
-				info: z.object({ title: z.string() }),
+				info: z.looseObject({ title: z.string() }),
 				paths: z.record(z.string(), z.record(z.string(), z.unknown())),
-				components: z.object({ schemas: z.record(z.string(), z.unknown()) }),
+				components: z.looseObject({
+					schemas: z.record(z.string(), z.unknown()),
+				}),
 			}),
 		);
 		expect(doc.openapi).toBe("3.0.0");
