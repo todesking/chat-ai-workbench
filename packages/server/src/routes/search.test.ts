@@ -130,6 +130,37 @@ describe("GET /api/search", () => {
 		expect(second.nextCursor).toBeNull();
 	});
 
+	it("accepts a cursor only with the terms it was returned for", async () => {
+		for (const now of [1, 2]) {
+			message(createConversation(t.db, { now }).id, "needle hay", { now });
+		}
+		const { nextCursor } = await expectJson(
+			search("q=needle+hay&limit=1"),
+			200,
+			SearchPageSchema,
+		);
+		for (const q of ["needle+hay", "needle++hay+"]) {
+			const rest = await expectJson(
+				search(`q=${q}&limit=2&cursor=${nextCursor}`),
+				200,
+				SearchPageSchema,
+			);
+			expect(rest.items).toHaveLength(1);
+		}
+		for (const q of ["needle", "%22needle+hay%22"]) {
+			await expectError(
+				search(`q=${q}&cursor=${nextCursor}`),
+				400,
+				"invalid_cursor",
+			);
+		}
+		await expectError(
+			t.request(`/api/conversations?cursor=${nextCursor}`),
+			400,
+			"invalid_cursor",
+		);
+	});
+
 	it("rejects bad queries, cursors and limits", async () => {
 		await expectError(search("q="), 400, "validation_error");
 		await expectError(t.request("/api/search"), 400, "validation_error");

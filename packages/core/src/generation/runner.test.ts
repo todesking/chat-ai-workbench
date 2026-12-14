@@ -170,7 +170,7 @@ describe("postMessages", () => {
 			status: "running",
 			presetId: "preset-1",
 			provider: "mock",
-			modelId: "model-1",
+			model: "model-1",
 			settings: {
 				provider: "mock",
 				model: "model-1",

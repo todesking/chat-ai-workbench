@@ -449,7 +449,7 @@ const detailRoutes: ApiRoute[] = [
 	],
 	[
 		"GET",
-		/^\/api\/generations\/g1\/raw$/,
+		/^\/api\/generations\/g1\/steps\/0\/raw$/,
 		() => ({ generationId: "g1", requestBody: null, responseChunks: [] }),
 	],
 	["GET", /^\/api\/presets$/, () => []],

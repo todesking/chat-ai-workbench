@@ -104,6 +104,24 @@ export function withStepTotals<T extends { id: string }>(
 	}));
 }
 
+export function hasGenerationStep(
+	db: Db,
+	generationId: string,
+	step: number,
+): boolean {
+	const row = db
+		.select({ step: generationSteps.step })
+		.from(generationSteps)
+		.where(
+			and(
+				eq(generationSteps.generationId, generationId),
+				eq(generationSteps.step, step),
+			),
+		)
+		.get();
+	return row !== undefined;
+}
+
 // The steps in order, each with its attempts and tool runs.
 export function getGenerationSteps(
 	db: Db,

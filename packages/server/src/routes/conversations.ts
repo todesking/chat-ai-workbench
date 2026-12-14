@@ -1,5 +1,6 @@
 import {
 	type Conversation,
+	ConversationListStateSchema,
 	createConversation,
 	getConversation,
 	listConversations,
@@ -48,19 +49,12 @@ const listRoute = createRoute({
 	tags,
 	summary: "List conversations (newest activity first)",
 	description:
-		"Conversations are ordered by `updatedAt` descending. With `deletedOnly=true`, only conversations in the trash are returned, ordered by `deletedAt` descending, and `includeDeleted` is ignored. Pass the cursor only to requests with the same `deletedOnly` value.",
+		"Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). A cursor is valid only with the `state` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
 	request: {
 		query: z.object({
 			cursor: z.string().min(1).optional(),
 			limit: z.coerce.number().int().min(1).max(200).optional(),
-			includeDeleted: z
-				.enum(["true", "false"])
-				.optional()
-				.transform((v) => v === "true"),
-			deletedOnly: z
-				.enum(["true", "false"])
-				.optional()
-				.transform((v) => v === "true"),
+			state: ConversationListStateSchema.default("active"),
 		}),
 	},
 	responses: {
@@ -257,14 +251,7 @@ export function conversationRoutes(deps: AppDeps) {
 		conversationView(withConversationStatus(db, row));
 	return createRouter()
 		.openapi(listRoute, (c) => {
-			const { cursor, limit, includeDeleted, deletedOnly } =
-				c.req.valid("query");
-			const page = listConversations(db, {
-				cursor,
-				limit,
-				includeDeleted,
-				deletedOnly,
-			});
+			const page = listConversations(db, c.req.valid("query"));
 			return c.json(
 				{
 					items: page.items.map(conversationSummaryView),

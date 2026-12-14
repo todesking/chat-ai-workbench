@@ -9,12 +9,18 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
+import * as z from "zod";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
 } from "../settings.ts";
 import { uuidv7 } from "../uuid.ts";
-import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
+import {
+	type CursorConditions,
+	checkPageSize,
+	decodeCursor,
+	encodeCursor,
+} from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { type Conversation, conversations, messages } from "./schema.ts";
@@ -123,13 +129,15 @@ export function markConversationSeen(
 	return updated !== undefined;
 }
 
+export const ConversationListStateSchema = z.enum(["active", "deleted", "all"]);
+export type ConversationListState = z.infer<typeof ConversationListStateSchema>;
+
 export type ListConversationsOptions = {
 	limit?: number;
 	cursor?: string;
-	includeDeleted?: boolean;
-	// Only deleted conversations, ordered by deleted_at instead of updated_at.
-	// includeDeleted is ignored when set.
-	deletedOnly?: boolean;
+	// Whether to list the conversations out of the trash (default), those in it
+	// or both.
+	state?: ConversationListState;
 };
 
 export type ConversationPage = {
@@ -139,31 +147,28 @@ export type ConversationPage = {
 
 export const DEFAULT_CONVERSATION_PAGE_SIZE = 50;
 
-// Ordered by updated_at (deleted_at with deletedOnly) descending, with id as
-// the tie-breaker.
+// Ordered by updated_at (deleted_at for the state "deleted") descending, with
+// id as the tie-breaker.
 export function listConversations(
 	db: Db,
 	options: ListConversationsOptions = {},
 ): ConversationPage {
 	const limit = options.limit ?? DEFAULT_CONVERSATION_PAGE_SIZE;
+	const state = options.state ?? "active";
 	checkPageSize(limit);
+	const conditions: CursorConditions = ["conversations", state];
 	const after =
-		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
-	const deletedOnly = options.deletedOnly === true;
-	const sortColumn = deletedOnly
-		? conversations.deletedAt
-		: conversations.updatedAt;
-	const filter = deletedOnly
-		? isNotNull(conversations.deletedAt)
-		: options.includeDeleted
+		options.cursor === undefined
 			? undefined
-			: isNull(conversations.deletedAt);
+			: decodeCursor(options.cursor, conditions);
+	const sortColumn =
+		state === "deleted" ? conversations.deletedAt : conversations.updatedAt;
 	const rows = db
 		.select(columnsWithStatus)
 		.from(conversations)
 		.where(
 			and(
-				filter,
+				stateCondition(state),
 				after === undefined
 					? undefined
 					: or(
@@ -181,13 +186,24 @@ export function listConversations(
 		items,
 		nextCursor:
 			rows.length > limit && last !== undefined
-				? encodeCursor({ key: cursorKey(last, deletedOnly), id: last.id })
+				? encodeCursor({ key: cursorKey(last, state), id: last.id }, conditions)
 				: undefined,
 	};
 }
 
-function cursorKey(row: Conversation, deletedOnly: boolean): number {
-	if (!deletedOnly) return row.updatedAt;
+function stateCondition(state: ConversationListState) {
+	switch (state) {
+		case "active":
+			return isNull(conversations.deletedAt);
+		case "deleted":
+			return isNotNull(conversations.deletedAt);
+		case "all":
+			return undefined;
+	}
+}
+
+function cursorKey(row: Conversation, state: ConversationListState): number {
+	if (state !== "deleted") return row.updatedAt;
 	if (row.deletedAt === null) {
 		throw new Error(`conversation ${row.id} is not deleted`);
 	}

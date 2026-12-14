@@ -114,7 +114,7 @@ describe("listConversations", () => {
 });
 
 describe("soft delete and restore", () => {
-	it("hides deleted conversations unless includeDeleted is set", () => {
+	it("hides deleted conversations unless the state is all", () => {
 		const kept = createConversation(db, { now: 100 });
 		const removed = createConversation(db, { now: 200 });
 
@@ -124,7 +124,7 @@ describe("soft delete and restore", () => {
 
 		expect(listConversations(db).items.map((c) => c.id)).toEqual([kept.id]);
 		expect(
-			listConversations(db, { includeDeleted: true }).items.map((c) => c.id),
+			listConversations(db, { state: "all" }).items.map((c) => c.id),
 		).toEqual([removed.id, kept.id]);
 		expect(getConversation(db, removed.id)?.deletedAt).toBe(999);
 
@@ -135,7 +135,7 @@ describe("soft delete and restore", () => {
 		]);
 	});
 
-	it("lists only deleted conversations by deleted_at with deletedOnly", () => {
+	it("lists only deleted conversations by deleted_at for the state deleted", () => {
 		const alive = createConversation(db, { now: 900 });
 		const a = createConversation(db, { now: 100 });
 		const b = createConversation(db, { now: 200 });
@@ -153,8 +153,7 @@ describe("soft delete and restore", () => {
 			const page = listConversations(db, {
 				limit: 2,
 				cursor,
-				deletedOnly: true,
-				includeDeleted: false,
+				state: "deleted",
 			});
 			seen.push(...page.items.map((conv) => conv.id));
 			cursor = page.nextCursor;
@@ -162,10 +161,10 @@ describe("soft delete and restore", () => {
 		expect(seen).toEqual(expected);
 		expect(seen).not.toContain(alive.id);
 
-		const first = listConversations(db, { limit: 2, deletedOnly: true });
+		const first = listConversations(db, { limit: 2, state: "deleted" });
 		expect(first.items.map((conv) => conv.id)).toEqual(expected.slice(0, 2));
 		expect(first.nextCursor).toBeDefined();
-		const last = listConversations(db, { limit: 4, deletedOnly: true });
+		const last = listConversations(db, { limit: 4, state: "deleted" });
 		expect(last.items.map((conv) => conv.id)).toEqual(expected);
 		expect(last.nextCursor).toBeUndefined();
 	});
@@ -335,7 +334,7 @@ describe("conversation status", () => {
 		generation(id, "reply", "complete", 200);
 		softDeleteConversation(db, id, 300);
 		expect(
-			listConversations(db, { deletedOnly: true }).items[0]?.unseenResult,
+			listConversations(db, { state: "deleted" }).items[0]?.unseenResult,
 		).toBe("complete");
 	});
 });

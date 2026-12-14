@@ -21,7 +21,12 @@ import {
 	StepIndexSchema,
 } from "../shared/json.ts";
 import { uuidv7 } from "../uuid.ts";
-import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
+import {
+	type CursorConditions,
+	checkPageSize,
+	decodeCursor,
+	encodeCursor,
+} from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { type StepTotals, withStepTotals } from "./generation-steps.ts";
 import {
@@ -59,7 +64,7 @@ export function createGeneration(
 			purpose: input.purpose,
 			presetId: settings.presetId ?? null,
 			provider: settings.provider,
-			modelId: settings.model,
+			model: settings.model,
 			settings,
 			providerSnapshot: ProviderSnapshotSchema.parse(input.providerSnapshot),
 			inputMessageIds: InputMessageIdsSchema.parse(input.inputMessageIds),
@@ -77,7 +82,7 @@ export function getGeneration(db: Db, id: string): Generation | undefined {
 // What a message shows of the generation that wrote it.
 export type MessageGeneration = Pick<
 	Generation,
-	"id" | "provider" | "modelId" | "status" | "error"
+	"id" | "provider" | "model" | "status" | "error"
 > &
 	StepTotals;
 
@@ -91,7 +96,7 @@ export function getMessageGenerations(
 		.select({
 			id: generations.id,
 			provider: generations.provider,
-			modelId: generations.modelId,
+			model: generations.model,
 			status: generations.status,
 			error: generations.error,
 		})
@@ -121,7 +126,7 @@ export type GenerationListItem = Pick<
 	| "purpose"
 	| "presetId"
 	| "provider"
-	| "modelId"
+	| "model"
 	| "status"
 	| "error"
 	| "startedAt"
@@ -150,8 +155,19 @@ export function listGenerations(
 ): GenerationPage {
 	const limit = options.limit ?? DEFAULT_GENERATION_PAGE_SIZE;
 	checkPageSize(limit);
+	const conditions: CursorConditions = [
+		"generations",
+		options.conversationId,
+		options.purpose,
+		options.status,
+		options.provider,
+		options.model,
+		options.includeDeleted === true,
+	];
 	const after =
-		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+		options.cursor === undefined
+			? undefined
+			: decodeCursor(options.cursor, conditions);
 	const rows = db
 		.select({
 			id: generations.id,
@@ -159,7 +175,7 @@ export function listGenerations(
 			purpose: generations.purpose,
 			presetId: generations.presetId,
 			provider: generations.provider,
-			modelId: generations.modelId,
+			model: generations.model,
 			status: generations.status,
 			error: generations.error,
 			startedAt: generations.startedAt,
@@ -190,7 +206,7 @@ export function listGenerations(
 					: eq(generations.provider, options.provider),
 				options.model === undefined
 					? undefined
-					: eq(generations.modelId, options.model),
+					: eq(generations.model, options.model),
 				options.includeDeleted || options.conversationId !== undefined
 					? undefined
 					: isNull(conversations.deletedAt),
@@ -219,7 +235,7 @@ export function listGenerations(
 		items,
 		nextCursor:
 			rows.length > limit && last !== undefined
-				? encodeCursor({ key: last.startedAt, id: last.id })
+				? encodeCursor({ key: last.startedAt, id: last.id }, conditions)
 				: undefined,
 	};
 }

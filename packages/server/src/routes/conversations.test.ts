@@ -74,15 +74,22 @@ describe("GET /api/conversations", () => {
 		expect(page2.nextCursor).toBeNull();
 
 		const all = await expectJson(
-			t.request("/api/conversations?includeDeleted=true"),
+			t.request("/api/conversations?state=all"),
 			200,
 			ConversationPageSchema,
 		);
 		expect(ids(all.items)).toEqual([c3, c2, c1]);
 		expect(all.items[1]?.deletedAt).toEqual(expect.any(Number));
+
+		const active = await expectJson(
+			t.request("/api/conversations?state=active"),
+			200,
+			ConversationPageSchema,
+		);
+		expect(ids(active.items)).toEqual([c3, c1]);
 	});
 
-	it("lists only deleted conversations by deletion time with deletedOnly", async () => {
+	it("lists only deleted conversations by deletion time for state=deleted", async () => {
 		const create = (now: number) =>
 			createConversation(t.db, { title: `c${now}`, now }).id;
 		const c1 = create(1);
@@ -92,7 +99,7 @@ describe("GET /api/conversations", () => {
 		softDeleteConversation(t.db, c1, 200);
 
 		const page1 = await expectJson(
-			t.request("/api/conversations?deletedOnly=true&limit=1"),
+			t.request("/api/conversations?state=deleted&limit=1"),
 			200,
 			ConversationPageSchema,
 		);
@@ -111,7 +118,7 @@ describe("GET /api/conversations", () => {
 
 		const page2 = await expectJson(
 			t.request(
-				`/api/conversations?deletedOnly=true&limit=1&cursor=${page1.nextCursor}`,
+				`/api/conversations?state=deleted&limit=1&cursor=${page1.nextCursor}`,
 			),
 			200,
 			ConversationPageSchema,
@@ -119,13 +126,50 @@ describe("GET /api/conversations", () => {
 		expect(ids(page2.items)).toEqual([c3]);
 		expect(page2.nextCursor).toBeNull();
 
-		const withIncludeDeleted = await expectJson(
-			t.request("/api/conversations?deletedOnly=true&includeDeleted=false"),
+		const whole = await expectJson(
+			t.request("/api/conversations?state=deleted"),
 			200,
 			ConversationPageSchema,
 		);
-		expect(ids(withIncludeDeleted.items)).toEqual([c1, c3]);
-		expect(ids(withIncludeDeleted.items)).not.toContain(c2);
+		expect(ids(whole.items)).toEqual([c1, c3]);
+		expect(ids(whole.items)).not.toContain(c2);
+	});
+
+	it("accepts a cursor only with the state it was returned for", async () => {
+		for (const now of [1, 2, 3, 4]) {
+			const { id } = createConversation(t.db, { now });
+			if (now % 2 === 0) softDeleteConversation(t.db, id, now * 100);
+		}
+		const list = (query: string) => t.request(`/api/conversations?${query}`);
+		const states = ["active", "deleted", "all"];
+		for (const state of states) {
+			const all = await expectJson(
+				list(`state=${state}`),
+				200,
+				ConversationPageSchema,
+			);
+			const { items, nextCursor } = await expectJson(
+				list(`state=${state}&limit=1`),
+				200,
+				ConversationPageSchema,
+			);
+			const rest = await expectJson(
+				list(`state=${state}&limit=50&cursor=${nextCursor}`),
+				200,
+				ConversationPageSchema,
+			);
+			expect([...ids(items), ...ids(rest.items)]).toEqual(ids(all.items));
+			for (const other of states.filter((s) => s !== state)) {
+				await expectError(
+					list(`state=${other}&cursor=${nextCursor}`),
+					400,
+					"invalid_cursor",
+				);
+			}
+			// Leaving the state out means the same as "active".
+			const defaulted = await list(`cursor=${nextCursor}`);
+			expect(defaulted.status).toBe(state === "active" ? 200 : 400);
+		}
 	});
 
 	it("reports running reply generations and unseen results", async () => {
@@ -184,12 +228,7 @@ describe("GET /api/conversations", () => {
 		expect(error.details?.issues?.[0]?.path).toEqual(["limit"]);
 
 		await expectError(
-			t.request("/api/conversations?includeDeleted=yes"),
-			400,
-			"validation_error",
-		);
-		await expectError(
-			t.request("/api/conversations?deletedOnly=yes"),
+			t.request("/api/conversations?state=trash"),
 			400,
 			"validation_error",
 		);

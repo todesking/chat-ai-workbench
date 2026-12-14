@@ -82,7 +82,7 @@ describe("GET /api/openapi.json", () => {
 				"GET /api/generations",
 				"GET /api/generations/{id}",
 				"GET /api/generations/{id}/input",
-				"GET /api/generations/{id}/raw",
+				"GET /api/generations/{id}/steps/{step}/raw",
 				"GET /api/generations/{id}/events",
 				"POST /api/generations/{id}/abort",
 				"GET /api/config/status",

@@ -12,7 +12,12 @@ import {
 	type ConversationWithStatus,
 	withConversationStatus,
 } from "./conversations.ts";
-import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
+import {
+	type CursorConditions,
+	checkPageSize,
+	decodeCursor,
+	encodeCursor,
+} from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { conversations, messages } from "./schema.ts";
@@ -87,8 +92,11 @@ export function searchConversations(
 		throw new RangeError(`limit must be at most ${MAX_SEARCH_PAGE_SIZE}`);
 	}
 	const terms = parseSearchQuery(options.query);
+	const cursorConditions: CursorConditions = ["search", terms];
 	const after =
-		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+		options.cursor === undefined
+			? undefined
+			: decodeCursor(options.cursor, cursorConditions);
 	const conditions = terms.map(termCondition);
 	const termHits = sql.join(
 		conditions.map(
@@ -158,7 +166,7 @@ export function searchConversations(
 		items,
 		nextCursor:
 			rows.length > limit && last !== undefined
-				? encodeCursor({ key: last.updatedAt, id: last.id })
+				? encodeCursor({ key: last.updatedAt, id: last.id }, cursorConditions)
 				: undefined,
 	};
 }
