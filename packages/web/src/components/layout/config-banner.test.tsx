@@ -2,8 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConfigStatus } from "../../lib/api-types.ts";
-import { queryKeys } from "../../lib/queries.ts";
-import { mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
 
 const INVALID: ConfigStatus = {
 	configPath: "/data/config.json",
@@ -27,7 +26,7 @@ describe("config banner", () => {
 			["GET", /^\/api\/config\/status$/, () => status],
 			["GET", /^\/api\/presets$/, () => []],
 		]);
-		const { queryClient } = await renderApp("/");
+		await renderApp("/");
 		const banner = await screen.findByRole("alert");
 		expect(banner).toHaveTextContent(
 			"The configuration file could not be loaded",
@@ -41,7 +40,7 @@ describe("config banner", () => {
 			api.requests.filter((r) => r.path === "/api/presets").length;
 		await waitFor(() => expect(presetLoads()).toBe(1));
 		status = VALID;
-		await queryClient.refetchQueries({ queryKey: queryKeys.configStatus });
+		appEvents().onEvent({ type: "config" });
 		await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 		// The settings are loaded again from the fixed file.
 		await waitFor(() => expect(presetLoads()).toBe(2));

@@ -9,7 +9,13 @@ import type {
 } from "../lib/api-types.ts";
 import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
 import { queryKeys } from "../lib/queries.ts";
-import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
+import {
+	type ApiRoute,
+	appEvents,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../test-utils.tsx";
 
 const streams = vi.hoisted(() => ({
 	handlers: new Map<string, GenerationStreamHandlers>(),
@@ -459,8 +465,7 @@ describe("ConversationPage", () => {
 		).toBeInTheDocument();
 	});
 
-	it("polls for the title after the first reply", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
+	it("shows the title that a title generation set after the reply", async () => {
 		let detail = conversation(
 			[
 				user("u1", null, "Question", 1),
@@ -468,18 +473,13 @@ describe("ConversationPage", () => {
 			],
 			{ title: null },
 		);
-		const api = mockApi([detailRoute(() => detail)]);
+		mockApi([detailRoute(() => detail)]);
 		await renderApp("/c/c1");
 		await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
-		expect(
-			screen.getByRole("heading", { name: "New conversation" }),
-		).toBeInTheDocument();
 
 		detail = conversation(
 			[user("u1", null, "Question", 1), assistant("a1", "u1", 2)],
-			{
-				title: null,
-			},
+			{ title: null },
 		);
 		emit("g-a1", {
 			type: "finished",
@@ -488,69 +488,15 @@ describe("ConversationPage", () => {
 			content: [{ type: "text", text: "Reply a1" }],
 		});
 		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", { name: "New conversation" }),
+		).toBeInTheDocument();
 
 		detail = { ...detail, title: "Generated title" };
-		const listCalls = () =>
-			api.requests.filter((r) => r.path === "/api/conversations").length;
-		const listBefore = listCalls();
-		await vi.advanceTimersByTimeAsync(2500);
+		appEvents().onEvent({ type: "conversation", id: "c1", detail: true });
 		expect(
 			await screen.findByRole("heading", { name: "Generated title" }),
 		).toBeInTheDocument();
-		await waitFor(() => expect(listCalls()).toBeGreaterThan(listBefore));
-	});
-
-	it("polls for the title when a refetch shows the reply done before its stream ends", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		let detail = conversation(
-			[
-				user("u1", null, "Question", 1),
-				assistant("a1", "u1", 2, { content: [] }, { status: "running" }),
-			],
-			{ title: null },
-		);
-		const api = mockApi([detailRoute(() => detail)]);
-		const { queryClient } = await renderApp("/c/c1");
-		await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
-
-		detail = conversation(
-			[user("u1", null, "Question", 1), assistant("a1", "u1", 2)],
-			{ title: null },
-		);
-		await queryClient.invalidateQueries({
-			queryKey: queryKeys.conversation("c1"),
-		});
-		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
-		await waitFor(() => expect(streams.closed).toContain("g-a1"));
-
-		detail = { ...detail, title: "Generated title" };
-		const detailCalls = () =>
-			api.requests.filter((r) => r.path === "/api/conversations/c1").length;
-		const before = detailCalls();
-		await vi.advanceTimersByTimeAsync(2500);
-		expect(
-			await screen.findByRole("heading", { name: "Generated title" }),
-		).toBeInTheDocument();
-		expect(detailCalls()).toBeGreaterThan(before);
-	});
-
-	it("does not poll for the title of an untitled conversation opened after its reply", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		const api = mockApi([
-			detailRoute(() =>
-				conversation(
-					[user("u1", null, "Question", 1), assistant("a1", "u1", 2)],
-					{ title: null },
-				),
-			),
-		]);
-		await renderApp("/c/c1");
-		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
-
-		await vi.advanceTimersByTimeAsync(10_000);
-		expect(
-			api.requests.filter((r) => r.path === "/api/conversations/c1"),
-		).toHaveLength(1);
 	});
 
 	it("shows errors with the provider response", async () => {
@@ -1017,6 +963,34 @@ describe("ConversationPage", () => {
 			);
 			expect(screen.getByText("Reply a2")).toBeInTheDocument();
 			expect(screen.queryByText("Reply a3")).toBeNull();
+		});
+
+		it("puts off the refetch of an event until the queued changes have settled", async () => {
+			const gate = deferred();
+			const api = mockApi(postingApi({ patchGate: gate.promise }));
+			await renderApp("/c/c1");
+			const detailCalls = () =>
+				api.requests.filter(
+					(r) => r.method === "GET" && r.path === "/api/conversations/c1",
+				).length;
+			const listCalls = () =>
+				api.requests.filter((r) => r.path === "/api/conversations").length;
+			await switchAndSend();
+			const detailBefore = detailCalls();
+			const listBefore = listCalls();
+
+			appEvents().onEvent({ type: "conversation", id: "c1", detail: true });
+			await waitFor(() => expect(listCalls()).toBeGreaterThan(listBefore));
+			appEvents().onOpen();
+			await waitFor(() => expect(listCalls()).toBeGreaterThan(listBefore + 1));
+			expect(detailCalls()).toBe(detailBefore);
+			expect(screen.getByText("Reply a2")).toBeInTheDocument();
+			expect(screen.queryByText("Reply a1b")).toBeNull();
+
+			gate.resolve();
+			expect(await screen.findByText("Reply a3")).toBeInTheDocument();
+			await waitFor(() => expect(detailCalls()).toBeGreaterThan(detailBefore));
+			expect(screen.getByText("Reply a2")).toBeInTheDocument();
 		});
 
 		it("edits a user message as a new sibling", async () => {

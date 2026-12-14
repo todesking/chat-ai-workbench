@@ -6,10 +6,10 @@ import type {
 	GenerationSnapshot,
 	GenerationSummary,
 } from "../lib/api-types.ts";
-import { LIST_REFETCH_MS } from "../lib/generation-list.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
+	appEvents,
 	mockApi,
 	renderApp,
 } from "../test-utils.tsx";
@@ -374,8 +374,7 @@ describe("generation list page", () => {
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 	});
 
-	it("fetches the list again while a generation is running", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
+	it("fetches the list again when a generation starts or ends", async () => {
 		let status: GenerationSummary["status"] = "running";
 		const api = mockApi([
 			listRoute(() =>
@@ -392,27 +391,16 @@ describe("generation list page", () => {
 		await table();
 		expect(loads()).toBe(1);
 
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS);
-		await waitFor(() => expect(loads()).toBe(2));
-
 		status = "complete";
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS);
-		await waitFor(() => expect(loads()).toBe(3));
+		appEvents().onEvent({
+			type: "generation",
+			id: "g1",
+			conversationId: "c1",
+		});
 		await waitFor(() =>
 			expect(within(rowOf("Trip plans")).getByText("complete")).toBeVisible(),
 		);
-
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS * 3);
-		expect(loads()).toBe(3);
-	});
-
-	it("does not poll a list without running generations", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		const api = mockApi([listRoute(() => page([summary()]))]);
-		await renderApp("/generations");
-		await table();
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS * 3);
-		expect(listRequests(api.requests)).toHaveLength(1);
+		expect(loads()).toBe(2);
 	});
 });
 

@@ -18,14 +18,6 @@ export function conversationMark(
 	return conversation.unseenResult;
 }
 
-export function hasRunningConversation(
-	pages: readonly { items: readonly { running: boolean }[] }[] | undefined,
-): boolean {
-	return (
-		pages?.some((page) => page.items.some((item) => item.running)) ?? false
-	);
-}
-
 // The generation writing the message at the moment; null for a message that is
 // done, or was not generated.
 export function runningGeneration<G extends { status: string }>(message: {

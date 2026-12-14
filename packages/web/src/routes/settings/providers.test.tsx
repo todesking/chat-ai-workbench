@@ -2,8 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatGptStatus, Provider } from "../../lib/api-types.ts";
-import { CHATGPT_SIGN_IN_POLL_MS } from "../../lib/chatgpt.ts";
-import { mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
 
 const KEY = "sk-very-secret-value";
 
@@ -466,13 +465,9 @@ describe("providers page", () => {
 	});
 
 	it("opens the ChatGPT sign-in page and waits until signed in", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const open = vi.spyOn(window, "open").mockReturnValue(window);
 		const chatgpt = new Map<string, ChatGptStatus>();
 		const api = providerApi([{ name: "chat", type: "chatgpt" }], chatgpt);
-		const statusLoads = () =>
-			api.requests.filter((r) => r.path === "/api/providers/chat/chatgpt")
-				.length;
 		await renderApp("/settings/providers");
 		const chat = await item("chat");
 		await userEvent.click(
@@ -486,12 +481,9 @@ describe("providers page", () => {
 		expect(
 			api.requests.filter((r) => r.path.endsWith("/chatgpt/login")),
 		).toHaveLength(1);
-		const before = statusLoads();
-		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS);
-		await waitFor(() => expect(statusLoads()).toBe(before + 1));
 
 		chatgpt.set("chat", SIGNED_IN);
-		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS);
+		appEvents().onEvent({ type: "chatgpt", provider: "chat" });
 		expect(
 			await chat.findByText("Signed in as me@example.com"),
 		).toBeInTheDocument();
@@ -500,10 +492,6 @@ describe("providers page", () => {
 		expect(
 			await chat.findByText("Connected: 2 models available"),
 		).toBeInTheDocument();
-
-		const after = statusLoads();
-		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS * 3);
-		expect(statusLoads()).toBe(after);
 	});
 
 	it("stops waiting for the ChatGPT sign-in when it expires or is canceled", async () => {
@@ -512,13 +500,10 @@ describe("providers page", () => {
 		const api = providerApi(
 			[{ name: "chat", type: "chatgpt" }],
 			new Map(),
-			5 * CHATGPT_SIGN_IN_POLL_MS,
+			10_000,
 		);
 		const logins = () =>
 			api.requests.filter((r) => r.path.endsWith("/chatgpt/login")).length;
-		const statusLoads = () =>
-			api.requests.filter((r) => r.path === "/api/providers/chat/chatgpt")
-				.length;
 		await renderApp("/settings/providers");
 		const chat = await item("chat");
 		await userEvent.click(
@@ -528,16 +513,13 @@ describe("providers page", () => {
 			await chat.findByText(/Waiting for the sign-in/),
 		).toBeInTheDocument();
 
-		await vi.advanceTimersByTimeAsync(5 * CHATGPT_SIGN_IN_POLL_MS);
+		await vi.advanceTimersByTimeAsync(10_000);
 		expect(
 			await chat.findByText(
 				"The sign-in was not completed in time. Try again.",
 			),
 		).toBeInTheDocument();
 		expect(chat.queryByText(/Waiting for the sign-in/)).toBeNull();
-		const loads = statusLoads();
-		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS * 3);
-		expect(statusLoads()).toBe(loads);
 
 		// It can be tried again, and canceled.
 		await userEvent.click(
@@ -552,9 +534,6 @@ describe("providers page", () => {
 		expect(
 			chat.getByRole("button", { name: "Continue with ChatGPT" }),
 		).toBeInTheDocument();
-		const canceled = statusLoads();
-		await vi.advanceTimersByTimeAsync(CHATGPT_SIGN_IN_POLL_MS * 3);
-		expect(statusLoads()).toBe(canceled);
 	});
 
 	it("links to the ChatGPT sign-in page when the new tab is blocked", async () => {

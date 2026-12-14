@@ -6,9 +6,6 @@ import type {
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
-// How often the sign-in state is fetched while waiting for the sign-in tab.
-export const CHATGPT_SIGN_IN_POLL_MS = 2000;
-
 export function describeChatGptStatus(status: ChatGptStatus): string {
 	switch (status.status) {
 		case "signed-out":

@@ -10,12 +10,9 @@ import {
 } from "@tanstack/react-query";
 import { ApiError, apiCall, client } from "./api.ts";
 import type { SubmitKey } from "./api-types.ts";
-import { hasRunningConversation } from "./conversation-status.ts";
 import {
 	type GenerationListSearch,
 	generationListParams,
-	hasRunningGeneration,
-	LIST_REFETCH_MS,
 } from "./generation-list.ts";
 import { SEARCH_PAGE_SIZE } from "./search-page.ts";
 
@@ -49,7 +46,6 @@ export const queryKeys = {
 	blobText: (hash: string) => ["blobs", hash, "text"] as const,
 };
 
-// Polled while a listed conversation has a running reply.
 export const conversationListQuery = infiniteQueryOptions({
 	queryKey: queryKeys.conversationList,
 	queryFn: ({ pageParam }) =>
@@ -64,8 +60,6 @@ export const conversationListQuery = infiniteQueryOptions({
 	// "" requests the first page.
 	initialPageParam: "",
 	getNextPageParam: (page) => page.nextCursor ?? undefined,
-	refetchInterval: (query) =>
-		hasRunningConversation(query.state.data?.pages) ? LIST_REFETCH_MS : false,
 });
 
 export const trashQuery = infiniteQueryOptions({
@@ -98,12 +92,11 @@ export const appSettingsQuery = queryOptions({
 	staleTime: 60_000,
 });
 
-// Polled so that hand edits of config.json show up (and clear) without a
-// reload; the request itself makes the server re-read the file.
+// The request makes the server re-read config.json, so fetching it on focus
+// shows hand edits that the server's file watcher missed.
 export const configStatusQuery = queryOptions({
 	queryKey: queryKeys.configStatus,
 	queryFn: () => apiCall(client.api.config.status.$get()),
-	refetchInterval: 10_000,
 	refetchOnWindowFocus: true,
 });
 
@@ -134,7 +127,6 @@ export function effectiveSettingsQuery(
 	});
 }
 
-// Polled while a listed generation is running.
 export function generationListQuery(filters: GenerationListSearch) {
 	return infiniteQueryOptions({
 		queryKey: queryKeys.generationList(filters),
@@ -146,8 +138,6 @@ export function generationListQuery(filters: GenerationListSearch) {
 			),
 		initialPageParam: "",
 		getNextPageParam: (page) => page.nextCursor ?? undefined,
-		refetchInterval: (query) =>
-			hasRunningGeneration(query.state.data?.pages) ? LIST_REFETCH_MS : false,
 	});
 }
 

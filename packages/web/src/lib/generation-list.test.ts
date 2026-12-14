@@ -3,7 +3,6 @@ import {
 	formatTokens,
 	GENERATION_PAGE_SIZE,
 	generationListParams,
-	hasRunningGeneration,
 	updateGenerationListSearch,
 	validateGenerationListSearch,
 } from "./generation-list.ts";
@@ -95,21 +94,6 @@ describe("generationListParams", () => {
 			limit: String(GENERATION_PAGE_SIZE),
 			cursor: "next",
 		});
-	});
-});
-
-describe("hasRunningGeneration", () => {
-	it("looks for a running item on any page", () => {
-		expect(hasRunningGeneration(undefined)).toBe(false);
-		expect(hasRunningGeneration([{ items: [{ status: "complete" }] }])).toBe(
-			false,
-		);
-		expect(
-			hasRunningGeneration([
-				{ items: [{ status: "complete" }] },
-				{ items: [{ status: "running" }] },
-			]),
-		).toBe(true);
 	});
 });
 
