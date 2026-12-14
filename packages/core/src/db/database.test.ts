@@ -11,8 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+	type Db,
 	DEFAULT_MIGRATIONS_FOLDER,
 	hasPendingMigrations,
 	migrateDatabase,
@@ -111,6 +114,33 @@ function migrationsBefore(target: string, tag: string): string {
 		JSON.stringify({ ...journal, entries }),
 	);
 	return target;
+}
+
+// Writes a migrations folder with the given SQL files, a millisecond apart.
+function writeMigrations(target: string, files: string[]): string {
+	mkdirSync(join(target, "meta"), { recursive: true });
+	const entries = files.map((sql, idx) => {
+		const tag = `000${idx}_test`;
+		writeFileSync(join(target, `${tag}.sql`), sql);
+		return { idx, version: "6", when: 1000 + idx, tag, breakpoints: true };
+	});
+	writeFileSync(
+		join(target, "meta", "_journal.json"),
+		JSON.stringify({ version: "7", dialect: "sqlite", entries }),
+	);
+	return target;
+}
+
+function statements(...sql: string[]): string {
+	return sql.join("--> statement-breakpoint\n");
+}
+
+function appliedMigrations(db: Pick<Db, "$client">): unknown[] {
+	return db.$client
+		.prepare(
+			"SELECT id, hash, created_at, typeof(created_at) AS type FROM __drizzle_migrations ORDER BY created_at",
+		)
+		.all();
 }
 
 describe("openDatabase", () => {
@@ -239,6 +269,162 @@ describe("openMemoryDatabase", () => {
 			).toThrow(/FOREIGN KEY/);
 		} finally {
 			db.$client.close();
+		}
+	});
+});
+
+describe("migrateDatabase", () => {
+	const PARENT_AND_CHILD = statements(
+		"CREATE TABLE parent (id text PRIMARY KEY NOT NULL, old text);",
+		"CREATE TABLE child (id text PRIMARY KEY NOT NULL, parent_id text NOT NULL REFERENCES parent(id) ON DELETE cascade);",
+	);
+	const REBUILD_PARENT = statements(
+		"PRAGMA foreign_keys=OFF;",
+		"CREATE TABLE __new_parent (id text PRIMARY KEY NOT NULL);",
+		"INSERT INTO __new_parent (id) SELECT id FROM parent;",
+		"DROP TABLE parent;",
+		"ALTER TABLE __new_parent RENAME TO parent;",
+		"PRAGMA foreign_keys=ON;",
+	);
+
+	let db: Db;
+
+	beforeEach(() => {
+		db = openMemoryDatabase({
+			migrationsFolder: writeMigrations(join(dir, "before"), [
+				PARENT_AND_CHILD,
+			]),
+		});
+		db.$client.exec(`
+			INSERT INTO parent (id, old) VALUES ('p1', 'a'), ('p2', 'b');
+			INSERT INTO child (id, parent_id) VALUES ('c1', 'p1'), ('c2', 'p1'), ('c3', 'p2');
+		`);
+	});
+
+	afterEach(() => {
+		db.$client.close();
+	});
+
+	function migrateWith(...files: string[]): void {
+		migrateDatabase(db, {
+			migrationsFolder: writeMigrations(join(dir, "after"), [
+				PARENT_AND_CHILD,
+				...files,
+			]),
+		});
+	}
+
+	function snapshot() {
+		return {
+			schema: db.$client
+				.prepare("SELECT name, sql FROM sqlite_master ORDER BY name")
+				.all(),
+			parents: db.$client.prepare("SELECT * FROM parent ORDER BY id").all(),
+			children: db.$client.prepare("SELECT * FROM child ORDER BY id").all(),
+			applied: appliedMigrations(db),
+		};
+	}
+
+	function foreignKeys(): unknown {
+		return db.$client.pragma("foreign_keys", { simple: true });
+	}
+
+	it("keeps the rows that reference a rebuilt table", () => {
+		const before = snapshot();
+
+		migrateWith(REBUILD_PARENT);
+
+		const after = snapshot();
+		expect(after.parents).toEqual([{ id: "p1" }, { id: "p2" }]);
+		expect(after.children).toEqual(before.children);
+		expect(after.applied).toHaveLength(2);
+		expect(foreignKeys()).toBe(1);
+		db.$client.prepare("DELETE FROM parent WHERE id = 'p1'").run();
+		expect(snapshot().children).toEqual([{ id: "c3", parent_id: "p2" }]);
+	});
+
+	it("rolls back every migration when foreign key violations are left", () => {
+		const before = snapshot();
+
+		expect(() =>
+			migrateWith(
+				"CREATE TABLE extra (id integer PRIMARY KEY);",
+				"DELETE FROM parent WHERE id = 'p1';",
+			),
+		).toThrow(/foreign key violations in: child \(2\)$/);
+
+		expect(snapshot()).toEqual(before);
+		expect(foreignKeys()).toBe(1);
+	});
+
+	it("rolls back every migration when a statement fails", () => {
+		const before = snapshot();
+
+		expect(() =>
+			migrateWith(
+				REBUILD_PARENT,
+				statements(
+					"CREATE TABLE extra (id integer PRIMARY KEY);",
+					"INSERT INTO missing (id) VALUES (1);",
+				),
+			),
+		).toThrow(/no such table: missing/);
+
+		expect(snapshot()).toEqual(before);
+		expect(foreignKeys()).toBe(1);
+	});
+
+	it("reclaims the space freed by the migrations", () => {
+		db.$client
+			.prepare("INSERT INTO parent (id, old) VALUES ('p3', ?)")
+			.run("x".repeat(100_000));
+
+		migrateWith(REBUILD_PARENT);
+
+		expect(db.$client.pragma("freelist_count", { simple: true })).toBe(0);
+	});
+});
+
+describe("databases migrated by drizzle", () => {
+	it("are opened without applying their migrations again", () => {
+		const sqlite = new Database(join(dir, "db.sqlite"));
+		migrate(drizzle(sqlite), { migrationsFolder: DEFAULT_MIGRATIONS_FOLDER });
+		const applied = appliedMigrations({ $client: sqlite });
+		sqlite.close();
+		expect(applied).toHaveLength(
+			readJournal(DEFAULT_MIGRATIONS_FOLDER).entries.length,
+		);
+
+		const opened = openDatabase({ dataDir: dir });
+		expect(opened.preMigrationBackup).toBeUndefined();
+		expect(appliedMigrations(opened.db)).toEqual(applied);
+		opened.close();
+
+		const updated = openDatabase({
+			dataDir: dir,
+			migrationsFolder: migrationsWithExtra(join(dir, "migrations")),
+		});
+		const updatedApplied = appliedMigrations(updated.db);
+		updated.close();
+		expect(updatedApplied.slice(0, -1)).toEqual(applied);
+		expect(updatedApplied).toHaveLength(applied.length + 1);
+	});
+
+	it("have the same migration records as the ones migrated here", () => {
+		const sqlite = new Database(":memory:");
+		migrate(drizzle(sqlite), { migrationsFolder: DEFAULT_MIGRATIONS_FOLDER });
+		const db = openMemoryDatabase();
+		try {
+			expect(appliedMigrations(db)).toEqual(
+				appliedMigrations({ $client: sqlite }),
+			);
+			const columns = "SELECT * FROM pragma_table_info('__drizzle_migrations')";
+			expect(db.$client.prepare(columns).all()).toEqual(
+				sqlite.prepare(columns).all(),
+			);
+		} finally {
+			db.$client.close();
+			sqlite.close();
 		}
 	});
 });
