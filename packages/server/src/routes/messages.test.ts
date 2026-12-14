@@ -47,9 +47,9 @@ function activeLeaf() {
 }
 
 // Sends a user message under `parentId` and lets the reply complete.
-async function exchange(parentId: string | null | undefined, userText: string) {
+async function exchange(parentId: string | null, userText: string) {
 	const result = await postOk({
-		...(parentId === undefined ? {} : { parentId }),
+		parentId,
 		message: { role: "user", content: text(userText) },
 		generate: {},
 	});
@@ -60,8 +60,9 @@ async function exchange(parentId: string | null | undefined, userText: string) {
 }
 
 describe("POST /api/conversations/:id/messages", () => {
-	it("sends a message at the active leaf and starts a generation", async () => {
+	it("sends a message under the given parent and starts a generation", async () => {
 		const result = await postOk({
+			parentId: null,
 			message: { role: "user", content: text("hi") },
 			generate: {},
 		});
@@ -98,13 +99,13 @@ describe("POST /api/conversations/:id/messages", () => {
 		expect(activeLeaf()).toBe(assistant?.id);
 
 		await reply("hello");
-		const next = await exchange(undefined, "again");
+		const next = await exchange(assistant?.id ?? null, "again");
 		expect(next.user.parentId).toBe(assistant?.id);
 	});
 
 	it("edits a user message by adding a sibling under the original parent", async () => {
 		const first = await exchange(null, "one");
-		const second = await exchange(undefined, "two");
+		const second = await exchange(first.assistant.id, "two");
 
 		const edited = await postOk({
 			parentId: second.user.parentId,
@@ -166,6 +167,7 @@ describe("POST /api/conversations/:id/messages", () => {
 	it("adds an assistant message manually without generating", async () => {
 		const { assistant } = await exchange(null, "hi");
 		const user = await postOk({
+			parentId: assistant.id,
 			message: { role: "user", content: text("no reply needed") },
 		});
 		expect(user.generation).toBeNull();
@@ -296,7 +298,7 @@ describe("POST /api/conversations/:id/messages", () => {
 
 	it("rejects requests that can not be applied", async () => {
 		const { assistant } = await exchange(null, "hi");
-		await expectError(post({}), 400, "empty_request");
+		await expectError(post({ parentId: null }), 400, "empty_request");
 		await expectError(
 			post({ parentId: assistant.id, generate: {} }),
 			400,
@@ -317,7 +319,7 @@ describe("POST /api/conversations/:id/messages", () => {
 		);
 		await expectError(
 			post(
-				{ message: { role: "user", content: text("x") } },
+				{ parentId: null, message: { role: "user", content: text("x") } },
 				"missing-conversation",
 			),
 			404,
@@ -326,19 +328,31 @@ describe("POST /api/conversations/:id/messages", () => {
 	});
 
 	it("validates the body and the resulting settings", async () => {
+		for (const body of [
+			{ message: { role: "user", content: text("x") }, generate: {} },
+			{ parentId: "", message: { role: "user", content: text("x") } },
+		]) {
+			const error = await expectError(post(body), 400, "validation_error");
+			expect(error.details?.issues).toEqual([
+				expect.objectContaining({ path: ["parentId"] }),
+			]);
+		}
 		const invalid = await expectError(
-			post({ message: { role: "system", content: text("x") } }),
+			post({ parentId: null, message: { role: "system", content: text("x") } }),
 			400,
 			"validation_error",
 		);
 		expect(invalid.details?.issues?.[0]?.path).toEqual(["message", "role"]);
 		await expectError(
-			post({ message: { role: "user", content: [{ type: "image" }] } }),
+			post({
+				parentId: null,
+				message: { role: "user", content: [{ type: "image" }] },
+			}),
 			400,
 			"validation_error",
 		);
 		await expectError(
-			post({ generate: {}, extra: true }),
+			post({ parentId: null, generate: {}, extra: true }),
 			400,
 			"validation_error",
 		);
@@ -347,11 +361,12 @@ describe("POST /api/conversations/:id/messages", () => {
 				method: "POST",
 			}),
 			400,
-			"empty_request",
+			"validation_error",
 		);
 
 		const settings = await expectError(
 			post({
+				parentId: null,
 				message: { role: "user", content: text("x") },
 				generate: { settings: { model: "" } },
 			}),
@@ -361,6 +376,7 @@ describe("POST /api/conversations/:id/messages", () => {
 		expect(settings.details?.issues?.[0]?.path).toEqual(["model"]);
 		await expectError(
 			post({
+				parentId: null,
 				message: { role: "user", content: text("x") },
 				generate: { settings: { provider: "unknown" } },
 			}),
@@ -379,7 +395,11 @@ describe("POST /api/conversations/:id/messages", () => {
 	it("rejects generations while the server is shutting down", async () => {
 		await t.runner.close();
 		await expectError(
-			post({ message: { role: "user", content: text("x") }, generate: {} }),
+			post({
+				parentId: null,
+				message: { role: "user", content: text("x") },
+				generate: {},
+			}),
 			503,
 			"shutting_down",
 		);
@@ -389,6 +409,7 @@ describe("POST /api/conversations/:id/messages", () => {
 
 	it("rejects additions under a streaming message", async () => {
 		const result = await postOk({
+			parentId: null,
 			message: { role: "user", content: text("x") },
 			generate: {},
 		});
@@ -397,7 +418,11 @@ describe("POST /api/conversations/:id/messages", () => {
 		for (const body of [
 			{ parentId: assistantId, message: { role: "user", content: text("y") } },
 			{ parentId: assistantId, generate: {} },
-			{ message: { role: "user", content: text("y") }, generate: {} },
+			{
+				parentId: assistantId,
+				message: { role: "user", content: text("y") },
+				generate: {},
+			},
 		]) {
 			await expectError(post(body), 409, "parent_streaming");
 		}

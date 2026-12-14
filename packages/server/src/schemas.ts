@@ -336,9 +336,9 @@ export const UpdateConversationBodySchema = z
 
 export const PostMessagesBodySchema = z
 	.strictObject({
-		parentId: z.string().min(1).nullable().optional().openapi({
+		parentId: z.string().min(1).nullable().openapi({
 			description:
-				"Where the new node goes. Omitted: the active leaf; null: a new root",
+				"The message the new node goes under (the user message to reply to, when only generating); null: a new root",
 		}),
 		message: z
 			.strictObject({

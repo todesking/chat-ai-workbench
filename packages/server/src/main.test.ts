@@ -175,6 +175,7 @@ describe("main", () => {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({
+				parentId: null,
 				message: { role: "user", content: [{ type: "text", text: "Hi" }] },
 				generate: {},
 			}),

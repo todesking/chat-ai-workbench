@@ -211,9 +211,9 @@ const effectiveSettingsRoute = createRoute({
 	request: {
 		params: IdParamSchema,
 		query: z.object({
-			parentId: z.string().optional().openapi({
+			parentId: z.string().openapi({
 				description:
-					"The node the generation would follow. Omitted: the active leaf; empty: the root position",
+					"The node the generation would follow; empty for the root position",
 			}),
 		}),
 	},
@@ -325,7 +325,7 @@ export function conversationRoutes(deps: AppDeps) {
 			const body = c.req.valid("json");
 			const result = runner.postMessages({
 				conversationId: id,
-				...(body.parentId === undefined ? {} : { parentId: body.parentId }),
+				parentId: body.parentId,
 				...(body.message === undefined ? {} : { message: body.message }),
 				...(body.generate === undefined ? {} : { generate: body.generate }),
 			});
@@ -348,18 +348,11 @@ export function conversationRoutes(deps: AppDeps) {
 		.openapi(effectiveSettingsRoute, (c) => {
 			const { id } = c.req.valid("param");
 			const { parentId } = c.req.valid("query");
-			const conversation = requireConversation(getConversation(db, id), id);
-			const position =
-				parentId === undefined
-					? conversation.activeLeafId
-					: parentId === ""
-						? null
-						: parentId;
 			return c.json(
 				resolveEffectiveSettings(
 					{ db, config: config.getConfig() },
 					id,
-					position,
+					parentId === "" ? null : parentId,
 				),
 				200,
 			);

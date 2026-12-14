@@ -108,18 +108,15 @@ export function prepareMessages(
 	input: PostMessagesInput,
 	now: number,
 ): PreparedMessages {
-	const { conversationId } = input;
+	const { conversationId, parentId } = input;
 	return db.transaction(() => {
-		const conversation = getConversation(db, conversationId);
-		if (conversation === undefined) {
+		if (getConversation(db, conversationId) === undefined) {
 			throw new RepositoryError(
 				"not_found",
 				`conversation ${conversationId} not found`,
 			);
 		}
 		markConversationSeen(db, conversationId, now);
-		const parentId =
-			input.parentId === undefined ? conversation.activeLeafId : input.parentId;
 		const parent = parentId === null ? undefined : getMessage(db, parentId);
 		if (parent !== undefined && getMessageStatus(db, parent) === "running") {
 			throw new GenerationRequestError(

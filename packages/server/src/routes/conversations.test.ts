@@ -132,6 +132,7 @@ describe("GET /api/conversations", () => {
 		const running = createConversation(t.db, { title: "running", now: 1 }).id;
 		const finished = createConversation(t.db, { title: "done", now: 2 }).id;
 		await t.json("POST", `/api/conversations/${running}/messages`, {
+			parentId: null,
 			message: { role: "user", content: text("hi") },
 			generate: {},
 		});
@@ -282,6 +283,7 @@ describe("GET /api/conversations/:id", () => {
 		);
 		const posted = await expectJson(
 			t.json("POST", `/api/conversations/${id}/messages`, {
+				parentId: null,
 				message: { role: "user", content: text("hi") },
 				generate: {},
 			}),
@@ -330,6 +332,7 @@ describe("GET /api/conversations/:id", () => {
 	it("includes the provider error of failed generations", async () => {
 		const id = createConversation(t.db, { title: "t" }).id;
 		await t.json("POST", `/api/conversations/${id}/messages`, {
+			parentId: null,
 			message: { role: "user", content: text("hi") },
 			generate: {},
 		});
@@ -546,11 +549,11 @@ describe("POST /api/conversations/:id/seen", () => {
 });
 
 describe("GET /api/conversations/:id/effective-settings", () => {
-	it("resolves settings at the active leaf, a given parent and the root", async () => {
+	it("resolves settings at a given parent and the root", async () => {
 		const id = createConversation(t.db, { title: "t" }).id;
 		const url = `/api/conversations/${id}/effective-settings`;
 		const initial = await expectJson(
-			t.request(url),
+			t.request(`${url}?parentId=`),
 			200,
 			EffectiveSettingsSchema,
 		);
@@ -566,6 +569,7 @@ describe("GET /api/conversations/:id/effective-settings", () => {
 
 		const posted = await expectJson(
 			t.json("POST", `/api/conversations/${id}/messages`, {
+				parentId: null,
 				message: { role: "user", content: text("hi") },
 				generate: { settings: { model: "model-2" } },
 			}),
@@ -578,13 +582,13 @@ describe("GET /api/conversations/:id/effective-settings", () => {
 		await t.runner.idle();
 		const [user, assistant] = posted.messages;
 
-		const atLeaf = await expectJson(
-			t.request(url),
+		const atReply = await expectJson(
+			t.request(`${url}?parentId=${assistant?.id}`),
 			200,
 			EffectiveSettingsSchema,
 		);
-		expect(atLeaf.settings.model).toBe("model-2");
-		expect(atLeaf.source).toEqual({
+		expect(atReply.settings.model).toBe("model-2");
+		expect(atReply.source).toEqual({
 			type: "generation",
 			generationId: posted.generation?.id,
 			messageId: assistant?.id,
@@ -607,11 +611,17 @@ describe("GET /api/conversations/:id/effective-settings", () => {
 
 	it("reports unknown conversations, foreign parents and missing settings", async () => {
 		await expectError(
-			t.request("/api/conversations/missing/effective-settings"),
+			t.request("/api/conversations/missing/effective-settings?parentId="),
 			404,
 			"not_found",
 		);
 		const id = createConversation(t.db).id;
+		const unspecified = await expectError(
+			t.request(`/api/conversations/${id}/effective-settings`),
+			400,
+			"validation_error",
+		);
+		expect(unspecified.details?.issues?.[0]?.path).toEqual(["parentId"]);
 		await expectError(
 			t.request(`/api/conversations/${id}/effective-settings?parentId=missing`),
 			400,
@@ -623,7 +633,7 @@ describe("GET /api/conversations/:id/effective-settings", () => {
 		t = createTestContext({ config });
 		const bare = createConversation(t.db).id;
 		await expectError(
-			t.request(`/api/conversations/${bare}/effective-settings`),
+			t.request(`/api/conversations/${bare}/effective-settings?parentId=`),
 			409,
 			"settings_not_configured",
 		);
@@ -712,7 +722,7 @@ describe("POST /api/conversations/:id/title-generations", () => {
 	it("conflicts with a streaming leaf and a running title generation", async () => {
 		await t.close();
 		t = createTestContext({ answerTitles: false });
-		const { id } = await titledConversation();
+		const { id, userId } = await titledConversation();
 		const url = `/api/conversations/${id}/title-generations`;
 		await expectJson(t.request(url, { method: "POST" }), 202, GenerationSchema);
 		await expectError(
@@ -726,6 +736,7 @@ describe("POST /api/conversations/:id/title-generations", () => {
 		await t.runner.idle();
 
 		await t.json("POST", `/api/conversations/${id}/messages`, {
+			parentId: userId,
 			generate: {},
 		});
 		const reply = await t.nextStream();

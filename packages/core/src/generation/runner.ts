@@ -65,8 +65,8 @@ export type GenerationRunnerOptions = {
 
 export type PostMessagesInput = {
 	conversationId: string;
-	// undefined: the conversation's active leaf; null: a new root.
-	parentId?: string | null;
+	// Where the new node goes; null: a new root.
+	parentId: string | null;
 	// `aside` makes the message the root of an aside (a user message under an
 	// assistant message). Nothing added inside an aside moves the active leaf.
 	message?: {
