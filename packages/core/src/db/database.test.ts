@@ -13,6 +13,7 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { GenerationStep } from "../shared/json.ts";
 import {
 	type Db,
 	DEFAULT_MIGRATIONS_FOLDER,
@@ -21,9 +22,11 @@ import {
 	openDatabase,
 	openMemoryDatabase,
 } from "./database.ts";
+import { getGenerationSteps } from "./generation-steps.ts";
 import {
 	getGeneration,
 	getGenerationRaw,
+	listGenerations,
 	saveRequestBody,
 } from "./generations.ts";
 import { updateStreamingMessage } from "./messages.ts";
@@ -555,6 +558,256 @@ describe("search index migrations", () => {
 					"INSERT INTO search_fts(search_fts, rank) VALUES ('integrity-check', 1)",
 				)
 				.run();
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("generation step migrations", () => {
+	const text = (value: string) =>
+		JSON.stringify([{ type: "text", text: value }]);
+	const usage = {
+		inputTokens: 1,
+		outputTokens: 2,
+		totalTokens: 3,
+		reasoningTokens: 0,
+		cachedInputTokens: 5,
+		cacheWriteInputTokens: 6,
+		raw: { prompt_tokens: 1, details: { cached: 5, note: 'a "日本" b' } },
+	};
+	const retried = [
+		{ startedAt: 10, finishedAt: 11, status: 503, error: 'HTTP 503: "busy"' },
+		{ startedAt: 12, finishedAt: 13, error: "network error" },
+		{ startedAt: 14, finishedAt: 15, status: 200 },
+	];
+	const steps: GenerationStep[] = [
+		{
+			startedAt: 10,
+			finishedAt: 20,
+			attempts: retried,
+			usage,
+			finishReason: "tool-calls",
+			toolRuns: [
+				{
+					toolCallId: "call_1",
+					toolName: "web_fetch",
+					startedAt: 16,
+					finishedAt: 18,
+					isError: true,
+				},
+				{
+					toolCallId: "call_2",
+					toolName: "web_fetch",
+					startedAt: 16,
+					finishedAt: 19,
+					isError: false,
+				},
+				{ toolCallId: "call_3", toolName: "kagi_search", startedAt: 17 },
+			],
+		},
+		{
+			startedAt: 21,
+			attempts: [{ startedAt: 22 }],
+			usage: { inputTokens: 4, outputTokens: 5 },
+			finishReason: "stop",
+			toolRuns: [],
+		},
+		{ startedAt: 23, attempts: [], toolRuns: [] },
+	];
+
+	type OldGeneration = {
+		id: string;
+		purpose?: string;
+		status?: string;
+		attempts?: unknown;
+		steps?: unknown;
+		usage?: unknown;
+		finishReason?: string;
+		errorCode?: string;
+		output?: string;
+		// The content of the reply.
+		message?: string;
+	};
+
+	const json = (value: unknown) =>
+		value === undefined ? null : JSON.stringify(value);
+
+	function migrated(old: OldGeneration[]): Db {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0014_generation-steps",
+			),
+		});
+		db.$client
+			.prepare(
+				"INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1)",
+			)
+			.run();
+		for (const g of old) {
+			db.$client
+				.prepare(
+					`INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+						settings, provider_snapshot, input_message_ids, status, started_at, finished_at,
+						attempts, steps, usage, finish_reason, error, output)
+					VALUES (?, 'c1', ?, 'p', 'm', '{}', '{}', '[]', ?, 100, ?, ?, ?, ?, ?, ?, ?)`,
+				)
+				.run(
+					g.id,
+					g.purpose ?? "reply",
+					g.status ?? "complete",
+					g.status === "running" ? null : 200,
+					JSON.stringify(g.attempts ?? []),
+					json(g.steps),
+					json(g.usage),
+					g.finishReason ?? null,
+					g.errorCode === undefined
+						? null
+						: JSON.stringify({ code: g.errorCode, message: "failed" }),
+					g.output ?? null,
+				);
+			if (g.message === undefined) continue;
+			db.$client
+				.prepare(
+					"INSERT INTO messages (id, conversation_id, role, content, generation_id, created_at) VALUES (?, 'c1', 'assistant', ?, ?, 1)",
+				)
+				.run(`m-${g.id}`, g.message, g.id);
+		}
+
+		migrateDatabase(db);
+
+		expect(db.$client.pragma("foreign_key_check")).toEqual([]);
+		return db;
+	}
+
+	it("move recorded steps to rows", () => {
+		const db = migrated([
+			{
+				id: "steps",
+				attempts: steps.flatMap((step) => step.attempts),
+				steps,
+				usage: { inputTokens: 5 },
+				output: "[]",
+			},
+			{ id: "no-steps", status: "error", steps: [], output: "[]" },
+			{ id: "running", status: "running", steps: steps.slice(0, 1) },
+		]);
+		try {
+			expect(getGenerationSteps(db, "steps")).toEqual(steps);
+			expect(getGenerationSteps(db, "no-steps")).toEqual([]);
+			expect(getGenerationSteps(db, "running")).toEqual(steps.slice(0, 1));
+			expect(
+				listGenerations(db)
+					.items.map((g) => ({ id: g.id, attemptCount: g.attemptCount }))
+					.sort((a, b) => a.id.localeCompare(b.id)),
+			).toEqual([
+				{ id: "no-steps", attemptCount: 0 },
+				{ id: "running", attemptCount: 3 },
+				{ id: "steps", attemptCount: 4 },
+			]);
+			expect(
+				db.$client
+					.prepare("SELECT name FROM pragma_table_info('generations')")
+					.pluck()
+					.all(),
+			).toEqual([
+				"id",
+				"conversation_id",
+				"purpose",
+				"preset_id",
+				"provider",
+				"model_id",
+				"settings",
+				"provider_snapshot",
+				"input_message_ids",
+				"status",
+				"error",
+				"started_at",
+				"finished_at",
+				"output",
+			]);
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	it("give generations without recorded steps a single one if they sent a request", () => {
+		const db = migrated([
+			{ id: "retried", attempts: retried, usage, finishReason: "stop" },
+			{
+				id: "failed",
+				status: "error",
+				errorCode: "rate_limited",
+				attempts: retried.slice(0, 1),
+			},
+			{ id: "unsent", status: "error", errorCode: "invalid_config" },
+		]);
+		try {
+			expect(getGenerationSteps(db, "retried")).toEqual([
+				{
+					startedAt: 100,
+					finishedAt: 200,
+					attempts: retried,
+					usage,
+					finishReason: "stop",
+					toolRuns: [],
+				},
+			]);
+			expect(getGenerationSteps(db, "failed")).toEqual([
+				{
+					startedAt: 100,
+					finishedAt: 200,
+					attempts: retried.slice(0, 1),
+					toolRuns: [],
+				},
+			]);
+			expect(getGenerationSteps(db, "unsent")).toEqual([]);
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	it("copy the message of old replies to their missing output", () => {
+		const db = migrated([
+			{ id: "complete", message: text("done") },
+			{ id: "aborted", status: "aborted", message: text("half") },
+			{
+				id: "failed",
+				status: "error",
+				errorCode: "stream_error",
+				message: "[]",
+			},
+			{ id: "recorded", output: text("output"), message: text("message") },
+			{
+				id: "interrupted",
+				status: "error",
+				errorCode: "interrupted",
+				message: text("cut off"),
+			},
+			{
+				id: "unsaved",
+				status: "error",
+				errorCode: "save_failed",
+				message: text("flushed"),
+			},
+			{ id: "running", status: "running", message: text("so far") },
+			{ id: "title", purpose: "title", attempts: retried },
+			{ id: "orphan" },
+		]);
+		try {
+			const outputs = listGenerations(db).items.map((g) => [g.id, g.output]);
+			expect(Object.fromEntries(outputs)).toEqual({
+				complete: [{ type: "text", text: "done" }],
+				aborted: [{ type: "text", text: "half" }],
+				failed: [],
+				recorded: [{ type: "text", text: "output" }],
+				interrupted: null,
+				unsaved: null,
+				running: null,
+				title: null,
+				orphan: null,
+			});
 		} finally {
 			db.$client.close();
 		}
