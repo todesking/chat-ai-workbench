@@ -73,7 +73,7 @@ export const trashQuery = infiniteQueryOptions({
 			client.api.conversations.$get({
 				query: {
 					limit: String(TRASH_PAGE_SIZE),
-					deletedOnly: "true",
+					state: "deleted",
 					...(pageParam === "" ? {} : { cursor: pageParam }),
 				},
 			}),
