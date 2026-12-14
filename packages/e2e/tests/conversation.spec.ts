@@ -167,6 +167,42 @@ test("marks a reply generated in another conversation in the sidebar", async ({
 	expect((await getConversation(api, other.id)).unseenResult).toBeNull();
 });
 
+test("shows changes made by another client", async ({ page, api, llm }) => {
+	const open = await createConversation(api, { title: "Open chat" });
+	const other = await createConversation(api, { title: "Other chat" });
+	const link = (name: string) =>
+		sidebar(page).getByRole("link", { name, exact: true });
+	await page.goto(`/c/${open.id}`);
+	await expect(heading(page, "Open chat")).toBeVisible();
+	await expect(link("Other chat")).toBeVisible();
+
+	await api.api.conversations[":id"].$patch({
+		param: { id: open.id },
+		json: { title: "Renamed chat" },
+	});
+	await expect(heading(page, "Renamed chat")).toBeVisible();
+	await expect(link("Renamed chat")).toBeVisible();
+
+	const reply = llm.replyStream();
+	await sendMessage(api, other.id, null, "Asked elsewhere");
+	await expect(link("Generating Other chat")).toBeVisible();
+	await reply.send("Answered elsewhere");
+	await reply.finish();
+	await expect(link("New reply Other chat")).toBeVisible();
+
+	// The open conversation shows the messages and is marked seen.
+	llm.reply("Answered here");
+	await sendMessage(api, open.id, null, "Asked here");
+	await expect(
+		assistantMessages(page).getByText("Answered here"),
+	).toBeVisible();
+	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
+	await expect(link("Renamed chat")).toBeVisible();
+	await expect
+		.poll(async () => (await getConversation(api, open.id)).unseenResult)
+		.toBeNull();
+});
+
 test("deletes a conversation and restores it with Undo", async ({
 	page,
 	api,
@@ -391,8 +427,8 @@ test("keeps the reply's last row above the composer while reading it", async ({
 
 // The refetch of the conversation shows the reply complete before its stream
 // arrives, so the page drops the stream without its end event; the title
-// saved meanwhile must still come through polling.
-test("polls for the title when the refetch beats the reply's stream", async ({
+// saved meanwhile must still show up.
+test("shows the title when the refetch beats the reply's stream", async ({
 	page,
 	api,
 	llm,
@@ -427,8 +463,7 @@ test("polls for the title when the refetch beats the reply's stream", async ({
 	await title.finish();
 	const id = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 	await waitForConversation(api, id, (c) => c.title === "Quick title");
-	// Polled every 2 s.
-	await expect(heading(page, "Quick title")).toBeVisible({ timeout: 10_000 });
+	await expect(heading(page, "Quick title")).toBeVisible();
 	await expect(
 		sidebar(page).getByRole("link", { name: "Quick title" }),
 	).toBeVisible();
