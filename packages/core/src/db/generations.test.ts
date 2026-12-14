@@ -9,7 +9,7 @@ import {
 	createGeneration,
 	getGeneration,
 	getGenerationRaw,
-	getGenerations,
+	getMessageGenerations,
 	type ListGenerationsOptions,
 	listGenerations,
 	saveRequestBody,
@@ -171,9 +171,30 @@ describe("generations", () => {
 	it("gets several generations by id, skipping unknown ones", () => {
 		const a = create();
 		const b = create();
-		const found = getGenerations(db, [b.id, "missing", a.id, b.id]);
+		const found = getMessageGenerations(db, [b.id, "missing", a.id, b.id]);
 		expect(found.map((g) => g.id).sort()).toEqual([a.id, b.id].sort());
-		expect(getGenerations(db, [])).toEqual([]);
+		expect(getMessageGenerations(db, [])).toEqual([]);
+	});
+
+	it("reads only what a message shows of its generation", () => {
+		const a = create();
+		updateGeneration(db, a.id, {
+			status: "complete",
+			usage: { inputTokens: 1 },
+			finishReason: "stop",
+			output: [{ type: "text", text: "long output" }],
+		});
+		expect(getMessageGenerations(db, [a.id])).toEqual([
+			{
+				id: a.id,
+				provider: a.provider,
+				modelId: a.modelId,
+				status: "complete",
+				usage: { inputTokens: 1 },
+				finishReason: "stop",
+				error: null,
+			},
+		]);
 	});
 
 	it("rejects references to unknown conversations", () => {

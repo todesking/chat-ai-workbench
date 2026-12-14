@@ -5,8 +5,8 @@ import {
 	findAncestorGeneration,
 	type Generation,
 	type GenerationListItem,
-	getGenerations,
 	getMessageByGenerationId,
+	getMessageGenerations,
 	type Message,
 	type MessageContent,
 	type ProviderConfig,
@@ -63,7 +63,7 @@ export function conversationView(
 export function messageViews(db: Db, rows: Message[]): MessageView[] {
 	const ids = rows.flatMap((m) => (m.generationId ? [m.generationId] : []));
 	const summaries = new Map<string, MessageGenerationView>();
-	for (const g of getGenerations(db, ids)) {
+	for (const g of getMessageGenerations(db, ids)) {
 		summaries.set(g.id, {
 			id: g.id,
 			provider: g.provider,
