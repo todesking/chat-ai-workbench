@@ -47,9 +47,10 @@ function text(value: string) {
 	return [{ type: "text" as const, text: value }];
 }
 
-async function send(userText = "hi") {
+async function send(userText = "hi", parentId: string | null = null) {
 	const result = await expectJson(
 		t.json("POST", `/api/conversations/${conversationId}/messages`, {
+			parentId,
 			message: { role: "user", content: text(userText) },
 			generate: {},
 		}),
@@ -314,7 +315,7 @@ describe("GET /api/generations/:id/input", () => {
 		first.stream.text("reply");
 		first.stream.finish();
 		await t.runner.idle();
-		const second = await send("second");
+		const second = await send("second", first.assistant.id);
 		second.stream.finish();
 		await t.runner.idle();
 		const input = await expectJson(

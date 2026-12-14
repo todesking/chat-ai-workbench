@@ -21,8 +21,8 @@ import {
 	type GenerateRequest,
 	leafAfterPost,
 	postMessages,
+	type RegenerateTarget,
 	regenerateBody,
-	sameSettingsRegenerateBody,
 	setActiveLeaf,
 	userMessageBody,
 } from "../../lib/chat-api.ts";
@@ -136,17 +136,9 @@ function useThread({
 			? (runningGeneration(leaf)?.id ?? null)
 			: null;
 
-	// A function body is resolved first, so that failing to build the request
-	// is shown like a failed post.
 	const post = useMutation({
 		scope,
-		mutationFn: async (
-			body: PostMessagesBody | (() => Promise<PostMessagesBody>),
-		) =>
-			postMessages(
-				conversationId,
-				typeof body === "function" ? await body() : body,
-			),
+		mutationFn: (body: PostMessagesBody) => postMessages(conversationId, body),
 		onSuccess: async (result) => {
 			addPostedMessages(queryClient, conversationId, result, {
 				keepActiveLeaf: switchPending(),
@@ -199,14 +191,10 @@ function useThread({
 		},
 		submitEdit: (message: Message, text: string) =>
 			post.mutateAsync(editMessageBody(message, text)),
-		regenerate: (target: Message & { parentId: string }) =>
-			post.mutate(() =>
-				sameSettingsRegenerateBody(queryClient, conversationId, target),
-			),
-		regenerateWithSettings: (
-			target: { parentId: string },
-			generate: GenerateRequest,
-		) => post.mutateAsync(regenerateBody(target, generate)),
+		regenerate: (target: RegenerateTarget) =>
+			post.mutate(regenerateBody(target)),
+		regenerateWithChanges: (target: RegenerateTarget, patch: JsonObject) =>
+			post.mutateAsync(regenerateBody(target, patch)),
 		stopping: stopMutation.isPending,
 		stop: () => {
 			if (generatingId !== null) stopMutation.mutate(generatingId);

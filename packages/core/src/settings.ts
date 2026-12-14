@@ -91,8 +91,8 @@ export class SettingsError extends Error {
 	}
 }
 
-// Applies the requested changes (a JSON Merge Patch) to the effective
-// settings and validates the result.
+// Applies the requested changes (a JSON Merge Patch) to the settings and
+// validates the result.
 export function applySettingsChanges(
 	base: GenerationSettings,
 	changes: JsonValue | undefined,

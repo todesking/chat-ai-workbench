@@ -1,6 +1,7 @@
 import { Copy, Info, Pencil, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import type { Message } from "../../lib/api-types.ts";
+import type { RegenerateTarget } from "../../lib/chat-api.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
 import type { MessageAction, MessageCommand } from "./message-action-bar.tsx";
@@ -23,8 +24,8 @@ export type ActionContext = {
 	// Edit and regenerate wait while a reply is being generated or posted.
 	busy: boolean;
 	edit: (message: Message) => void;
-	regenerate: (message: Message & { parentId: string }) => void;
-	regenerateWithSettings: (target: {
+	regenerate: (target: RegenerateTarget) => void;
+	regenerateWithChanges: (target: {
 		parentId: string;
 		generationId: string;
 	}) => void;
@@ -67,7 +68,9 @@ export function messageActions(
 					label: "Regenerate",
 					icon: RefreshCw,
 					onSelect: () => {
-						if (parentId !== null) context.regenerate({ ...message, parentId });
+						if (parentId !== null) {
+							context.regenerate({ parentId, generationId });
+						}
 					},
 					disabled: cannotRegenerate,
 				},
@@ -76,7 +79,7 @@ export function messageActions(
 					icon: SlidersHorizontal,
 					onSelect: () => {
 						if (parentId !== null && generationId !== null) {
-							context.regenerateWithSettings({ parentId, generationId });
+							context.regenerateWithChanges({ parentId, generationId });
 						}
 					},
 					// The editor starts from the reply's generation settings.

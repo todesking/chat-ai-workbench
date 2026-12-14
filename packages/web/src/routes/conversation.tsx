@@ -190,7 +190,6 @@ export function ConversationPage({
 		});
 
 	const shared = {
-		conversationId,
 		submitKey,
 		liveOf: chat.liveOf,
 		parentOf: chat.parentOf,
@@ -242,6 +241,7 @@ export function ConversationPage({
 				{pane !== null && (
 					<AsideFrame wide={wide} onClose={chat.closeAside}>
 						<AsidePane
+							conversationId={conversationId}
 							pane={pane}
 							{...shared}
 							onShowSource={showOnMain}

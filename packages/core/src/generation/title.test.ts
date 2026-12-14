@@ -84,6 +84,7 @@ function titleGenerations(): Generation[] {
 async function reply(answer = "Answer") {
 	const result = runner.postMessages({
 		conversationId,
+		parentId: null,
 		message: { role: "user", content: text("Question") },
 		generate: {},
 	});
@@ -163,6 +164,7 @@ describe("title generation", () => {
 	it("leaves earlier reasoning out of the title request", async () => {
 		const result = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Question") },
 			generate: {},
 		});
@@ -189,6 +191,7 @@ describe("title generation", () => {
 	it("drops a reply that holds only reasoning from the title request", async () => {
 		const result = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Question") },
 			generate: {},
 		});
@@ -324,6 +327,7 @@ describe("title generation", () => {
 	it("does not start after a failed or aborted reply", async () => {
 		const failed = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -333,6 +337,7 @@ describe("title generation", () => {
 
 		const aborted = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -347,6 +352,7 @@ describe("title generation", () => {
 	it("does not start after a reply whose result could not be saved", async () => {
 		const result = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -425,6 +431,7 @@ describe("title generation", () => {
 	it("starts only one title generation per conversation at a time", async () => {
 		const first = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("A") },
 			generate: {},
 		});
@@ -545,8 +552,9 @@ describe("title regeneration", () => {
 		updateConversation(db, conversationId, { title: "Old title" });
 		const result = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Question") },
-			generate: settings === undefined ? {} : { settings },
+			generate: settings === undefined ? {} : { patch: settings },
 		});
 		const stream = await llm.next();
 		stream.text("Answer");
@@ -673,6 +681,7 @@ describe("title regeneration", () => {
 	it("starts when the active leaf is a user message", async () => {
 		const [message] = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Only a question") },
 		}).messages;
 		const generation = runner.regenerateTitle(conversationId);
@@ -713,6 +722,7 @@ describe("title regeneration", () => {
 	it("refuses while the active leaf is being generated", async () => {
 		const result = runner.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Question") },
 			generate: {},
 		});

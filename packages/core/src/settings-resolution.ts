@@ -28,6 +28,22 @@ export type EffectiveSettings = {
 	source: EffectiveSettingsSource;
 };
 
+// What a generation's settings start from.
+export type SettingsBase =
+	// The effective settings at the generation's position.
+	| { type: "position" }
+	// The snapshot of a generation, of any conversation.
+	| { type: "generation"; generationId: string }
+	// The current values of a preset.
+	| { type: "preset"; presetId: string };
+
+export type SettingsRequest = {
+	// Defaults to the position.
+	base?: SettingsBase;
+	// A JSON Merge Patch applied to the base.
+	patch?: JsonValue;
+};
+
 export type AncestorGeneration = {
 	generation: Generation;
 	message: Message;
@@ -118,18 +134,49 @@ export function resolveEffectiveSettings(
 	};
 }
 
-// The settings a generation actually uses: the effective settings with the
-// request's changes (a JSON Merge Patch) applied and validated.
+function resolveBaseSettings(
+	context: SettingsContext,
+	conversationId: string,
+	parentId: string | null,
+	base: SettingsBase,
+): GenerationSettings {
+	switch (base.type) {
+		case "position":
+			return resolveEffectiveSettings(context, conversationId, parentId)
+				.settings;
+		case "generation": {
+			const generation = getGeneration(context.db, base.generationId);
+			if (generation === undefined) {
+				throw new RepositoryError(
+					"invalid_reference",
+					`generation ${base.generationId} not found`,
+				);
+			}
+			return generation.settings;
+		}
+		case "preset": {
+			const preset = context.config.presets.find((p) => p.id === base.presetId);
+			if (preset === undefined) {
+				throw new RepositoryError(
+					"invalid_reference",
+					`preset ${base.presetId} not found`,
+				);
+			}
+			return presetToSettings(preset);
+		}
+	}
+}
+
+// The settings a generation under `parentId` actually uses: the base with
+// the patch applied and validated.
 export function resolveGenerationSettings(
 	context: SettingsContext,
 	conversationId: string,
 	parentId: string | null,
-	changes?: JsonValue,
+	{ base = { type: "position" }, patch }: SettingsRequest = {},
 ): GenerationSettings {
-	const { settings } = resolveEffectiveSettings(
-		context,
-		conversationId,
-		parentId,
+	return applySettingsChanges(
+		resolveBaseSettings(context, conversationId, parentId, base),
+		patch,
 	);
-	return applySettingsChanges(settings, changes);
 }

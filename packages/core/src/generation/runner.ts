@@ -6,7 +6,7 @@ import { errorMessage } from "../error-message.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
 import type { LlmAdapterOptions, LlmRequest, LlmStream } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
-import type { JsonValue } from "../settings.ts";
+import type { SettingsRequest } from "../settings-resolution.ts";
 import type { GenerationEvent } from "../shared/generation-events.ts";
 import type {
 	MessageAside,
@@ -65,8 +65,8 @@ export type GenerationRunnerOptions = {
 
 export type PostMessagesInput = {
 	conversationId: string;
-	// undefined: the conversation's active leaf; null: a new root.
-	parentId?: string | null;
+	// Where the new node goes; null: a new root.
+	parentId: string | null;
 	// `aside` makes the message the root of an aside (a user message under an
 	// assistant message). Nothing added inside an aside moves the active leaf.
 	message?: {
@@ -74,8 +74,7 @@ export type PostMessagesInput = {
 		content: MessageContent;
 		aside?: MessageAside | null;
 	};
-	// `settings` is a JSON Merge Patch applied to the effective settings.
-	generate?: { settings?: JsonValue };
+	generate?: SettingsRequest;
 };
 
 export type PostMessagesResult = {

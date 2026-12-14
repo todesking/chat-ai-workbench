@@ -111,8 +111,9 @@ function text(value: string) {
 function post(settings: JsonObject) {
 	const input: PostMessagesInput = {
 		conversationId,
+		parentId: null,
 		message: { role: "user", content: text("Q") },
-		generate: { settings },
+		generate: { patch: settings },
 	};
 	const result = runner.postMessages(input);
 	if (result.generation === undefined) throw new Error("no generation");
@@ -623,8 +624,9 @@ describe("title generation after a reply with tools", () => {
 		const untitled = createConversation(db, { now: 2 }).id;
 		const result = runner.postMessages({
 			conversationId: untitled,
+			parentId: null,
 			message: { role: "user", content: text("Summarize") },
-			generate: { settings: { tools: { echo: {} } } },
+			generate: { patch: { tools: { echo: {} } } },
 		});
 		const first = await llm.next();
 		first.toolCall("call_1", "echo", { text: "page" });
@@ -671,8 +673,9 @@ describe("tool cache", () => {
 		const fetchPage = async () => {
 			const result = fetching.postMessages({
 				conversationId,
+				parentId: null,
 				message: { role: "user", content: text("Q") },
-				generate: { settings: { tools: { web_fetch: {} } } },
+				generate: { patch: { tools: { web_fetch: {} } } },
 			});
 			const id = result.generation?.id ?? "";
 			const first = await llm.next();
@@ -726,8 +729,9 @@ describe("tool API keys", () => {
 		try {
 			const result = keyed.postMessages({
 				conversationId,
+				parentId: null,
 				message: { role: "user", content: text("Q") },
-				generate: { settings: { tools: { keyed: {} } } },
+				generate: { patch: { tools: { keyed: {} } } },
 			});
 			const id = result.generation?.id ?? "";
 			const first = await llm.next();

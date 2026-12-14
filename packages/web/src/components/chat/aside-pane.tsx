@@ -85,7 +85,6 @@ export function AsidePane({
 			</header>
 			<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
 				<ThreadMessages
-					conversationId={conversationId}
 					thread={thread}
 					submitKey={submitKey}
 					liveOf={liveOf}

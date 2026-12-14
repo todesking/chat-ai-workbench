@@ -112,8 +112,9 @@ describe("generations with tools", () => {
 		const conversationId = createConversation(ctx.db, { title: "Chat" }).id;
 		const result = await expectJson(
 			ctx.json("POST", `/api/conversations/${conversationId}/messages`, {
+				parentId: null,
 				message: { role: "user", content: [{ type: "text", text: "Q" }] },
-				generate: { settings: { tools: { echo: {} } } },
+				generate: { patch: { tools: { echo: {} } } },
 			}),
 			201,
 			PostMessagesResultSchema,

@@ -91,7 +91,7 @@ function generationCount(): number {
 
 // Sends a user message and lets the reply complete with `reply`.
 async function exchange(
-	parentId: string | null | undefined,
+	parentId: string | null,
 	userText: string,
 	reply: string,
 ) {
@@ -141,8 +141,9 @@ afterEach(async () => {
 describe("postMessages", () => {
 	it("sends a user message and starts a reply", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Hello") },
-			generate: { settings: { params: { temperature: 0.5 } } },
+			generate: { patch: { params: { temperature: 0.5 } } },
 		});
 		const [user, assistant] = result.messages;
 		expect(result.messages).toHaveLength(2);
@@ -231,9 +232,10 @@ describe("postMessages", () => {
 		);
 	});
 
-	it("continues from the active leaf when parentId is omitted", async () => {
-		const first = await exchange(undefined, "One", "Reply one");
+	it("continues a conversation under the previous reply", async () => {
+		const first = await exchange(null, "One", "Reply one");
 		const result = post({
+			parentId: first.assistant.id,
 			message: { role: "user", content: text("Two") },
 			generate: {},
 		});
@@ -280,7 +282,7 @@ describe("postMessages", () => {
 		const first = await exchange(null, "Question", "Answer");
 		const result = post({
 			parentId: first.user.id,
-			generate: { settings: { model: "model-2" } },
+			generate: { patch: { model: "model-2" } },
 		});
 		expect(result.messages).toHaveLength(1);
 		const [assistant] = result.messages;
@@ -305,15 +307,16 @@ describe("postMessages", () => {
 
 	it("inherits the settings of the nearest ancestor generation", async () => {
 		const first = post({
+			parentId: null,
 			message: { role: "user", content: text("A") },
-			generate: { settings: { system: "Custom" } },
+			generate: { patch: { system: "Custom" } },
 		});
 		const stream = await llm.next();
 		stream.text("B");
 		stream.finish();
 		await runner.idle();
 		const result = post({
-			parentId: first.generation?.assistantMessageId,
+			parentId: first.generation?.assistantMessageId ?? null,
 			message: { role: "user", content: text("C") },
 			generate: {},
 		});
@@ -328,7 +331,7 @@ describe("postMessages", () => {
 			message: { role: "user", content: text("Q") },
 		}).messages[0];
 		const result = post({
-			parentId: user?.id,
+			parentId: user?.id ?? null,
 			message: { role: "assistant", content: text("Written by hand") },
 		});
 		expect(result.generation).toBeUndefined();
@@ -349,7 +352,10 @@ describe("postMessages", () => {
 	});
 
 	it("adds a user message only", () => {
-		const result = post({ message: { role: "user", content: text("Note") } });
+		const result = post({
+			parentId: null,
+			message: { role: "user", content: text("Note") },
+		});
 		expect(result.generation).toBeUndefined();
 		expect(result.messages.map((m) => withStatus(db, m))).toEqual([
 			expect.objectContaining({
@@ -400,7 +406,6 @@ describe("postMessages", () => {
 		});
 
 		it("rejects generating at the root without a message", () => {
-			expectPositionError(() => post({ generate: {} }));
 			expectPositionError(() => post({ parentId: null, generate: {} }));
 			expect(generationCount()).toBe(0);
 		});
@@ -524,6 +529,7 @@ describe("postMessages", () => {
 
 		it("rejects an aside under a streaming reply with parent_streaming", async () => {
 			const result = post({
+				parentId: null,
 				message: { role: "user", content: text("Q") },
 				generate: {},
 			});
@@ -552,12 +558,13 @@ describe("postMessages", () => {
 	});
 
 	it("rejects invalid requests", () => {
-		expect(() => post({})).toThrow(
+		expect(() => post({ parentId: null })).toThrow(
 			expect.objectContaining({ code: "empty_request" }),
 		);
 		expect(() =>
 			runner.postMessages({
 				conversationId: "missing",
+				parentId: null,
 				message: { role: "user", content: text("x") },
 			}),
 		).toThrow(expect.objectContaining({ code: "not_found" }));
@@ -566,14 +573,16 @@ describe("postMessages", () => {
 		);
 		expect(() =>
 			post({
+				parentId: null,
 				message: { role: "user", content: text("x") },
-				generate: { settings: { provider: "unknown" } },
+				generate: { patch: { provider: "unknown" } },
 			}),
 		).toThrow(GenerationRequestError);
 		expect(() =>
 			post({
+				parentId: null,
 				message: { role: "user", content: text("x") },
-				generate: { settings: { model: 1 } },
+				generate: { patch: { model: 1 } },
 			}),
 		).toThrow(expect.objectContaining({ code: "invalid_settings" }));
 		expect(listMessages(db, conversationId)).toHaveLength(0);
@@ -584,6 +593,7 @@ describe("postMessages", () => {
 describe("events", () => {
 	it("numbers events and replays from a given seq", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Hi") },
 			generate: {},
 		});
@@ -657,6 +667,7 @@ describe("events", () => {
 
 	it("describes stored errors and aborts in the snapshot event", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -696,6 +707,7 @@ describe("events", () => {
 describe("execution", () => {
 	it("saves partial content and raw data about once a second", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -749,6 +761,7 @@ describe("execution", () => {
 
 	it("aborts a generation and keeps the partial content", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -806,6 +819,7 @@ describe("execution", () => {
 		});
 		const result = slow.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -824,6 +838,7 @@ describe("execution", () => {
 
 	it("records errors from the provider", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -870,8 +885,9 @@ describe("execution", () => {
 
 	it("invalidates the API key after an authentication failure", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
-			generate: { settings: { provider: "other", model: "m" } },
+			generate: { patch: { provider: "other", model: "m" } },
 		});
 		const id = result.generation?.id ?? "";
 		const stream = await llm.next();
@@ -900,6 +916,7 @@ describe("execution", () => {
 	it("keeps the API key after other failures", async () => {
 		for (const code of ["rate_limited", "stream_error"] as const) {
 			const result = post({
+				parentId: null,
 				message: { role: "user", content: text("Q") },
 				generate: {},
 			});
@@ -908,13 +925,14 @@ describe("execution", () => {
 			await runner.wait(result.generation?.id ?? "");
 		}
 		const aborted = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
 		await llm.next();
 		runner.abort(aborted.generation?.id ?? "");
 		await runner.wait(aborted.generation?.id ?? "");
-		await exchange(undefined, "Q", "A");
+		await exchange(null, "Q", "A");
 		expect(invalidatedKeys).toEqual([]);
 	});
 
@@ -930,6 +948,7 @@ describe("execution", () => {
 		});
 		const result = failing.postMessages({
 			conversationId,
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -999,6 +1018,7 @@ describe("execution", () => {
 		try {
 			const result = signedOut.postMessages({
 				conversationId,
+				parentId: null,
 				message: { role: "user", content: text("Q") },
 				generate: {},
 			});
@@ -1021,6 +1041,7 @@ describe("execution", () => {
 
 	it("treats a stream that ends without finishing as an error", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -1048,6 +1069,7 @@ describe("execution", () => {
 
 		it("stores only the error status and reports save_failed", async () => {
 			const result = post({
+				parentId: null,
 				message: { role: "user", content: text("Q") },
 				generate: {},
 			});
@@ -1100,6 +1122,7 @@ describe("execution", () => {
 
 		it("reports save_failed when even the status cannot be saved", async () => {
 			const result = post({
+				parentId: null,
 				message: { role: "user", content: text("Q") },
 				generate: {},
 			});
@@ -1131,11 +1154,13 @@ describe("execution", () => {
 	it("runs generations in parallel", async () => {
 		const otherId = createConversation(db, { title: "Other", now: 2 }).id;
 		const a = post({
+			parentId: null,
 			message: { role: "user", content: text("A") },
 			generate: {},
 		});
 		const b = runner.postMessages({
 			conversationId: otherId,
+			parentId: null,
 			message: { role: "user", content: text("B") },
 			generate: {},
 		});
@@ -1172,6 +1197,7 @@ describe("execution", () => {
 describe("close", () => {
 	it("aborts running generations", async () => {
 		const result = post({
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -1186,6 +1212,7 @@ describe("close", () => {
 		const untitledId = createConversation(db, { now: 2 }).id;
 		const result = runner.postMessages({
 			conversationId: untitledId,
+			parentId: null,
 			message: { role: "user", content: text("Q") },
 			generate: {},
 		});
@@ -1211,7 +1238,11 @@ describe("close", () => {
 		await runner.close();
 		let error: unknown;
 		try {
-			post({ message: { role: "user", content: text("Q") }, generate: {} });
+			post({
+				parentId: null,
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
 		} catch (e) {
 			error = e;
 		}
@@ -1226,6 +1257,7 @@ describe("close", () => {
 	describe("under a streaming message", () => {
 		function startReply() {
 			const result = post({
+				parentId: null,
 				message: { role: "user", content: text("Q") },
 				generate: {},
 			});
@@ -1262,17 +1294,6 @@ describe("close", () => {
 			expect(listMessages(db, conversationId)).toHaveLength(messages);
 			expect(generationCount()).toBe(generations);
 			expect(llm.streams).toHaveLength(1);
-		});
-
-		it("rejects when the active leaf is streaming and the parent is omitted", async () => {
-			startReply();
-			await llm.next();
-			const messages = listMessages(db, conversationId).length;
-			expectParentStreaming(() =>
-				post({ message: { role: "user", content: text("x") } }),
-			);
-			expect(listMessages(db, conversationId)).toHaveLength(messages);
-			expect(generationCount()).toBe(1);
 		});
 	});
 });

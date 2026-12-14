@@ -427,27 +427,7 @@ export function isEmptyPatch(patch: JsonObject): boolean {
 
 // The `generate` member of a request carrying the changes.
 export function generateRequest(patch: JsonObject): GenerateRequest {
-	return isEmptyPatch(patch) ? {} : { settings: patch };
-}
-
-export type SameSettingsResult =
-	| { ok: true; generate: GenerateRequest }
-	| { ok: false; error: string };
-
-// The `generate` member that has the server use `settings` again where
-// `base` are the effective settings, i.e. what "Regenerate with changes"
-// sends when applied without changes.
-export function sameSettingsRequest(
-	settings: GenerationSettings,
-	base: GenerationSettings,
-): SameSettingsResult {
-	const result = settingsPatch(base, settings);
-	if (result.ok) return { ok: true, generate: generateRequest(result.patch) };
-	const [message] = Object.values(result.errors);
-	return {
-		ok: false,
-		error: `Cannot regenerate with the same settings: ${message ?? "the settings cannot be expressed as changes"}`,
-	};
+	return isEmptyPatch(patch) ? {} : { patch };
 }
 
 // The base settings with the pending changes applied (the base when they do

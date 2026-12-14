@@ -279,6 +279,7 @@ describe("secrets", () => {
 		);
 		const posted = await expectJson(
 			t.json("POST", `/api/conversations/${conversation.id}/messages`, {
+				parentId: null,
 				message: { role: "user", content: [{ type: "text", text: "hi" }] },
 				generate: {},
 			}),
