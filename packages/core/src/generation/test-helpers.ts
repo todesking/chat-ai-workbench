@@ -12,8 +12,8 @@ import type {
 } from "../llm/types.ts";
 import type { JsonValue } from "../settings.ts";
 import type {
+	GenerationStatus,
 	GenerationUsage,
-	MessageStatus,
 	ProviderMetadata,
 } from "../shared/json.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
@@ -201,6 +201,6 @@ export function testProviders(
 export function withStatus(
 	db: Db,
 	message: Message | undefined,
-): (Message & { status: MessageStatus }) | undefined {
+): (Message & { status: GenerationStatus }) | undefined {
 	return message && { ...message, status: getMessageStatus(db, message) };
 }

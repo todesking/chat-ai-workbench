@@ -1,18 +1,17 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
+	type GenerationStatus,
 	type MessageAside,
 	MessageAsideSchema,
 	type MessageContent,
 	MessageContentSchema,
 	type MessageRole,
-	type MessageStatus,
 } from "../shared/json.ts";
 import { uuidv7 } from "../uuid.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import {
 	conversations,
-	type Generation,
 	generations,
 	type Message,
 	messages,
@@ -141,25 +140,17 @@ export function listMessages(db: Db, conversationId: string): Message[] {
 
 // A message is in the state of the generation that writes it. One without a
 // generation is complete.
-export function messageStatus(
-	generation: Pick<Generation, "status"> | null | undefined,
-): MessageStatus {
-	if (generation == null) return "complete";
-	return generation.status === "running" ? "streaming" : generation.status;
-}
-
 export function getMessageStatus(
 	db: Db,
 	message: Pick<Message, "generationId">,
-): MessageStatus {
-	if (message.generationId === null) return messageStatus(null);
-	return messageStatus(
-		db
-			.select({ status: generations.status })
-			.from(generations)
-			.where(eq(generations.id, message.generationId))
-			.get(),
-	);
+): GenerationStatus {
+	if (message.generationId === null) return "complete";
+	const generation = db
+		.select({ status: generations.status })
+		.from(generations)
+		.where(eq(generations.id, message.generationId))
+		.get();
+	return generation?.status ?? "complete";
 }
 
 // Only messages whose generation is running can change; finished messages
@@ -180,7 +171,7 @@ export function updateStreamingMessage(
 			throw new RepositoryError("not_found", `message ${id} not found`);
 		}
 		const status = getMessageStatus(db, current);
-		if (status !== "streaming") {
+		if (status !== "running") {
 			throw new RepositoryError(
 				"immutable",
 				`message ${id} is ${status} and can no longer change`,

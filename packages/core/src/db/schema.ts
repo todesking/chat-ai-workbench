@@ -55,7 +55,7 @@ export const messages = sqliteTable(
 			.$type<MessageContent>()
 			.notNull(),
 		// The generation that writes the message; it alone holds the message's
-		// state (see messageStatus).
+		// state (see getMessageStatus).
 		generationId: text("generation_id").references(() => generations.id, {
 			onDelete: "set null",
 		}),
