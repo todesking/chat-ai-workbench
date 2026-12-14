@@ -135,6 +135,43 @@ describe("GET /api/conversations", () => {
 		expect(ids(whole.items)).not.toContain(c2);
 	});
 
+	it("accepts a cursor only with the state it was returned for", async () => {
+		for (const now of [1, 2, 3, 4]) {
+			const { id } = createConversation(t.db, { now });
+			if (now % 2 === 0) softDeleteConversation(t.db, id, now * 100);
+		}
+		const list = (query: string) => t.request(`/api/conversations?${query}`);
+		const states = ["active", "deleted", "all"];
+		for (const state of states) {
+			const all = await expectJson(
+				list(`state=${state}`),
+				200,
+				ConversationPageSchema,
+			);
+			const { items, nextCursor } = await expectJson(
+				list(`state=${state}&limit=1`),
+				200,
+				ConversationPageSchema,
+			);
+			const rest = await expectJson(
+				list(`state=${state}&limit=50&cursor=${nextCursor}`),
+				200,
+				ConversationPageSchema,
+			);
+			expect([...ids(items), ...ids(rest.items)]).toEqual(ids(all.items));
+			for (const other of states.filter((s) => s !== state)) {
+				await expectError(
+					list(`state=${other}&cursor=${nextCursor}`),
+					400,
+					"invalid_cursor",
+				);
+			}
+			// Leaving the state out means the same as "active".
+			const defaulted = await list(`cursor=${nextCursor}`);
+			expect(defaulted.status).toBe(state === "active" ? 200 : 400);
+		}
+	});
+
 	it("reports running reply generations and unseen results", async () => {
 		const running = createConversation(t.db, { title: "running", now: 1 }).id;
 		const finished = createConversation(t.db, { title: "done", now: 2 }).id;

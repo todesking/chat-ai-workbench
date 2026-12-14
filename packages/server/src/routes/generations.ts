@@ -33,7 +33,7 @@ const listRoute = createRoute({
 	tags,
 	summary: "List generations across conversations (newest first)",
 	description:
-		"Filters are exact matches combined with AND. Generations of conversations in the trash are left out unless `includeDeleted=true` or `conversationId` is given.",
+		"Filters are exact matches combined with AND. Generations of conversations in the trash are left out unless `includeDeleted=true` or `conversationId` is given. A cursor is valid only with the filters it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
 	request: {
 		query: z.object({
 			cursor: z.string().min(1).optional(),

@@ -21,7 +21,12 @@ import {
 	StepIndexSchema,
 } from "../shared/json.ts";
 import { uuidv7 } from "../uuid.ts";
-import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
+import {
+	type CursorConditions,
+	checkPageSize,
+	decodeCursor,
+	encodeCursor,
+} from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { type StepTotals, withStepTotals } from "./generation-steps.ts";
 import {
@@ -150,8 +155,19 @@ export function listGenerations(
 ): GenerationPage {
 	const limit = options.limit ?? DEFAULT_GENERATION_PAGE_SIZE;
 	checkPageSize(limit);
+	const conditions: CursorConditions = [
+		"generations",
+		options.conversationId,
+		options.purpose,
+		options.status,
+		options.provider,
+		options.model,
+		options.includeDeleted === true,
+	];
 	const after =
-		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+		options.cursor === undefined
+			? undefined
+			: decodeCursor(options.cursor, conditions);
 	const rows = db
 		.select({
 			id: generations.id,
@@ -219,7 +235,7 @@ export function listGenerations(
 		items,
 		nextCursor:
 			rows.length > limit && last !== undefined
-				? encodeCursor({ key: last.startedAt, id: last.id })
+				? encodeCursor({ key: last.startedAt, id: last.id }, conditions)
 				: undefined,
 	};
 }

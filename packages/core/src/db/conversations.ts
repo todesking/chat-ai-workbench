@@ -15,7 +15,12 @@ import {
 	GenerationSettingsSchema,
 } from "../settings.ts";
 import { uuidv7 } from "../uuid.ts";
-import { checkPageSize, decodeCursor, encodeCursor } from "./cursor.ts";
+import {
+	type CursorConditions,
+	checkPageSize,
+	decodeCursor,
+	encodeCursor,
+} from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { type Conversation, conversations, messages } from "./schema.ts";
@@ -151,8 +156,11 @@ export function listConversations(
 	const limit = options.limit ?? DEFAULT_CONVERSATION_PAGE_SIZE;
 	const state = options.state ?? "active";
 	checkPageSize(limit);
+	const conditions: CursorConditions = ["conversations", state];
 	const after =
-		options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+		options.cursor === undefined
+			? undefined
+			: decodeCursor(options.cursor, conditions);
 	const sortColumn =
 		state === "deleted" ? conversations.deletedAt : conversations.updatedAt;
 	const rows = db
@@ -178,7 +186,7 @@ export function listConversations(
 		items,
 		nextCursor:
 			rows.length > limit && last !== undefined
-				? encodeCursor({ key: cursorKey(last, state), id: last.id })
+				? encodeCursor({ key: cursorKey(last, state), id: last.id }, conditions)
 				: undefined,
 	};
 }

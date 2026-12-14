@@ -104,6 +104,8 @@ The adapter records the request body actually sent, the response body as receive
 
 The server (`packages/server`) exposes the API under `/api`; routes are defined with `@hono/zod-openapi` and the OpenAPI document is served at `GET /api/openapi.json`. The web app uses the same routes through the Hono RPC client (`AppType`).
 
+Lists are paged with the `nextCursor` of the previous page, which is valid only with the same filters or search terms (otherwise 400 `invalid_cursor`); `limit` may change between pages.
+
 | Method and path                                           | Purpose                                                                                                                                                                                                                                                                                                                               |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/conversations`                                  | List conversations by latest activity (`limit`, `cursor`; `state`: `active` (default), `deleted` (the trash, by deletion time) or `all`)                                                                                                                                                                                              |

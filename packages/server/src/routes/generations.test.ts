@@ -154,6 +154,42 @@ describe("GET /api/generations", () => {
 		}
 	});
 
+	it("accepts a cursor only with the filters it was returned for", async () => {
+		const created = [1, 2, 3].map((now) => addGeneration({ now }));
+		const filters: Record<string, string> = {
+			conversationId,
+			purpose: "reply",
+			status: "running",
+			provider: "mock",
+			model: "model-1",
+			includeDeleted: "true",
+		};
+		const request = (query: Record<string, string>) =>
+			t.request(`/api/generations?${new URLSearchParams(query)}`);
+		const combinations = [
+			{},
+			filters,
+			...Object.entries(filters).map(([key, value]) => ({ [key]: value })),
+		];
+		for (const filter of combinations) {
+			const { nextCursor } = await listPage({ ...filter, limit: "1" });
+			const cursor = nextCursor ?? "";
+			expect(await listIds({ ...filter, limit: "2", cursor })).toEqual([
+				created[1],
+				created[0],
+			]);
+			for (const other of combinations.filter((c) => c !== filter)) {
+				await expectError(request({ ...other, cursor }), 400, "invalid_cursor");
+			}
+		}
+		const { nextCursor } = await listPage({ limit: "1", model: "model-1" });
+		await expectError(
+			request({ model: "model-2", cursor: nextCursor ?? "" }),
+			400,
+			"invalid_cursor",
+		);
+	});
+
 	it("filters by each field and combines filters with AND", async () => {
 		const other = createConversation(t.db, { title: "Other" }).id;
 		const reply = addGeneration({ now: 1 });
