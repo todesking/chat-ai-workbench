@@ -19,6 +19,7 @@ import {
 	createTestContext,
 	expectError,
 	expectJson,
+	followEvents,
 	type TestContext,
 	testConfig,
 } from "../test-helpers.ts";
@@ -56,6 +57,8 @@ type OAuthCall = { url: string; form: URLSearchParams };
 let t: TestContext;
 let calls: OAuthCall[];
 let revokeStatus: number;
+// Makes the token endpoint refuse with this error.
+let tokenError: string | undefined;
 // The nonce of the sign-in whose code the token endpoint exchanges.
 let nonce: string;
 let idTokens: string[];
@@ -73,6 +76,8 @@ const chatgptFetch: typeof fetch = async (input, init) => {
 	const form = new URLSearchParams(String(init?.body ?? ""));
 	calls.push({ url, form });
 	if (url === CHATGPT_TOKEN_URL) {
+		if (tokenError !== undefined)
+			return jsonResponse({ error: tokenError }, 400);
 		const now = Math.floor(Date.now() / 1000);
 		const idToken = signIdToken({
 			iss: "https://auth.openai.com",
@@ -175,6 +180,7 @@ async function signIn(provider = "g"): Promise<void> {
 beforeEach(() => {
 	calls = [];
 	revokeStatus = 200;
+	tokenError = undefined;
 	nonce = "";
 	idTokens = [];
 	t = createTestContext({ config: chatgptConfig(), chatgptFetch });
@@ -458,5 +464,37 @@ describe("provider changes", () => {
 		expect(res.status).toBe(204);
 		expect(calls).toEqual([]);
 		expect(t.chatgptAuth.status("g").status).toBe("signed-in");
+	});
+});
+
+describe("app events", () => {
+	const signInChanged = { type: "chatgpt", provider: "g" };
+
+	it("report sign-ins and sign-outs", async () => {
+		const events = await followEvents(t);
+		await signIn();
+		expect(await events.received()).toEqual([signInChanged]);
+		await t.request("/api/providers/g/chatgpt/logout", { method: "POST" });
+		expect(await events.received()).toEqual([signInChanged]);
+	});
+
+	it("report a sign-in that can no longer be refreshed", async () => {
+		seedSignIn();
+		tokenError = "invalid_grant";
+		t.chatgptAuth.requestRefresh("g");
+		const events = await followEvents(t);
+		await t.request("/api/providers/g/models");
+		expect(await events.received()).toEqual([signInChanged]);
+		expect(t.chatgptAuth.status("g").status).toBe("needs-sign-in");
+	});
+
+	it("report the sign-in removed with its provider", async () => {
+		seedSignIn();
+		const events = await followEvents(t);
+		await t.request("/api/providers/g", { method: "DELETE" });
+		expect(await events.received()).toEqual([
+			{ type: "config" },
+			signInChanged,
+		]);
 	});
 });

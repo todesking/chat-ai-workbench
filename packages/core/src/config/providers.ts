@@ -1,3 +1,4 @@
+import type { AppEventPublisher } from "../app-event-bus.ts";
 import { type ChatGptAuth, ChatGptAuthError } from "../chatgpt/oauth.ts";
 import { errorMessage } from "../error-message.ts";
 import { providerDriver } from "../llm/drivers/index.ts";
@@ -28,6 +29,9 @@ export type ProvidersOptions = {
 	chatgptAuth?: ChatGptAuthSource;
 	env?: Record<string, string | undefined>;
 	commandTimeoutMs?: number;
+	// Told about changed secrets (changes of config.json come from
+	// ConfigStore.subscribe).
+	events?: AppEventPublisher;
 	logger?: Logger;
 };
 
@@ -72,10 +76,12 @@ export class Providers {
 	readonly #secrets: SecretsFile;
 	readonly #apiKeys: ApiKeyResolver;
 	readonly #chatgptAuth: ChatGptAuthSource | undefined;
+	readonly #events: AppEventPublisher | undefined;
 	readonly #logger: Logger;
 
 	constructor(options: ProvidersOptions) {
 		this.#config = options.config;
+		this.#events = options.events;
 		this.#logger = options.logger ?? consoleLogger;
 		this.#secrets = new SecretsFile(
 			options.config.paths.secretsPath,
@@ -166,10 +172,13 @@ export class Providers {
 
 	setSecret(name: string, value: string): void {
 		this.#secrets.set(name, value);
+		this.#events?.publish({ type: "config" });
 	}
 
 	deleteSecret(name: string): boolean {
-		return this.#secrets.delete(name);
+		if (!this.#secrets.delete(name)) return false;
+		this.#events?.publish({ type: "config" });
+		return true;
 	}
 
 	#require(name: string): ProviderConfig {

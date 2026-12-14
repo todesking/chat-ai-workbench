@@ -1,3 +1,4 @@
+export * from "./app-event-bus.ts";
 export * from "./chatgpt/index.ts";
 export * from "./config/api-key.ts";
 export * from "./config/paths.ts";
@@ -7,6 +8,7 @@ export * from "./config/secrets.ts";
 export * from "./config/store.ts";
 export * from "./db/index.ts";
 export * from "./error-message.ts";
+export * from "./event-iterator.ts";
 export * from "./generation/index.ts";
 export * from "./llm/index.ts";
 export * from "./logger.ts";

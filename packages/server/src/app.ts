@@ -9,6 +9,7 @@ import { blobRoutes } from "./routes/blobs.ts";
 import { CHATGPT_CALLBACK_PATH, chatgptRoutes } from "./routes/chatgpt.ts";
 import { configRoutes } from "./routes/config.ts";
 import { conversationRoutes } from "./routes/conversations.ts";
+import { eventRoutes } from "./routes/events.ts";
 import { generationRoutes } from "./routes/generations.ts";
 import { presetRoutes } from "./routes/presets.ts";
 import { providerRoutes } from "./routes/providers.ts";
@@ -31,6 +32,7 @@ export function createApiApp(deps: AppDeps) {
 		.route("/", blobRoutes(deps))
 		.route("/", toolRoutes(deps))
 		.route("/", searchRoutes(deps))
+		.route("/", eventRoutes(deps))
 		.doc("/openapi.json", {
 			openapi: "3.0.0",
 			info: { title: "Chat AI Workbench API", version: API_VERSION },

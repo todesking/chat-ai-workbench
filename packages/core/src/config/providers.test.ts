@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CHATGPT_TOKEN_URL, ChatGptAuth } from "../chatgpt/oauth.ts";
+import type { AppEvent } from "../shared/app-events.ts";
 import {
 	type ChatGptAuthSource,
 	Providers,
@@ -99,6 +100,20 @@ describe("Providers secrets", () => {
 		expect(JSON.stringify(store.getConfig())).not.toContain("sk-test");
 		expect(providers.deleteSecret("main")).toBe(true);
 		expect(providers.hasSecret("main")).toBe(false);
+	});
+
+	it("reports changed secrets", () => {
+		const events: AppEvent[] = [];
+		const { providers } = open({
+			events: { publish: (event) => events.push(event) },
+		});
+		providers.setSecret("main", "sk-test");
+		expect(events).toEqual([{ type: "config" }]);
+		expect(providers.deleteSecret("main")).toBe(true);
+		expect(events).toHaveLength(2);
+		expect(providers.deleteSecret("main")).toBe(false);
+		expect(() => providers.setSecret("__proto__", "x")).toThrow();
+		expect(events).toHaveLength(2);
 	});
 });
 
