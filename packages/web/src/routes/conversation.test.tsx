@@ -63,8 +63,6 @@ function user(id: string, parentId: string | null, text: string, at: number) {
 		parentId,
 		role: "user",
 		content: [{ type: "text", text }],
-		status: "complete",
-		generationId: null,
 		createdAt: at,
 		aside: null,
 		generation: null,
@@ -84,8 +82,6 @@ function assistant(
 		parentId,
 		role: "assistant",
 		content: [{ type: "text", text: `Reply ${id}` }],
-		status: "complete",
-		generationId: `g-${id}`,
 		createdAt: at,
 		aside: null,
 		generation: {
@@ -339,7 +335,7 @@ describe("ConversationPage", () => {
 				"a2",
 				"u2",
 				3,
-				{ content: [], status: "streaming" },
+				{ content: [] },
 				{ status: "running", usage: null, finishReason: null },
 			),
 		];
@@ -350,7 +346,7 @@ describe("ConversationPage", () => {
 				/^\/api\/conversations\/c1\/messages$/,
 				() => ({
 					messages: created,
-					generation: { id: "g-a2", assistantMessageId: "a2" },
+					generation: { id: "g-a2", messageId: "a2" },
 				}),
 			],
 			[
@@ -370,12 +366,11 @@ describe("ConversationPage", () => {
 							3,
 							{
 								content: [{ type: "text", text: "Partial" }],
-								status: "aborted",
 							},
 							{ status: "aborted" },
 						),
 					]);
-					return new Reply(200, { aborted: true, generation: {} });
+					return new Reply(200, { id: "g-a2", status: "aborted" });
 				},
 			],
 		]);
@@ -421,7 +416,6 @@ describe("ConversationPage", () => {
 				2,
 				{
 					content: [{ type: "text", text: "Saved part" }],
-					status: "streaming",
 				},
 				{ status: "running", usage: null },
 			),
@@ -470,7 +464,7 @@ describe("ConversationPage", () => {
 		let detail = conversation(
 			[
 				user("u1", null, "Question", 1),
-				assistant("a1", "u1", 2, { content: [], status: "streaming" }),
+				assistant("a1", "u1", 2, { content: [] }, { status: "running" }),
 			],
 			{ title: null },
 		);
@@ -511,7 +505,7 @@ describe("ConversationPage", () => {
 		let detail = conversation(
 			[
 				user("u1", null, "Question", 1),
-				assistant("a1", "u1", 2, { content: [], status: "streaming" }),
+				assistant("a1", "u1", 2, { content: [] }, { status: "running" }),
 			],
 			{ title: null },
 		);
@@ -568,7 +562,7 @@ describe("ConversationPage", () => {
 						"a1",
 						"u1",
 						2,
-						{ content: [], status: "error" },
+						{ content: [] },
 						{
 							status: "error",
 							error: {
@@ -620,13 +614,7 @@ describe("ConversationPage", () => {
 			detailRoute(() =>
 				conversation([
 					user("u1", null, "Question", 1),
-					assistant(
-						"a1",
-						"u1",
-						2,
-						{ content: [], status: "error" },
-						{ status: "error", error },
-					),
+					assistant("a1", "u1", 2, { content: [] }, { status: "error", error }),
 				]),
 			),
 		]);
@@ -644,7 +632,7 @@ describe("ConversationPage", () => {
 			detailRoute(() =>
 				conversation([
 					user("u1", null, "Question", 1),
-					assistant("a1", "u1", 2, { content: [], status: "streaming" }),
+					assistant("a1", "u1", 2, { content: [] }, { status: "running" }),
 				]),
 			),
 		]);
@@ -741,7 +729,7 @@ describe("ConversationPage", () => {
 				id,
 				parentId,
 				at,
-				{ content: [], status: "streaming" },
+				{ content: [] },
 				{ status: "running", usage: null, finishReason: null },
 			);
 		}
@@ -1043,7 +1031,7 @@ describe("ConversationPage", () => {
 							user("u2b", "a1", "Edited", 6),
 							streamingReply("a3", "u2b", 6),
 						],
-						generation: { id: "g-a3", assistantMessageId: "a3" },
+						generation: { id: "g-a3", messageId: "a3" },
 					}),
 				],
 			]);
@@ -1099,7 +1087,7 @@ describe("ConversationPage", () => {
 							user("u1b", null, "Better", 3),
 							streamingReply("a1b", "u1b", 3),
 						],
-						generation: { id: "g-a1b", assistantMessageId: "a1b" },
+						generation: { id: "g-a1b", messageId: "a1b" },
 					}),
 				],
 			]);
@@ -1164,7 +1152,7 @@ describe("ConversationPage", () => {
 
 		it("regenerates a reply without a generation after its user message", async () => {
 			const manual = branched().map((m) =>
-				m.id === "a2" ? { ...m, generationId: null, generation: null } : m,
+				m.id === "a2" ? { ...m, generation: null } : m,
 			);
 			const api = mockApi([
 				detailRoute(() => conversation(manual, { activeLeafId: "a2" })),
@@ -1173,7 +1161,7 @@ describe("ConversationPage", () => {
 					/^\/api\/conversations\/c1\/messages$/,
 					() => ({
 						messages: [streamingReply("a2b", "u2", 6)],
-						generation: { id: "g-a2b", assistantMessageId: "a2b" },
+						generation: { id: "g-a2b", messageId: "a2b" },
 					}),
 				],
 			]);
@@ -1343,33 +1331,38 @@ describe("ConversationPage", () => {
 				detailRoute(() =>
 					conversation([
 						user("u1", null, "Question", 1),
-						assistant("a1", "u1", 2, {
-							content: [
-								fetchCall,
-								{
-									type: "tool-call",
-									toolCallId: "t2",
-									toolName: "lookup",
-									input: { q: "x" },
-								},
-								{
-									type: "tool-call",
-									toolCallId: "t3",
-									toolName: "web_fetch",
-									input: { url: "https://example.com/c" },
-								},
-								fetchResult,
-								{
-									type: "tool-result",
-									toolCallId: "t2",
-									toolName: "lookup",
-									isError: true,
-									output: { message: "No such entry" },
-								},
-								{ type: "text", text: "The summary" },
-							],
-							status: "aborted",
-						}),
+						assistant(
+							"a1",
+							"u1",
+							2,
+							{
+								content: [
+									fetchCall,
+									{
+										type: "tool-call",
+										toolCallId: "t2",
+										toolName: "lookup",
+										input: { q: "x" },
+									},
+									{
+										type: "tool-call",
+										toolCallId: "t3",
+										toolName: "web_fetch",
+										input: { url: "https://example.com/c" },
+									},
+									fetchResult,
+									{
+										type: "tool-result",
+										toolCallId: "t2",
+										toolName: "lookup",
+										isError: true,
+										output: { message: "No such entry" },
+									},
+									{ type: "text", text: "The summary" },
+								],
+							},
+							{ status: "aborted" },
+						),
 					]),
 				),
 				[
@@ -1444,7 +1437,7 @@ describe("ConversationPage", () => {
 							"a1",
 							"u1",
 							2,
-							{ content: [], status: "streaming" },
+							{ content: [] },
 							{ status: "running", usage: null },
 						),
 					]),
@@ -1549,11 +1542,11 @@ describe("ConversationPage", () => {
 							"a2",
 							"u2",
 							3,
-							{ content: [], status: "streaming" },
+							{ content: [] },
 							{ status: "running", usage: null, finishReason: null },
 						),
 					],
-					generation: { id: "g-a2", assistantMessageId: "a2" },
+					generation: { id: "g-a2", messageId: "a2" },
 				}),
 			]);
 			const { router } = await renderApp("/c/c1");

@@ -106,8 +106,9 @@ export async function waitForConversation(
 		.poll(async () => {
 			conversation = await getConversation(api, conversationId);
 			return (
-				conversation.messages.every((m) => m.status !== "streaming") &&
-				until(conversation)
+				conversation.messages.every(
+					(m) => m.generation?.status !== "running",
+				) && until(conversation)
 			);
 		})
 		.toBe(true);

@@ -27,7 +27,10 @@ import {
 	userMessageBody,
 } from "../../lib/chat-api.ts";
 import { withAside, withoutFocus } from "../../lib/conversation-search.ts";
-import { hasStreamingReply } from "../../lib/conversation-status.ts";
+import {
+	hasStreamingReply,
+	runningGeneration,
+} from "../../lib/conversation-status.ts";
 import {
 	type AsideGroup,
 	asideBranch,
@@ -68,13 +71,7 @@ function useListRefreshOnTitle(queryClient: QueryClient, title: string | null) {
 }
 
 function streamingGenerations(path: readonly Message[]): string[] {
-	return path.flatMap((message) =>
-		message.role === "assistant" &&
-		message.status === "streaming" &&
-		message.generationId !== null
-			? [message.generationId]
-			: [],
-	);
+	return path.flatMap((message) => runningGeneration(message)?.id ?? []);
 }
 
 type ThreadOptions = {
@@ -131,13 +128,12 @@ function useThread({
 		enabled,
 	});
 	const leafLive =
-		leaf?.generationId == null ? undefined : live[leaf.generationId];
+		leaf?.generation == null ? undefined : live[leaf.generation.id];
+	// The stream may tell that the reply is done before the refetch does.
 	const generatingId =
-		leaf?.role === "assistant" &&
-		leaf.status === "streaming" &&
-		leaf.generationId !== null &&
-		(leafLive === undefined || leafLive.status === "streaming")
-			? leaf.generationId
+		leaf !== undefined &&
+		(leafLive === undefined || leafLive.status === "running")
+			? (runningGeneration(leaf)?.id ?? null)
 			: null;
 
 	// A function body is resolved first, so that failing to build the request
@@ -323,13 +319,13 @@ export function useConversationChat(
 		let completed = false;
 		for (const message of conversation.data.messages) {
 			if (
-				message.generationId === null ||
-				message.status === "streaming" ||
-				!seen.delete(message.generationId)
+				message.generation === null ||
+				runningGeneration(message) !== null ||
+				!seen.delete(message.generation.id)
 			) {
 				continue;
 			}
-			if (message.status === "complete") completed = true;
+			if (message.generation.status === "complete") completed = true;
 		}
 		for (const id of streamingGenerations(path)) seen.add(id);
 		if (completed && conversation.data.title === null) {
@@ -476,7 +472,7 @@ export function useConversationChat(
 		main,
 		pane,
 		liveOf: (message: Message) =>
-			message.generationId === null ? undefined : live[message.generationId],
+			message.generation === null ? undefined : live[message.generation.id],
 		parentOf: (message: Message) =>
 			message.parentId === null ? undefined : byId.get(message.parentId),
 		asideGroupsOf: groupsOf,

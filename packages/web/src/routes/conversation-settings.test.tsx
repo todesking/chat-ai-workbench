@@ -22,8 +22,6 @@ function user(id: string, parentId: string | null, text: string): Message {
 		parentId,
 		role: "user",
 		content: [{ type: "text", text }],
-		status: "complete",
-		generationId: null,
 		createdAt: 1,
 		aside: null,
 		generation: null,
@@ -37,8 +35,6 @@ function assistant(id: string, parentId: string, model: string): Message {
 		parentId,
 		role: "assistant",
 		content: [{ type: "text", text: `Reply ${id}` }],
-		status: "complete",
-		generationId: `g-${id}`,
 		createdAt: 2,
 		aside: null,
 		generation: {
@@ -54,10 +50,11 @@ function assistant(id: string, parentId: string, model: string): Message {
 }
 
 function streamingReply(id: string, parentId: string): Message {
+	const reply = assistant(id, parentId, "model-a2");
 	return {
-		...assistant(id, parentId, "model-a2"),
+		...reply,
 		content: [],
-		status: "streaming",
+		generation: reply.generation && { ...reply.generation, status: "running" },
 	};
 }
 
@@ -199,7 +196,7 @@ function routes(): ApiRoute[] {
 						...(parentId === "u3" ? [user("u3", "a2", "Next")] : []),
 						streamingReply("a3", parentId),
 					],
-					generation: { id: "g-a3", assistantMessageId: "a3" },
+					generation: { id: "g-a3", messageId: "a3" },
 				};
 			},
 		],

@@ -26,12 +26,18 @@ export function hasRunningConversation(
 	);
 }
 
+// The generation writing the message at the moment; null for a message that is
+// done, or was not generated.
+export function runningGeneration<G extends { status: string }>(message: {
+	generation: G | null;
+}): G | null {
+	return message.generation?.status === "running" ? message.generation : null;
+}
+
 // Whether a reply is being generated anywhere in the conversation (asides
 // and branches not shown included).
 export function hasStreamingReply(
-	messages: readonly { role: string; status: string }[],
+	messages: readonly { generation: { status: string } | null }[],
 ): boolean {
-	return messages.some(
-		(message) => message.role === "assistant" && message.status === "streaming",
-	);
+	return messages.some((message) => runningGeneration(message) !== null);
 }

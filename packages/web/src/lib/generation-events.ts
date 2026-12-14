@@ -1,5 +1,6 @@
 import type {
 	GenerationEvent,
+	GenerationStatus,
 	GenerationUsage,
 	ToolCallPart,
 	ToolResultPart,
@@ -12,10 +13,8 @@ import type {
 
 export type ToolPart = ToolCallPart | ToolResultPart;
 
-export type LiveStatus = "streaming" | "complete" | "error" | "aborted";
-
 export type LiveGeneration = {
-	status: LiveStatus;
+	status: GenerationStatus;
 	content: MessageContent;
 	// Event part index -> position in `content`.
 	partIndex: Record<number, number>;
@@ -26,7 +25,7 @@ export type LiveGeneration = {
 
 export function initialLiveGeneration(): LiveGeneration {
 	return {
-		status: "streaming",
+		status: "running",
 		content: [],
 		partIndex: {},
 		usage: null,

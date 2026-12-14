@@ -73,8 +73,6 @@ function user(
 		parentId,
 		role: "user",
 		content: [{ type: "text", text }],
-		status: "complete",
-		generationId: null,
 		createdAt: at,
 		aside: quote === undefined ? null : { quote },
 		generation: null,
@@ -96,8 +94,6 @@ function assistant(
 		parentId,
 		role: "assistant",
 		content,
-		status: streaming ? "streaming" : "complete",
-		generationId: `g-${id}`,
 		createdAt: at,
 		aside: null,
 		generation: {
@@ -162,7 +158,7 @@ function asideApi(
 						generation:
 							reply === undefined
 								? null
-								: { id: `g-${reply.id}`, assistantMessageId: reply.id },
+								: { id: `g-${reply.id}`, messageId: reply.id },
 					};
 				},
 			],
@@ -676,7 +672,6 @@ describe("Ask on selections", () => {
 				message.id === "a2" && message.generation !== null
 					? {
 							...message,
-							status: "error",
 							content: [{ type: "text", text: "Partial answer" }],
 							generation: {
 								...message.generation,

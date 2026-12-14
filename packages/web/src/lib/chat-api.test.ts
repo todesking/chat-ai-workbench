@@ -135,8 +135,6 @@ describe("addPostedMessages", () => {
 			parentId,
 			role,
 			content: [],
-			status: "complete",
-			generationId: null,
 			createdAt: 1,
 			aside,
 			generation: null,
@@ -166,7 +164,7 @@ describe("addPostedMessages", () => {
 		const queryClient = cached(base);
 		addPostedMessages(queryClient, "c1", {
 			messages: [message("u2", "a1", "user"), message("a2", "u2", "assistant")],
-			generation: { id: "g", assistantMessageId: "a2" },
+			generation: { messageId: "a2" },
 		});
 		const detail = queryClient.getQueryData<ConversationDetail>(
 			queryKeys.conversation("c1"),
@@ -186,14 +184,14 @@ describe("addPostedMessages", () => {
 				message("xu2", "xa1", "user"),
 				message("xa2", "xu2", "assistant"),
 			],
-			generation: { id: "g", assistantMessageId: "xa2" },
+			generation: { messageId: "xa2" },
 		});
 		addPostedMessages(queryClient, "c1", {
 			messages: [
 				message("y1", "a1", "user", { quote: "r" }),
 				message("ya1", "y1", "assistant"),
 			],
-			generation: { id: "g2", assistantMessageId: "ya1" },
+			generation: { messageId: "ya1" },
 		});
 		const detail = queryClient.getQueryData<ConversationDetail>(
 			queryKeys.conversation("c1"),
@@ -212,7 +210,7 @@ describe("addPostedMessages", () => {
 					message("u2", "a1", "user"),
 					message("a2", "u2", "assistant"),
 				],
-				generation: { id: "g", assistantMessageId: "a2" },
+				generation: { messageId: "a2" },
 			},
 			{ keepActiveLeaf: true },
 		);

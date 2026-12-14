@@ -73,14 +73,6 @@ export type MessageContent = z.infer<typeof MessageContentSchema>;
 export const MessageRoleSchema = z.enum(["user", "assistant"]);
 export type MessageRole = z.infer<typeof MessageRoleSchema>;
 
-export const MessageStatusSchema = z.enum([
-	"streaming",
-	"complete",
-	"error",
-	"aborted",
-]);
-export type MessageStatus = z.infer<typeof MessageStatusSchema>;
-
 // Marks the root of an aside: a user message asking about a quoted part of
 // its parent assistant message, kept off the main thread.
 export const MESSAGE_ASIDE_QUOTE_MAX_LENGTH = 10000;

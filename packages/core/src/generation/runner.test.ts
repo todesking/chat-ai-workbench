@@ -155,7 +155,7 @@ describe("postMessages", () => {
 		expect(withStatus(db, assistant)).toMatchObject({
 			role: "assistant",
 			parentId: user?.id,
-			status: "streaming",
+			status: "running",
 			content: [],
 		});
 		expect(result.generation).toEqual({
@@ -287,7 +287,7 @@ describe("postMessages", () => {
 		expect(withStatus(db, assistant)).toMatchObject({
 			role: "assistant",
 			parentId: first.user.id,
-			status: "streaming",
+			status: "running",
 		});
 		const generation = getGeneration(db, result.generation?.id ?? "");
 		expect(generation?.inputMessageIds).toEqual([first.user.id]);
@@ -719,7 +719,7 @@ describe("execution", () => {
 
 		vi.advanceTimersByTime(1000);
 		expect(withStatus(db, getMessage(db, messageId))).toMatchObject({
-			status: "streaming",
+			status: "running",
 			content: [
 				{
 					type: "reasoning",

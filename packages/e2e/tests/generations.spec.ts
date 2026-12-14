@@ -43,13 +43,11 @@ async function openAnswered(
 	llm.reply(reply);
 	await sendMessage(api, conversation.id, null, "Question");
 	const saved = await waitForConversation(api, conversation.id);
-	const generationId = saved.messages.find(
-		(m) => m.role === "assistant",
-	)?.generationId;
-	if (generationId == null) throw new Error("No generation");
+	const answer = saved.messages.find((m) => m.role === "assistant");
+	if (answer?.generation == null) throw new Error("No generation");
 	await page.goto(`/c/${conversation.id}`);
 	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
-	return { conversation, generationId };
+	return { conversation, generationId: answer.generation.id };
 }
 
 test("updates the details of a running generation", async ({
@@ -179,7 +177,7 @@ test("shows the settings diffs against the preset and the previous reply", async
 	const firstReply = firstSaved.messages.find(
 		(m) => m.role === "assistant" && m.parentId === firstUserId,
 	);
-	if (firstReply?.generationId == null) throw new Error("No first reply");
+	if (firstReply?.generation == null) throw new Error("No first reply");
 	llm.reply("Second answer");
 	await sendMessage(api, conversation.id, firstReply.id, "Question 2", {
 		params: { temperature: 0.2 },
@@ -248,7 +246,7 @@ test("shows the settings diffs against the preset and the previous reply", async
 		details.getByRole("region", { name: "System prompt" }),
 	).toContainText("No differences.");
 	await details.getByRole("link", { name: "previous reply" }).click();
-	await expect(page).toHaveURL(`/generations/${firstReply.generationId}`);
+	await expect(page).toHaveURL(`/generations/${firstReply.generation.id}`);
 });
 
 test("changes a listed generation's status when it finishes", async ({

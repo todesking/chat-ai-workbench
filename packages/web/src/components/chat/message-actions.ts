@@ -24,9 +24,10 @@ export type ActionContext = {
 	busy: boolean;
 	edit: (message: Message) => void;
 	regenerate: (message: Message & { parentId: string }) => void;
-	regenerateWithSettings: (
-		message: Message & { parentId: string; generationId: string },
-	) => void;
+	regenerateWithSettings: (target: {
+		parentId: string;
+		generationId: string;
+	}) => void;
 	showDetails: (generationId: string) => void;
 };
 
@@ -52,7 +53,8 @@ export function messageActions(
 			},
 		];
 	}
-	const { parentId, generationId } = message;
+	const { parentId } = message;
+	const generationId = message.generation?.id ?? null;
 	// Generations must follow a user message.
 	const cannotRegenerate = context.busy || context.parent?.role !== "user";
 	return [
@@ -74,11 +76,7 @@ export function messageActions(
 					icon: SlidersHorizontal,
 					onSelect: () => {
 						if (parentId !== null && generationId !== null) {
-							context.regenerateWithSettings({
-								...message,
-								parentId,
-								generationId,
-							});
+							context.regenerateWithSettings({ parentId, generationId });
 						}
 					},
 					// The editor starts from the reply's generation settings.

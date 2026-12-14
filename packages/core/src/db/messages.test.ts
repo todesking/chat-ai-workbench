@@ -275,7 +275,7 @@ describe("updateStreamingMessage", () => {
 			content: [{ type: "text", text: "par" }],
 		});
 		expect(partial.content).toEqual([{ type: "text", text: "par" }]);
-		expect(getMessageStatus(db, partial)).toBe("streaming");
+		expect(getMessageStatus(db, partial)).toBe("running");
 
 		updateStreamingMessage(db, reply.id, {
 			content: [{ type: "text", text: "partial" }],

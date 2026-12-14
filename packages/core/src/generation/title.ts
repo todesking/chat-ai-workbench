@@ -183,7 +183,7 @@ export class TitleGenerations {
 					`Conversation ${conversationId} has no messages`,
 				);
 			}
-			if (getMessageStatus(db, leaf) === "streaming") {
+			if (getMessageStatus(db, leaf) === "running") {
 				throw new GenerationRequestError(
 					"parent_streaming",
 					`Message ${leaf.id} is still being generated`,

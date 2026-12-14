@@ -3,6 +3,7 @@ import {
 	conversationMark,
 	hasRunningConversation,
 	hasStreamingReply,
+	runningGeneration,
 } from "./conversation-status.ts";
 
 describe("conversationMark", () => {
@@ -46,18 +47,29 @@ describe("hasRunningConversation", () => {
 	});
 });
 
+describe("runningGeneration", () => {
+	it("returns the message's generation only while it runs", () => {
+		const running = { id: "g", status: "running" };
+		expect(runningGeneration({ generation: running })).toBe(running);
+		for (const status of ["complete", "error", "aborted"]) {
+			expect(runningGeneration({ generation: { status } })).toBeNull();
+		}
+		expect(runningGeneration({ generation: null })).toBeNull();
+	});
+});
+
 describe("hasStreamingReply", () => {
-	it("is true while an assistant message is streaming", () => {
+	it("is true while a reply is being generated", () => {
 		expect(
 			hasStreamingReply([
-				{ role: "user", status: "complete" },
-				{ role: "assistant", status: "streaming" },
+				{ generation: null },
+				{ generation: { status: "running" } },
 			]),
 		).toBe(true);
 		expect(
 			hasStreamingReply([
-				{ role: "user", status: "complete" },
-				{ role: "assistant", status: "error" },
+				{ generation: null },
+				{ generation: { status: "error" } },
 			]),
 		).toBe(false);
 	});

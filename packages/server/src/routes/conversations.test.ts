@@ -280,7 +280,7 @@ describe("GET /api/conversations/:id", () => {
 			201,
 			ConversationSchema,
 		);
-		await expectJson(
+		const posted = await expectJson(
 			t.json("POST", `/api/conversations/${id}/messages`, {
 				message: { role: "user", content: text("hi") },
 				generate: {},
@@ -308,17 +308,14 @@ describe("GET /api/conversations/:id", () => {
 			role: "user",
 			parentId: null,
 			content: text("hi"),
-			status: "complete",
-			generationId: null,
 			generation: null,
 		});
 		expect(assistant).toMatchObject({
 			role: "assistant",
 			parentId: user?.id,
 			content: text("hello"),
-			status: "complete",
 			generation: {
-				id: assistant?.generationId,
+				id: posted.generation?.id,
 				provider: "mock",
 				model: "model-1",
 				status: "complete",
@@ -351,7 +348,7 @@ describe("GET /api/conversations/:id", () => {
 			ConversationDetailSchema,
 		);
 		const assistant = body.messages.find((m) => m.role === "assistant");
-		expect(assistant?.status).toBe("error");
+		expect(assistant?.generation?.status).toBe("error");
 		expect(assistant?.generation?.error).toEqual({
 			code: "rate_limited",
 			message: "Too many requests",
@@ -665,6 +662,11 @@ describe("POST /api/conversations/:id/title-generations", () => {
 			model: "model-1",
 			inputMessageIds: [userId],
 			messageId: null,
+			previousGenerationId: null,
+			error: null,
+			finishedAt: null,
+			output: null,
+			steps: [],
 		});
 		const events = await t.request(`/api/generations/${generation.id}/events`);
 		expect(

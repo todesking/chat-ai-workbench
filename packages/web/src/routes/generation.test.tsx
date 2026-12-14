@@ -58,8 +58,6 @@ function message(id: string, role: Message["role"], text: string): Message {
 		parentId: null,
 		role,
 		content: [{ type: "text", text }],
-		status: "complete",
-		generationId: null,
 		createdAt: 1,
 		aside: null,
 		generation: null,

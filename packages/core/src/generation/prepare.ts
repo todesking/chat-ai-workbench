@@ -121,7 +121,7 @@ export function prepareMessages(
 		const parentId =
 			input.parentId === undefined ? conversation.activeLeafId : input.parentId;
 		const parent = parentId === null ? undefined : getMessage(db, parentId);
-		if (parent !== undefined && getMessageStatus(db, parent) === "streaming") {
+		if (parent !== undefined && getMessageStatus(db, parent) === "running") {
 			throw new GenerationRequestError(
 				"parent_streaming",
 				`Message ${parent.id} is still being generated`,

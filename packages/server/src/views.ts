@@ -5,17 +5,18 @@ import {
 	findAncestorGeneration,
 	type Generation,
 	type GenerationListItem,
+	getGeneration,
 	getGenerationSteps,
 	getMessageByGenerationId,
 	getMessageGenerations,
 	type Message,
 	type MessageContent,
-	messageStatus,
 	type ProviderConfig,
 	stepTotals,
 	submitKey,
 } from "@caw/core";
 import type { z } from "@hono/zod-openapi";
+import { notFound } from "./errors.ts";
 import type { ProvidersApi } from "./router.ts";
 import {
 	type AppSettingsSchema,
@@ -62,8 +63,7 @@ export function conversationView(
 	};
 }
 
-// Attaches the generation summary to assistant messages and takes the status
-// of every message from it.
+// Attaches the summary of the generation that writes each message.
 export function messageViews(db: Db, rows: Message[]): MessageView[] {
 	const ids = rows.flatMap((m) => (m.generationId ? [m.generationId] : []));
 	const summaries = new Map<string, MessageGenerationView>();
@@ -78,22 +78,17 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 			error: g.error,
 		});
 	}
-	return rows.map((m) => {
-		const generation =
-			m.generationId === null ? null : (summaries.get(m.generationId) ?? null);
-		return {
-			id: m.id,
-			conversationId: m.conversationId,
-			parentId: m.parentId,
-			role: m.role,
-			content: m.content,
-			status: messageStatus(generation),
-			generationId: m.generationId,
-			createdAt: m.createdAt,
-			aside: m.aside,
-			generation,
-		};
-	});
+	return rows.map((m) => ({
+		id: m.id,
+		conversationId: m.conversationId,
+		parentId: m.parentId,
+		role: m.role,
+		content: m.content,
+		createdAt: m.createdAt,
+		aside: m.aside,
+		generation:
+			m.generationId === null ? null : (summaries.get(m.generationId) ?? null),
+	}));
 }
 
 export function generationView(db: Db, row: Generation): GenerationView {
@@ -123,6 +118,12 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		output: row.output,
 		steps,
 	};
+}
+
+export function storedGenerationView(db: Db, id: string): GenerationView {
+	const row = getGeneration(db, id);
+	if (row === undefined) throw notFound(`generation ${id} not found`);
+	return generationView(db, row);
 }
 
 export function outputPreview(output: MessageContent | null): string | null {

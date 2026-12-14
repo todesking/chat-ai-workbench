@@ -37,6 +37,7 @@ import {
 	conversationView,
 	generationView,
 	messageViews,
+	storedGenerationView,
 } from "../views.ts";
 
 const tags = ["conversations"];
@@ -182,7 +183,7 @@ const postMessagesRoute = createRoute({
 	tags,
 	summary: "Add a node and/or generate a reply",
 	description:
-		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. A generation must follow a user message. Nothing can be added under a message that is still streaming (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation.",
+		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation.",
 	request: {
 		params: IdParamSchema,
 		body: {
@@ -193,7 +194,7 @@ const postMessagesRoute = createRoute({
 	responses: {
 		201: {
 			description:
-				"The created messages (including the streaming assistant message) and the started generation",
+				"The created messages (including the reply being generated) and the started generation (null when none was requested)",
 			content: { "application/json": { schema: PostMessagesResultSchema } },
 		},
 		...errorResponses,
@@ -331,9 +332,10 @@ export function conversationRoutes(deps: AppDeps) {
 			return c.json(
 				{
 					messages: messageViews(db, result.messages),
-					...(result.generation === undefined
-						? {}
-						: { generation: result.generation }),
+					generation:
+						result.generation === undefined
+							? null
+							: storedGenerationView(db, result.generation.id),
 				},
 				201,
 			);

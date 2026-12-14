@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { apiCall, client } from "./api.ts";
 import type {
 	ConversationDetail,
+	GenerationSnapshot,
 	PostMessagesBody,
 	PostMessagesResult,
 } from "./api-types.ts";
@@ -82,13 +83,13 @@ export function regenerateBody(
 export async function sameSettingsRegenerateBody(
 	queryClient: QueryClient,
 	conversationId: string,
-	assistant: { parentId: string; generationId: string | null },
+	assistant: { parentId: string; generation: { id: string } | null },
 ): Promise<PostMessagesBody> {
-	if (assistant.generationId === null) return regenerateBody(assistant);
+	if (assistant.generation === null) return regenerateBody(assistant);
 	const [snapshot, base] = await Promise.all([
 		// A generation's settings do not change once it is created.
 		queryClient.fetchQuery({
-			...generationQuery(assistant.generationId),
+			...generationQuery(assistant.generation.id),
 			staleTime: Number.POSITIVE_INFINITY,
 		}),
 		queryClient.fetchQuery(
@@ -142,10 +143,15 @@ export function abortGeneration(generationId: string) {
 	);
 }
 
+// What a post created, as far as the cached conversation is concerned.
+type Posted = Pick<PostMessagesResult, "messages"> & {
+	generation: Pick<GenerationSnapshot, "messageId"> | null;
+};
+
 // The leaf of the branch a post created: the new reply, or else the last
 // message added.
-export function leafAfterPost(result: PostMessagesResult): string | undefined {
-	return result.generation?.assistantMessageId ?? result.messages.at(-1)?.id;
+export function leafAfterPost(result: Posted): string | undefined {
+	return result.generation?.messageId ?? result.messages.at(-1)?.id;
 }
 
 // Adds the created messages to the cached conversation so the streaming
@@ -155,7 +161,7 @@ export function leafAfterPost(result: PostMessagesResult): string | undefined {
 export function addPostedMessages(
 	queryClient: QueryClient,
 	conversationId: string,
-	result: PostMessagesResult,
+	result: Posted,
 	{ keepActiveLeaf = false }: { keepActiveLeaf?: boolean } = {},
 ) {
 	queryClient.setQueryData<ConversationDetail>(
@@ -184,7 +190,7 @@ export function addPostedMessages(
 export function seedConversation(
 	queryClient: QueryClient,
 	conversation: Omit<ConversationDetail, "messages">,
-	result: PostMessagesResult,
+	result: Posted,
 ) {
 	queryClient.setQueryData<ConversationDetail>(
 		queryKeys.conversation(conversation.id),
