@@ -1,4 +1,5 @@
 import type { Db } from "../db/database.ts";
+import { sumUsage } from "../db/generation-steps.ts";
 import {
 	appendResponseChunks,
 	saveRequestBody,
@@ -16,7 +17,6 @@ import type {
 import type {
 	ContentPart,
 	GenerationStep,
-	GenerationUsage,
 	MessageContent,
 } from "../shared/json.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
@@ -41,23 +41,6 @@ type RawState = {
 	// The stream has ended and its raw data has been saved.
 	final: boolean;
 };
-
-// Numeric fields are summed; `raw` and other non-numeric values are left
-// to the step records.
-export function sumUsage(
-	usages: readonly (GenerationUsage | undefined)[],
-): GenerationUsage | null {
-	let total: Record<string, number> | null = null;
-	for (const usage of usages) {
-		if (usage === undefined) continue;
-		total ??= {};
-		for (const [key, value] of Object.entries(usage)) {
-			if (key === "raw" || typeof value !== "number") continue;
-			total[key] = (total[key] ?? 0) + value;
-		}
-	}
-	return total;
-}
 
 export type GenerationRecorderOptions = {
 	db: Db;

@@ -1,6 +1,7 @@
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
+import { sumUsage } from "../db/generation-steps.ts";
 import { getMessage } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
@@ -28,11 +29,10 @@ import type {
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
 import type { GenerationEventBuffer } from "./events.ts";
-import {
-	type GenerationProgress,
-	type GenerationRecorder,
-	type RecordedStep,
-	sumUsage,
+import type {
+	GenerationProgress,
+	GenerationRecorder,
+	RecordedStep,
 } from "./recorder.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 import { TITLE_REQUEST } from "./title.ts";

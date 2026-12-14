@@ -124,6 +124,7 @@ export const GenerationUsageSchema = z.looseObject({
 	totalTokens: z.number().optional(),
 	reasoningTokens: z.number().optional(),
 	cachedInputTokens: z.number().optional(),
+	cacheWriteInputTokens: z.number().optional(),
 });
 export type GenerationUsage = z.infer<typeof GenerationUsageSchema>;
 

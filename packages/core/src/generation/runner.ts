@@ -95,7 +95,6 @@ type Job = {
 };
 
 export { DEFAULT_MAX_STEPS } from "./execution.ts";
-export { sumUsage } from "./recorder.ts";
 
 export class GenerationRunner {
 	readonly #db: Db;

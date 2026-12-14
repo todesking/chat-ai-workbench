@@ -3,6 +3,7 @@ export * from "./blobs.ts";
 export * from "./conversations.ts";
 export * from "./database.ts";
 export * from "./errors.ts";
+export * from "./generation-steps.ts";
 export * from "./generations.ts";
 export * from "./messages.ts";
 export * from "./schema.ts";

@@ -18,11 +18,7 @@ import type {
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
-import {
-	GenerationRunner,
-	type PostMessagesInput,
-	sumUsage,
-} from "./runner.ts";
+import { GenerationRunner, type PostMessagesInput } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,
@@ -171,20 +167,6 @@ afterEach(async () => {
 	await runner.close();
 	db.$client.close();
 	vi.useRealTimers();
-});
-
-describe("sumUsage", () => {
-	it("sums numeric fields and leaves raw out", () => {
-		expect(sumUsage([])).toBeNull();
-		expect(sumUsage([undefined])).toBeNull();
-		expect(
-			sumUsage([
-				{ inputTokens: 1, outputTokens: 2, raw: { a: 1 } },
-				undefined,
-				{ inputTokens: 3, cacheWriteInputTokens: 4 },
-			]),
-		).toEqual({ inputTokens: 4, outputTokens: 2, cacheWriteInputTokens: 4 });
-	});
 });
 
 describe("tool steps", () => {
