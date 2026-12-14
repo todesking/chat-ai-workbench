@@ -71,6 +71,27 @@
       "when": 1796905454860,
       "tag": "0009_search-fts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797276937160,
+      "tag": "0010_generation-raw-chunks",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797276962207,
+      "tag": "0011_move-response-chunks",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797276962464,
+      "tag": "0012_drop-response-chunks",
+      "breakpoints": true
     }
   ]
 }

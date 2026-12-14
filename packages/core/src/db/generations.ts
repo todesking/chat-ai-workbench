@@ -8,6 +8,7 @@ import {
 	GenerationErrorInfoSchema,
 } from "../shared/generation-events.ts";
 import {
+	ChunkSeqSchema,
 	type GenerationAttempt,
 	GenerationAttemptsSchema,
 	type GenerationPurpose,
@@ -31,8 +32,8 @@ import type { Db } from "./database.ts";
 import {
 	conversations,
 	type Generation,
-	type GenerationRaw,
 	generationRaw,
+	generationRawChunks,
 	generations,
 	messages,
 } from "./schema.ts";
@@ -266,42 +267,60 @@ export function updateGeneration(
 		.get();
 }
 
-export type GenerationRawInput = {
+// Called when the request body of the step is first known and when it changes.
+export function saveRequestBody(
+	db: Db,
+	generationId: string,
+	input: { step: number; requestBody: string },
+): void {
+	const step = StepIndexSchema.parse(input.step);
+	const { requestBody } = input;
+	db.insert(generationRaw)
+		.values({ generationId, step, requestBody })
+		.onConflictDoUpdate({
+			target: [generationRaw.generationId, generationRaw.step],
+			set: { requestBody },
+		})
+		.run();
+}
+
+export type AppendResponseChunksInput = {
+	step: number;
+	// The number of chunks of the step stored before these.
+	seq: number;
+	chunks: ResponseChunk[];
+};
+
+// Adds one row and leaves the stored ones alone, so that saving repeatedly
+// while streaming costs only what is new.
+export function appendResponseChunks(
+	db: Db,
+	generationId: string,
+	input: AppendResponseChunksInput,
+): void {
+	const step = StepIndexSchema.parse(input.step);
+	const seq = ChunkSeqSchema.parse(input.seq);
+	const chunks = ResponseChunksSchema.parse(input.chunks);
+	if (chunks.length === 0) return;
+	db.insert(generationRawChunks)
+		.values({ generationId, step, seq, chunks })
+		.run();
+}
+
+export type GenerationRaw = {
+	generationId: string;
 	// The index of the LLM call within the generation, from 0.
 	step: number;
 	requestBody: string;
 	responseChunks: ResponseChunk[];
 };
 
-// Overwrites the stored raw data of the step; called repeatedly while
-// streaming.
-export function saveGenerationRaw(
-	db: Db,
-	generationId: string,
-	input: GenerationRawInput,
-): void {
-	const step = StepIndexSchema.parse(input.step);
-	const responseChunks = ResponseChunksSchema.parse(input.responseChunks);
-	db.insert(generationRaw)
-		.values({
-			generationId,
-			step,
-			requestBody: input.requestBody,
-			responseChunks,
-		})
-		.onConflictDoUpdate({
-			target: [generationRaw.generationId, generationRaw.step],
-			set: { requestBody: input.requestBody, responseChunks },
-		})
-		.run();
-}
-
 export function getGenerationRaw(
 	db: Db,
 	generationId: string,
 	step = 0,
 ): GenerationRaw | undefined {
-	return db
+	const raw = db
 		.select()
 		.from(generationRaw)
 		.where(
@@ -311,4 +330,17 @@ export function getGenerationRaw(
 			),
 		)
 		.get();
+	if (raw === undefined) return undefined;
+	const rows = db
+		.select({ chunks: generationRawChunks.chunks })
+		.from(generationRawChunks)
+		.where(
+			and(
+				eq(generationRawChunks.generationId, generationId),
+				eq(generationRawChunks.step, step),
+			),
+		)
+		.orderBy(generationRawChunks.seq)
+		.all();
+	return { ...raw, responseChunks: rows.flatMap((row) => row.chunks) };
 }

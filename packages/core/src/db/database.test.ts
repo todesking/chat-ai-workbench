@@ -25,7 +25,7 @@ import {
 import {
 	getGeneration,
 	getGenerationRaw,
-	saveGenerationRaw,
+	saveRequestBody,
 } from "./generations.ts";
 
 let dir: string;
@@ -459,13 +459,78 @@ describe("tool steps migration", () => {
 				responseChunks: [{ t: 0, data: "x" }],
 			});
 			expect(getGeneration(db, "g1")?.steps).toBeNull();
-			saveGenerationRaw(db, "g1", {
-				step: 1,
-				requestBody: '{"b":2}',
-				responseChunks: [],
-			});
+			saveRequestBody(db, "g1", { step: 1, requestBody: '{"b":2}' });
 			expect(getGenerationRaw(db, "g1", 1)?.requestBody).toBe('{"b":2}');
 			expect(getGenerationRaw(db, "g1")?.requestBody).toBe('{"a":1}');
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("response chunk migrations", () => {
+	it("move the chunks of each step to a row of their own", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0010_generation-raw-chunks",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at, attempts)
+				VALUES
+					('g1', 'c1', 'reply', 'p', 'm', '{}', '{}', '[]', 'complete', 1, '[]'),
+					('g2', 'c1', 'reply', 'p', 'm', '{}', '{}', '[]', 'error', 2, '[]');
+				INSERT INTO generation_raw (generation_id, step, request_body, response_chunks)
+				VALUES
+					('g1', 0, 'first', '[{"t":0,"data":"日本"},{"t":5,"data":"\\"y\\""}]'),
+					('g1', 1, 'second', '[{"t":0,"data":"z"}]'),
+					('g2', 0, 'failed', '[]');
+			`);
+
+			migrateDatabase(db);
+
+			expect(getGenerationRaw(db, "g1", 0)).toEqual({
+				generationId: "g1",
+				step: 0,
+				requestBody: "first",
+				responseChunks: [
+					{ t: 0, data: "日本" },
+					{ t: 5, data: '"y"' },
+				],
+			});
+			expect(getGenerationRaw(db, "g1", 1)).toEqual({
+				generationId: "g1",
+				step: 1,
+				requestBody: "second",
+				responseChunks: [{ t: 0, data: "z" }],
+			});
+			expect(getGenerationRaw(db, "g2", 0)).toEqual({
+				generationId: "g2",
+				step: 0,
+				requestBody: "failed",
+				responseChunks: [],
+			});
+			expect(
+				db.$client
+					.prepare(
+						"SELECT generation_id, step, seq FROM generation_raw_chunks ORDER BY generation_id, step",
+					)
+					.raw()
+					.all(),
+			).toEqual([
+				["g1", 0, 0],
+				["g1", 1, 0],
+			]);
+			expect(
+				db.$client
+					.prepare("SELECT name FROM pragma_table_info('generation_raw')")
+					.pluck()
+					.all(),
+			).toEqual(["generation_id", "step", "request_body"]);
 		} finally {
 			db.$client.close();
 		}

@@ -1,5 +1,6 @@
 import {
 	addMessage,
+	appendResponseChunks,
 	type CreateGenerationInput,
 	createConversation,
 	createGeneration,
@@ -7,7 +8,8 @@ import {
 	getMessage,
 	getMessageByGenerationId,
 	type MessageContent,
-	saveGenerationRaw,
+	type ResponseChunk,
+	saveRequestBody,
 	softDeleteConversation,
 	updateGeneration,
 } from "@caw/core";
@@ -606,6 +608,16 @@ describe("GET /api/generations/:id", () => {
 });
 
 describe("GET /api/generations/:id/raw", () => {
+	function saveRaw(
+		id: string,
+		step: number,
+		requestBody: string,
+		chunks: ResponseChunk[],
+	) {
+		saveRequestBody(t.db, id, { step, requestBody });
+		appendResponseChunks(t.db, id, { step, seq: 0, chunks });
+	}
+
 	it("returns the request body and response chunks", async () => {
 		const { generationId, stream } = await send();
 		stream.text("hello");
@@ -627,16 +639,8 @@ describe("GET /api/generations/:id/raw", () => {
 
 	it("returns the raw data of the first step", async () => {
 		const id = addGeneration({ status: "complete" });
-		saveGenerationRaw(t.db, id, {
-			step: 1,
-			requestBody: "second",
-			responseChunks: [],
-		});
-		saveGenerationRaw(t.db, id, {
-			step: 0,
-			requestBody: "first",
-			responseChunks: [{ t: 0, data: "x" }],
-		});
+		saveRaw(id, 1, "second", []);
+		saveRaw(id, 0, "first", [{ t: 0, data: "x" }]);
 		const raw = await expectJson(
 			t.request(`/api/generations/${id}/raw`),
 			200,
@@ -651,16 +655,8 @@ describe("GET /api/generations/:id/raw", () => {
 
 	it("returns the raw data of the requested step", async () => {
 		const id = addGeneration({ status: "complete" });
-		saveGenerationRaw(t.db, id, {
-			step: 0,
-			requestBody: "first",
-			responseChunks: [],
-		});
-		saveGenerationRaw(t.db, id, {
-			step: 1,
-			requestBody: "second",
-			responseChunks: [{ t: 0, data: "y" }],
-		});
+		saveRaw(id, 0, "first", []);
+		saveRaw(id, 1, "second", [{ t: 0, data: "y" }]);
 		const raw = await expectJson(
 			t.request(`/api/generations/${id}/raw?step=1`),
 			200,
@@ -681,11 +677,7 @@ describe("GET /api/generations/:id/raw", () => {
 
 	it("returns 404 for steps that do not exist", async () => {
 		const id = addGeneration({ status: "complete" });
-		saveGenerationRaw(t.db, id, {
-			step: 0,
-			requestBody: "first",
-			responseChunks: [],
-		});
+		saveRaw(id, 0, "first", []);
 		await expectError(
 			t.request(`/api/generations/${id}/raw?step=1`),
 			404,

@@ -1,5 +1,9 @@
 import type { Db } from "../db/database.ts";
-import { saveGenerationRaw, updateGeneration } from "../db/generations.ts";
+import {
+	appendResponseChunks,
+	saveRequestBody,
+	updateGeneration,
+} from "../db/generations.ts";
 import { updateStreamingMessage } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
@@ -31,7 +35,8 @@ export type GenerationProgress = {
 };
 
 type RawState = {
-	// The number of response chunks last saved to generation_raw (-1: none).
+	savedRequestBody: string | undefined;
+	// The number of response chunks saved, always the first ones of the stream.
 	savedChunks: number;
 	// The stream has ended and its raw data has been saved.
 	final: boolean;
@@ -131,12 +136,8 @@ export class GenerationRecorder {
 				this.#stepsDirty = true;
 			}
 			step.record.attempts = raw.attempts;
-			if (
-				raw.requestBody !== undefined &&
-				raw.responseChunks.length !== state.savedChunks
-			) {
-				this.#saveRaw(index, raw.requestBody, raw);
-			}
+			this.#writeRaw(index, raw);
+			this.#rawSaved(index, raw);
 		});
 		if (this.#stepsDirty) {
 			updateGeneration(this.#db, this.#generation.id, {
@@ -155,12 +156,9 @@ export class GenerationRecorder {
 		const raw = step.stream.raw();
 		step.record.attempts = raw.attempts;
 		this.#stepsDirty = true;
-		if (raw.requestBody === undefined) {
-			state.final = true;
-			return;
-		}
 		try {
-			this.#saveRaw(index, raw.requestBody, raw);
+			this.#writeRaw(index, raw);
+			this.#rawSaved(index, raw);
 			state.final = true;
 		} catch (error) {
 			this.#logger.warn(
@@ -179,16 +177,13 @@ export class GenerationRecorder {
 		const messageId = this.#messageId;
 		const content: MessageContent = structuredClone(progress.parts);
 		const now = this.#now();
-		const pendingRaw: { step: number; requestBody: string; raw: LlmRawData }[] =
-			[];
+		const pendingRaw: { step: number; raw: LlmRawData }[] = [];
 		progress.steps.forEach((step, index) => {
 			step.record.finishedAt ??= now;
 			if (this.#rawState(index).final || step.stream === undefined) return;
 			const raw = step.stream.raw();
 			step.record.attempts = raw.attempts;
-			if (raw.requestBody !== undefined) {
-				pendingRaw.push({ step: index, requestBody: raw.requestBody, raw });
-			}
+			pendingRaw.push({ step: index, raw });
 		});
 		const steps = progress.steps.map((step) => step.record);
 		try {
@@ -211,9 +206,7 @@ export class GenerationRecorder {
 					output: content,
 					steps,
 				});
-				for (const { step, requestBody, raw } of pendingRaw) {
-					this.#saveRaw(step, requestBody, raw);
-				}
+				for (const { step, raw } of pendingRaw) this.#writeRaw(step, raw);
 				if (generation.purpose === "title" && outcome.status === "complete") {
 					saveTitle(
 						this.#db,
@@ -229,6 +222,7 @@ export class GenerationRecorder {
 			);
 			return this.#saveFailure(error);
 		}
+		for (const { step, raw } of pendingRaw) this.#rawSaved(step, raw);
 		const finalContent = messageId === null ? null : content;
 		switch (outcome.status) {
 			case "complete":
@@ -248,23 +242,38 @@ export class GenerationRecorder {
 	#rawState(index: number): RawState {
 		let state = this.#raw[index];
 		if (state === undefined) {
-			state = { savedChunks: -1, final: false };
+			state = { savedRequestBody: undefined, savedChunks: 0, final: false };
 			this.#raw[index] = state;
 		}
 		return state;
 	}
 
-	#saveRaw(
-		index: number,
-		requestBody: string,
-		raw: Pick<LlmRawData, "responseChunks">,
-	): void {
-		saveGenerationRaw(this.#db, this.#generation.id, {
-			step: index,
-			requestBody,
-			responseChunks: raw.responseChunks,
-		});
-		this.#rawState(index).savedChunks = raw.responseChunks.length;
+	// Writes what the step's raw data has gained since it was last saved.
+	// #rawSaved must follow once the write is committed, and only then.
+	#writeRaw(index: number, raw: LlmRawData): void {
+		const { requestBody, responseChunks } = raw;
+		if (requestBody === undefined) return;
+		const { savedRequestBody, savedChunks } = this.#rawState(index);
+		if (requestBody !== savedRequestBody) {
+			saveRequestBody(this.#db, this.#generation.id, {
+				step: index,
+				requestBody,
+			});
+		}
+		if (responseChunks.length > savedChunks) {
+			appendResponseChunks(this.#db, this.#generation.id, {
+				step: index,
+				seq: savedChunks,
+				chunks: responseChunks.slice(savedChunks),
+			});
+		}
+	}
+
+	#rawSaved(index: number, raw: LlmRawData): void {
+		if (raw.requestBody === undefined) return;
+		const state = this.#rawState(index);
+		state.savedRequestBody = raw.requestBody;
+		state.savedChunks = raw.responseChunks.length;
 	}
 
 	// Stores only the error status, so that the event matches what the
