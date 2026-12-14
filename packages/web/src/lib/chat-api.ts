@@ -1,3 +1,4 @@
+import type { JsonObject } from "@caw/core/settings";
 import type { MessageAside } from "@caw/core/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiCall, client } from "./api.ts";
@@ -8,12 +9,8 @@ import type {
 	PostMessagesResult,
 } from "./api-types.ts";
 import { isInAside } from "./conversation-tree.ts";
-import {
-	effectiveSettingsQuery,
-	generationQuery,
-	queryKeys,
-} from "./queries.ts";
-import { sameSettingsRequest } from "./settings-form.ts";
+import { queryKeys } from "./queries.ts";
+import { generateRequest } from "./settings-form.ts";
 
 export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
 
@@ -68,41 +65,31 @@ export function editMessageBody(
 	return { ...body, message: { ...body.message, aside: original.aside } };
 }
 
+// The reply to generate again; `generationId` is null for a reply without a
+// generation.
+export type RegenerateTarget = {
+	parentId: string;
+	generationId: string | null;
+};
+
 // Regenerating adds a sibling of the assistant message: a new generation
-// after the same user message, without a new node.
+// after the same user message, without a new node. It starts from the
+// settings of the reply's generation, with the changes in `patch`.
 export function regenerateBody(
-	assistant: { parentId: string },
-	generate: GenerateRequest = {},
+	{ parentId, generationId }: RegenerateTarget,
+	patch: JsonObject = {},
 ): PostMessagesBody {
-	return { parentId: assistant.parentId, generate };
+	return {
+		parentId,
+		generate: {
+			...(generationId === null
+				? {}
+				: { base: { type: "generation", generationId } }),
+			...generateRequest(patch),
+		},
+	};
 }
 
-// "Regenerate": the same settings as the reply's generation, sent as changes
-// to the effective settings at its parent, which the server applies them to.
-// A reply without a generation takes the effective settings as they are.
-export async function sameSettingsRegenerateBody(
-	queryClient: QueryClient,
-	conversationId: string,
-	assistant: { parentId: string; generation: { id: string } | null },
-): Promise<PostMessagesBody> {
-	if (assistant.generation === null) return regenerateBody(assistant);
-	const [snapshot, base] = await Promise.all([
-		// A generation's settings do not change once it is created.
-		queryClient.fetchQuery({
-			...generationQuery(assistant.generation.id),
-			staleTime: Number.POSITIVE_INFINITY,
-		}),
-		queryClient.fetchQuery(
-			effectiveSettingsQuery(conversationId, assistant.parentId),
-		),
-	]);
-	const result = sameSettingsRequest(snapshot.settings, base.settings);
-	if (!result.ok) throw new Error(result.error);
-	return regenerateBody(assistant, result.generate);
-}
-
-// The parent is always explicit so that a concurrent change of the active
-// leaf cannot move the message elsewhere.
 export function postMessages(conversationId: string, body: PostMessagesBody) {
 	return apiCall(
 		client.api.conversations[":id"].messages.$post({

@@ -12,7 +12,6 @@ import type { Thread } from "./use-conversation-chat.ts";
 // The messages of one thread (the main thread or the aside pane) with their
 // menus, editors and "n asides" lists.
 export function ThreadMessages({
-	conversationId,
 	thread,
 	submitKey,
 	liveOf,
@@ -21,7 +20,6 @@ export function ThreadMessages({
 	onShowAside,
 	onShowDetails,
 }: {
-	conversationId: string;
 	thread: Thread;
 	submitKey: SubmitKey;
 	liveOf: (message: Message) => LiveGeneration | undefined;
@@ -56,7 +54,7 @@ export function ThreadMessages({
 							busy: generatingId !== null || thread.posting,
 							edit: (target) => thread.setEditingId(target.id),
 							regenerate: thread.regenerate,
-							regenerateWithSettings: setRegenerating,
+							regenerateWithChanges: setRegenerating,
 							showDetails: onShowDetails,
 						})}
 						editor={
@@ -75,10 +73,9 @@ export function ThreadMessages({
 			})}
 			{regenerating !== null && (
 				<RegenerateDialog
-					conversationId={conversationId}
 					target={regenerating}
-					onSubmit={(generate) =>
-						thread.regenerateWithSettings(regenerating, generate)
+					onSubmit={(patch) =>
+						thread.regenerateWithChanges(regenerating, patch)
 					}
 					onClose={() => setRegenerating(null)}
 				/>

@@ -12,7 +12,6 @@ import {
 	formFromSettings,
 	generateRequest,
 	type SettingsForm,
-	sameSettingsRequest,
 	setToolOptions,
 	settingsFromForm,
 	settingsPatch,
@@ -433,46 +432,6 @@ describe("generateRequest", () => {
 		expect(generateRequest({})).toEqual({});
 		expect(generateRequest({ model: "m" })).toEqual({
 			patch: { model: "m" },
-		});
-	});
-});
-
-describe("sameSettingsRequest", () => {
-	it("sends the changes from the effective settings to the reply's", () => {
-		const reply: GenerationSettings = {
-			...base,
-			model: "gpt-y",
-			params: { ...base.params, temperature: 0.2 },
-		};
-		expect(sameSettingsRequest(reply, base)).toEqual({
-			ok: true,
-			generate: { patch: { model: "gpt-y", params: { temperature: 0.2 } } },
-		});
-	});
-
-	it("unsets members the reply did not have", () => {
-		const { system: _, ...reply } = base;
-		expect(sameSettingsRequest(reply, base)).toEqual({
-			ok: true,
-			generate: { patch: { system: null } },
-		});
-	});
-
-	it("sends no settings when they are the same", () => {
-		expect(sameSettingsRequest(base, structuredClone(base))).toEqual({
-			ok: true,
-			generate: {},
-		});
-	});
-
-	it("fails when the settings cannot be expressed as a patch", () => {
-		const reply: GenerationSettings = {
-			...base,
-			extraBody: { foo: { bar: 1 }, stream: null },
-		};
-		expect(sameSettingsRequest(reply, base)).toEqual({
-			ok: false,
-			error: expect.stringContaining("extraBody.stream"),
 		});
 	});
 });

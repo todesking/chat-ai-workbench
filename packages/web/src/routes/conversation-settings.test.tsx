@@ -85,13 +85,6 @@ const presetSettings = {
 	params: { temperature: 0.5 },
 };
 
-// What a1 was generated with, i.e. the effective settings under u2.
-const a1Settings: GenerationSettings = {
-	provider: "p",
-	model: "model-a1",
-	presetId: "p1",
-	system: "Old",
-};
 const a2Settings: GenerationSettings = { ...presetSettings, presetId: "p1" };
 const a2bSettings: GenerationSettings = {
 	...presetSettings,
@@ -100,7 +93,6 @@ const a2bSettings: GenerationSettings = {
 };
 
 const effective: Record<string, GenerationSettings> = {
-	u2: a1Settings,
 	a2: a2Settings,
 	a2b: a2bSettings,
 };
@@ -223,6 +215,19 @@ async function chooseRegenerate(text: string, name: string) {
 
 function posts(api: ReturnType<typeof mockApi>) {
 	return api.requests.filter((r) => r.method === "POST").map((r) => r.body);
+}
+
+// The requests for generation settings, other than the composer's for the
+// new reply.
+function settingsRequests(api: ReturnType<typeof mockApi>) {
+	return api.requests
+		.filter(
+			(r) =>
+				r.path.startsWith("/api/generations/") ||
+				(r.path.endsWith("/effective-settings") &&
+					r.url.searchParams.get("parentId") !== "a3"),
+		)
+		.map((r) => r.path);
 }
 
 // Radix Select opens on pointer down and picks the item on pointer up.
@@ -401,45 +406,72 @@ describe("generation settings in a conversation", () => {
 		expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
 	});
 
-	it("regenerates with the reply's own settings", async () => {
+	it("regenerates from the reply's generation without loading settings", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
+		await (await composer()).findByText("model-a2");
+		api.requests.length = 0;
 		await chooseRegenerate("Reply a2", "Regenerate");
 		await waitFor(() => expect(posts(api)).toHaveLength(1));
-		// a2 used model-a2 while the base under u2 (a1's settings) uses
-		// model-a1, so the patch turns the base into a2's settings.
+		expect(posts(api)[0]).toEqual({
+			parentId: "u2",
+			generate: { base: { type: "generation", generationId: "g-a2" } },
+		});
+		expect(await screen.findByText("3/3")).toBeInTheDocument();
+		expect(settingsRequests(api)).toEqual([]);
+	});
+
+	it("regenerates with changes relative to the reply's settings", async () => {
+		const api = mockApi(routes());
+		await renderApp("/c/c1");
+		await (await composer()).findByText("model-a2");
+		api.requests.length = 0;
+		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		const dialog = within(await screen.findByRole("dialog"));
+		expect(await dialog.findByLabelText("Model")).toHaveTextContent("model-a2");
+		expect(dialog.getByLabelText("System prompt")).toHaveValue("");
+		expect(dialog.getByLabelText("Temperature")).toHaveValue("0.5");
+		await userEvent.type(dialog.getByLabelText("System prompt"), "New");
+		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
+
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
 		expect(posts(api)[0]).toEqual({
 			parentId: "u2",
 			generate: {
-				patch: {
-					model: "model-a2",
-					system: null,
-					params: { temperature: 0.5 },
-				},
+				base: { type: "generation", generationId: "g-a2" },
+				patch: { system: "New" },
 			},
 		});
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(await screen.findByText("3/3")).toBeInTheDocument();
+		expect(settingsRequests(api)).toEqual(["/api/generations/g-a2"]);
 	});
 
-	it("regenerates without changes when the reply used the effective settings", async () => {
+	it("regenerates with the settings left unchanged in the editor", async () => {
 		const api = mockApi([
 			...routes(),
 			[
 				"GET",
-				/^\/api\/conversations\/c1\/effective-settings$/,
+				/^\/api\/generations\/g-a2$/,
 				() => ({
-					settings: a2Settings,
-					source: { type: "generation", generationId: "g", messageId: "m" },
+					// Null members cannot be written as changes.
+					settings: { ...a2Settings, extraBody: { stream: null } },
 				}),
 			],
 		]);
 		await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate");
+		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		const dialog = within(await screen.findByRole("dialog"));
+		await dialog.findByLabelText("Model");
+		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
 		await waitFor(() => expect(posts(api)).toHaveLength(1));
-		expect(posts(api)[0]).toEqual({ parentId: "u2", generate: {} });
+		expect(posts(api)[0]).toEqual({
+			parentId: "u2",
+			generate: { base: { type: "generation", generationId: "g-a2" } },
+		});
 	});
 
-	it("does not regenerate when the reply's settings cannot be loaded", async () => {
+	it("shows why the reply's settings cannot be loaded", async () => {
 		const api = mockApi([
 			...routes(),
 			[
@@ -452,79 +484,13 @@ describe("generation settings in a conversation", () => {
 			],
 		]);
 		await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate");
-		expect(await screen.findByText("Generation not found")).toBeInTheDocument();
-		expect(posts(api)).toHaveLength(0);
-	});
-
-	it("does not regenerate when the settings cannot be sent as changes", async () => {
-		const api = mockApi([
-			...routes(),
-			[
-				"GET",
-				/^\/api\/generations\/g-a2$/,
-				() => ({
-					id: "g-a2",
-					conversationId: "c1",
-					purpose: "reply",
-					presetId: "p1",
-					provider: "p",
-					model: "model-a2",
-					settings: { ...a2Settings, extraBody: { stream: null } },
-					providerSnapshot: { type: "openai" },
-					inputMessageIds: ["u1", "a1", "u2"],
-					status: "complete",
-					usage: null,
-					finishReason: "stop",
-					error: null,
-					steps: [],
-					startedAt: 1,
-					finishedAt: 2,
-					messageId: "a2",
-				}),
-			],
-		]);
-		await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate");
+		await chooseRegenerate("Reply a2", "Regenerate with changes");
 		expect(
-			await screen.findByText(/^Cannot regenerate with the same settings/),
+			await screen.findByText(
+				"Failed to load the settings: Generation not found",
+			),
 		).toBeInTheDocument();
 		expect(posts(api)).toHaveLength(0);
-	});
-
-	it("regenerates with changes relative to the parent's effective settings", async () => {
-		const api = mockApi(routes());
-		await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate with changes");
-		const dialog = within(await screen.findByRole("dialog"));
-		// Starts from the reply's own snapshot, not from the parent's settings.
-		expect(await dialog.findByLabelText("Model")).toHaveTextContent("model-a2");
-		expect(dialog.getByLabelText("System prompt")).toHaveValue("");
-		expect(dialog.getByLabelText("Temperature")).toHaveValue("0.5");
-		await userEvent.type(dialog.getByLabelText("System prompt"), "New");
-		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
-
-		await waitFor(() => expect(posts(api)).toHaveLength(1));
-		expect(
-			api.requests.some(
-				(r) =>
-					r.path === "/api/conversations/c1/effective-settings" &&
-					r.url.searchParams.get("parentId") === "u2",
-			),
-		).toBe(true);
-		// The patch turns a1's settings (the base under u2) into the edited ones.
-		expect(posts(api)[0]).toEqual({
-			parentId: "u2",
-			generate: {
-				patch: {
-					model: "model-a2",
-					system: "New",
-					params: { temperature: 0.5 },
-				},
-			},
-		});
-		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-		expect(await screen.findByText("3/3")).toBeInTheDocument();
 	});
 
 	it("regenerates with a preset chosen in the editor", async () => {
@@ -535,11 +501,11 @@ describe("generation settings in a conversation", () => {
 		await chooseOption(await dialog.findByLabelText("Preset"), "Preset Two");
 		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
 		await waitFor(() => expect(posts(api)).toHaveLength(1));
-		// From a1's settings (the base under u2) to exactly the preset.
 		expect(posts(api)[0]).toEqual({
 			parentId: "u2",
 			generate: {
-				patch: { model: "model-p2", presetId: "p2", system: null },
+				base: { type: "generation", generationId: "g-a2" },
+				patch: { model: "model-p2", presetId: "p2", params: null },
 			},
 		});
 	});

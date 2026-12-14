@@ -110,15 +110,31 @@ describe("asideComposerText", () => {
 
 describe("regenerateBody", () => {
 	it("generates after the assistant message's parent without a message", () => {
-		const body = regenerateBody({ parentId: "u1" });
-		expect(body).toEqual({ parentId: "u1", generate: {} });
+		const body = regenerateBody({ parentId: "u1", generationId: "g1" });
+		expect(body).toEqual({
+			parentId: "u1",
+			generate: { base: { type: "generation", generationId: "g1" } },
+		});
 		expect(body).not.toHaveProperty("message");
 	});
 
-	it("passes generation options through", () => {
+	it("sends changes relative to the reply's generation", () => {
 		expect(
-			regenerateBody({ parentId: "u1" }, { patch: { model: "m" } }),
-		).toEqual({ parentId: "u1", generate: { patch: { model: "m" } } });
+			regenerateBody({ parentId: "u1", generationId: "g1" }, { model: "m" }),
+		).toEqual({
+			parentId: "u1",
+			generate: {
+				base: { type: "generation", generationId: "g1" },
+				patch: { model: "m" },
+			},
+		});
+	});
+
+	it("takes the settings of the position for a reply without a generation", () => {
+		expect(regenerateBody({ parentId: "u1", generationId: null })).toEqual({
+			parentId: "u1",
+			generate: {},
+		});
 	});
 });
 
