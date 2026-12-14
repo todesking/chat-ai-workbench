@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Db } from "../db/database.ts";
-import { sumUsage } from "../db/generation-steps.ts";
+import { saveGenerationStep, stepTotals } from "../db/generation-steps.ts";
 import {
 	appendResponseChunks,
 	saveRequestBody,
@@ -63,9 +64,9 @@ export class GenerationRecorder {
 	readonly #now: () => number;
 	readonly #logger: Logger;
 	readonly #raw: RawState[] = [];
-	// Changes not yet written by the periodic flush.
+	// Changes not yet written by the periodic flush; the steps by index.
 	#contentDirty = false;
-	#stepsDirty = false;
+	readonly #dirtySteps = new Set<number>();
 
 	constructor(options: GenerationRecorderOptions) {
 		this.#db = options.db;
@@ -80,8 +81,8 @@ export class GenerationRecorder {
 		this.#contentDirty = true;
 	}
 
-	stepsChanged(): void {
-		this.#stepsDirty = true;
+	stepChanged(index: number): void {
+		this.#dirtySteps.add(index);
 	}
 
 	// Flushes every `intervalMs` until the returned function is called.
@@ -115,19 +116,12 @@ export class GenerationRecorder {
 			const state = this.#rawState(index);
 			if (state.final || step.stream === undefined) return;
 			const raw = step.stream.raw();
-			if (raw.attempts.length !== step.record.attempts.length) {
-				this.#stepsDirty = true;
-			}
-			step.record.attempts = raw.attempts;
+			this.#setAttempts(index, step.record, raw);
 			this.#writeRaw(index, raw);
 			this.#rawSaved(index, raw);
 		});
-		if (this.#stepsDirty) {
-			updateGeneration(this.#db, this.#generation.id, {
-				steps: progress.steps.map((step) => step.record),
-			});
-			this.#stepsDirty = false;
-		}
+		this.#writeSteps(progress);
+		this.#dirtySteps.clear();
 	}
 
 	// Records the final attempts of a step followed by another and saves its
@@ -137,8 +131,7 @@ export class GenerationRecorder {
 		const state = this.#rawState(index);
 		if (step?.stream === undefined || state.final) return;
 		const raw = step.stream.raw();
-		step.record.attempts = raw.attempts;
-		this.#stepsDirty = true;
+		this.#setAttempts(index, step.record, raw);
 		try {
 			this.#writeRaw(index, raw);
 			this.#rawSaved(index, raw);
@@ -162,13 +155,15 @@ export class GenerationRecorder {
 		const now = this.#now();
 		const pendingRaw: { step: number; raw: LlmRawData }[] = [];
 		progress.steps.forEach((step, index) => {
-			step.record.finishedAt ??= now;
+			if (step.record.finishedAt === undefined) {
+				step.record.finishedAt = now;
+				this.stepChanged(index);
+			}
 			if (this.#rawState(index).final || step.stream === undefined) return;
 			const raw = step.stream.raw();
-			step.record.attempts = raw.attempts;
+			this.#setAttempts(index, step.record, raw);
 			pendingRaw.push({ step: index, raw });
 		});
-		const steps = progress.steps.map((step) => step.record);
 		try {
 			this.#db.transaction(() => {
 				// Written first: the message can no longer change once the
@@ -178,16 +173,13 @@ export class GenerationRecorder {
 				}
 				updateGeneration(this.#db, generation.id, {
 					status: outcome.status,
-					usage: sumUsage(steps.map((step) => step.usage)),
-					finishReason: steps.at(-1)?.finishReason ?? null,
 					error: outcome.status === "error" ? outcome.error : null,
-					attempts: steps.flatMap((step) => step.attempts),
 					finishedAt: now,
 					// Kept whatever the purpose, so that the generation record alone
 					// holds the output (title generations store it unnormalized).
 					output: content,
-					steps,
 				});
+				this.#writeSteps(progress);
 				for (const { step, raw } of pendingRaw) this.#writeRaw(step, raw);
 				if (generation.purpose === "title" && outcome.status === "complete") {
 					saveTitle(
@@ -204,14 +196,14 @@ export class GenerationRecorder {
 			);
 			return this.#saveFailure(error);
 		}
+		this.#dirtySteps.clear();
 		for (const { step, raw } of pendingRaw) this.#rawSaved(step, raw);
 		const finalContent = messageId === null ? null : content;
 		switch (outcome.status) {
 			case "complete":
 				return {
 					type: "finished",
-					finishReason: steps.at(-1)?.finishReason ?? null,
-					usage: sumUsage(steps.map((step) => step.usage)),
+					...stepTotals(progress.steps.map((step) => step.record)),
 					content: finalContent,
 				};
 			case "aborted":
@@ -219,6 +211,21 @@ export class GenerationRecorder {
 			case "error":
 				return { type: "error", error: outcome.error, content: finalContent };
 		}
+	}
+
+	#setAttempts(index: number, record: GenerationStep, raw: LlmRawData): void {
+		if (isDeepStrictEqual(record.attempts, raw.attempts)) return;
+		record.attempts = raw.attempts;
+		this.stepChanged(index);
+	}
+
+	// Writes the changed steps. They stay marked as changed, for the caller to
+	// clear once the write is committed.
+	#writeSteps(progress: GenerationProgress): void {
+		progress.steps.forEach((step, index) => {
+			if (!this.#dirtySteps.has(index)) return;
+			saveGenerationStep(this.#db, this.#generation.id, index, step.record);
+		});
 	}
 
 	#rawState(index: number): RawState {

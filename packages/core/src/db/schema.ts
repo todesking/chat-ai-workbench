@@ -13,9 +13,6 @@ import {
 import type { GenerationSettings, JsonValue } from "../settings.ts";
 import type { GenerationErrorInfo } from "../shared/generation-events.ts";
 import type {
-	GenerationAttempt,
-	GenerationStep,
-	GenerationUsage,
 	MessageAside,
 	MessageContent,
 	ProviderSnapshot,
@@ -96,20 +93,13 @@ export const generations = sqliteTable(
 		status: text("status", {
 			enum: ["running", "complete", "error", "aborted"],
 		}).notNull(),
-		usage: text("usage", { mode: "json" }).$type<GenerationUsage>(),
-		finishReason: text("finish_reason"),
 		error: text("error", { mode: "json" }).$type<GenerationErrorInfo>(),
 		startedAt: integer("started_at").notNull(),
 		finishedAt: integer("finished_at"),
-		attempts: text("attempts", { mode: "json" })
-			.$type<GenerationAttempt[]>()
-			.notNull(),
-		// The output parts recorded when the generation finished (null while
-		// running and for generations recorded before this column existed).
+		// The output parts recorded when the generation finished. Null while
+		// running, when the generation was cut off or its result could not be
+		// saved, and for old title generations.
 		output: text("output", { mode: "json" }).$type<MessageContent>(),
-		// One entry per LLM call (null for generations recorded before this
-		// column existed).
-		steps: text("steps", { mode: "json" }).$type<GenerationStep[]>(),
 	},
 	(t) => [
 		index("generations_started_at_idx").on(t.startedAt),

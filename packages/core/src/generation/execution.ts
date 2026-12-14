@@ -176,14 +176,14 @@ export class GenerationExecution implements GenerationProgress {
 			// they would get no reply); unanswered calls are not sent back.
 			if (calls.length === 0 || tools.length === 0 || last) {
 				step.record.finishedAt = this.#env.now();
-				this.#recorder.stepsChanged();
+				this.#recorder.stepChanged(index);
 				return { status: "complete" };
 			}
 			this.#recorder.closeStep(this, index);
-			const completed = await this.#runTools(step, calls, toolSettings);
+			const completed = await this.#runTools(index, step, calls, toolSettings);
 			if (!completed) return { status: "aborted" };
 			step.record.finishedAt = this.#env.now();
-			this.#recorder.stepsChanged();
+			this.#recorder.stepChanged(index);
 		}
 	}
 
@@ -208,7 +208,7 @@ export class GenerationExecution implements GenerationProgress {
 			firstPart: parts.length,
 		};
 		this.steps.push(step);
-		recorder.stepsChanged();
+		recorder.stepChanged(index);
 		const push = (event: GenerationEventData) => this.#buffer.push(event);
 		if (request.tools !== undefined) push({ type: "step-start", step: index });
 		const stream = this.#env.streamLlm(request);
@@ -268,7 +268,7 @@ export class GenerationExecution implements GenerationProgress {
 				}
 				case "usage":
 					step.record.usage = event.usage;
-					recorder.stepsChanged();
+					recorder.stepChanged(index);
 					push({ type: "usage", usage: totalUsage() });
 					break;
 				case "retrying":
@@ -276,7 +276,7 @@ export class GenerationExecution implements GenerationProgress {
 					break;
 				case "finish":
 					step.record.finishReason = event.finishReason;
-					recorder.stepsChanged();
+					recorder.stepChanged(index);
 					break;
 				case "error": {
 					if (event.code === "aborted") return { status: "aborted" };
@@ -308,6 +308,7 @@ export class GenerationExecution implements GenerationProgress {
 	// reply in the order of the calls. Returns false when the generation was
 	// aborted meanwhile.
 	async #runTools(
+		index: number,
 		step: Step,
 		calls: ToolCallPart[],
 		toolSettings: Record<string, JsonObject> | undefined,
@@ -341,7 +342,7 @@ export class GenerationExecution implements GenerationProgress {
 					startedAt: now(),
 				};
 				step.record.toolRuns.push(run);
-				this.#recorder.stepsChanged();
+				this.#recorder.stepChanged(index);
 				const result = await tools.execute(
 					{ toolName: call.toolName, input: call.input },
 					toolSettings,
@@ -349,7 +350,7 @@ export class GenerationExecution implements GenerationProgress {
 				);
 				run.finishedAt = now();
 				run.isError = result.isError ?? false;
-				this.#recorder.stepsChanged();
+				this.#recorder.stepChanged(index);
 				return result;
 			}),
 		);

@@ -426,7 +426,7 @@ describe("tool steps migration", () => {
 				requestBody: '{"a":1}',
 				responseChunks: [{ t: 0, data: "x" }],
 			});
-			expect(getGeneration(db, "g1")?.steps).toBeNull();
+			expect(getGeneration(db, "g1")?.status).toBe("complete");
 			saveRequestBody(db, "g1", { step: 1, requestBody: '{"b":2}' });
 			expect(getGenerationRaw(db, "g1", 1)?.requestBody).toBe('{"b":2}');
 			expect(getGenerationRaw(db, "g1")?.requestBody).toBe('{"a":1}');

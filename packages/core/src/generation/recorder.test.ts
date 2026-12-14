@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
+import { getGenerationSteps } from "../db/generation-steps.ts";
 import {
 	createGeneration,
 	getGeneration,
@@ -82,6 +83,151 @@ function failWrites(table: string, operation = "INSERT"): () => void {
 	);
 	return () => db.$client.exec("DROP TRIGGER fail_writes");
 }
+
+describe("steps", () => {
+	it("are read back as recorded, retries and tool runs included", () => {
+		const first = startStep();
+		first.rawData.attempts = [{ startedAt: 1 }];
+		recorder.stepChanged(0);
+		recorder.flush(progress);
+		expect(getGenerationSteps(db, generationId)).toEqual([
+			{ startedAt: 0, attempts: [{ startedAt: 1 }], toolRuns: [] },
+		]);
+
+		// Attempts are noticed without stepChanged, also when only one ended.
+		const failed = {
+			startedAt: 1,
+			finishedAt: 2,
+			status: 503,
+			error: "HTTP 503: busy",
+		};
+		first.rawData.attempts = [failed];
+		recorder.flush(progress);
+		expect(getGenerationSteps(db, generationId)[0]?.attempts).toEqual([failed]);
+
+		const step = progress.steps[0];
+		if (step === undefined) throw new Error("no step");
+		first.rawData.attempts = [
+			failed,
+			{ startedAt: 4, finishedAt: 6, status: 200 },
+		];
+		step.record.usage = {
+			inputTokens: 1,
+			outputTokens: 2,
+			totalTokens: 3,
+			reasoningTokens: 4,
+			cachedInputTokens: 5,
+			cacheWriteInputTokens: 6,
+			raw: { prompt_tokens: 1, details: { cached: 5 } },
+		};
+		step.record.finishReason = "tool-calls";
+		recorder.closeStep(progress, 0);
+		step.record.toolRuns.push({
+			toolCallId: "call_1",
+			toolName: "web_fetch",
+			startedAt: 7,
+			finishedAt: 9,
+			isError: true,
+		});
+		step.record.finishedAt = 10;
+		recorder.stepChanged(0);
+
+		startStep().finish();
+		recorder.stepChanged(1);
+		expect(recorder.finalize(progress, { status: "complete" })).toMatchObject({
+			type: "finished",
+			finishReason: null,
+			usage: {
+				inputTokens: 1,
+				outputTokens: 2,
+				totalTokens: 3,
+				reasoningTokens: 4,
+				cachedInputTokens: 5,
+				cacheWriteInputTokens: 6,
+			},
+		});
+		expect(getGenerationSteps(db, generationId)).toEqual([
+			{
+				startedAt: 0,
+				finishedAt: 10,
+				attempts: [failed, { startedAt: 4, finishedAt: 6, status: 200 }],
+				usage: {
+					inputTokens: 1,
+					outputTokens: 2,
+					totalTokens: 3,
+					reasoningTokens: 4,
+					cachedInputTokens: 5,
+					cacheWriteInputTokens: 6,
+					raw: { prompt_tokens: 1, details: { cached: 5 } },
+				},
+				finishReason: "tool-calls",
+				toolRuns: [
+					{
+						toolCallId: "call_1",
+						toolName: "web_fetch",
+						startedAt: 7,
+						finishedAt: 9,
+						isError: true,
+					},
+				],
+			},
+			{
+				startedAt: 0,
+				finishedAt: 1000,
+				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+				toolRuns: [],
+			},
+		]);
+	});
+
+	it("are written only when they changed", () => {
+		startStep();
+		recorder.stepChanged(0);
+		recorder.closeStep(progress, 0);
+		const first = progress.steps[0];
+		if (first !== undefined) first.record.finishedAt = 5;
+		recorder.flush(progress);
+		const saved = getGenerationSteps(db, generationId);
+
+		for (const [name, operation] of [
+			["insert", "INSERT"],
+			["update", "UPDATE"],
+		] as const) {
+			db.$client.exec(
+				`CREATE TRIGGER fail_${name} BEFORE ${operation} ON generation_steps WHEN new.step = 0 BEGIN SELECT RAISE(ABORT, 'written again'); END`,
+			);
+		}
+		recorder.flush(progress);
+		startStep();
+		recorder.stepChanged(1);
+		recorder.flush(progress);
+		recorder.finalize(progress, { status: "complete" });
+		expect(warnings).toEqual([]);
+		const steps = getGenerationSteps(db, generationId);
+		expect(steps).toHaveLength(2);
+		expect(steps[0]).toEqual(saved[0]);
+	});
+
+	it("are written again after a failed save", () => {
+		const stream = startStep();
+		recorder.stepChanged(0);
+		const restore = failWrites("generation_steps");
+		expect(() => recorder.flush(progress)).toThrow("disk failure");
+		restore();
+		recorder.flush(progress);
+		expect(getGenerationSteps(db, generationId)).toHaveLength(1);
+
+		const restoreChunks = failWrites("generation_raw_chunks");
+		stream.finish();
+		expect(recorder.finalize(progress, { status: "complete" })).toMatchObject({
+			error: { code: "save_failed" },
+		});
+		expect(getGenerationSteps(db, generationId)[0]?.finishedAt).toBeUndefined();
+		restoreChunks();
+		recorder.finalize(progress, { status: "complete" });
+		expect(getGenerationSteps(db, generationId)[0]?.finishedAt).toBe(1000);
+	});
+});
 
 describe("raw data", () => {
 	it("is appended by each flush, leaving the stored rows alone", () => {

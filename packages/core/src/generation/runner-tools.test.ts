@@ -4,7 +4,12 @@ import type { Config } from "../config/schema.ts";
 import { getBlob } from "../db/blobs.ts";
 import { createConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
-import { getGeneration, getGenerationRaw } from "../db/generations.ts";
+import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
+import {
+	getGeneration,
+	getGenerationRaw,
+	listGenerations,
+} from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import type { LlmMessage } from "../llm/types.ts";
@@ -250,15 +255,13 @@ describe("tool steps", () => {
 		const generation = getGeneration(db, id);
 		expect(generation).toMatchObject({
 			status: "complete",
-			finishReason: "stop",
-			usage: { inputTokens: 30, outputTokens: 12 },
-			attempts: [
-				{ startedAt: 0, finishedAt: 1, status: 200 },
-				{ startedAt: 10, finishedAt: 11, status: 200 },
-			],
 			output: content,
 		});
-		const steps = generation?.steps ?? [];
+		const steps = getGenerationSteps(db, id);
+		expect(stepTotals(steps)).toEqual({
+			finishReason: "stop",
+			usage: { inputTokens: 30, outputTokens: 12 },
+		});
 		expect(steps).toEqual([
 			{
 				startedAt: expect.any(Number),
@@ -387,7 +390,7 @@ describe("tool steps", () => {
 			"tool-result:call_b",
 			"text",
 		]);
-		const runs = getGeneration(db, id)?.steps?.[0]?.toolRuns ?? [];
+		const runs = getGenerationSteps(db, id)[0]?.toolRuns ?? [];
 		expect(runs.map((r) => r.toolCallId)).toEqual(["call_a", "call_b"]);
 		const [runA, runB] = runs;
 		// Both started before either finished; b finished first.
@@ -412,14 +415,14 @@ describe("tool steps", () => {
 		second.finish("tool-calls");
 		await runner.wait(id);
 		expect(llm.streams).toHaveLength(2);
-		expect(getGeneration(db, id)).toMatchObject({
-			status: "complete",
-			finishReason: "tool-calls",
-		});
+		expect(getGeneration(db, id)?.status).toBe("complete");
+		expect(stepTotals(getGenerationSteps(db, id)).finishReason).toBe(
+			"tool-calls",
+		);
 		expect(
 			getMessage(db, assistantMessageId)?.content.map((part) => part.type),
 		).toEqual(["tool-call", "tool-result", "tool-call"]);
-		expect(getGeneration(db, id)?.steps?.[1]?.toolRuns).toEqual([]);
+		expect(getGenerationSteps(db, id)[1]?.toolRuns).toEqual([]);
 	});
 
 	it("allows 8 steps by default", async () => {
@@ -436,7 +439,7 @@ describe("tool steps", () => {
 			}
 		}
 		await runner.wait(id);
-		expect(getGeneration(db, id)?.steps).toHaveLength(8);
+		expect(getGenerationSteps(db, id)).toHaveLength(8);
 		expect(llm.streams).toHaveLength(8);
 	});
 
@@ -461,7 +464,7 @@ describe("tool steps", () => {
 				input: { id: "never" },
 			},
 		]);
-		expect(getGeneration(db, id)?.steps).toEqual([
+		expect(getGenerationSteps(db, id)).toEqual([
 			expect.objectContaining({
 				finishReason: "tool-calls",
 				toolRuns: [
@@ -495,7 +498,7 @@ describe("tool steps", () => {
 			status: "aborted",
 			output: content,
 		});
-		expect(getGeneration(db, id)?.steps?.[0]?.finishedAt).toEqual(
+		expect(getGenerationSteps(db, id)[0]?.finishedAt).toEqual(
 			expect.any(Number),
 		);
 		expect(llm.streams).toHaveLength(1);
@@ -545,11 +548,12 @@ describe("tool steps", () => {
 			code: "stream_error",
 			message: "Connection lost",
 		});
-		expect(generation?.steps?.[0]?.toolRuns).toEqual([
+		const steps = getGenerationSteps(db, id);
+		expect(steps[0]?.toolRuns).toEqual([
 			expect.objectContaining({ toolCallId: "call_1", isError: true }),
 		]);
-		expect(generation?.steps?.[1]?.finishReason).toBeUndefined();
-		expect(generation?.finishReason).toBeNull();
+		expect(steps[1]?.finishReason).toBeUndefined();
+		expect(stepTotals(steps).finishReason).toBeNull();
 		expect(getGenerationRaw(db, id, 1)).toBeDefined();
 		expect(llm.streams).toHaveLength(2);
 		expect((await events).at(-1)).toMatchObject({
@@ -567,6 +571,15 @@ describe("tool steps", () => {
 		expect(llm.streams).toHaveLength(0);
 		const generation = getGeneration(db, id);
 		expect(generation).toMatchObject({ status: "error", output: [] });
+		expect(getGenerationSteps(db, id)).toEqual([]);
+		expect(
+			listGenerations(db, { conversationId }).items.map((g) => [
+				g.id,
+				g.attemptCount,
+				g.usage,
+				g.finishReason,
+			]),
+		).toEqual([[id, 0, null, null]]);
 		expect(generation?.error).toEqual({
 			code: "invalid_settings",
 			message: expect.stringContaining("tools.missing: Unknown tool: missing"),
@@ -591,7 +604,7 @@ describe("tool steps", () => {
 		stream.text("Hi");
 		stream.finish();
 		await runner.wait(id);
-		expect(getGeneration(db, id)?.steps).toEqual([
+		expect(getGenerationSteps(db, id)).toEqual([
 			{
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),

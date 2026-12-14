@@ -108,8 +108,6 @@ export const GenerationAttemptSchema = z.strictObject({
 });
 export type GenerationAttempt = z.infer<typeof GenerationAttemptSchema>;
 
-export const GenerationAttemptsSchema = z.array(GenerationAttemptSchema);
-
 export const ProviderSnapshotSchema = z.strictObject({
 	type: z.string().min(1),
 	baseURL: z.string().optional(),
@@ -141,14 +139,12 @@ export type ToolRun = z.infer<typeof ToolRunSchema>;
 export const GenerationStepSchema = z.strictObject({
 	startedAt: z.number().int(),
 	finishedAt: z.number().int().optional(),
-	attempts: GenerationAttemptsSchema,
+	attempts: z.array(GenerationAttemptSchema),
 	usage: GenerationUsageSchema.optional(),
 	finishReason: z.string().optional(),
 	toolRuns: z.array(ToolRunSchema),
 });
 export type GenerationStep = z.infer<typeof GenerationStepSchema>;
-
-export const GenerationStepsSchema = z.array(GenerationStepSchema);
 
 // The index of a step within its generation.
 export const StepIndexSchema = z.number().int().nonnegative();
