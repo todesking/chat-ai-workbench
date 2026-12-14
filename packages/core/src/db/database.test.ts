@@ -4,7 +4,6 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
-	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -27,6 +26,8 @@ import {
 	getGenerationRaw,
 	saveRequestBody,
 } from "./generations.ts";
+import { updateStreamingMessage } from "./messages.ts";
+import { migrationsBefore, readJournal } from "./test-helpers.ts";
 
 let dir: string;
 
@@ -51,18 +52,6 @@ function tableNames(file: string): string[] {
 	} finally {
 		sqlite.close();
 	}
-}
-
-type JournalEntry = { idx: number; when: number; tag: string };
-
-function readJournal(folder: string): {
-	version: string;
-	dialect: string;
-	entries: JournalEntry[];
-} {
-	return JSON.parse(
-		readFileSync(join(folder, "meta", "_journal.json"), "utf8"),
-	);
 }
 
 // Copies the shipped migrations and appends a synthetic one so that an
@@ -91,27 +80,6 @@ function migrationsWithExtra(target: string): string {
 	writeFileSync(
 		join(target, "meta", "_journal.json"),
 		JSON.stringify({ ...journal, entries: [...journal.entries, extra] }),
-	);
-	return target;
-}
-
-// Copies the shipped migrations that come before `tag`, to build a database
-// in the schema it was written against.
-function migrationsBefore(target: string, tag: string): string {
-	mkdirSync(join(target, "meta"), { recursive: true });
-	const journal = readJournal(DEFAULT_MIGRATIONS_FOLDER);
-	const end = journal.entries.findIndex((entry) => entry.tag === tag);
-	if (end === -1) throw new Error(`migration ${tag} not found`);
-	const entries = journal.entries.slice(0, end);
-	for (const entry of entries) {
-		copyFileSync(
-			join(DEFAULT_MIGRATIONS_FOLDER, `${entry.tag}.sql`),
-			join(target, `${entry.tag}.sql`),
-		);
-	}
-	writeFileSync(
-		join(target, "meta", "_journal.json"),
-		JSON.stringify({ ...journal, entries }),
 	);
 	return target;
 }
@@ -582,6 +550,69 @@ describe("search index migrations", () => {
 			expect(match("second line")).toEqual(["m1"]);
 			expect(match("本文です")).toEqual(["m2"]);
 			expect(match("thought")).toEqual([]);
+			db.$client
+				.prepare(
+					"INSERT INTO search_fts(search_fts, rank) VALUES ('integrity-check', 1)",
+				)
+				.run();
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("message status migration", () => {
+	it("leaves the search index following the messages' content", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0013_message-status-from-generation",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at, attempts)
+				VALUES ('g1', 'c1', 'reply', 'p', 'm', '{}', '{}', '[]', 'running', 1, '[]');
+				INSERT INTO messages (id, conversation_id, parent_id, role, content, status, generation_id, created_at)
+				VALUES
+					('m1', 'c1', NULL, 'user', '[{"type":"text","text":"the question"}]', 'complete', NULL, 1),
+					('m2', 'c1', 'm1', 'assistant', '[{"type":"text","text":"old answer"}]', 'streaming', 'g1', 2);
+			`);
+			const triggers = () =>
+				db.$client
+					.prepare(
+						"SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name",
+					)
+					.all();
+			const match = (phrase: string) =>
+				db.$client
+					.prepare(
+						"SELECT d.message_id FROM search_fts JOIN search_documents d ON d.id = search_fts.rowid WHERE search_fts MATCH ? ORDER BY d.id",
+					)
+					.pluck()
+					.all(`"${phrase}"`);
+			const triggersBefore = triggers();
+			expect(triggersBefore).not.toEqual([]);
+
+			migrateDatabase(db);
+
+			expect(
+				db.$client
+					.prepare("SELECT name FROM pragma_table_info('messages')")
+					.pluck()
+					.all(),
+			).not.toContain("status");
+			expect(triggers()).toEqual(triggersBefore);
+			expect(match("the question")).toEqual(["m1"]);
+			expect(match("old answer")).toEqual(["m2"]);
+
+			updateStreamingMessage(db, "m2", {
+				content: [{ type: "text", text: "new reply" }],
+			});
+			expect(match("old answer")).toEqual([]);
+			expect(match("new reply")).toEqual(["m2"]);
 			db.$client
 				.prepare(
 					"INSERT INTO search_fts(search_fts, rank) VALUES ('integrity-check', 1)",

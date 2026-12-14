@@ -18,6 +18,8 @@ import type {
 } from "../shared/json.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
+export { migrationsBefore } from "../db/test-helpers.ts";
+
 // A hand-driven LlmStream: tests push events and the runner consumes them.
 // Aborting the request signal ends it with `error {code: "aborted"}`, like
 // the real adapter.

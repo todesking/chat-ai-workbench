@@ -65,6 +65,8 @@ export type TestContext = {
 export function createTestContext(
 	options: {
 		config?: Config;
+		// Closed with the context (defaults to a new in-memory database).
+		db?: Db;
 		eventRetentionMs?: number;
 		// Whether title generations are answered automatically (default true).
 		answerTitles?: boolean;
@@ -113,7 +115,7 @@ export function createTestContext(
 		env: {},
 		logger: { warn: () => {} },
 	});
-	const db = openMemoryDatabase();
+	const db = options.db ?? openMemoryDatabase();
 	const answerTitles = options.answerTitles ?? true;
 	const llm = mockLlm((stream) => {
 		if (answerTitles && isTitleStream(stream)) {
