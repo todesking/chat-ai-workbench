@@ -80,7 +80,7 @@ export const generations = sqliteTable(
 		purpose: text("purpose", { enum: ["reply", "title"] }).notNull(),
 		presetId: text("preset_id"),
 		provider: text("provider").notNull(),
-		modelId: text("model_id").notNull(),
+		model: text("model_id").notNull(),
 		settings: text("settings", { mode: "json" })
 			.$type<GenerationSettings>()
 			.notNull(),

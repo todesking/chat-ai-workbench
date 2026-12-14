@@ -142,7 +142,7 @@ describe("title generation", () => {
 			purpose: "title",
 			status: "complete",
 			provider: "mock",
-			modelId: "model-1",
+			model: "model-1",
 			presetId: null,
 			providerSnapshot: { type: "openai-compatible" },
 			inputMessageIds: [userId, assistantId],

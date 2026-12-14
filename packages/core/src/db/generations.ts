@@ -59,7 +59,7 @@ export function createGeneration(
 			purpose: input.purpose,
 			presetId: settings.presetId ?? null,
 			provider: settings.provider,
-			modelId: settings.model,
+			model: settings.model,
 			settings,
 			providerSnapshot: ProviderSnapshotSchema.parse(input.providerSnapshot),
 			inputMessageIds: InputMessageIdsSchema.parse(input.inputMessageIds),
@@ -77,7 +77,7 @@ export function getGeneration(db: Db, id: string): Generation | undefined {
 // What a message shows of the generation that wrote it.
 export type MessageGeneration = Pick<
 	Generation,
-	"id" | "provider" | "modelId" | "status" | "error"
+	"id" | "provider" | "model" | "status" | "error"
 > &
 	StepTotals;
 
@@ -91,7 +91,7 @@ export function getMessageGenerations(
 		.select({
 			id: generations.id,
 			provider: generations.provider,
-			modelId: generations.modelId,
+			model: generations.model,
 			status: generations.status,
 			error: generations.error,
 		})
@@ -121,7 +121,7 @@ export type GenerationListItem = Pick<
 	| "purpose"
 	| "presetId"
 	| "provider"
-	| "modelId"
+	| "model"
 	| "status"
 	| "error"
 	| "startedAt"
@@ -159,7 +159,7 @@ export function listGenerations(
 			purpose: generations.purpose,
 			presetId: generations.presetId,
 			provider: generations.provider,
-			modelId: generations.modelId,
+			model: generations.model,
 			status: generations.status,
 			error: generations.error,
 			startedAt: generations.startedAt,
@@ -190,7 +190,7 @@ export function listGenerations(
 					: eq(generations.provider, options.provider),
 				options.model === undefined
 					? undefined
-					: eq(generations.modelId, options.model),
+					: eq(generations.model, options.model),
 				options.includeDeleted || options.conversationId !== undefined
 					? undefined
 					: isNull(conversations.deletedAt),
