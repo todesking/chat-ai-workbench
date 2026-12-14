@@ -160,10 +160,10 @@ describe("generations with tools", () => {
 		expect(body.headers.get("content-type")).toBe("text/markdown");
 		expect(await body.text()).toBe("Body of hi");
 
-		const step1 = await ctx.request(`/api/generations/${id}/raw?step=1`);
+		const step1 = await ctx.request(`/api/generations/${id}/steps/1/raw`);
 		expect(step1.status).toBe(200);
 		expect(
-			(await ctx.request(`/api/generations/${id}/raw?step=2`)).status,
+			(await ctx.request(`/api/generations/${id}/steps/2/raw`)).status,
 		).toBe(404);
 	});
 });

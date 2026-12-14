@@ -85,7 +85,7 @@ function routes(
 		["GET", /^\/api\/generations\/[^/]+\/input$/, () => generationInput],
 		[
 			"GET",
-			/^\/api\/generations\/[^/]+\/raw$/,
+			/^\/api\/generations\/[^/]+\/steps\/\d+\/raw$/,
 			() => ({ generationId: "g1", requestBody: null, responseChunks: [] }),
 		],
 		[
@@ -110,6 +110,10 @@ function routes(
 function field(region: HTMLElement, label: string) {
 	const term = within(region).getByText(label, { selector: "dt" });
 	return term.nextElementSibling?.textContent;
+}
+
+function rawPaths(api: ReturnType<typeof mockApi>) {
+	return api.requests.map((r) => r.path).filter((p) => p.endsWith("/raw"));
 }
 
 async function overview() {
@@ -682,21 +686,14 @@ describe("generation page", () => {
 			...routes(() => snapshot({ steps: [step(1000), step(2000)] })),
 			[
 				"GET",
-				/^\/api\/generations\/g1\/raw$/,
-				({ url }) => {
-					const n = url.searchParams.get("step") ?? "0";
-					return {
-						generationId: "g1",
-						requestBody: JSON.stringify({ step: Number(n) }),
-						responseChunks: [{ t: 5, data: `data: step ${n}\n\n` }],
-					};
-				},
+				/^\/api\/generations\/g1\/steps\/(\d+)\/raw$/,
+				({ params: [n] }) => ({
+					generationId: "g1",
+					requestBody: JSON.stringify({ step: Number(n) }),
+					responseChunks: [{ t: 5, data: `data: step ${n}\n\n` }],
+				}),
 			],
 		]);
-		const rawSteps = () =>
-			api.requests
-				.filter((r) => r.path === "/api/generations/g1/raw")
-				.map((r) => r.url.searchParams.get("step"));
 		await renderApp("/generations/g1");
 		await overview();
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
@@ -705,7 +702,7 @@ describe("generation page", () => {
 		expect(screen.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
 			"data: step 0\n\n",
 		);
-		expect(rawSteps()).toEqual(["0"]);
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/0/raw"]);
 		const select = screen.getByRole("combobox", { name: "Step" });
 		expect(select).toHaveTextContent("Step 1 of 2");
 
@@ -721,7 +718,10 @@ describe("generation page", () => {
 		expect(
 			screen.getByRole("region", { name: "Request body" }).textContent,
 		).toBe(JSON.stringify({ step: 1 }, null, 2));
-		expect(rawSteps()).toEqual(["0", "1"]);
+		expect(rawPaths(api)).toEqual([
+			"/api/generations/g1/steps/0/raw",
+			"/api/generations/g1/steps/1/raw",
+		]);
 	});
 
 	it("has no step choice in the raw data tab for a single step", async () => {
@@ -731,11 +731,61 @@ describe("generation page", () => {
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
 		await screen.findByText("Not recorded.");
 		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/0/raw"]);
+	});
+
+	it("does not fetch raw data for a generation without steps", async () => {
+		const api = mockApi(
+			routes(() =>
+				snapshot({
+					status: "error",
+					error: { code: "authentication_failed", message: "no key" },
+					usage: null,
+					finishReason: null,
+					output: [],
+					steps: [],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
 		expect(
-			api.requests
-				.filter((r) => r.path === "/api/generations/g1/raw")
-				.map((r) => r.url.searchParams.get("step")),
-		).toEqual(["0"]);
+			await screen.findByText("No LLM calls recorded."),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: "Request body" })).toBeNull();
+		expect(rawPaths(api)).toEqual([]);
+	});
+
+	it("fetches the raw data once the first step of a running generation appears", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const running = (steps: GenerationSnapshot["steps"]) =>
+			snapshot({
+				status: "running",
+				usage: null,
+				finishReason: null,
+				finishedAt: null,
+				output: null,
+				steps,
+			});
+		let current = running([]);
+		const api = mockApi(routes(() => current));
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		await renderApp("/generations/g1");
+		await overview();
+		await user.click(screen.getByRole("tab", { name: "Raw data" }));
+		await screen.findByText("No LLM calls recorded.");
+		expect(rawPaths(api)).toEqual([]);
+
+		current = running([
+			{ startedAt: 1000, attempts: [{ startedAt: 1000 }], toolRuns: [] },
+		]);
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
+		expect(
+			await screen.findByRole("heading", { name: "Request body" }),
+		).toBeInTheDocument();
+		expect(screen.queryByText("No LLM calls recorded.")).toBeNull();
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/0/raw"]);
 	});
 
 	it("lists the response chunks without a joined view", async () => {
@@ -743,7 +793,7 @@ describe("generation page", () => {
 			...routes(() => snapshot()),
 			[
 				"GET",
-				/^\/api\/generations\/[^/]+\/raw$/,
+				/^\/api\/generations\/[^/]+\/steps\/\d+\/raw$/,
 				() => ({
 					generationId: "g1",
 					requestBody: null,

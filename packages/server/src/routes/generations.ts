@@ -3,8 +3,8 @@ import {
 	GenerationStatusSchema,
 	getGeneration,
 	getGenerationRaw,
-	getGenerationSteps,
 	getMessages,
+	hasGenerationStep,
 	listGenerations,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -16,8 +16,8 @@ import {
 	GenerationPageSchema,
 	GenerationRawSchema,
 	GenerationSchema,
+	GenerationStepParamSchema,
 	IdParamSchema,
-	StepQuerySchema,
 } from "../schemas.ts";
 import {
 	generationSummaryView,
@@ -75,12 +75,12 @@ const getRoute = createRoute({
 
 const rawRoute = createRoute({
 	method: "get",
-	path: "/generations/{id}/raw",
+	path: "/generations/{id}/steps/{step}/raw",
 	tags,
 	summary: "Get the request body and raw response chunks of a step",
 	description:
-		"Each step (LLM call) of a generation has its own raw data; `step` defaults to 0. A step that has started but is not recorded yet (and step 0 of any generation) returns a null request body and no chunks; a step that does not exist returns 404.",
-	request: { params: IdParamSchema, query: StepQuerySchema },
+		"Each step (LLM call) of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call.",
+	request: { params: GenerationStepParamSchema },
 	responses: {
 		200: {
 			description: "The raw data recorded so far",
@@ -172,17 +172,12 @@ export function generationRoutes(deps: AppDeps) {
 			return c.json(storedGenerationView(db, id), 200);
 		})
 		.openapi(rawRoute, (c) => {
-			const { id } = c.req.valid("param");
-			const { step = 0 } = c.req.valid("query");
+			const { id, step } = c.req.valid("param");
 			requireGeneration(id);
-			const raw = getGenerationRaw(db, id, step);
-			if (
-				raw === undefined &&
-				step !== 0 &&
-				step >= getGenerationSteps(db, id).length
-			) {
+			if (!hasGenerationStep(db, id, step)) {
 				throw notFound(`step ${step} of generation ${id} not found`);
 			}
+			const raw = getGenerationRaw(db, id, step);
 			return c.json(
 				{
 					generationId: id,

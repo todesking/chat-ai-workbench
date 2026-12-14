@@ -165,7 +165,7 @@ function routes(): ApiRoute[] {
 		],
 		[
 			"GET",
-			/^\/api\/generations\/g-a2\/raw$/,
+			/^\/api\/generations\/g-a2\/steps\/0\/raw$/,
 			() => ({
 				generationId: "g-a2",
 				requestBody: '{"model":"model-a2","extra":true}',
@@ -526,7 +526,7 @@ describe("generation settings in a conversation", () => {
 			"/c/c1?m=a2",
 		);
 		const rawRequested = () =>
-			api.requests.some((r) => r.path === "/api/generations/g-a2/raw");
+			api.requests.some((r) => r.path === "/api/generations/g-a2/steps/0/raw");
 		expect(rawRequested()).toBe(false);
 
 		await userEvent.click(sheet.getByRole("tab", { name: "Raw data" }));

@@ -49,7 +49,7 @@ function StepSelect({
 }
 
 // The raw data of one step (LLM call); a step can be chosen when the
-// generation has more than one.
+// generation has more than one. Nothing is fetched until there is a step.
 export function RawData({
 	generationId,
 	stepCount,
@@ -58,6 +58,7 @@ export function RawData({
 	stepCount: number;
 }) {
 	const [step, setStep] = useState(0);
+	if (stepCount === 0) return <Status>No LLM calls recorded.</Status>;
 	return (
 		<div className="flex flex-col gap-4">
 			{stepCount >= 2 && (

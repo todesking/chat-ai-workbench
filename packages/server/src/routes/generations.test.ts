@@ -639,7 +639,7 @@ describe("GET /api/generations/:id", () => {
 	it("returns 404 for unknown generations", async () => {
 		await expectError(t.request("/api/generations/missing"), 404, "not_found");
 		await expectError(
-			t.request("/api/generations/missing/raw"),
+			t.request("/api/generations/missing/steps/0/raw"),
 			404,
 			"not_found",
 		);
@@ -656,13 +656,26 @@ describe("GET /api/generations/:id", () => {
 	});
 });
 
-describe("GET /api/generations/:id/raw", () => {
+describe("GET /api/generations/:id/steps/:step/raw", () => {
+	function getRaw(id: string, step: number | string) {
+		return t.request(`/api/generations/${id}/steps/${step}/raw`);
+	}
+
+	function saveStep(id: string, step: number) {
+		saveGenerationStep(t.db, id, step, {
+			startedAt: step,
+			attempts: [],
+			toolRuns: [],
+		});
+	}
+
 	function saveRaw(
 		id: string,
 		step: number,
 		requestBody: string,
 		chunks: ResponseChunk[],
 	) {
+		saveStep(id, step);
 		saveRequestBody(t.db, id, { step, requestBody });
 		appendResponseChunks(t.db, id, { step, seq: 0, chunks });
 	}
@@ -673,7 +686,7 @@ describe("GET /api/generations/:id/raw", () => {
 		stream.finish();
 		await t.runner.idle();
 		const raw = await expectJson(
-			t.request(`/api/generations/${generationId}/raw`),
+			getRaw(generationId, 0),
 			200,
 			GenerationRawSchema,
 		);
@@ -686,110 +699,52 @@ describe("GET /api/generations/:id/raw", () => {
 		});
 	});
 
-	it("returns the raw data of the first step", async () => {
+	it("returns the raw data of the requested step", async () => {
 		const id = addGeneration({ status: "complete" });
-		saveRaw(id, 1, "second", []);
 		saveRaw(id, 0, "first", [{ t: 0, data: "x" }]);
-		const raw = await expectJson(
-			t.request(`/api/generations/${id}/raw`),
-			200,
-			GenerationRawSchema,
-		);
+		saveRaw(id, 1, "second", [{ t: 0, data: "y" }]);
+		const raw = await expectJson(getRaw(id, 1), 200, GenerationRawSchema);
 		expect(raw).toEqual({
+			generationId: id,
+			requestBody: "second",
+			responseChunks: [{ t: 0, data: "y" }],
+		});
+		const first = await expectJson(getRaw(id, 0), 200, GenerationRawSchema);
+		expect(first).toEqual({
 			generationId: id,
 			requestBody: "first",
 			responseChunks: [{ t: 0, data: "x" }],
 		});
 	});
 
-	it("returns the raw data of the requested step", async () => {
-		const id = addGeneration({ status: "complete" });
-		saveRaw(id, 0, "first", []);
-		saveRaw(id, 1, "second", [{ t: 0, data: "y" }]);
-		const raw = await expectJson(
-			t.request(`/api/generations/${id}/raw?step=1`),
-			200,
-			GenerationRawSchema,
-		);
-		expect(raw).toEqual({
-			generationId: id,
-			requestBody: "second",
-			responseChunks: [{ t: 0, data: "y" }],
-		});
-		const first = await expectJson(
-			t.request(`/api/generations/${id}/raw?step=0`),
-			200,
-			GenerationRawSchema,
-		);
-		expect(first.requestBody).toBe("first");
-	});
-
 	it("returns 404 for steps that do not exist", async () => {
 		const id = addGeneration({ status: "complete" });
 		saveRaw(id, 0, "first", []);
-		await expectError(
-			t.request(`/api/generations/${id}/raw?step=1`),
-			404,
-			"not_found",
-		);
+		await expectError(getRaw(id, 1), 404, "not_found");
+		const withoutSteps = addGeneration({ status: "error" });
+		for (const step of [0, 1]) {
+			await expectError(getRaw(withoutSteps, step), 404, "not_found");
+		}
 	});
 
 	it("returns empty raw data for a started step not recorded yet", async () => {
 		const id = addGeneration({});
+		for (const step of [0, 1]) saveStep(id, step);
 		for (const step of [0, 1]) {
-			saveGenerationStep(t.db, id, step, {
-				startedAt: step,
-				attempts: [],
-				toolRuns: [],
+			const raw = await expectJson(getRaw(id, step), 200, GenerationRawSchema);
+			expect(raw).toEqual({
+				generationId: id,
+				requestBody: null,
+				responseChunks: [],
 			});
 		}
-		const raw = await expectJson(
-			t.request(`/api/generations/${id}/raw?step=1`),
-			200,
-			GenerationRawSchema,
-		);
-		expect(raw).toEqual({
-			generationId: id,
-			requestBody: null,
-			responseChunks: [],
-		});
 	});
 
 	it("rejects invalid steps", async () => {
 		const id = addGeneration({ status: "complete" });
 		for (const step of ["-1", "1.5", "x"]) {
-			await expectError(
-				t.request(`/api/generations/${id}/raw?step=${step}`),
-				400,
-				"validation_error",
-			);
+			await expectError(getRaw(id, step), 400, "validation_error");
 		}
-	});
-
-	it("returns empty raw data before anything was recorded", async () => {
-		const user = addMessage(t.db, {
-			conversationId,
-			parentId: null,
-			role: "user",
-			content: text("hi"),
-		});
-		const generation = createGeneration(t.db, {
-			conversationId,
-			purpose: "reply",
-			settings: { provider: "mock", model: "m" },
-			providerSnapshot: { type: "openai" },
-			inputMessageIds: [user.id],
-		});
-		const raw = await expectJson(
-			t.request(`/api/generations/${generation.id}/raw`),
-			200,
-			GenerationRawSchema,
-		);
-		expect(raw).toEqual({
-			generationId: generation.id,
-			requestBody: null,
-			responseChunks: [],
-		});
 	});
 });
 

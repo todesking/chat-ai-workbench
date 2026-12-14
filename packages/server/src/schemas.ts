@@ -272,18 +272,6 @@ export const GenerationRawSchema = z
 	})
 	.openapi("GenerationRaw");
 
-export const StepQuerySchema = z.object({
-	step: z.coerce
-		.number()
-		.int()
-		.min(0)
-		.optional()
-		.openapi({
-			param: { name: "step", in: "query" },
-			description: "The step (LLM call) of the generation, from 0 (default 0)",
-		}),
-});
-
 export const BlobHashParamSchema = z.object({
 	hash: z
 		.string()
@@ -404,6 +392,17 @@ export const IdParamSchema = z.object({
 		.string()
 		.min(1)
 		.openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const GenerationStepParamSchema = IdParamSchema.extend({
+	step: z.coerce
+		.number()
+		.int()
+		.min(0)
+		.openapi({
+			param: { name: "step", in: "path" },
+			description: "The step (LLM call) of the generation, from 0",
+		}),
 });
 
 export const NameParamSchema = z.object({

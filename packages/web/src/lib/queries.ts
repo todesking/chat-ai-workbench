@@ -192,9 +192,8 @@ export function generationRawQuery(id: string, step: number) {
 		queryKey: queryKeys.generationRaw(id, step),
 		queryFn: () =>
 			apiCall(
-				client.api.generations[":id"].raw.$get({
-					param: { id },
-					query: { step: String(step) },
+				client.api.generations[":id"].steps[":step"].raw.$get({
+					param: { id, step: String(step) },
 				}),
 			),
 	});

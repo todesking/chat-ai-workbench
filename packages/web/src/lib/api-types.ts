@@ -41,7 +41,7 @@ export type GenerationListQuery = InferRequestType<
 >["query"];
 export type GenerationSnapshot = InferResponseType<GenerationApi["$get"], 200>;
 export type GenerationRaw = InferResponseType<
-	GenerationApi["raw"]["$get"],
+	GenerationApi["steps"][":step"]["raw"]["$get"],
 	200
 >;
 export type GenerationInput = InferResponseType<
