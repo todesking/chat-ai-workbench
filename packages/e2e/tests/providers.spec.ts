@@ -1,8 +1,16 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolveDataPaths } from "@caw/core";
+import { ConfigSchema, resolveDataPaths } from "@caw/core";
 import type { Page } from "@playwright/test";
+import { parseResponse } from "hono/client";
+import {
+	createConversation,
+	getConversation,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { configJson } from "../src/server.ts";
+import { configJson, PROVIDER } from "../src/server.ts";
+import { assistantMessages, send } from "../src/ui.ts";
 
 const API_KEY = "sk-e2e-direct-key-6c1f0b2e";
 
@@ -79,6 +87,59 @@ test("never shows a directly entered API key", async ({
 		env: {},
 	});
 	expect(readFileSync(secretsPath, "utf8")).toContain(API_KEY);
+});
+
+test("keeps a conversation going after its provider is renamed", async ({
+	page,
+	server,
+	llm,
+	api,
+}) => {
+	llm.reply("First answer");
+	const conversation = await createConversation(api, { title: "Renamed" });
+	await sendMessage(api, conversation.id, null, "First question");
+	await waitForConversation(api, conversation.id);
+
+	await page.goto("/settings/providers");
+	await page
+		.getByRole("listitem", { name: PROVIDER })
+		.getByRole("button", { name: "Edit" })
+		.click();
+	const edit = page.getByRole("dialog", { name: `Edit ${PROVIDER}` });
+	await expect(edit.getByLabel("ID", { exact: true })).toBeDisabled();
+	await edit.getByLabel("Name", { exact: true }).fill("Local LLM");
+	await edit.getByRole("button", { name: "Save" }).click();
+	await expect(edit).toBeHidden();
+	const item = page.getByRole("listitem", { name: "Local LLM" });
+	await expect(item.getByText(`ID: ${PROVIDER}`)).toBeVisible();
+	const saved = ConfigSchema.parse(
+		JSON.parse(readFileSync(server.configPath, "utf8")),
+	);
+	expect(saved.providers[PROVIDER]?.name).toBe("Local LLM");
+
+	await page.goto(`/c/${conversation.id}`);
+	await expect(page.getByText("First answer")).toBeVisible();
+	llm.reply("Second answer");
+	await send(page, "Second question");
+	await expect(assistantMessages(page).nth(1)).toContainText("Second answer");
+	expect(llm.requestsOf("reply").map((r) => r.lastUserText)).toEqual([
+		"First question",
+		"Second question",
+	]);
+
+	// The new reply's generation records the provider under its ID, with the
+	// display name of the time.
+	const { messages } = await waitForConversation(api, conversation.id);
+	const generationId = messages.at(-1)?.generation?.id;
+	if (generationId === undefined) throw new Error("No generation");
+	const generation = await parseResponse(
+		api.api.generations[":id"].$get({ param: { id: generationId } }),
+	);
+	expect(generation.provider).toBe(PROVIDER);
+	expect(generation.providerSnapshot.name).toBe("Local LLM");
+	expect((await getConversation(api, conversation.id)).messages).toHaveLength(
+		4,
+	);
 });
 
 test("shows a banner while config.json is broken", async ({
