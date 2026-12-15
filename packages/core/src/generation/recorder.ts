@@ -35,6 +35,8 @@ export type GenerationProgress = {
 	readonly steps: readonly RecordedStep[];
 };
 
+type PendingRaw = { step: number; raw: LlmRawData };
+
 type RawState = {
 	savedRequestBody: string | undefined;
 	// The number of response chunks saved, always the first ones of the stream.
@@ -67,6 +69,8 @@ export class GenerationRecorder {
 	// Changes not yet written by the periodic flush; the steps by index.
 	#contentDirty = false;
 	readonly #dirtySteps = new Set<number>();
+	// The steps whose row has been committed, which their raw data refers to.
+	readonly #writtenSteps = new Set<number>();
 
 	constructor(options: GenerationRecorderOptions) {
 		this.#db = options.db;
@@ -103,44 +107,54 @@ export class GenerationRecorder {
 		return () => clearInterval(timer);
 	}
 
-	// Writes the partial content, the step records and the raw data of the
-	// running step.
+	// Writes the partial content, the changed steps and the raw data of the
+	// running steps in one transaction. Nothing is counted as saved unless it
+	// commits, so a failed flush is written again by the next one.
 	flush(progress: GenerationProgress): void {
-		if (this.#contentDirty && this.#messageId !== null) {
-			updateStreamingMessage(this.#db, this.#messageId, {
-				content: progress.parts,
-			});
-			this.#contentDirty = false;
-		}
+		const messageId = this.#contentDirty ? this.#messageId : null;
+		const pendingRaw: PendingRaw[] = [];
 		progress.steps.forEach((step, index) => {
-			const state = this.#rawState(index);
-			if (state.final || step.stream === undefined) return;
-			const raw = step.stream.raw();
-			this.#setAttempts(index, step.record, raw);
-			this.#writeRaw(index, raw);
-			this.#rawSaved(index, raw);
+			if (this.#rawState(index).final || step.stream === undefined) return;
+			pendingRaw.push(this.#takeRaw(index, step.record, step.stream));
 		});
-		this.#writeSteps(progress);
-		this.#dirtySteps.clear();
+		const steps = [...this.#dirtySteps];
+		this.#db.transaction(() => {
+			if (messageId !== null) {
+				updateStreamingMessage(this.#db, messageId, {
+					content: progress.parts,
+				});
+			}
+			this.#writeSteps(progress, steps);
+			for (const { step, raw } of pendingRaw) this.#writeRaw(step, raw);
+		});
+		this.#contentDirty = false;
+		this.#stepsWritten(steps);
+		for (const { step, raw } of pendingRaw) this.#rawSaved(step, raw);
 	}
 
-	// Records the final attempts of a step followed by another and saves its
-	// raw data (the last step is saved by finalize).
+	// Records the final attempts of a step followed by another and saves the
+	// step with its raw data in one transaction (the last step is saved by
+	// finalize).
 	closeStep(progress: GenerationProgress, index: number): void {
 		const step = progress.steps[index];
 		const state = this.#rawState(index);
 		if (step?.stream === undefined || state.final) return;
-		const raw = step.stream.raw();
-		this.#setAttempts(index, step.record, raw);
+		const { raw } = this.#takeRaw(index, step.record, step.stream);
+		const steps = this.#dirtySteps.has(index) ? [index] : [];
 		try {
-			this.#writeRaw(index, raw);
-			this.#rawSaved(index, raw);
-			state.final = true;
+			this.#db.transaction(() => {
+				this.#writeSteps(progress, steps);
+				this.#writeRaw(index, raw);
+			});
 		} catch (error) {
 			this.#logger.warn(
 				`Failed to save the raw data of generation ${this.#generation.id} step ${index}: ${errorMessage(error)}`,
 			);
+			return;
 		}
+		this.#stepsWritten(steps);
+		this.#rawSaved(index, raw);
+		state.final = true;
 	}
 
 	// Saves the result in one transaction and returns the terminal event that
@@ -153,17 +167,16 @@ export class GenerationRecorder {
 		const messageId = this.#messageId;
 		const content: MessageContent = structuredClone(progress.parts);
 		const now = this.#now();
-		const pendingRaw: { step: number; raw: LlmRawData }[] = [];
+		const pendingRaw: PendingRaw[] = [];
 		progress.steps.forEach((step, index) => {
 			if (step.record.finishedAt === undefined) {
 				step.record.finishedAt = now;
 				this.stepChanged(index);
 			}
 			if (this.#rawState(index).final || step.stream === undefined) return;
-			const raw = step.stream.raw();
-			this.#setAttempts(index, step.record, raw);
-			pendingRaw.push({ step: index, raw });
+			pendingRaw.push(this.#takeRaw(index, step.record, step.stream));
 		});
+		const steps = [...this.#dirtySteps];
 		try {
 			this.#db.transaction(() => {
 				// Written first: the message can no longer change once the
@@ -179,7 +192,7 @@ export class GenerationRecorder {
 					// holds the output (title generations store it unnormalized).
 					output: content,
 				});
-				this.#writeSteps(progress);
+				this.#writeSteps(progress, steps);
 				for (const { step, raw } of pendingRaw) this.#writeRaw(step, raw);
 				if (generation.purpose === "title" && outcome.status === "complete") {
 					saveTitle(
@@ -196,7 +209,7 @@ export class GenerationRecorder {
 			);
 			return this.#saveFailure(error);
 		}
-		this.#dirtySteps.clear();
+		this.#stepsWritten(steps);
 		for (const { step, raw } of pendingRaw) this.#rawSaved(step, raw);
 		const finalContent = messageId === null ? null : content;
 		switch (outcome.status) {
@@ -213,19 +226,37 @@ export class GenerationRecorder {
 		}
 	}
 
-	#setAttempts(index: number, record: GenerationStep, raw: LlmRawData): void {
-		if (isDeepStrictEqual(record.attempts, raw.attempts)) return;
-		record.attempts = raw.attempts;
-		this.stepChanged(index);
+	// Reads the step's raw data and takes its attempts into the record. A step
+	// never written is marked as changed, as its raw data refers to its row.
+	#takeRaw(
+		index: number,
+		record: GenerationStep,
+		stream: LlmStream,
+	): PendingRaw {
+		const raw = stream.raw();
+		if (!isDeepStrictEqual(record.attempts, raw.attempts)) {
+			record.attempts = raw.attempts;
+			this.stepChanged(index);
+		}
+		if (!this.#writtenSteps.has(index)) this.stepChanged(index);
+		return { step: index, raw };
 	}
 
-	// Writes the changed steps. They stay marked as changed, for the caller to
+	// Writes the given steps. They stay marked as changed, for #stepsWritten to
 	// clear once the write is committed.
-	#writeSteps(progress: GenerationProgress): void {
-		progress.steps.forEach((step, index) => {
-			if (!this.#dirtySteps.has(index)) return;
+	#writeSteps(progress: GenerationProgress, indices: readonly number[]): void {
+		for (const index of indices) {
+			const step = progress.steps[index];
+			if (step === undefined) continue;
 			saveGenerationStep(this.#db, this.#generation.id, index, step.record);
-		});
+		}
+	}
+
+	#stepsWritten(indices: readonly number[]): void {
+		for (const index of indices) {
+			this.#dirtySteps.delete(index);
+			this.#writtenSteps.add(index);
+		}
 	}
 
 	#rawState(index: number): RawState {

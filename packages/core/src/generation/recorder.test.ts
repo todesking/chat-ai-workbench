@@ -7,6 +7,7 @@ import {
 	getGeneration,
 	getGenerationRaw,
 } from "../db/generations.ts";
+import { getMessage } from "../db/messages.ts";
 import type { ContentPart } from "../shared/json.ts";
 import { GenerationRecorder, type RecordedStep } from "./recorder.ts";
 import { MockLlmStream } from "./test-helpers.ts";
@@ -83,6 +84,82 @@ function failWrites(table: string, operation = "INSERT"): () => void {
 	);
 	return () => db.$client.exec("DROP TRIGGER fail_writes");
 }
+
+describe("flush", () => {
+	it("leaves nothing of a failed save and writes it all at the next", () => {
+		db.$client
+			.prepare(
+				"INSERT INTO messages (id, conversation_id, role, content, generation_id, created_at) SELECT 'reply', conversation_id, 'assistant', '[]', id, 1 FROM generations WHERE id = ?",
+			)
+			.run(generationId);
+		const generation = getGeneration(db, generationId);
+		if (generation === undefined) throw new Error("no generation");
+		recorder = new GenerationRecorder({
+			db,
+			generation,
+			messageId: "reply",
+			now: () => 1000,
+			logger: { warn: (message) => warnings.push(message) },
+		});
+		const stream = startStep();
+		recorder.stepChanged(0);
+		stream.text("a");
+		progress.parts.push({ type: "text", text: "a" });
+		recorder.contentChanged();
+
+		// The chunks are written last.
+		const restore = failWrites("generation_raw_chunks");
+		expect(() => recorder.flush(progress)).toThrow("disk failure");
+		expect(getMessage(db, "reply")?.content).toEqual([]);
+		expect(getGenerationSteps(db, generationId)).toEqual([]);
+		expect(getGenerationRaw(db, generationId, 0)).toBeUndefined();
+
+		restore();
+		recorder.flush(progress);
+		expect(getMessage(db, "reply")?.content).toEqual([
+			{ type: "text", text: "a" },
+		]);
+		expect(getGenerationSteps(db, generationId)).toEqual([
+			{
+				startedAt: 0,
+				attempts: stream.rawData.attempts,
+				toolRuns: [],
+			},
+		]);
+		expectStored(0, stream);
+	});
+});
+
+describe("closeStep", () => {
+	it("writes the step and its raw data when no flush came before", () => {
+		const stream = startStep();
+		stream.text("a");
+		stream.finish("tool-calls");
+		recorder.closeStep(progress, 0);
+		expect(warnings).toEqual([]);
+		expect(getGenerationSteps(db, generationId)).toEqual([
+			{ startedAt: 0, attempts: stream.rawData.attempts, toolRuns: [] },
+		]);
+		expectStored(0, stream);
+	});
+
+	it("leaves neither the step nor its raw data when the save fails", () => {
+		const stream = startStep();
+		recorder.stepChanged(0);
+		stream.text("a");
+		stream.finish("tool-calls");
+		const restore = failWrites("generation_raw_chunks");
+		recorder.closeStep(progress, 0);
+		expect(warnings).toEqual([expect.stringContaining("disk failure")]);
+		expect(getGenerationSteps(db, generationId)).toEqual([]);
+		expect(getGenerationRaw(db, generationId, 0)).toBeUndefined();
+
+		restore();
+		recorder.flush(progress);
+		expect(getGenerationSteps(db, generationId)).toHaveLength(1);
+		expectStored(0, stream);
+	});
+});
 
 describe("steps", () => {
 	it("are read back as recorded, retries and tool runs included", () => {

@@ -182,13 +182,17 @@ export const generationToolRuns = sqliteTable(
 export const generationRaw = sqliteTable(
 	"generation_raw",
 	{
-		generationId: text("generation_id")
-			.notNull()
-			.references(() => generations.id, { onDelete: "cascade" }),
-		step: integer("step").notNull().default(0),
+		generationId: text("generation_id").notNull(),
+		step: integer("step").notNull(),
 		requestBody: text("request_body").notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.generationId, t.step] })],
+	(t) => [
+		primaryKey({ columns: [t.generationId, t.step] }),
+		foreignKey({
+			columns: [t.generationId, t.step],
+			foreignColumns: [generationSteps.generationId, generationSteps.step],
+		}).onDelete("cascade"),
+	],
 );
 
 // The response chunks of a step, in rows of consecutive chunks appended while
@@ -196,15 +200,19 @@ export const generationRaw = sqliteTable(
 export const generationRawChunks = sqliteTable(
 	"generation_raw_chunks",
 	{
-		generationId: text("generation_id")
-			.notNull()
-			.references(() => generations.id, { onDelete: "cascade" }),
+		generationId: text("generation_id").notNull(),
 		step: integer("step").notNull(),
 		// The position of the row's first chunk within the step, from 0.
 		seq: integer("seq").notNull(),
 		chunks: text("chunks", { mode: "json" }).$type<ResponseChunk[]>().notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.generationId, t.step, t.seq] })],
+	(t) => [
+		primaryKey({ columns: [t.generationId, t.step, t.seq] }),
+		foreignKey({
+			columns: [t.generationId, t.step],
+			foreignColumns: [generationSteps.generationId, generationSteps.step],
+		}).onDelete("cascade"),
+	],
 );
 
 export const blobs = sqliteTable("blobs", {
