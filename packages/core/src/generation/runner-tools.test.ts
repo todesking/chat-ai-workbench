@@ -203,11 +203,11 @@ describe("tool steps", () => {
 		]);
 		first.text("Let me ", "check");
 		first.toolCall("call_1", "echo", { text: "hi" }, { mock: { id: "item" } });
-		first.finish("tool-calls", {
-			inputTokens: 10,
-			outputTokens: 5,
-			raw: { step: 0 },
-		});
+		first.finish(
+			"tool-calls",
+			{ inputTokens: 10, outputTokens: 5 },
+			{ step: 0 },
+		);
 
 		const second = await llm.next();
 		setRaw(second, 1);
@@ -275,7 +275,8 @@ describe("tool steps", () => {
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
-				usage: { inputTokens: 10, outputTokens: 5, raw: { step: 0 } },
+				usage: { inputTokens: 10, outputTokens: 5 },
+				providerUsage: { step: 0 },
 				finishReason: "tool-calls",
 				toolRuns: [
 					{

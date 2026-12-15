@@ -88,18 +88,21 @@ function mergeProviderMetadata(
 }
 
 function toUsage(usage: LanguageModelUsage): GenerationUsage {
-	const raw: JsonValue | undefined =
-		usage.raw === undefined ? undefined : JSON.parse(JSON.stringify(usage.raw));
-	const entries: [string, number | JsonValue | undefined][] = [
+	const entries: [string, number | undefined][] = [
 		["inputTokens", usage.inputTokens],
 		["outputTokens", usage.outputTokens],
 		["totalTokens", usage.totalTokens],
 		["reasoningTokens", usage.outputTokenDetails?.reasoningTokens],
 		["cachedInputTokens", usage.inputTokenDetails?.cacheReadTokens],
 		["cacheWriteInputTokens", usage.inputTokenDetails?.cacheWriteTokens],
-		["raw", raw],
 	];
 	return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+}
+
+function toProviderUsage(usage: LanguageModelUsage): JsonValue | undefined {
+	return usage.raw === undefined
+		? undefined
+		: JSON.parse(JSON.stringify(usage.raw));
 }
 
 // Tools without execute: the SDK only returns the calls and never loops.
@@ -250,8 +253,13 @@ async function run(
 			case "finish-step":
 				finishMetadata = toProviderMetadata(part.providerMetadata);
 				break;
-			case "finish":
-				emit({ type: "usage", usage: toUsage(part.totalUsage) });
+			case "finish": {
+				const providerUsage = toProviderUsage(part.totalUsage);
+				emit({
+					type: "usage",
+					usage: toUsage(part.totalUsage),
+					...(providerUsage === undefined ? {} : { providerUsage }),
+				});
 				emit({
 					type: "finish",
 					finishReason: part.finishReason,
@@ -260,6 +268,7 @@ async function run(
 						: { providerMetadata: finishMetadata }),
 				});
 				return;
+			}
 			case "error":
 				emit({ type: "error", ...normalizeError(part.error, signal) });
 				return;

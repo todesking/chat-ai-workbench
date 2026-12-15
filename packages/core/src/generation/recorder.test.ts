@@ -118,8 +118,8 @@ describe("steps", () => {
 			reasoningTokens: 4,
 			cachedInputTokens: 5,
 			cacheWriteInputTokens: 6,
-			raw: { prompt_tokens: 1, details: { cached: 5 } },
 		};
+		step.record.providerUsage = { prompt_tokens: 1, details: { cached: 5 } };
 		step.record.finishReason = "tool-calls";
 		recorder.closeStep(progress, 0);
 		step.record.toolRuns.push({
@@ -158,8 +158,8 @@ describe("steps", () => {
 					reasoningTokens: 4,
 					cachedInputTokens: 5,
 					cacheWriteInputTokens: 6,
-					raw: { prompt_tokens: 1, details: { cached: 5 } },
 				},
+				providerUsage: { prompt_tokens: 1, details: { cached: 5 } },
 				finishReason: "tool-calls",
 				toolRuns: [
 					{

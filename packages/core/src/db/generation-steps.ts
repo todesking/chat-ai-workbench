@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import { JsonValueSchema } from "../settings.ts";
 import {
 	type GenerationStep,
 	GenerationStepSchema,
@@ -24,7 +25,7 @@ const TOKEN_COUNTS = [
 
 type UsageRow = Pick<
 	typeof generationSteps.$inferSelect,
-	(typeof TOKEN_COUNTS)[number] | "providerUsage"
+	(typeof TOKEN_COUNTS)[number]
 >;
 
 function usageFromRow(row: UsageRow): GenerationUsage | undefined {
@@ -33,13 +34,11 @@ function usageFromRow(row: UsageRow): GenerationUsage | undefined {
 		const value = row[key];
 		if (value !== null) usage[key] = value;
 	}
-	if (row.providerUsage != null) usage.raw = row.providerUsage;
 	return Object.keys(usage).length === 0 ? undefined : usage;
 }
 
-// The token counts summed over the steps that reported them; the usage as the
-// provider returned it (`raw`) is left to the steps. Null without any token
-// count, as `withStepTotals` gives.
+// The token counts summed over the steps that reported them. Null without any
+// token count, as `withStepTotals` gives.
 export function sumUsage(
 	usages: readonly (GenerationUsage | undefined)[],
 ): GenerationUsage | null {
@@ -174,6 +173,9 @@ export function getGenerationSteps(
 					error: attempt.error ?? undefined,
 				})),
 			usage: usageFromRow(row),
+			...(row.providerUsage == null
+				? {}
+				: { providerUsage: JsonValueSchema.parse(row.providerUsage) }),
 			finishReason: row.finishReason ?? undefined,
 			toolRuns: toolRuns
 				.filter((run) => run.step === row.step)
@@ -207,7 +209,7 @@ export function saveGenerationStep(
 		reasoningTokens: usage.reasoningTokens ?? null,
 		cachedInputTokens: usage.cachedInputTokens ?? null,
 		cacheWriteInputTokens: usage.cacheWriteInputTokens ?? null,
-		providerUsage: usage.raw ?? null,
+		providerUsage: rest.providerUsage ?? null,
 	};
 	db.transaction((tx) => {
 		tx.insert(generationSteps)

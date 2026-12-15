@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	ContentPartSchema,
 	GenerationStepSchema,
+	GenerationUsageSchema,
 	ToolCallPartSchema,
 	ToolResultPartSchema,
 } from "./json.ts";
@@ -104,6 +105,7 @@ describe("GenerationStepSchema", () => {
 			finishedAt: 5,
 			attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
 			usage: { inputTokens: 10, outputTokens: 3 },
+			providerUsage: { input_tokens: 10, details: [null, "a"] },
 			finishReason: "tool-calls",
 			toolRuns: [
 				{ toolCallId: "call_1", toolName: "web_fetch", startedAt: 2 },
@@ -126,7 +128,31 @@ describe("GenerationStepSchema", () => {
 		{ startedAt: 1.5, attempts: [], toolRuns: [] },
 		{ startedAt: 1, attempts: [], toolRuns: [{ toolCallId: "c" }] },
 		{ startedAt: 1, attempts: [], toolRuns: [], extra: 1 },
+		{ startedAt: 1, attempts: [], toolRuns: [], usage: { raw: {} } },
 	])("rejects %j", (step) => {
 		expect(GenerationStepSchema.safeParse(step).success).toBe(false);
+	});
+});
+
+describe("GenerationUsageSchema", () => {
+	it("accepts the token counts", () => {
+		const usage = {
+			inputTokens: 1,
+			outputTokens: 2,
+			totalTokens: 3,
+			reasoningTokens: 0,
+			cachedInputTokens: 4,
+			cacheWriteInputTokens: 5,
+		};
+		expect(GenerationUsageSchema.parse(usage)).toEqual(usage);
+		expect(GenerationUsageSchema.parse({})).toEqual({});
+	});
+
+	it.each([
+		{ inputTokens: 1, raw: { prompt_tokens: 1 } },
+		{ providerUsage: {} },
+		{ inputTokens: "1" },
+	])("rejects %j", (usage) => {
+		expect(GenerationUsageSchema.safeParse(usage).success).toBe(false);
 	});
 });

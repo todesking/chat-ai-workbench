@@ -97,7 +97,12 @@ export type LlmEvent =
 			input: JsonValue;
 			providerMetadata?: ProviderMetadata;
 	  }
-	| { type: "usage"; usage: GenerationUsage }
+	| {
+			type: "usage";
+			usage: GenerationUsage;
+			// The usage as the provider returned it.
+			providerUsage?: JsonValue;
+	  }
 	| {
 			type: "finish";
 			finishReason: string;

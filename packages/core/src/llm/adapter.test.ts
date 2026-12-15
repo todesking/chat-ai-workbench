@@ -134,6 +134,7 @@ describe("streamLlm normalization", () => {
 					outputTokens: 20,
 					totalTokens: 32,
 				}),
+				providerUsage: expect.objectContaining({ input_tokens: 12 }),
 			},
 			expect.objectContaining({ type: "finish", finishReason: "stop" }),
 		]);
@@ -166,13 +167,20 @@ describe("streamLlm normalization", () => {
 			},
 			{
 				type: "usage",
-				usage: expect.objectContaining({
+				usage: {
 					inputTokens: 30,
 					outputTokens: 40,
 					totalTokens: 70,
 					reasoningTokens: 25,
 					cachedInputTokens: 5,
-				}),
+				},
+				providerUsage: {
+					input_tokens: 30,
+					input_tokens_details: { cached_tokens: 5 },
+					output_tokens: 40,
+					output_tokens_details: { reasoning_tokens: 25 },
+					total_tokens: 70,
+				},
 			},
 			{
 				type: "finish",
@@ -424,7 +432,11 @@ describe("streamLlm tool calls", () => {
 				toolName: "web_fetch",
 				input: { url: "https://example.com" },
 			},
-			{ type: "usage", usage: expect.objectContaining({ outputTokens: 30 }) },
+			{
+				type: "usage",
+				usage: expect.objectContaining({ outputTokens: 30 }),
+				providerUsage: expect.anything(),
+			},
 			expect.objectContaining({ type: "finish", finishReason: "tool-calls" }),
 		]);
 		// The SDK neither executes the tool nor calls the model again.
@@ -474,7 +486,11 @@ describe("streamLlm tool calls", () => {
 				input: '{"url":',
 				providerMetadata: { openai: { itemId: "fc_2" } },
 			},
-			{ type: "usage", usage: expect.objectContaining({ outputTokens: 20 }) },
+			{
+				type: "usage",
+				usage: expect.objectContaining({ outputTokens: 20 }),
+				providerUsage: expect.anything(),
+			},
 			{
 				type: "finish",
 				finishReason: "tool-calls",

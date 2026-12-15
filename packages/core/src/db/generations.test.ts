@@ -299,7 +299,8 @@ describe("listGenerations", () => {
 				{ startedAt: 10, finishedAt: 11, status: 503, error: "busy" },
 				{ startedAt: 12, finishedAt: 13, status: 200 },
 			],
-			usage: { inputTokens: 1, outputTokens: 4, raw: { in: 1 } },
+			usage: { inputTokens: 1, outputTokens: 4 },
+			providerUsage: { in: 1 },
 			finishReason: "tool-calls",
 			toolRuns: [{ toolCallId: "call_1", toolName: "t", startedAt: 13 }],
 		});
