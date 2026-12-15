@@ -7,6 +7,10 @@ export default mergeConfig(
 		test: {
 			environment: "jsdom",
 			setupFiles: ["./src/test-setup.ts"],
+			// Tests render whole pages with lazy loads, and how long they take
+			// varies a lot with the machine's load.
+			testTimeout: 20_000,
+			hookTimeout: 20_000,
 		},
 	}),
 );

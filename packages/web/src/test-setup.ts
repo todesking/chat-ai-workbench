@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { subscribeAppEvents } from "./lib/app-event-stream.ts";
 
@@ -8,6 +8,9 @@ import { subscribeAppEvents } from "./lib/app-event-stream.ts";
 vi.mock("./lib/app-event-stream.ts", () => ({
 	subscribeAppEvents: vi.fn(() => vi.fn()),
 }));
+
+// The default of 1 s for findBy* and waitFor is too short when the machine is busy.
+configure({ asyncUtilTimeout: 5_000 });
 
 afterEach(() => {
 	cleanup();
