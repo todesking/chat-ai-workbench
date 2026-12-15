@@ -12,10 +12,3 @@ export const LazyGenerationDetailsSheet = lazy(() =>
 		default: module.GenerationDetailsSheet,
 	})),
 );
-
-// Only needed once text is selected; keeps the conversation chunk small.
-export const LazySelectionAsk = lazy(() =>
-	import("../chat/selection-ask.tsx").then((module) => ({
-		default: module.SelectionAsk,
-	})),
-);
