@@ -9,7 +9,7 @@ import {
 import {
 	ChatGptLoginSchema,
 	ChatGptStatusSchema,
-	NameParamSchema,
+	ProviderIdParamSchema,
 } from "../schemas.ts";
 
 export const CHATGPT_CALLBACK_PATH = "/auth/callback";
@@ -19,11 +19,11 @@ const notChatGptDescription =
 
 const statusRoute = createRoute({
 	method: "get",
-	path: "/providers/{name}/chatgpt",
+	path: "/providers/{id}/chatgpt",
 	tags: ["providers"],
 	summary: "Get the ChatGPT sign-in state of a chatgpt provider",
 	description: `Token values are never returned. ${notChatGptDescription}`,
-	request: { params: NameParamSchema },
+	request: { params: ProviderIdParamSchema },
 	responses: {
 		200: {
 			description: "The sign-in state",
@@ -35,11 +35,11 @@ const statusRoute = createRoute({
 
 const loginRoute = createRoute({
 	method: "post",
-	path: "/providers/{name}/chatgpt/login",
+	path: "/providers/{id}/chatgpt/login",
 	tags: ["providers"],
 	summary: "Start signing in to ChatGPT",
 	description: `Returns the authorization URL to open in the browser. After the user approves, ChatGPT redirects to \`http://127.0.0.1:<port>${CHATGPT_CALLBACK_PATH}\`, which completes the sign-in; poll the sign-in state to see the result. ${notChatGptDescription}`,
-	request: { params: NameParamSchema },
+	request: { params: ProviderIdParamSchema },
 	responses: {
 		200: {
 			description: "The sign-in request",
@@ -51,11 +51,11 @@ const loginRoute = createRoute({
 
 const logoutRoute = createRoute({
 	method: "post",
-	path: "/providers/{name}/chatgpt/logout",
+	path: "/providers/{id}/chatgpt/logout",
 	tags: ["providers"],
 	summary: "Sign out of ChatGPT",
 	description: `Revokes the refresh token and removes the tokens. If the revocation fails, the tokens are removed anyway. ${notChatGptDescription}`,
-	request: { params: NameParamSchema },
+	request: { params: ProviderIdParamSchema },
 	responses: {
 		200: {
 			description: "The new sign-in state",
@@ -67,15 +67,15 @@ const logoutRoute = createRoute({
 
 function requireChatGptProvider(
 	providers: Pick<ProvidersApi, "get">,
-	name: string,
+	id: string,
 ): void {
-	const provider = providers.get(name);
-	if (provider === undefined) throw notFound(`provider ${name} not found`);
+	const provider = providers.get(id);
+	if (provider === undefined) throw notFound(`provider ${id} not found`);
 	if (provider.type !== "chatgpt") {
 		throw new ApiError(
 			400,
 			"invalid_provider_type",
-			`provider ${name} is not a chatgpt provider`,
+			`provider ${id} is not a chatgpt provider`,
 		);
 	}
 }
@@ -87,15 +87,15 @@ export function chatgptRoutes(deps: AppDeps) {
 		typeof listeningPort === "number" ? () => listeningPort : listeningPort;
 	return createRouter()
 		.openapi(statusRoute, (c) => {
-			const { name } = c.req.valid("param");
-			requireChatGptProvider(providers, name);
-			return c.json(chatgptAuth.status(name), 200);
+			const { id } = c.req.valid("param");
+			requireChatGptProvider(providers, id);
+			return c.json(chatgptAuth.status(id), 200);
 		})
 		.openapi(loginRoute, (c) => {
-			const { name } = c.req.valid("param");
-			requireChatGptProvider(providers, name);
+			const { id } = c.req.valid("param");
+			requireChatGptProvider(providers, id);
 			const login = chatgptAuth.startLogin(
-				name,
+				id,
 				`http://127.0.0.1:${port()}${CHATGPT_CALLBACK_PATH}`,
 			);
 			return c.json(
@@ -104,9 +104,9 @@ export function chatgptRoutes(deps: AppDeps) {
 			);
 		})
 		.openapi(logoutRoute, async (c) => {
-			const { name } = c.req.valid("param");
-			requireChatGptProvider(providers, name);
-			await chatgptAuth.logout(name);
-			return c.json(chatgptAuth.status(name), 200);
+			const { id } = c.req.valid("param");
+			requireChatGptProvider(providers, id);
+			await chatgptAuth.logout(id);
+			return c.json(chatgptAuth.status(id), 200);
 		});
 }
