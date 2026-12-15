@@ -1,6 +1,8 @@
 import type { AppEventPublisher } from "../app-event-bus.ts";
 import type { Providers } from "../config/providers.ts";
 import type { ConfigStore } from "../config/store.ts";
+import { deleteUnreferencedBlobs } from "../db/blobs.ts";
+import { checkPurgeable, purgeConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
@@ -93,6 +95,7 @@ export type SubscribeOptions = {
 };
 
 type Job = {
+	conversationId: string;
 	controller: AbortController;
 	done: Promise<void>;
 };
@@ -113,6 +116,7 @@ export class GenerationRunner {
 	readonly #tools: ToolRegistry;
 	readonly #titles: TitleGenerations;
 	#closing = false;
+	#blobDeletion: Promise<void> | undefined;
 
 	constructor(options: GenerationRunnerOptions) {
 		this.#db = options.db;
@@ -222,6 +226,59 @@ export class GenerationRunner {
 		}
 	}
 
+	// Deletes a conversation in the trash with everything recorded in it. Its
+	// running generations are aborted and finalized first. Then the blobs it
+	// alone used are deleted, once no generation runs (not awaited).
+	// Throws RepositoryError: not_found, not_deleted.
+	async purgeConversation(conversationId: string): Promise<void> {
+		for (;;) {
+			const jobs = [...this.#jobs.values()].filter(
+				(job) => job.conversationId === conversationId,
+			);
+			if (jobs.length === 0) break;
+			checkPurgeable(this.#db, conversationId);
+			for (const job of jobs) job.controller.abort();
+			await Promise.all(jobs.map((job) => job.done));
+		}
+		// No await between the check above and the deletion: no generation of
+		// the conversation can start in between.
+		const generationIds = purgeConversation(this.#db, conversationId);
+		this.#events.forget(generationIds);
+		this.#conversationChanged(conversationId);
+		void this.deleteUnusedBlobs();
+	}
+
+	// Deletes the blobs that no message or generation output refers to. Blobs
+	// saved by a running tool are not referenced yet, so this waits until no
+	// generation runs. Failures are logged, never thrown.
+	deleteUnusedBlobs(): Promise<void> {
+		if (this.#jobs.size === 0) {
+			this.#deleteUnusedBlobsNow();
+			return Promise.resolve();
+		}
+		this.#blobDeletion ??= this.#deleteUnusedBlobsWhenIdle();
+		return this.#blobDeletion;
+	}
+
+	async #deleteUnusedBlobsWhenIdle(): Promise<void> {
+		while (this.#jobs.size > 0) {
+			await Promise.all([...this.#jobs.values()].map((job) => job.done));
+		}
+		this.#blobDeletion = undefined;
+		this.#deleteUnusedBlobsNow();
+	}
+
+	#deleteUnusedBlobsNow(): void {
+		if (this.#closing) return;
+		try {
+			deleteUnreferencedBlobs(this.#db);
+		} catch (error) {
+			this.#logger.warn(
+				`Failed to delete unused blobs: ${errorMessage(error)}`,
+			);
+		}
+	}
+
 	// Without a live buffer (finished long ago, or run by an earlier server
 	// process) a single event describing the stored final state is sent.
 	// Throws RepositoryError(not_found) for unknown generations.
@@ -262,7 +319,11 @@ export class GenerationRunner {
 	): Promise<void> {
 		const buffer = this.#events.open(generation, messageId);
 		const controller = new AbortController();
-		const job: Job = { controller, done: Promise.resolve() };
+		const job: Job = {
+			conversationId: generation.conversationId,
+			controller,
+			done: Promise.resolve(),
+		};
 		this.#jobs.set(generation.id, job);
 		job.done = this.#run(
 			generation,

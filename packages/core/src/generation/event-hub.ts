@@ -74,6 +74,16 @@ export class GenerationEventHub {
 		return () => {};
 	}
 
+	// Drops the buffers of deleted generations.
+	forget(generationIds: readonly string[]): void {
+		for (const id of generationIds) {
+			const timer = this.#retentionTimers.get(id);
+			if (timer !== undefined) clearTimeout(timer);
+			this.#retentionTimers.delete(id);
+			this.#buffers.delete(id);
+		}
+	}
+
 	clear(): void {
 		for (const timer of this.#retentionTimers.values()) clearTimeout(timer);
 		this.#retentionTimers.clear();
