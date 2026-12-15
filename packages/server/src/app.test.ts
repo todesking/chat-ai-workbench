@@ -78,6 +78,7 @@ describe("GET /api/openapi.json", () => {
 				"POST /api/conversations/{id}/seen",
 				"POST /api/conversations/{id}/title-generations",
 				"POST /api/conversations/{id}/messages",
+				"POST /api/conversations/{id}/purge",
 				"GET /api/conversations/{id}/effective-settings",
 				"GET /api/generations",
 				"GET /api/generations/{id}",
