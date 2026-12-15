@@ -103,6 +103,7 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 			case "invalid_reference":
 				return new ApiError(400, error.code, error.message);
 			case "immutable":
+			case "not_deleted":
 				return new ApiError(409, error.code, error.message);
 		}
 	}

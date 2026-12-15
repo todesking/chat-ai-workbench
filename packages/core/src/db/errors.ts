@@ -3,7 +3,8 @@ export type RepositoryErrorCode =
 	| "invalid_cursor"
 	| "invalid_query"
 	| "invalid_reference"
-	| "immutable";
+	| "immutable"
+	| "not_deleted";
 
 export class RepositoryError extends Error {
 	readonly code: RepositoryErrorCode;
