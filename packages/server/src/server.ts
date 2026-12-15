@@ -48,8 +48,8 @@ export type RunningServer = {
 	close(): Promise<void>;
 };
 
-// Loads the config, migrates the database, recovers interrupted generations
-// and listens on 127.0.0.1.
+// Loads the config, migrates the database, recovers interrupted generations,
+// deletes unused blobs and listens on 127.0.0.1.
 export async function startServer(
 	options: StartServerOptions = {},
 ): Promise<RunningServer> {
@@ -90,6 +90,9 @@ export async function startServer(
 		logger,
 		...options.runner,
 	});
+	// Blobs left by conversations purged before a crash, or by generations it
+	// cut off. Nothing runs yet, so this is done before listening.
+	await runner.deleteUnusedBlobs();
 	let listeningPort = options.port ?? serverPort(config.getConfig());
 	let webRoot =
 		options.webRoot === null

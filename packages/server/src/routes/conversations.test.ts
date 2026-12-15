@@ -533,6 +533,59 @@ describe("DELETE /api/conversations/:id and restore", () => {
 	});
 });
 
+describe("POST /api/conversations/:id/purge", () => {
+	it("deletes a conversation in the trash for good", async () => {
+		const id = createConversation(t.db, { title: "Purged" }).id;
+		const kept = createConversation(t.db, { title: "Kept" }).id;
+		const posted = await expectJson(
+			t.json("POST", `/api/conversations/${id}/messages`, {
+				parentId: null,
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			}),
+			201,
+			PostMessagesResultSchema,
+		);
+		const stream = await t.nextStream();
+		stream.text("Partial");
+		softDeleteConversation(t.db, id);
+		const events: unknown[] = [];
+		const unsubscribe = t.events.subscribe({
+			onEvent: (event) => events.push(event),
+			onEnd() {},
+		});
+
+		const response = await t.json("POST", `/api/conversations/${id}/purge`);
+
+		unsubscribe();
+		expect(response.status).toBe(204);
+		expect(stream.closed).toBe(true);
+		await expectError(t.request(`/api/conversations/${id}`), 404, "not_found");
+		await expectError(
+			t.request(`/api/generations/${posted.generation?.id}`),
+			404,
+			"not_found",
+		);
+		expect(getConversation(t.db, kept)).toBeDefined();
+		expect(events).toContainEqual({ type: "conversation", id, detail: true });
+	});
+
+	it("returns 409 out of the trash and 404 for unknown conversations", async () => {
+		const id = createConversation(t.db).id;
+		await expectError(
+			t.json("POST", `/api/conversations/${id}/purge`),
+			409,
+			"not_deleted",
+		);
+		expect(getConversation(t.db, id)).toBeDefined();
+		await expectError(
+			t.json("POST", "/api/conversations/missing/purge"),
+			404,
+			"not_found",
+		);
+	});
+});
+
 describe("POST /api/conversations/:id/seen", () => {
 	it("records the time without changing updatedAt", async () => {
 		const id = createConversation(t.db, { title: "t", now: 1 }).id;

@@ -157,6 +157,21 @@ const restoreRoute = createRoute({
 	},
 });
 
+const purgeRoute = createRoute({
+	method: "post",
+	path: "/conversations/{id}/purge",
+	tags,
+	summary: "Delete a conversation in the trash for good",
+	description:
+		"Deletes the conversation with its messages, generations (with their steps and raw data) and search entries; it cannot be restored. Its running generations are aborted first. Blobs no other conversation refers to are deleted afterwards, once no generation runs. Fails with 409 not_deleted when the conversation is not in the trash.",
+	request: { params: IdParamSchema },
+	responses: {
+		204: { description: "Deleted" },
+		...errorResponses,
+		...conflictResponse,
+	},
+});
+
 const seenRoute = createRoute({
 	method: "post",
 	path: "/conversations/{id}/seen",
@@ -305,6 +320,11 @@ export function conversationRoutes(deps: AppDeps) {
 			const conversation = requireConversation(restoreConversation(db, id), id);
 			publish(id);
 			return c.json(view(conversation), 200);
+		})
+		.openapi(purgeRoute, async (c) => {
+			const { id } = c.req.valid("param");
+			await runner.purgeConversation(id);
+			return c.body(null, 204);
 		})
 		.openapi(seenRoute, (c) => {
 			const { id } = c.req.valid("param");

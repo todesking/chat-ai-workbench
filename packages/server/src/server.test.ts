@@ -14,6 +14,7 @@ import {
 	createConversation,
 	createGeneration,
 	openDatabase,
+	putBlob,
 	type ToolFetch,
 } from "@caw/core";
 import { mockLlm } from "@caw/core/testing";
@@ -382,6 +383,30 @@ describe("startServer", () => {
 		);
 		expect(recovered.status).toBe("error");
 		expect(recovered.error?.code).toBe("interrupted");
+	});
+
+	it("deletes the blobs nothing refers to", async () => {
+		const database = openDatabase({ dataDir });
+		const used = putBlob(database.db, {
+			data: new TextEncoder().encode("used"),
+			mediaType: "text/plain",
+		});
+		const unused = putBlob(database.db, {
+			data: new TextEncoder().encode("unused"),
+			mediaType: "text/plain",
+		});
+		addMessage(database.db, {
+			conversationId: createConversation(database.db).id,
+			parentId: null,
+			role: "user",
+			content: [{ type: "file", blobHash: used, mediaType: "text/plain" }],
+		});
+		database.close();
+
+		server = await start();
+
+		expect((await fetch(`${server.url}/api/blobs/${used}`)).status).toBe(200);
+		expect((await fetch(`${server.url}/api/blobs/${unused}`)).status).toBe(404);
 	});
 
 	it("fails when the port is taken and releases resources", async () => {
