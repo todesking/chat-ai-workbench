@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { TimestampSchema } from "./schema-helpers.ts";
 
 export const ProviderTypeSchema = z.enum([
 	"anthropic",
@@ -65,3 +66,86 @@ export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
 export function providerLabel(id: string, provider: ProviderConfig): string {
 	return provider.name ?? id;
 }
+
+export const ApiKeySourceViewSchema = z
+	.union([
+		z.object({
+			secret: z.string(),
+			hasSecret: z.boolean().meta({
+				description: "Whether secrets.json holds a value for the name",
+			}),
+		}),
+		z.object({ env: z.string() }),
+		z.object({ command: z.array(z.string()) }),
+	])
+	.meta({ id: "ApiKeySourceView" });
+
+export const ProviderSchema = z
+	.object({
+		id: z.string().meta({
+			description:
+				"The key in config.json, which generations and presets refer to; it never changes",
+		}),
+		name: z.string().nullable().meta({
+			description: "The display name; null when the ID is shown instead",
+		}),
+		type: ProviderTypeSchema,
+		baseURL: z.string().optional(),
+		headers: z.record(z.string(), z.string()).optional(),
+		apiKey: ApiKeySourceViewSchema.optional(),
+		models: z.array(z.string()).optional(),
+	})
+	.meta({ id: "Provider" });
+
+export const ProviderBodySchema = ProviderConfigSchema.safeExtend({
+	name: z.string().min(1).optional().meta({
+		description: "The display name; without it the ID is shown",
+	}),
+	apiKey: ApiKeySourceSchema.optional().meta({
+		description:
+			"Where the API key comes from: a name in secrets.json, an environment variable or a command",
+	}),
+}).meta({ id: "ProviderBody" });
+
+export const SecretBodySchema = z
+	.strictObject({ value: z.string().min(1) })
+	.meta({ id: "SecretBody" });
+
+export const ModelListSchema = z
+	.object({
+		models: z.array(
+			z.object({
+				id: z.string(),
+				displayName: z.string().optional(),
+				manual: z.boolean().meta({
+					description: "Listed in the provider's `models` config",
+				}),
+			}),
+		),
+	})
+	.meta({ id: "ModelList" });
+
+export const ChatGptStatusSchema = z
+	.object({
+		status: z.enum(["signed-out", "signed-in", "needs-sign-in"]).meta({
+			description:
+				"`needs-sign-in`: the sign-in is no longer valid (e.g. the refresh token expired)",
+		}),
+		email: z.string().nullable(),
+		expiresAt: TimestampSchema.nullable().meta({
+			description:
+				"When the current access token expires (it is refreshed automatically)",
+		}),
+	})
+	.meta({ id: "ChatGptStatus" });
+
+export const ChatGptLoginSchema = z
+	.object({
+		authorizeUrl: z.string().meta({
+			description: "The ChatGPT authorization page to open in the browser",
+		}),
+		expiresAt: TimestampSchema.meta({
+			description: "When the sign-in request expires",
+		}),
+	})
+	.meta({ id: "ChatGptLogin" });

@@ -1,34 +1,32 @@
 import {
+	type AppSettingsSchema,
 	type Config,
+	type ConversationSchema,
+	type ConversationSummarySchema,
 	type ConversationWithStatus,
 	type Db,
 	findAncestorGeneration,
 	type Generation,
 	type GenerationListItem,
+	type GenerationSchema,
+	type GenerationSummarySchema,
 	getGeneration,
 	getGenerationSteps,
 	getMessageByGenerationId,
 	getMessageGenerations,
 	type Message,
 	type MessageContent,
+	type MessageGenerationSchema,
+	type MessageSchema,
+	OUTPUT_PREVIEW_LENGTH,
 	type ProviderConfig,
+	type ProviderSchema,
 	stepTotals,
 	submitKey,
 } from "@caw/core";
 import type { z } from "@hono/zod-openapi";
 import { notFound } from "./errors.ts";
 import type { ProvidersApi } from "./router.ts";
-import {
-	type AppSettingsSchema,
-	type ConversationSchema,
-	type ConversationSummarySchema,
-	type GenerationSchema,
-	type GenerationSummarySchema,
-	type MessageGenerationSchema,
-	type MessageSchema,
-	OUTPUT_PREVIEW_LENGTH,
-	type ProviderSchema,
-} from "./schemas.ts";
 
 export type ConversationView = z.infer<typeof ConversationSchema>;
 export type ConversationSummaryView = z.infer<typeof ConversationSummarySchema>;

@@ -4,12 +4,13 @@ import {
 	defineTool,
 	GenerationEventSchema,
 	kagiSearchTool,
+	PostMessagesResultSchema,
 	putBlob,
+	ToolInfoSchema,
 	webFetchTool,
 } from "@caw/core";
 import { afterEach, describe, expect, it } from "vitest";
 import * as z from "zod";
-import { PostMessagesResultSchema, ToolInfoSchema } from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,

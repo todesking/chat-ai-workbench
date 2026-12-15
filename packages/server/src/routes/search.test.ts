@@ -2,11 +2,11 @@ import {
 	addMessage,
 	createConversation,
 	type Message,
+	SearchPageSchema,
 	softDeleteConversation,
 	updateConversation,
 } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SearchPageSchema } from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,

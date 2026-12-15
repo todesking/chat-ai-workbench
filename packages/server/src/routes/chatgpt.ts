@@ -1,5 +1,7 @@
+import { ChatGptLoginSchema, ChatGptStatusSchema } from "@caw/core";
 import { createRoute } from "@hono/zod-openapi";
 import { ApiError, notFound } from "../errors.ts";
+import { ProviderIdParamSchema } from "../params.ts";
 import {
 	type AppDeps,
 	createRouter,
@@ -7,11 +9,6 @@ import {
 	type ProvidersApi,
 	type RouteErrors,
 } from "../router.ts";
-import {
-	ChatGptLoginSchema,
-	ChatGptStatusSchema,
-	ProviderIdParamSchema,
-} from "../schemas.ts";
 
 export const CHATGPT_CALLBACK_PATH = "/auth/callback";
 

@@ -5,9 +5,14 @@ import {
 	createConversation,
 	createGeneration,
 	GenerationEventSchema,
+	GenerationInputSchema,
+	GenerationPageSchema,
+	GenerationRawSchema,
+	GenerationSchema,
 	getMessage,
 	getMessageByGenerationId,
 	type MessageContent,
+	PostMessagesResultSchema,
 	type ResponseChunk,
 	saveGenerationStep,
 	saveRequestBody,
@@ -16,13 +21,6 @@ import {
 } from "@caw/core";
 import { settle, withStatus } from "@caw/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	GenerationInputSchema,
-	GenerationPageSchema,
-	GenerationRawSchema,
-	GenerationSchema,
-	PostMessagesResultSchema,
-} from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,

@@ -1,20 +1,19 @@
 import type { JsonValue, LlmError, LlmErrorCode, ModelInfo } from "@caw/core";
+import {
+	ModelListSchema,
+	ProviderBodySchema,
+	ProviderSchema,
+	SecretBodySchema,
+} from "@caw/core";
 import { createRoute } from "@hono/zod-openapi";
 import { ApiError, notFound } from "../errors.ts";
+import { NameParamSchema, ProviderIdParamSchema } from "../params.ts";
 import {
 	type AppDeps,
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
 } from "../router.ts";
-import {
-	ModelListSchema,
-	NameParamSchema,
-	ProviderBodySchema,
-	ProviderIdParamSchema,
-	ProviderSchema,
-	SecretBodySchema,
-} from "../schemas.ts";
 import { providerView } from "../views.ts";
 
 // The provider's model list failures other than invalid_config (409).

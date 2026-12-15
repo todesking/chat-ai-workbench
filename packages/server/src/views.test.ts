@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	addMessage,
+	ConversationDetailSchema,
 	createConversation,
 	createGeneration,
 	migrateDatabase,
@@ -10,7 +11,6 @@ import {
 } from "@caw/core";
 import { migrationsBefore } from "@caw/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { ConversationDetailSchema } from "./schemas.ts";
 import {
 	createTestContext,
 	expectJson,

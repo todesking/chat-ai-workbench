@@ -1,3 +1,7 @@
+import * as z from "zod";
+import { ConversationSummarySchema } from "./conversation.ts";
+import { TimestampSchema } from "./schema-helpers.ts";
+
 // A piece of a searched text, marked when it is an occurrence of a term.
 export type SearchSegment = { text: string; match: boolean };
 
@@ -151,3 +155,54 @@ function codePointBoundary(text: string, index: number): number {
 	const code = text.charCodeAt(index);
 	return index > 0 && code >= 0xdc00 && code <= 0xdfff ? index - 1 : index;
 }
+
+export const SearchSegmentSchema = z
+	.object({
+		text: z.string(),
+		match: z.boolean().meta({
+			description: "Whether the text is an occurrence of a search term",
+		}),
+	})
+	.meta({ id: "SearchSegment" });
+
+export const SearchHitSchema = z
+	.object({
+		messageId: z.string(),
+		role: z.enum(["user", "assistant"]),
+		createdAt: TimestampSchema,
+		segments: z.array(SearchSegmentSchema),
+		branch: z.enum(["active", "other", "aside"]).meta({
+			description:
+				"`active`: on the path from the active leaf to the root; `aside`: an aside's root or below it; `other`: any other branch",
+		}),
+		asideSource: z
+			.object({ id: z.string(), onActiveBranch: z.boolean() })
+			.nullable()
+			.meta({
+				description:
+					"For `aside` hits, the reply quoted by the outermost aside containing the hit; otherwise null",
+			}),
+	})
+	.meta({ id: "SearchHit" });
+
+export const SearchItemSchema = z
+	.object({
+		conversation: ConversationSummarySchema,
+		title: z.array(SearchSegmentSchema).nullable().meta({
+			description: "The title's segments when a term occurs in it, else null",
+		}),
+		hitCount: z.number().int().meta({
+			description: "The number of messages in which a term occurs",
+		}),
+		hits: z.array(SearchHitSchema).meta({
+			description: "The oldest three of those messages",
+		}),
+	})
+	.meta({ id: "SearchItem" });
+
+export const SearchPageSchema = z
+	.object({
+		items: z.array(SearchItemSchema),
+		nextCursor: z.string().nullable(),
+	})
+	.meta({ id: "SearchPage" });

@@ -10,3 +10,4 @@ export * from "./merge-patch.ts";
 export * from "./providers.ts";
 export * from "./search.ts";
 export * from "./settings.ts";
+export * from "./tools.ts";

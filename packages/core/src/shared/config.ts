@@ -116,6 +116,71 @@ export function submitKey(config: Config): SubmitKey {
 	return config.ui?.submitKey ?? DEFAULT_SUBMIT_KEY;
 }
 
+// The API's view of a preset (the config.json schema has no `id`, as
+// z.toJSONSchema would move a schema with one into `$defs`).
+export const PresetViewSchema = PresetSchema.extend({}).meta({ id: "Preset" });
+
+export const CreatePresetBodySchema = z
+	.strictObject({ name: z.string(), settings: PresetSettingsSchema })
+	.meta({ id: "CreatePresetBody" });
+
+export const UpdatePresetBodySchema = z
+	.strictObject({
+		name: z.string().optional(),
+		settings: PresetSettingsSchema.optional().meta({
+			description: "Replaces the preset's settings as a whole",
+		}),
+	})
+	.meta({ id: "UpdatePresetBody" });
+
+const ConfigIssueSchema = z.object({
+	path: z.array(z.union([z.string(), z.number()])),
+	message: z.string(),
+});
+
+export const ConfigStatusSchema = z
+	.object({
+		configPath: z.string(),
+		error: z
+			.object({
+				kind: z.enum(["missing", "read", "parse", "schema"]),
+				message: z.string(),
+				issues: z.array(ConfigIssueSchema).optional(),
+			})
+			.nullable()
+			.meta({
+				description:
+					"Why config.json could not be loaded (the last valid configuration stays in effect); null when it is valid",
+			}),
+	})
+	.meta({ id: "ConfigStatus" });
+
+export const AppSettingsSchema = z
+	.object({
+		defaultPresetId: z.string().nullable(),
+		titleGeneration: TitleGenerationConfigSchema.nullable(),
+		ui: z.object({ submitKey: SubmitKeySchema }).meta({
+			description: "Effective UI settings (submitKey defaults to mod+enter)",
+		}),
+	})
+	.meta({ id: "AppSettings" });
+
+export const AppSettingsPatchSchema = z
+	.strictObject({
+		defaultPresetId: z.string().min(1).nullable().optional(),
+		titleGeneration: TitleGenerationConfigSchema.nullable().optional(),
+		ui: UiConfigSchema.nullable().optional(),
+	})
+	.meta({
+		id: "AppSettingsPatch",
+		description:
+			"Omitted fields are left unchanged; null removes the setting (restoring the default)",
+	});
+
+export const BackupResultSchema = z
+	.object({ path: z.string() })
+	.meta({ id: "BackupResult" });
+
 export function configJsonSchema(): Record<string, unknown> {
 	return z.toJSONSchema(ConfigSchema, { io: "input", target: "draft-7" });
 }

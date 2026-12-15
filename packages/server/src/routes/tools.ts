@@ -1,6 +1,6 @@
+import { ToolInfoSchema } from "@caw/core";
 import { createRoute } from "@hono/zod-openapi";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
-import { ToolInfoSchema } from "../schemas.ts";
 
 const listRoute = createRoute({
 	method: "get",

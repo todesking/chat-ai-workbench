@@ -1,3 +1,9 @@
+import {
+	AppSettingsPatchSchema,
+	AppSettingsSchema,
+	BackupResultSchema,
+	ConfigStatusSchema,
+} from "@caw/core";
 import { createRoute } from "@hono/zod-openapi";
 import {
 	type AppDeps,
@@ -5,12 +11,6 @@ import {
 	createRouter,
 	errorResponses,
 } from "../router.ts";
-import {
-	AppSettingsPatchSchema,
-	AppSettingsSchema,
-	BackupResultSchema,
-	ConfigStatusSchema,
-} from "../schemas.ts";
 import { appSettingsView } from "../views.ts";
 
 const statusRoute = createRoute({

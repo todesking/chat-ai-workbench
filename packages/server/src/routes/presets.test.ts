@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigSchema } from "@caw/core";
+import { ConfigSchema, PresetViewSchema } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PresetSchema } from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,
@@ -30,13 +29,17 @@ const settings = { provider: "mock", model: "model-2", params: { topP: 0.5 } };
 describe("presets", () => {
 	it("lists, creates, updates and deletes presets in config.json", async () => {
 		expect(
-			await expectJson(t.request("/api/presets"), 200, PresetSchema.array()),
+			await expectJson(
+				t.request("/api/presets"),
+				200,
+				PresetViewSchema.array(),
+			),
 		).toEqual(t.config.presets);
 
 		const created = await expectJson(
 			t.json("POST", "/api/presets", { name: "Precise", settings }),
 			201,
-			PresetSchema,
+			PresetViewSchema,
 		);
 		expect(created).toEqual({
 			id: expect.any(String),
@@ -48,7 +51,7 @@ describe("presets", () => {
 		const renamed = await expectJson(
 			t.json("PATCH", `/api/presets/${created.id}`, { name: "Exact" }),
 			200,
-			PresetSchema,
+			PresetViewSchema,
 		);
 		expect(renamed).toEqual({ ...created, name: "Exact" });
 
@@ -57,13 +60,17 @@ describe("presets", () => {
 				settings: { provider: "mock", model: "model-3" },
 			}),
 			200,
-			PresetSchema,
+			PresetViewSchema,
 		);
 		expect(replaced.settings).toEqual({ provider: "mock", model: "model-3" });
 		expect(configFile().presets.at(-1)).toEqual(replaced);
 
 		expect(
-			await expectJson(t.request("/api/presets"), 200, PresetSchema.array()),
+			await expectJson(
+				t.request("/api/presets"),
+				200,
+				PresetViewSchema.array(),
+			),
 		).toEqual([...t.config.presets, replaced]);
 
 		const res = await t.request(`/api/presets/${created.id}`, {
