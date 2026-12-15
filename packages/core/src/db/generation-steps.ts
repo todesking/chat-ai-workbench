@@ -37,17 +37,19 @@ function usageFromRow(row: UsageRow): GenerationUsage | undefined {
 }
 
 // The token counts summed over the steps that reported them; the usage as the
-// provider returned it (`raw`) is left to the steps. Null without any usage.
+// provider returned it (`raw`) is left to the steps. Null without any token
+// count, as `withStepTotals` gives.
 export function sumUsage(
 	usages: readonly (GenerationUsage | undefined)[],
 ): GenerationUsage | null {
 	let total: GenerationUsage | null = null;
 	for (const usage of usages) {
-		if (usage === undefined || Object.keys(usage).length === 0) continue;
-		total ??= {};
+		if (usage === undefined) continue;
 		for (const key of TOKEN_COUNTS) {
 			const value = usage[key];
-			if (value !== undefined) total[key] = (total[key] ?? 0) + value;
+			if (value === undefined) continue;
+			total ??= {};
+			total[key] = (total[key] ?? 0) + value;
 		}
 	}
 	return total;

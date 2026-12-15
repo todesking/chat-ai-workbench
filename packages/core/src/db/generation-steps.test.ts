@@ -95,10 +95,10 @@ const steps: GenerationStep[] = [
 ];
 
 describe("sumUsage", () => {
-	it("sums the reported token counts and leaves raw out", () => {
+	it("sums the reported token counts and leaves raw out, null without any", () => {
 		expect(sumUsage([])).toBeNull();
 		expect(sumUsage([undefined, {}])).toBeNull();
-		expect(sumUsage([{ raw: { a: 1 } }])).toEqual({});
+		expect(sumUsage([{ raw: { a: 1 } }, undefined])).toBeNull();
 		expect(
 			sumUsage([
 				{ inputTokens: 1, outputTokens: 2, raw: { a: 1 } },
