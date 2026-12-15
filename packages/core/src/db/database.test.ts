@@ -128,6 +128,8 @@ describe("openDatabase", () => {
 			expect(opened.db.$client.pragma("foreign_keys", { simple: true })).toBe(
 				1,
 			);
+			// NORMAL: in WAL mode, a crash of the app loses nothing committed.
+			expect(opened.db.$client.pragma("synchronous", { simple: true })).toBe(1);
 		} finally {
 			opened.close();
 		}
@@ -227,6 +229,15 @@ describe("backup", () => {
 });
 
 describe("openMemoryDatabase", () => {
+	it("syncs less often than every commit", () => {
+		const db = openMemoryDatabase();
+		try {
+			expect(db.$client.pragma("synchronous", { simple: true })).toBe(1);
+		} finally {
+			db.$client.close();
+		}
+	});
+
 	it("applies migrations and enforces foreign keys", () => {
 		const db = openMemoryDatabase();
 		try {

@@ -31,6 +31,9 @@ export function backupsDirFor(dataDir: string): string {
 function createDb(filename: string): Db {
 	const sqlite = new Database(filename);
 	sqlite.pragma("journal_mode = WAL");
+	// With WAL, a crash of the app cannot corrupt the database or lose a
+	// commit; only a power loss may lose the last commits.
+	sqlite.pragma("synchronous = NORMAL");
 	sqlite.pragma("foreign_keys = ON");
 	sqlite.pragma("busy_timeout = 5000");
 	return drizzle(sqlite, { schema });
