@@ -1,4 +1,4 @@
-import type { GenerationSettings } from "@caw/core/settings";
+import type { GenerationSettings } from "@caw/core/shared";
 import type { GenerationStep, GenerationUsage } from "./api-types.ts";
 
 // How often a running generation's snapshot is fetched again.

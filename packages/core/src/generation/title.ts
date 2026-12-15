@@ -1,4 +1,3 @@
-import type { Config } from "../config/schema.ts";
 import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
@@ -10,9 +9,11 @@ import {
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { Logger } from "../logger.ts";
-import { type GenerationSettings, presetToSettings } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
-import type { ContentPart } from "../shared/json.ts";
+import type { Config } from "../shared/config.ts";
+import { presetToSettings } from "../shared/config.ts";
+import type { ContentPart } from "../shared/content.ts";
+import type { GenerationSettings } from "../shared/settings.ts";
 import { GenerationRequestError } from "./errors.ts";
 import { createGenerationRecord } from "./prepare.ts";
 import type { GenerationConfigSource } from "./runner.ts";

@@ -8,7 +8,7 @@ import {
 	type JsonValue,
 	MergePatchError,
 	type ReasoningLevel,
-} from "@caw/core/settings";
+} from "@caw/core/shared";
 import type { GenerateRequest } from "./chat-api.ts";
 
 export const NUMBER_PARAMS = [

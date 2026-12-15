@@ -1,4 +1,4 @@
-import type { Preset } from "@caw/core/settings";
+import type { Preset } from "@caw/core/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useId, useState } from "react";

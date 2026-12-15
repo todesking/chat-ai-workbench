@@ -1,5 +1,4 @@
 import { resolvedProvider } from "../config/providers.ts";
-import type { Config } from "../config/schema.ts";
 import type { Db } from "../db/database.ts";
 import { getMessageStatus } from "../db/messages.ts";
 import type { Message } from "../db/schema.ts";
@@ -10,12 +9,13 @@ import type {
 	LlmRequest,
 	LlmStream,
 } from "../llm/types.ts";
-import type { JsonValue } from "../settings.ts";
+import type { Config } from "../shared/config.ts";
+import type { ProviderMetadata } from "../shared/content.ts";
 import type {
 	GenerationStatus,
 	GenerationUsage,
-	ProviderMetadata,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
+import type { JsonValue } from "../shared/json-value.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
 export { migrationsBefore } from "../db/test-helpers.ts";

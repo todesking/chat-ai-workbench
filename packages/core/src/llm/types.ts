@@ -1,18 +1,21 @@
-import type { ProviderType } from "../config/schema.ts";
-import type { GenerationSettings, JsonObject, JsonValue } from "../settings.ts";
 import type { LlmPartType } from "../shared/generation-events.ts";
+import type { JsonObject, JsonValue } from "../shared/json-value.ts";
+import type { ProviderType } from "../shared/providers.ts";
+import type { GenerationSettings } from "../shared/settings.ts";
 
 export type { LlmPartType } from "../shared/generation-events.ts";
 
 import type {
 	FilePart,
+	MessageContent,
+	ProviderMetadata,
+} from "../shared/content.ts";
+import type { MessageRole } from "../shared/conversation.ts";
+import type {
 	GenerationAttempt,
 	GenerationUsage,
-	MessageContent,
-	MessageRole,
-	ProviderMetadata,
 	ResponseChunk,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
 
 export type FetchFunction = (
 	input: string | URL | Request,

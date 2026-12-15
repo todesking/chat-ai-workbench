@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../settings.ts";
+import type { JsonObject } from "../shared/json-value.ts";
 import { defaultToolRegistry } from "./builtin.ts";
 
 describe("defaultToolRegistry", () => {

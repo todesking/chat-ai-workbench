@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatGptAuth } from "../chatgpt/oauth.ts";
 import { Providers } from "../config/providers.ts";
-import type { Config } from "../config/schema.ts";
 import { ConfigStore } from "../config/store.ts";
 import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
@@ -13,6 +12,7 @@ import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
 import { getGeneration, getGenerationRaw } from "../db/generations.ts";
 import { getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
+import type { Config } from "../shared/config.ts";
 import type { GenerationEvent } from "../shared/generation-events.ts";
 import { GenerationRequestError, SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import {

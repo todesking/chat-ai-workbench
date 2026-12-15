@@ -2,7 +2,7 @@ import {
 	GenerationSettingsSchema,
 	type Preset,
 	PresetSettingsSchema,
-} from "@caw/core/settings";
+} from "@caw/core/shared";
 import {
 	infiniteQueryOptions,
 	keepPreviousData,
@@ -103,7 +103,7 @@ export const configStatusQuery = queryOptions({
 export const DEFAULT_SUBMIT_KEY: SubmitKey = "mod+enter";
 
 // Settings are parsed with the core schema so that they can be passed to the
-// `@caw/core/settings` helpers (the RPC client types JSON values differently).
+// `@caw/core/shared` helpers (the RPC client types JSON values differently).
 
 // parentId null asks for the root position.
 export function effectiveSettingsQuery(

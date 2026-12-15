@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "./json-value.ts";
 import {
 	applyMergePatch,
 	createMergePatch,
 	jsonEquals,
 	MergePatchError,
 } from "./merge-patch.ts";
-import type { GenerationSettings, JsonValue } from "./settings.ts";
+import type { GenerationSettings } from "./settings.ts";
 
 // RFC 7386 Appendix A.
 const rfcExamples: [JsonValue, JsonValue, JsonValue][] = [

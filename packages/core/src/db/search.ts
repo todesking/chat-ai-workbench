@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, lt, or, type SQL, sql } from "drizzle-orm";
-import type { MessageAside } from "../shared/json.ts";
+import type { MessageAside } from "../shared/conversation.ts";
 import {
 	type ConversationSearchHit,
 	highlightSegments,

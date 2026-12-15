@@ -1,12 +1,14 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
-	type GenerationStatus,
-	type MessageAside,
-	MessageAsideSchema,
 	type MessageContent,
 	MessageContentSchema,
+} from "../shared/content.ts";
+import {
+	type MessageAside,
+	MessageAsideSchema,
 	type MessageRole,
-} from "../shared/json.ts";
+} from "../shared/conversation.ts";
+import type { GenerationStatus } from "../shared/generation.ts";
 import { uuidv7 } from "../uuid.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";

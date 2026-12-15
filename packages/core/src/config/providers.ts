@@ -9,14 +9,14 @@ import {
 } from "../llm/models.ts";
 import type { ResolvedProvider } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
-import { hasConnectionFields } from "../shared/providers.ts";
-import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
+import type { Config } from "../shared/config.ts";
 import {
 	type ApiKeySource,
-	type Config,
+	hasConnectionFields,
 	type ProviderConfig,
 	providerLabel,
-} from "./schema.ts";
+} from "../shared/providers.ts";
+import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
 import { SecretsFile } from "./secrets.ts";
 import { type ConfigStore, ConfigStoreError } from "./store.ts";
 

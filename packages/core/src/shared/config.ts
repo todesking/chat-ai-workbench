@@ -1,51 +1,11 @@
 import * as z from "zod";
-import { PresetSettingsSchema } from "../settings.ts";
-import {
-	CONNECTION_FIELDS,
-	hasConnectionFields,
-	ProviderTypeSchema,
-} from "../shared/providers.ts";
+import { type JsonObject, JsonObjectSchema } from "./json-value.ts";
+import { createMergePatch, jsonEquals } from "./merge-patch.ts";
+import { ApiKeySourceSchema, ProviderConfigSchema } from "./providers.ts";
+import { type GenerationSettings, PresetSettingsSchema } from "./settings.ts";
 
 export const DEFAULT_SERVER_PORT = 8787;
 export const DEFAULT_SUBMIT_KEY = "mod+enter";
-
-export { type ProviderType, ProviderTypeSchema } from "../shared/providers.ts";
-
-export const ApiKeySourceSchema = z.union([
-	z.strictObject({ secret: z.string().min(1) }),
-	z.strictObject({ env: z.string().min(1) }),
-	z.strictObject({ command: z.array(z.string()).min(1) }),
-]);
-export type ApiKeySource = z.infer<typeof ApiKeySourceSchema>;
-
-export const ProviderConfigSchema = z
-	.strictObject({
-		// The display name; the key in `providers` is the provider's ID.
-		name: z.string().min(1).optional(),
-		type: ProviderTypeSchema,
-		baseURL: z.string().optional(),
-		headers: z.record(z.string(), z.string()).optional(),
-		apiKey: ApiKeySourceSchema.optional(),
-		models: z.array(z.string()).optional(),
-	})
-	.superRefine((provider, ctx) => {
-		if (hasConnectionFields(provider.type)) return;
-		for (const key of CONNECTION_FIELDS) {
-			if (provider[key] !== undefined) {
-				ctx.addIssue({
-					code: "custom",
-					message: `${provider.type} providers cannot have ${key}`,
-					path: [key],
-				});
-			}
-		}
-	});
-export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
-
-// How a provider is named to the user: its display name, else its ID.
-export function providerLabel(id: string, provider: ProviderConfig): string {
-	return provider.name ?? id;
-}
 
 export const PresetSchema = z.strictObject({
 	id: z.string().min(1),
@@ -53,6 +13,42 @@ export const PresetSchema = z.strictObject({
 	settings: PresetSettingsSchema,
 });
 export type Preset = z.infer<typeof PresetSchema>;
+
+export function presetToSettings(preset: Preset): GenerationSettings {
+	return { ...structuredClone(preset.settings), presetId: preset.id };
+}
+
+// A merge patch that turns `current` into the preset's settings (with its
+// presetId), writing every preset value so it can be sent as is.
+export function createPresetPatch(
+	current: GenerationSettings,
+	preset: Preset,
+): JsonObject {
+	const patch = createMergePatch(current, presetToSettings(preset), {
+		includeUnchanged: true,
+	});
+	return JsonObjectSchema.parse(patch);
+}
+
+export type PresetStatus =
+	| { kind: "none" }
+	| { kind: "deleted"; presetId: string }
+	| { kind: "unmodified"; preset: Preset }
+	| { kind: "modified"; preset: Preset };
+
+// Whether the settings still match the preset they were copied from.
+export function getPresetStatus(
+	settings: GenerationSettings,
+	presets: readonly Preset[],
+): PresetStatus {
+	const { presetId, ...values } = settings;
+	if (presetId === undefined) return { kind: "none" };
+	const preset = presets.find((p) => p.id === presetId);
+	if (preset === undefined) return { kind: "deleted", presetId };
+	return jsonEquals(values, preset.settings)
+		? { kind: "unmodified", preset }
+		: { kind: "modified", preset };
+}
 
 export const SubmitKeySchema = z.enum(["mod+enter", "enter"]);
 export type SubmitKey = z.infer<typeof SubmitKeySchema>;

@@ -1,5 +1,4 @@
-import type { JsonObject } from "@caw/core/settings";
-import type { MessageAside } from "@caw/core/shared";
+import type { JsonObject, MessageAside } from "@caw/core/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiCall, client } from "./api.ts";
 import type {

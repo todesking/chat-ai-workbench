@@ -6,7 +6,7 @@ import {
 	TypeValidationError,
 } from "ai";
 import { errorMessage } from "../error-message.ts";
-import type { JsonValue } from "../settings.ts";
+import type { JsonValue } from "../shared/json-value.ts";
 import {
 	isAbortError,
 	isQuotaError,

@@ -4,14 +4,14 @@ import type {
 	ToolResultPart as ModelToolResultPart,
 	ToolContent,
 } from "ai";
-import type { JsonObject, JsonValue } from "../settings.ts";
 import type {
 	ContentPart,
 	FilePart,
 	MessageContent,
 	ToolCallPart,
 	ToolResultPart,
-} from "../shared/json.ts";
+} from "../shared/content.ts";
+import type { JsonObject, JsonValue } from "../shared/json-value.ts";
 import { LlmConfigError } from "./errors.ts";
 import type { LlmMessage, LoadBlob, LoadFile } from "./types.ts";
 

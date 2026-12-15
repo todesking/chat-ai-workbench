@@ -14,12 +14,12 @@ import {
 	ChatGptAuthError,
 } from "../chatgpt/oauth.ts";
 import type { AppEvent } from "../shared/app-events.ts";
+import type { Config } from "../shared/config.ts";
 import {
 	type ChatGptAuthSource,
 	Providers,
 	type ProvidersOptions,
 } from "./providers.ts";
-import type { Config } from "./schema.ts";
 import { ConfigStore } from "./store.ts";
 
 let tmp: string;

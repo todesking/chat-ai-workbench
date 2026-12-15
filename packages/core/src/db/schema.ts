@@ -10,14 +10,15 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { GenerationSettings, JsonValue } from "../settings.ts";
-import type { GenerationErrorInfo } from "../shared/generation-events.ts";
+import type { MessageContent } from "../shared/content.ts";
+import type { MessageAside } from "../shared/conversation.ts";
 import type {
-	MessageAside,
-	MessageContent,
+	GenerationErrorInfo,
 	ProviderSnapshot,
 	ResponseChunk,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
+import type { JsonValue } from "../shared/json-value.ts";
+import type { GenerationSettings } from "../shared/settings.ts";
 
 export const conversations = sqliteTable(
 	"conversations",

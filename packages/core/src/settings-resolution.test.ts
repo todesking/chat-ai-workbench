@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Preset } from "./config/schema.ts";
 import { createConversation, updateConversation } from "./db/conversations.ts";
 import { type Db, openMemoryDatabase } from "./db/database.ts";
 import { createGeneration } from "./db/generations.ts";
 import { addMessage } from "./db/messages.ts";
-import type { GenerationSettings } from "./settings.ts";
 import {
 	findAncestorGeneration,
 	resolveEffectiveSettings,
 	resolveGenerationSettings,
 	type SettingsContext,
 } from "./settings-resolution.ts";
-import type { MessageRole } from "./shared/json.ts";
+import type { Preset } from "./shared/config.ts";
+import type { MessageRole } from "./shared/conversation.ts";
+import type { GenerationSettings } from "./shared/settings.ts";
 
 const preset: Preset = {
 	id: "preset-1",

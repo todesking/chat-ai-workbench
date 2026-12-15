@@ -3,7 +3,7 @@ import {
 	type JsonValue,
 	jsonEquals,
 	type PresetSettings,
-} from "@caw/core/settings";
+} from "@caw/core/shared";
 import { diffArrays, diffLines } from "diff";
 
 export type SettingsDiffKind = "added" | "removed" | "changed";

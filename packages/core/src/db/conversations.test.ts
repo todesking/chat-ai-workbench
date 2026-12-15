@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { GenerationPurpose, GenerationStatus } from "../shared/json.ts";
+import type {
+	GenerationPurpose,
+	GenerationStatus,
+} from "../shared/generation.ts";
 import {
 	createConversation,
 	getConversation,

@@ -1,4 +1,4 @@
-import type { GenerationSettings } from "@caw/core/settings";
+import type { GenerationSettings } from "@caw/core/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
