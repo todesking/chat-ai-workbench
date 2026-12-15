@@ -162,7 +162,7 @@ describe("main", () => {
 				defaultPresetId: "p",
 			}),
 		);
-		const url = await withTimeout(startMain(), 45_000, "main.ts to start");
+		const url = await withTimeout(startMain(), 15_000, "main.ts to start");
 
 		const created = await fetch(`${url}/api/conversations`, {
 			method: "POST",
@@ -181,15 +181,15 @@ describe("main", () => {
 			}),
 		});
 		expect(posted.status).toBe(201);
-		await withTimeout(llmRequested, 15_000, "the LLM request");
+		await withTimeout(llmRequested, 5_000, "the LLM request");
 
 		const running = child;
 		if (running === undefined) throw new Error("main.ts is not running");
 		const exit = exited(running);
 		running.kill("SIGINT");
-		expect(await withTimeout(exit, 15_000, "main.ts to exit")).toEqual({
+		expect(await withTimeout(exit, 5_000, "main.ts to exit")).toEqual({
 			code: 0,
 			signal: null,
 		});
-	}, 90_000);
+	}, 30_000);
 });

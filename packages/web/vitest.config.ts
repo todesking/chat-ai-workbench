@@ -9,8 +9,8 @@ export default mergeConfig(
 			setupFiles: ["./src/test-setup.ts"],
 			// Tests render whole pages with lazy loads, and how long they take
 			// varies a lot with the machine's load.
-			testTimeout: 60_000,
-			hookTimeout: 60_000,
+			testTimeout: 15_000,
+			hookTimeout: 15_000,
 		},
 	}),
 );
