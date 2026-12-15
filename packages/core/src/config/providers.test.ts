@@ -502,6 +502,7 @@ describe("Providers ChatGPT sign-ins", () => {
 		const { store, providers } = open({ chatgptAuth: auth });
 		await providers.put("g", { type: "chatgpt" });
 		await providers.put("g", { type: "chatgpt", models: ["x"] });
+		await providers.put("g", { name: "Renamed", type: "chatgpt" });
 		await providers.put("o", { type: "openai" });
 		await providers.put("o", { type: "chatgpt" });
 		expect(removed).toEqual([]);
