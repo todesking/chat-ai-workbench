@@ -1,4 +1,5 @@
 import {
+	type ApiErrorCode,
 	ApiKeyError,
 	ConfigStoreError,
 	GenerationRequestError,
@@ -14,18 +15,18 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 
 export type ErrorBody = {
-	error: { code: string; message: string; details?: JsonValue };
+	error: { code: ApiErrorCode; message: string; details?: JsonValue };
 };
 
 export class ApiError extends Error {
 	override name = "ApiError";
 	readonly status: ContentfulStatusCode;
-	readonly code: string;
+	readonly code: ApiErrorCode;
 	readonly details: JsonValue | undefined;
 
 	constructor(
 		status: ContentfulStatusCode,
-		code: string,
+		code: ApiErrorCode,
 		message: string,
 		details?: JsonValue,
 	) {
@@ -75,7 +76,7 @@ export function validationError(error: ZodError, target?: string): ApiError {
 	);
 }
 
-const HTTP_EXCEPTION_CODES: Partial<Record<number, string>> = {
+const HTTP_EXCEPTION_CODES: Partial<Record<number, ApiErrorCode>> = {
 	400: "bad_request",
 	404: "not_found",
 	405: "method_not_allowed",

@@ -1,0 +1,55 @@
+import * as z from "zod";
+
+// Every `error.code` the HTTP API can return. The codes of failed
+// generations (`generation.error.code`) are not listed: they include values
+// from providers.
+export const ApiErrorCodeSchema = z.enum([
+	// Request validation and HTTP errors.
+	"validation_error",
+	"bad_request",
+	"not_found",
+	"method_not_allowed",
+	"payload_too_large",
+	"unsupported_media_type",
+	"http_error",
+	"internal_error",
+	// Rejected Host or Origin headers.
+	"forbidden_host",
+	"forbidden_origin",
+	// Stored data.
+	"invalid_cursor",
+	"invalid_query",
+	"invalid_reference",
+	"immutable",
+	"not_deleted",
+	// Starting generations.
+	"empty_request",
+	"invalid_generation_position",
+	"provider_not_found",
+	"parent_streaming",
+	"invalid_aside",
+	"empty_conversation",
+	"title_generation_running",
+	"shutting_down",
+	// Generation settings.
+	"settings_not_configured",
+	"invalid_settings",
+	// Configuration and credentials.
+	"config_invalid",
+	"secrets_invalid",
+	"api_key_unavailable",
+	"invalid_provider_type",
+	// Provider model list requests.
+	"aborted",
+	"network_error",
+	"rate_limited",
+	"quota_exceeded",
+	"authentication_failed",
+	"invalid_request",
+	"server_error",
+	"stream_error",
+	"invalid_response",
+	"invalid_config",
+	"unknown",
+]);
+export type ApiErrorCode = z.infer<typeof ApiErrorCodeSchema>;
