@@ -3,10 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
 import type { ChatGptStatus } from "../../lib/api-types.ts";
-import {
-	CHATGPT_SIGN_IN_POLL_MS,
-	describeChatGptStatus,
-} from "../../lib/chatgpt.ts";
+import { describeChatGptStatus } from "../../lib/chatgpt.ts";
 import { chatgptStatusQuery, queryKeys } from "../../lib/queries.ts";
 import { refreshConfigStatusOn } from "../../lib/query.ts";
 import { Button } from "../ui/button.tsx";
@@ -33,8 +30,9 @@ const STATUS_CLASS: Record<ChatGptStatus["status"], string> = {
 };
 
 // The ChatGPT sign-in of a saved chatgpt provider. The sign-in completes in
-// another tab (ChatGPT redirects to the API server), so the state is polled
-// until it turns signed-in or the pending sign-in expires.
+// another tab (ChatGPT redirects to the API server), which the application's
+// events tell about; until then, or until the pending sign-in expires, this
+// shows that it is waiting.
 export function ChatGptSignIn({
 	name,
 	onSignedIn,
@@ -48,10 +46,7 @@ export function ChatGptSignIn({
 	const [signIn, setSignIn] = useState<SignIn>(IDLE);
 	const [confirmingSignOut, setConfirmingSignOut] = useState(false);
 	const waiting = signIn.kind === "waiting";
-	const status = useQuery({
-		...chatgptStatusQuery(name),
-		refetchInterval: waiting ? CHATGPT_SIGN_IN_POLL_MS : false,
-	});
+	const status = useQuery(chatgptStatusQuery(name));
 	const current = status.data?.status;
 
 	useEffect(() => {

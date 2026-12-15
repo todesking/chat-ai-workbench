@@ -16,7 +16,7 @@ declare module "@tanstack/react-query" {
 const MAX_RETRIES = 2;
 
 // Changes are refused while config.json is invalid; refreshes the status
-// so that the banner tells why without waiting for the next poll.
+// so that the banner tells why.
 export function refreshConfigStatusOn(
 	queryClient: QueryClient,
 	error: unknown,

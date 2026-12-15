@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockApi, Reply, renderApp } from "../test-utils.tsx";
+import { appEvents, mockApi, Reply, renderApp } from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
@@ -171,10 +171,9 @@ describe("HomePage", () => {
 		);
 	});
 
-	it("polls for the title when the reply is done by the time the new conversation is fetched", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
+	it("shows the title of a conversation whose reply is done by the time it is fetched", async () => {
 		let title: string | null = null;
-		const api = mockApi([
+		mockApi([
 			["POST", /^\/api\/conversations$/, () => conversation],
 			[
 				"POST",
@@ -207,23 +206,19 @@ describe("HomePage", () => {
 			],
 		]);
 		const { router } = await renderApp("/");
-		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		const user = userEvent.setup();
 		await user.type(
 			await screen.findByRole("textbox", { name: "Message" }),
 			"Hello{Control>}{Enter}{/Control}",
 		);
 		await waitFor(() => expect(router.state.location.pathname).toBe("/c/new1"));
 		expect(await screen.findByText("Quick reply")).toBeInTheDocument();
-		const detailCalls = () =>
-			api.requests.filter((r) => r.path === "/api/conversations/new1").length;
-		const before = detailCalls();
 
 		title = "Generated title";
-		await vi.advanceTimersByTimeAsync(2500);
+		appEvents().onEvent({ type: "conversation", id: "new1", detail: true });
 		expect(
 			await screen.findByRole("heading", { name: "Generated title" }),
 		).toBeInTheDocument();
-		expect(detailCalls()).toBeGreaterThan(before);
 	});
 
 	it("keeps the unsent text across pages until it is sent", async () => {

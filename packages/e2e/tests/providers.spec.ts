@@ -87,8 +87,6 @@ test("shows a banner while config.json is broken", async ({
 	llm,
 	serverConfig,
 }) => {
-	// The status is polled every 10 s.
-	test.slow();
 	const banner = page
 		.getByRole("alert")
 		.filter({ hasText: "The configuration file could not be loaded" });
@@ -99,9 +97,9 @@ test("shows a banner while config.json is broken", async ({
 	await expect(banner).toHaveCount(0);
 
 	writeFileSync(server.configPath, "{ broken");
-	await expect(banner).toBeVisible({ timeout: 15_000 });
+	await expect(banner).toBeVisible();
 	await expect(banner).toContainText(server.configPath);
 
 	writeFileSync(server.configPath, configJson(serverConfig(llm.url)));
-	await expect(banner).toBeHidden({ timeout: 15_000 });
+	await expect(banner).toBeHidden();
 });

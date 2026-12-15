@@ -1,18 +1,17 @@
 import type { JsonObject } from "@caw/core/settings";
-import {
-	type QueryClient,
-	useMutation,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type {
 	ConversationDetail,
 	Message,
 	PostMessagesBody,
 	PostMessagesResult,
 } from "../../lib/api-types.ts";
+import {
+	conversationScope,
+	queuedConversationChanges,
+} from "../../lib/app-event-refresh.ts";
 import {
 	abortGeneration,
 	addPostedMessages,
@@ -52,23 +51,7 @@ import type { SiblingNavigation } from "./message-view.tsx";
 import { useGenerationStreams } from "./use-generation-streams.ts";
 import { useMarkSeen } from "./use-mark-seen.ts";
 
-export const TITLE_POLL_INTERVAL_MS = 2000;
-export const TITLE_POLL_TIMEOUT_MS = 30_000;
-
 const NO_MESSAGES: readonly Message[] = [];
-
-// Refreshes the conversation list once the conversation gets a title.
-function useListRefreshOnTitle(queryClient: QueryClient, title: string | null) {
-	const previousTitle = useRef(title);
-	useEffect(() => {
-		if (previousTitle.current === null && title !== null) {
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversationList,
-			});
-		}
-		previousTitle.current = title;
-	}, [title, queryClient]);
-}
 
 function streamingGenerations(path: readonly Message[]): string[] {
 	return path.flatMap((message) => runningGeneration(message)?.id ?? []);
@@ -230,19 +213,10 @@ export function useConversationChat(
 ) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const [titleDeadline, setTitleDeadline] = useState<number | null>(null);
 	const [draft, setDraft] = useState<AsideDraft | null>(null);
 	const [session, setSession] = useState(0);
 
-	const conversation = useQuery({
-		...conversationQuery(conversationId),
-		refetchInterval: (query) =>
-			titleDeadline !== null &&
-			query.state.data?.title === null &&
-			Date.now() < titleDeadline
-				? TITLE_POLL_INTERVAL_MS
-				: false,
-	});
+	const conversation = useQuery(conversationQuery(conversationId));
 	const messages = conversation.data?.messages ?? NO_MESSAGES;
 
 	const path = useMemo(
@@ -289,40 +263,15 @@ export function useConversationChat(
 		});
 	};
 
-	const mainStreaming = streamingGenerations(path);
 	const live = useGenerationStreams(
-		[...mainStreaming, ...streamingGenerations(asidePath)],
+		[...streamingGenerations(path), ...streamingGenerations(asidePath)],
 		refresh,
 	);
 
-	// A reply on the main thread of an untitled conversation starts a title
-	// generation, so poll once a reply seen streaming on it is complete. This
-	// is checked in the fetched data, not at the stream's end, since a refetch
-	// that shows the reply done first drops the stream. Replies already done
-	// when the page opened start nothing.
-	const seenStreaming = useRef(new Set<string>());
-	useEffect(() => {
-		if (conversation.data === undefined) return;
-		const seen = seenStreaming.current;
-		let completed = false;
-		for (const message of conversation.data.messages) {
-			if (
-				message.generation === null ||
-				runningGeneration(message) !== null ||
-				!seen.delete(message.generation.id)
-			) {
-				continue;
-			}
-			if (message.generation.status === "complete") completed = true;
-		}
-		for (const id of streamingGenerations(path)) seen.add(id);
-		if (completed && conversation.data.title === null) {
-			setTitleDeadline(Date.now() + TITLE_POLL_TIMEOUT_MS);
-		}
-	}, [conversation.data, path]);
-
-	useListRefreshOnTitle(queryClient, conversation.data?.title ?? null);
-	useMarkSeen(conversationId, hasStreamingReply(messages));
+	useMarkSeen(conversationId, {
+		streaming: hasStreamingReply(messages),
+		unseen: conversation.data && conversation.data.unseenResult !== null,
+	});
 
 	const setSearch = (
 		update: (search: Record<string, unknown>) => Record<string, unknown>,
@@ -346,7 +295,7 @@ export function useConversationChat(
 	// Branch switches and posts (of both threads) run one at a time in the
 	// order they were made, so that a PATCH of the active leaf cannot reach
 	// the server after a post made later and move the leaf back.
-	const scope = { id: `conversation:${conversationId}` };
+	const scope = conversationScope(conversationId);
 	const switchKey = ["switch-branch", conversationId];
 	const switchPending = () =>
 		queryClient.isMutating({ mutationKey: switchKey }) > 0;
@@ -355,9 +304,8 @@ export function useConversationChat(
 	// that a refetch which raced with the PATCH cannot leave a stale active
 	// leaf behind, and none started before a queued post drops its messages.
 	const settleScope = () => {
-		const pending = queryClient.isMutating({
-			predicate: (mutation) => mutation.options.scope?.id === scope.id,
-		});
+		// The settling one is still counted.
+		const pending = queuedConversationChanges(queryClient, conversationId);
 		if (pending > 1 || !switched.current) return;
 		switched.current = false;
 		void queryClient.invalidateQueries({

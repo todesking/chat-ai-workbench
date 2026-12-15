@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	conversationMark,
-	hasRunningConversation,
 	hasStreamingReply,
 	runningGeneration,
 } from "./conversation-status.ts";
@@ -29,21 +28,6 @@ describe("conversationMark", () => {
 		expect(
 			conversationMark({ running: false, unseenResult: null }, false),
 		).toBeNull();
-	});
-});
-
-describe("hasRunningConversation", () => {
-	it("looks through every loaded page", () => {
-		expect(hasRunningConversation(undefined)).toBe(false);
-		expect(
-			hasRunningConversation([
-				{ items: [{ running: false }] },
-				{ items: [{ running: false }, { running: true }] },
-			]),
-		).toBe(true);
-		expect(hasRunningConversation([{ items: [{ running: false }] }])).toBe(
-			false,
-		);
 	});
 });
 

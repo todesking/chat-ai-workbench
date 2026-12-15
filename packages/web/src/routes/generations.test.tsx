@@ -6,10 +6,11 @@ import type {
 	GenerationSnapshot,
 	GenerationSummary,
 } from "../lib/api-types.ts";
-import { LIST_REFETCH_MS } from "../lib/generation-list.ts";
+import { REFRESH_DELAY_MS } from "../lib/app-event-refresh.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
+	appEvents,
 	mockApi,
 	renderApp,
 } from "../test-utils.tsx";
@@ -354,6 +355,86 @@ describe("generation list page", () => {
 		).toBeInTheDocument();
 	});
 
+	describe("an event while loading more", () => {
+		// Two pages; the first has a generation running until `finish` is
+		// called. Requests for a cursor ("" for the first page) wait while held.
+		function pagedApi() {
+			let status: GenerationSummary["status"] = "running";
+			const held = new Map<string, Promise<void>>();
+			const api = mockApi([
+				[
+					"GET",
+					/^\/api\/generations$/,
+					async ({ url }: ApiRequest) => {
+						const cursor = url.searchParams.get("cursor") ?? "";
+						const first = summary({ status });
+						await held.get(cursor);
+						return cursor === "next"
+							? page([summary({ id: "g2", conversationTitle: "Second page" })])
+							: page([first], "next");
+					},
+				],
+			]);
+			return {
+				requests: () => listRequests(api.requests).length,
+				hold: (cursor: string) => {
+					let release = () => {};
+					held.set(
+						cursor,
+						new Promise<void>((resolve) => {
+							release = resolve;
+						}),
+					);
+					return release;
+				},
+				finish: () => {
+					status = "complete";
+					appEvents().onEvent({
+						type: "generation",
+						id: "g1",
+						conversationId: "c1",
+					});
+				},
+			};
+		}
+
+		async function expectBothPagesUpToDate() {
+			expect(await screen.findByText("Second page")).toBeInTheDocument();
+			await waitFor(() =>
+				expect(within(rowOf("Trip plans")).getByText("complete")).toBeVisible(),
+			);
+			expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+		}
+
+		it("loads the next page after a refetch that was running", async () => {
+			const list = pagedApi();
+			await renderApp("/generations");
+			await table();
+			const release = list.hold("");
+			list.finish();
+			await waitFor(() => expect(list.requests()).toBe(2));
+
+			await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+			release();
+			await expectBothPagesUpToDate();
+		});
+
+		it("refetches after the next page that was loading", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const list = pagedApi();
+			await renderApp("/generations");
+			await table();
+			const release = list.hold("next");
+			await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+			await waitFor(() => expect(list.requests()).toBe(2));
+
+			list.finish();
+			await vi.advanceTimersByTimeAsync(REFRESH_DELAY_MS);
+			release();
+			await expectBothPagesUpToDate();
+		});
+	});
+
 	it("loads more with the next cursor", async () => {
 		const api = mockApi([
 			listRoute(({ url }) =>
@@ -374,8 +455,7 @@ describe("generation list page", () => {
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 	});
 
-	it("fetches the list again while a generation is running", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
+	it("fetches the list again when a generation starts or ends", async () => {
 		let status: GenerationSummary["status"] = "running";
 		const api = mockApi([
 			listRoute(() =>
@@ -392,27 +472,16 @@ describe("generation list page", () => {
 		await table();
 		expect(loads()).toBe(1);
 
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS);
-		await waitFor(() => expect(loads()).toBe(2));
-
 		status = "complete";
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS);
-		await waitFor(() => expect(loads()).toBe(3));
+		appEvents().onEvent({
+			type: "generation",
+			id: "g1",
+			conversationId: "c1",
+		});
 		await waitFor(() =>
 			expect(within(rowOf("Trip plans")).getByText("complete")).toBeVisible(),
 		);
-
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS * 3);
-		expect(loads()).toBe(3);
-	});
-
-	it("does not poll a list without running generations", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		const api = mockApi([listRoute(() => page([summary()]))]);
-		await renderApp("/generations");
-		await table();
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS * 3);
-		expect(listRequests(api.requests)).toHaveLength(1);
+		expect(loads()).toBe(2);
 	});
 });
 

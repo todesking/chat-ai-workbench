@@ -1,7 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useRef } from "react";
-import { configStatusQuery, queryKeys } from "../../lib/queries.ts";
+import { configStatusQuery } from "../../lib/queries.ts";
 
 function issuePath(path: readonly (string | number)[]): string {
 	return path.length === 0 ? "(root)" : path.join(".");
@@ -9,27 +8,8 @@ function issuePath(path: readonly (string | number)[]): string {
 
 // Shown while config.json cannot be loaded.
 export function ConfigBanner() {
-	const queryClient = useQueryClient();
 	const status = useQuery(configStatusQuery);
 	const error = status.data?.error ?? null;
-	const hadError = useRef(false);
-
-	// Once the file is fixed, the server serves its new contents.
-	useEffect(() => {
-		if (error !== null) {
-			hadError.current = true;
-		} else if (hadError.current) {
-			hadError.current = false;
-			for (const queryKey of [
-				queryKeys.providers,
-				queryKeys.presets,
-				queryKeys.appSettings,
-			]) {
-				void queryClient.invalidateQueries({ queryKey });
-			}
-		}
-	}, [error, queryClient]);
-
 	if (status.data === undefined || error === null) return null;
 	return (
 		<div

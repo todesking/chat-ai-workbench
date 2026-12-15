@@ -4,9 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationSummary } from "../../lib/api-types.ts";
-import { LIST_REFETCH_MS } from "../../lib/generation-list.ts";
+import { REFRESH_DELAY_MS } from "../../lib/app-event-refresh.ts";
 import type { GenerationStreamHandlers } from "../../lib/generation-stream.ts";
-import { mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import {
+	type ApiRequest,
+	appEvents,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../../test-utils.tsx";
 
 const streams = vi.hoisted(() => ({
 	handlers: new Map<string, GenerationStreamHandlers>(),
@@ -159,35 +165,128 @@ describe("ConversationList", () => {
 		).toBeInTheDocument();
 	});
 
-	it("polls the list only while a reply is running", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
+	it("follows a running reply through events", async () => {
 		const now = Date.now();
-		let running = true;
-		const api = mockApi([
+		let status: Pick<ConversationSummary, "running" | "unseenResult"> = {
+			running: false,
+			unseenResult: null,
+		};
+		mockApi([
 			[
 				"GET",
 				/^\/api\/conversations$/,
 				() => ({
-					items: [summary("a", "Chat", now, { running, unseenResult: null })],
+					items: [summary("a", "Chat", now, status)],
 					nextCursor: null,
 				}),
 			],
 		]);
-		const listCalls = () =>
-			api.requests.filter((r) => r.path === "/api/conversations").length;
 		await renderApp("/settings/providers");
-		await screen.findByRole("link", { name: "Generating Chat" });
-		const first = listCalls();
+		await screen.findByRole("link", { name: "Chat" });
 
-		running = false;
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS);
-		await waitFor(() => expect(listCalls()).toBe(first + 1));
+		status = { running: true, unseenResult: null };
+		appEvents().onEvent({ type: "conversation", id: "a", detail: true });
 		expect(
-			await screen.findByRole("link", { name: "Chat" }),
+			await screen.findByRole("link", { name: "Generating Chat" }),
 		).toBeInTheDocument();
 
-		await vi.advanceTimersByTimeAsync(LIST_REFETCH_MS * 3);
-		expect(listCalls()).toBe(first + 1);
+		status = { running: false, unseenResult: "complete" };
+		appEvents().onEvent({ type: "conversation", id: "a", detail: true });
+		expect(
+			await screen.findByRole("link", { name: "New reply Chat" }),
+		).toBeInTheDocument();
+	});
+
+	describe("an event while loading more", () => {
+		// Two pages; the first has a reply running until `finish` is called.
+		// Requests for a cursor ("" for the first page) wait while held.
+		function pagedApi() {
+			const now = Date.now();
+			let running = true;
+			const held = new Map<string, Promise<void>>();
+			const api = mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					async ({ url }: ApiRequest) => {
+						const cursor = url.searchParams.get("cursor") ?? "";
+						const status = {
+							running,
+							unseenResult: running ? null : "complete",
+						} as const;
+						await held.get(cursor);
+						return cursor === "next"
+							? {
+									items: [summary("b", "Second", now - 1000)],
+									nextCursor: null,
+								}
+							: {
+									items: [summary("a", "Busy", now, status)],
+									nextCursor: "next",
+								};
+					},
+				],
+			]);
+			const requests = () =>
+				api.requests.filter((r) => r.path === "/api/conversations").length;
+			return {
+				requests,
+				hold: (cursor: string) => {
+					let release = () => {};
+					held.set(
+						cursor,
+						new Promise<void>((resolve) => {
+							release = resolve;
+						}),
+					);
+					return release;
+				},
+				finish: () => {
+					running = false;
+					appEvents().onEvent({ type: "conversation", id: "a", detail: true });
+				},
+			};
+		}
+
+		async function expectBothPagesUpToDate() {
+			expect(
+				await screen.findByRole("link", { name: "New reply Busy" }),
+			).toBeInTheDocument();
+			expect(
+				await screen.findByRole("link", { name: "Second" }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+		}
+
+		it("loads the next page after a refetch that was running", async () => {
+			const list = pagedApi();
+			await renderApp("/settings/providers");
+			await screen.findByRole("link", { name: "Generating Busy" });
+			const release = list.hold("");
+			const before = list.requests();
+			list.finish();
+			await waitFor(() => expect(list.requests()).toBe(before + 1));
+
+			await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+			release();
+			await expectBothPagesUpToDate();
+		});
+
+		it("refetches after the next page that was loading", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const list = pagedApi();
+			await renderApp("/settings/providers");
+			await screen.findByRole("link", { name: "Generating Busy" });
+			const release = list.hold("next");
+			const before = list.requests();
+			await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+			await waitFor(() => expect(list.requests()).toBe(before + 1));
+
+			list.finish();
+			await vi.advanceTimersByTimeAsync(REFRESH_DELAY_MS);
+			release();
+			await expectBothPagesUpToDate();
+		});
 	});
 
 	it("groups conversations by date and labels untitled ones", async () => {

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationSummary } from "../../lib/api-types.ts";
-import { mockApi, renderApp } from "../../test-utils.tsx";
+import { appEvents, mockApi, renderApp } from "../../test-utils.tsx";
 
 function conversation(
 	id: string,
@@ -88,6 +88,49 @@ describe("trash page", () => {
 		expect(api.requests.find((r) => r.method === "POST")?.path).toBe(
 			"/api/conversations/gone/restore",
 		);
+	});
+
+	it("loads the next page after a refetch that was running", async () => {
+		let title = "Old title";
+		let release = () => {};
+		let held: Promise<void> | undefined;
+		const api = mockApi([
+			[
+				"GET",
+				/^\/api\/conversations$/,
+				async ({ url }) => {
+					if (url.searchParams.get("state") !== "deleted") {
+						return { items: [], nextCursor: null };
+					}
+					const cursor = url.searchParams.get("cursor");
+					const first = conversation("a", title, 1);
+					if (cursor === null) await held;
+					return cursor === "next"
+						? { items: [conversation("b", "Second", 1)], nextCursor: null }
+						: { items: [first], nextCursor: "next" };
+				},
+			],
+		]);
+		const loads = () =>
+			api.requests.filter((r) => r.url.searchParams.get("state") === "deleted")
+				.length;
+		await renderApp("/settings/trash");
+		const list = within(
+			await screen.findByRole("list", { name: "Deleted conversations" }),
+		);
+		await list.findByText("Old title");
+		expect(loads()).toBe(1);
+
+		held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		title = "New title";
+		appEvents().onEvent({ type: "conversation", id: "a", detail: true });
+		await waitFor(() => expect(loads()).toBe(2));
+		await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+		release();
+		expect(await list.findByText("New title")).toBeInTheDocument();
+		expect(await list.findByText("Second")).toBeInTheDocument();
 	});
 
 	it("tells when the trash is empty", async () => {

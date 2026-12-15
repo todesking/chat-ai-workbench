@@ -31,9 +31,6 @@ export type GenerationListSearch = {
 
 export const GENERATION_PAGE_SIZE = 50;
 
-// How often the list is fetched again while it shows a running generation.
-export const LIST_REFETCH_MS = 3000;
-
 function text(value: unknown): string | undefined {
 	if (typeof value === "string" && value !== "") return value;
 	// The router parses numeric-looking values as numbers.
@@ -98,16 +95,6 @@ export function generationListParams(
 		...(includeDeleted === true ? { includeDeleted: "true" } : {}),
 		...(cursor === "" ? {} : { cursor }),
 	};
-}
-
-export function hasRunningGeneration(
-	pages: readonly { items: readonly { status: string }[] }[] | undefined,
-): boolean {
-	return (
-		pages?.some((page) =>
-			page.items.some((item) => item.status === "running"),
-		) ?? false
-	);
 }
 
 // "input / output", or empty when the provider reported neither.

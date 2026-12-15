@@ -16,6 +16,7 @@ import {
 } from "../../lib/conversation-status.ts";
 import { groupByDate } from "../../lib/date-groups.ts";
 import { conversationListQuery, queryKeys } from "../../lib/queries.ts";
+import { useLoadMore } from "../../lib/use-load-more.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,
@@ -159,7 +160,11 @@ export function ConversationList() {
 	const openMatch = matchRoute({ to: "/c/$conversationId" });
 	const openId = openMatch === false ? undefined : openMatch.conversationId;
 	const sentinel = useRef<HTMLDivElement>(null);
-	const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+	const { hasNextPage } = list;
+	const { loading: loadingMore, loadMore } = useLoadMore(
+		queryKeys.conversationList,
+		list,
+	);
 
 	useEffect(() => {
 		const element = sentinel.current;
@@ -170,14 +175,14 @@ export function ConversationList() {
 			if (
 				entries.some((entry) => entry.isIntersecting) &&
 				hasNextPage &&
-				!isFetchingNextPage
+				!loadingMore
 			) {
-				void fetchNextPage();
+				void loadMore();
 			}
 		});
 		observer.observe(element);
 		return () => observer.disconnect();
-	}, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+	}, [hasNextPage, loadingMore, loadMore]);
 
 	if (list.isPending) {
 		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
@@ -224,10 +229,10 @@ export function ConversationList() {
 				<Button
 					variant="ghost"
 					size="sm"
-					disabled={isFetchingNextPage}
-					onClick={() => void fetchNextPage()}
+					disabled={loadingMore}
+					onClick={() => void loadMore()}
 				>
-					{isFetchingNextPage ? "Loading..." : "Load more"}
+					{loadingMore ? "Loading..." : "Load more"}
 				</Button>
 			)}
 		</div>

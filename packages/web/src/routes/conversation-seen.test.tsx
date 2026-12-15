@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationDetail, Message } from "../lib/api-types.ts";
 import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
-import { mockApi, renderApp } from "../test-utils.tsx";
+import { appEvents, mockApi, renderApp } from "../test-utils.tsx";
 
 const streams = vi.hoisted(() => ({
 	handlers: new Map<string, GenerationStreamHandlers>(),
@@ -142,6 +142,22 @@ describe("marking a conversation as seen", () => {
 		act(() => finish("g1"));
 		await waitFor(() => expect(api.seen).toEqual(["c1", "c1"]));
 		await waitFor(() => expect(listFetches()).toBeGreaterThan(before));
+	});
+
+	it("marks it seen when events bring a reply that was never seen running", async () => {
+		let detail = conversation("c1", "complete");
+		const api = mockApi([["GET", /^\/api\/conversations\/c1$/, () => detail]]);
+		await renderApp("/c/c1");
+		await screen.findByRole("heading", { name: "Chat c1" });
+		await waitFor(() => expect(api.seen).toEqual(["c1"]));
+
+		for (const title of ["First", "Second"]) {
+			const before = api.seen.length;
+			detail = { ...detail, title, unseenResult: "complete" };
+			appEvents().onEvent({ type: "conversation", id: "c1", detail: true });
+			await screen.findByRole("heading", { name: title });
+			await waitFor(() => expect(api.seen).toHaveLength(before + 1));
+		}
 	});
 
 	it("waits until the page is visible again when a reply ends in the background", async () => {

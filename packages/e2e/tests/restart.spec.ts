@@ -5,7 +5,7 @@ import {
 	sendMessage,
 } from "../src/api.ts";
 import { expect, restartTest as test } from "../src/fixtures.ts";
-import { assistantMessages } from "../src/ui.ts";
+import { assistantMessages, sidebar } from "../src/ui.ts";
 
 // Chromium's EventSource reconnects 3 s after a dropped connection, and the
 // page subscribes again 1 s after a failed subscription at first, so no
@@ -98,4 +98,35 @@ test("shows a reply aborted by a server shutdown once the server is back", async
 	await page.reload();
 	await expect(reply.getByText("Aborted", { exact: true })).toBeVisible();
 	await expect(reply.getByText("Partial answer")).toBeVisible();
+});
+
+test("catches up on changes made before it has reconnected to the server", async ({
+	page,
+	api,
+	childServer,
+}) => {
+	const conversation = await createConversation(api, { title: "Before" });
+	const heading = (name: string) =>
+		page.getByRole("heading", { level: 1, name, exact: true });
+	const connections: string[] = [];
+	page.on("response", (response) => {
+		if (new URL(response.url()).pathname === "/api/events") {
+			connections.push(response.url());
+		}
+	});
+	await page.goto(`/c/${conversation.id}`);
+	await expect(heading("Before")).toBeVisible();
+	await expect.poll(() => connections.length).toBe(1);
+
+	await childServer.stop("SIGTERM");
+	await childServer.start();
+	await api.api.conversations[":id"].$patch({
+		param: { id: conversation.id },
+		json: { title: "After" },
+	});
+	await expect(heading("After")).toBeVisible({ timeout: 15_000 });
+	await expect(
+		sidebar(page).getByRole("link", { name: "After" }),
+	).toBeVisible();
+	expect(connections).toHaveLength(2);
 });
