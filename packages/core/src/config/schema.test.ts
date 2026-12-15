@@ -182,6 +182,12 @@ describe("providerLabel", () => {
 });
 
 describe("configJsonSchema", () => {
+	it("matches the recorded schema", async () => {
+		await expect(
+			`${JSON.stringify(configJsonSchema(), null, "\t")}\n`,
+		).toMatchFileSnapshot("./__snapshots__/config.schema.json");
+	});
+
 	it("describes the config file", () => {
 		const schema = configJsonSchema();
 		expect(schema.$schema).toBe("http://json-schema.org/draft-07/schema#");

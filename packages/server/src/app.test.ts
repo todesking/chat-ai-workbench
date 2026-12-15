@@ -31,6 +31,15 @@ describe("GET /api/health", () => {
 });
 
 describe("GET /api/openapi.json", () => {
+	it("matches the recorded document", async () => {
+		const res = await t.request("/api/openapi.json");
+		expect(res.status).toBe(200);
+		const doc: unknown = await res.json();
+		await expect(`${JSON.stringify(doc, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__snapshots__/openapi.json",
+		);
+	});
+
 	it("does not take on the nullability of the places generations are used in", async () => {
 		const doc = await expectJson(
 			t.request("/api/openapi.json"),
