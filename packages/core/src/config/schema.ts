@@ -20,6 +20,8 @@ export type ApiKeySource = z.infer<typeof ApiKeySourceSchema>;
 
 export const ProviderConfigSchema = z
 	.strictObject({
+		// The display name; the key in `providers` is the provider's ID.
+		name: z.string().min(1).optional(),
 		type: ProviderTypeSchema,
 		baseURL: z.string().optional(),
 		headers: z.record(z.string(), z.string()).optional(),
@@ -39,6 +41,11 @@ export const ProviderConfigSchema = z
 		}
 	});
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
+
+// How a provider is named to the user: its display name, else its ID.
+export function providerLabel(id: string, provider: ProviderConfig): string {
+	return provider.name ?? id;
+}
 
 export const PresetSchema = z.strictObject({
 	id: z.string().min(1),

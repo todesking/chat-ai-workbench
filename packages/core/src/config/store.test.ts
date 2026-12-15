@@ -112,6 +112,26 @@ describe("ConfigStore initialization", () => {
 		expect(readFileSync(store.paths.configPath, "utf8")).toBe(raw);
 	});
 
+	it("loads providers without a display name as they are", () => {
+		const first = open();
+		const raw = JSON.stringify({
+			providers: {
+				plain: { type: "openai", apiKey: { secret: "plain" } },
+				named: { name: "Named", type: "anthropic" },
+			},
+			presets: [],
+		});
+		writeFileSync(first.paths.configPath, raw);
+		first.close();
+		const store = open();
+		expect(store.getLoadError()).toBeNull();
+		expect(store.getConfig().providers).toEqual({
+			plain: { type: "openai", apiKey: { secret: "plain" } },
+			named: { name: "Named", type: "anthropic" },
+		});
+		expect(readFileSync(store.paths.configPath, "utf8")).toBe(raw);
+	});
+
 	it("references the schema relative to an overridden config path", () => {
 		const store = open({ configPath: join(tmp, "elsewhere", "config.json") });
 		expect(store.getConfig().$schema).toBe("../data/config.schema.json");

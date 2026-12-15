@@ -42,6 +42,7 @@ function providerSnapshot(
 		);
 	}
 	return {
+		...(provider.name === undefined ? {} : { name: provider.name }),
 		type: provider.type,
 		...(provider.baseURL === undefined ? {} : { baseURL: provider.baseURL }),
 	};
