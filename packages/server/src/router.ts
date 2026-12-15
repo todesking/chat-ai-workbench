@@ -8,8 +8,8 @@ import type {
 	Logger,
 	Providers,
 } from "@caw/core";
-import { type ApiErrorCode, JsonValueSchema } from "@caw/core";
-import { OpenAPIHono, z } from "@hono/zod-openapi";
+import { type ApiErrorCode, apiErrorBodySchema } from "@caw/core";
+import { OpenAPIHono, type z } from "@hono/zod-openapi";
 import { type ErrorBody, errorResponse, validationError } from "./errors.ts";
 
 export type ConfigSource = Pick<
@@ -107,16 +107,6 @@ type ErrorResponseSpec = {
 	content: { "application/json": { schema: z.ZodType<ErrorBody> } };
 };
 
-function errorSchema(codes: readonly ApiErrorCode[]): z.ZodType<ErrorBody> {
-	return z.object({
-		error: z.object({
-			code: z.enum(codes),
-			message: z.string(),
-			details: JsonValueSchema.optional(),
-		}),
-	});
-}
-
 const ERROR_STATUSES = [
 	400, 403, 404, 409, 415, 500, 502, 503,
 ] as const satisfies readonly ErrorStatus[];
@@ -136,7 +126,9 @@ export function errorResponses(
 		if (codes.size === 0) continue;
 		responses[status] = {
 			description: ERROR_DESCRIPTIONS[status],
-			content: { "application/json": { schema: errorSchema([...codes]) } },
+			content: {
+				"application/json": { schema: apiErrorBodySchema([...codes]) },
+			},
 		};
 	}
 	return responses;
