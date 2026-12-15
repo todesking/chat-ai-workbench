@@ -23,7 +23,12 @@ import {
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
-import { type Conversation, conversations, messages } from "./schema.ts";
+import {
+	type Conversation,
+	conversations,
+	generations,
+	messages,
+} from "./schema.ts";
 
 export type CreateConversationInput = {
 	title?: string | null;
@@ -301,4 +306,46 @@ export function restoreConversation(
 			.returning()
 			.get() ?? getConversation(db, id)
 	);
+}
+
+// Throws RepositoryError: not_found, or not_deleted when the conversation is
+// not in the trash.
+export function checkPurgeable(db: Db, id: string): void {
+	const current = db
+		.select({ deletedAt: conversations.deletedAt })
+		.from(conversations)
+		.where(eq(conversations.id, id))
+		.get();
+	if (current === undefined) {
+		throw new RepositoryError("not_found", `conversation ${id} not found`);
+	}
+	if (current.deletedAt === null) {
+		throw new RepositoryError(
+			"not_deleted",
+			`conversation ${id} is not in the trash`,
+		);
+	}
+}
+
+// Deletes a conversation in the trash with its messages, generations and
+// search documents (see checkPurgeable for the errors). Returns the ids of the
+// deleted generations.
+export function purgeConversation(db: Db, id: string): string[] {
+	return db.transaction(() => {
+		checkPurgeable(db, id);
+		const generationIds = db
+			.select({ id: generations.id })
+			.from(generations)
+			.where(eq(generations.conversationId, id))
+			.all()
+			.map((row) => row.id);
+		// Deleting a long chain of messages through the parent_id cascade
+		// exceeds SQLite's trigger depth limit.
+		db.update(messages)
+			.set({ parentId: null })
+			.where(eq(messages.conversationId, id))
+			.run();
+		db.delete(conversations).where(eq(conversations.id, id)).run();
+		return generationIds;
+	});
 }

@@ -1,0 +1,284 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Config } from "../config/schema.ts";
+import { getBlob, putBlob } from "../db/blobs.ts";
+import {
+	createConversation,
+	getConversation,
+	softDeleteConversation,
+} from "../db/conversations.ts";
+import { type Db, openMemoryDatabase } from "../db/database.ts";
+import { RepositoryError } from "../db/errors.ts";
+import { addMessage } from "../db/messages.ts";
+import type { AppEvent } from "../shared/app-events.ts";
+import type { MessageContent } from "../shared/json.ts";
+import { GenerationRunner } from "./runner.ts";
+import {
+	type MockLlm,
+	mockLlm,
+	settle,
+	testProviders,
+} from "./test-helpers.ts";
+
+const config: Config = {
+	providers: {
+		mock: { type: "openai-compatible", baseURL: "http://llm.test/v1" },
+	},
+	presets: [{ id: "p", name: "P", settings: { provider: "mock", model: "m" } }],
+	defaultPresetId: "p",
+};
+
+let db: Db;
+let llm: MockLlm;
+let runner: GenerationRunner;
+let events: AppEvent[];
+let warn: ReturnType<typeof vi.fn<(message: string) => void>>;
+
+beforeEach(() => {
+	db = openMemoryDatabase();
+	llm = mockLlm();
+	events = [];
+	warn = vi.fn<(message: string) => void>();
+	runner = new GenerationRunner({
+		db,
+		config: { getConfig: () => structuredClone(config) },
+		providers: testProviders(() => config),
+		streamLlm: llm.streamLlm,
+		events: { publish: (event) => events.push(event) },
+		logger: { warn },
+	});
+});
+
+afterEach(async () => {
+	await runner.close();
+	db.$client.close();
+});
+
+function text(value: string): MessageContent {
+	return [{ type: "text", text: value }];
+}
+
+function count(table: string): number {
+	const row = db.$client.prepare(`SELECT count(*) AS n FROM ${table}`).get();
+	return typeof row === "object" && row !== null && "n" in row
+		? Number(row.n)
+		: Number.NaN;
+}
+
+function send(conversationId: string, parentId: string | null = null) {
+	const result = runner.postMessages({
+		conversationId,
+		parentId,
+		message: { role: "user", content: text("Q") },
+		generate: {},
+	});
+	if (result.generation === undefined) throw new Error("no generation");
+	return result.generation;
+}
+
+function blob(value: string): string {
+	return putBlob(db, {
+		data: new TextEncoder().encode(value),
+		mediaType: "text/plain",
+	});
+}
+
+function toolResult(body: string, raw: string): MessageContent {
+	return [
+		{
+			type: "tool-result",
+			toolCallId: "call_1",
+			toolName: "web_fetch",
+			isError: false,
+			output: {},
+			body: { blobHash: body, mediaType: "text/markdown" },
+			raw: { blobHash: raw, mediaType: "text/html" },
+		},
+	];
+}
+
+// A conversation whose messages refer to the given blobs.
+function conversationWithBlobs(blobs: {
+	file: string;
+	body: string;
+	raw: string;
+}): string {
+	const { id } = createConversation(db, { title: "Chat" });
+	addMessage(db, {
+		conversationId: id,
+		parentId: null,
+		role: "user",
+		content: [
+			...text("Q"),
+			{ type: "file", blobHash: blobs.file, mediaType: "text/plain" },
+		],
+	});
+	addMessage(db, {
+		conversationId: id,
+		parentId: null,
+		role: "assistant",
+		content: toolResult(blobs.body, blobs.raw),
+	});
+	return id;
+}
+
+describe("purgeConversation", () => {
+	it("aborts the running reply and title generation before deleting", async () => {
+		const { id } = createConversation(db);
+		const first = send(id);
+		const reply = await llm.next();
+		reply.text("A");
+		reply.finish();
+		await runner.wait(first.id);
+		// The untitled conversation got a title generation, still running.
+		const title = await llm.next();
+		title.text("Partial");
+		const second = send(id);
+		const running = await llm.next();
+		running.text("Partial");
+		await settle();
+		expect(runner.isRunning(second.id)).toBe(true);
+		softDeleteConversation(db, id);
+		events.length = 0;
+
+		await runner.purgeConversation(id);
+
+		expect(title.closed && running.closed).toBe(true);
+		expect(runner.isRunning(second.id)).toBe(false);
+		expect(getConversation(db, id)).toBeUndefined();
+		for (const table of [
+			"messages",
+			"generations",
+			"generation_steps",
+			"generation_raw",
+			"generation_raw_chunks",
+			"search_documents",
+		]) {
+			expect(count(table)).toBe(0);
+		}
+		expect(warn).not.toHaveBeenCalled();
+		expect(events).toContainEqual({ type: "conversation", id, detail: true });
+		expect(() =>
+			runner.subscribe(second.id, { onEvent() {}, onEnd() {} }),
+		).toThrow(expect.objectContaining({ code: "not_found" }));
+	});
+
+	it("also aborts generations started while waiting", async () => {
+		const { id } = createConversation(db, { title: "Chat" });
+		const first = send(id);
+		await llm.next();
+		softDeleteConversation(db, id);
+
+		const purged = runner.purgeConversation(id);
+		const late = send(id);
+		await purged;
+
+		expect(runner.isRunning(first.id) || runner.isRunning(late.id)).toBe(false);
+		expect(getConversation(db, id)).toBeUndefined();
+		expect(count("generations")).toBe(0);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("refuses conversations out of the trash without aborting", async () => {
+		const { id } = createConversation(db, { title: "Chat" });
+		const generation = send(id);
+		await llm.next();
+
+		await expect(runner.purgeConversation(id)).rejects.toThrow(
+			expect.objectContaining({
+				constructor: RepositoryError,
+				code: "not_deleted",
+			}),
+		);
+		expect(runner.isRunning(generation.id)).toBe(true);
+		await expect(runner.purgeConversation("missing")).rejects.toThrow(
+			expect.objectContaining({ code: "not_found" }),
+		);
+	});
+
+	it("deletes the blobs only the purged conversation used", async () => {
+		const shared = { file: blob("file"), body: blob("body"), raw: blob("raw") };
+		const own = {
+			file: blob("own file"),
+			body: blob("own body"),
+			raw: blob("own raw"),
+		};
+		const purged = conversationWithBlobs(own);
+		addMessage(db, {
+			conversationId: purged,
+			parentId: null,
+			role: "assistant",
+			content: toolResult(shared.body, shared.raw),
+		});
+		addMessage(db, {
+			conversationId: purged,
+			parentId: null,
+			role: "user",
+			content: [
+				{ type: "file", blobHash: shared.file, mediaType: "text/plain" },
+			],
+		});
+		conversationWithBlobs(shared);
+		softDeleteConversation(db, purged);
+
+		await runner.purgeConversation(purged);
+
+		for (const hash of Object.values(shared)) {
+			expect(getBlob(db, hash)).toBeDefined();
+		}
+		for (const hash of Object.values(own)) {
+			expect(getBlob(db, hash)).toBeUndefined();
+		}
+	});
+
+	it("deletes the blobs once generations of other conversations end", async () => {
+		const own = { file: blob("f"), body: blob("b"), raw: blob("r") };
+		const purged = conversationWithBlobs(own);
+		const other = createConversation(db, { title: "Other" }).id;
+		const generation = send(other);
+		const stream = await llm.next();
+		softDeleteConversation(db, purged);
+
+		await runner.purgeConversation(purged);
+		await settle();
+
+		expect(getConversation(db, purged)).toBeUndefined();
+		expect(getBlob(db, own.body)).toBeDefined();
+
+		stream.text("Done");
+		stream.finish();
+		await runner.wait(generation.id);
+		await settle();
+
+		expect(getBlob(db, own.body)).toBeUndefined();
+		expect(getBlob(db, own.file)).toBeUndefined();
+	});
+});
+
+describe("deleteUnusedBlobs", () => {
+	it("logs a failure instead of throwing", async () => {
+		blob("unused");
+		db.$client.exec(
+			"CREATE TRIGGER blobs_keep BEFORE DELETE ON blobs BEGIN SELECT RAISE(ABORT, 'kept'); END",
+		);
+
+		await runner.deleteUnusedBlobs();
+
+		expect(count("blobs")).toBe(1);
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to delete unused blobs"),
+		);
+	});
+
+	it("does nothing after the runner closed", async () => {
+		const { id } = createConversation(db, { title: "Chat" });
+		send(id);
+		await llm.next();
+		blob("unused");
+		const deletion = runner.deleteUnusedBlobs();
+
+		await runner.close();
+		await deletion;
+
+		expect(count("blobs")).toBe(1);
+	});
+});

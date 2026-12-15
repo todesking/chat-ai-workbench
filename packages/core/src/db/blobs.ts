@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Db } from "./database.ts";
 import { blobs, type StoredBlob } from "./schema.ts";
 
@@ -21,4 +21,23 @@ export function putBlob(db: Db, input: PutBlobInput): string {
 
 export function getBlob(db: Db, hash: string): StoredBlob | undefined {
 	return db.select().from(blobs).where(eq(blobs.hash, hash)).get();
+}
+
+// Deletes the blobs that neither a message's content nor a generation's output
+// refers to, and returns how many. References from the tool cache do not
+// count: tools fetch again when a cached blob is gone. Blobs saved by a
+// running tool are not referenced until its result is stored, so this must
+// not run while generations run.
+export function deleteUnreferencedBlobs(db: Db): number {
+	return db.run(sql`
+		DELETE FROM blobs WHERE hash NOT IN (
+			SELECT t.value FROM messages m, json_tree(m.content) t
+			WHERE instr(m.content, '"blobHash"') > 0
+				AND t.key = 'blobHash' AND t.type = 'text'
+			UNION
+			SELECT t.value FROM generations g, json_tree(g.output) t
+			WHERE instr(g.output, '"blobHash"') > 0
+				AND t.key = 'blobHash' AND t.type = 'text'
+		)
+	`).changes;
 }
