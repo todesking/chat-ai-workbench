@@ -77,10 +77,12 @@ export const ChunkSeqSchema = z.number().int().nonnegative();
 export const ResponseChunksSchema = z.array(ResponseChunkSchema);
 
 // Stored as JSON in generations.error.
-export const GenerationErrorInfoSchema = z.object({
-	code: z.string(),
-	message: z.string(),
-	status: z.number().optional(),
-	details: JsonValueSchema.optional(),
-});
+export const GenerationErrorInfoSchema = z
+	.object({
+		code: z.string(),
+		message: z.string(),
+		status: z.number().int().optional(),
+		details: JsonValueSchema.optional(),
+	})
+	.meta({ id: "GenerationError" });
 export type GenerationErrorInfo = z.infer<typeof GenerationErrorInfoSchema>;

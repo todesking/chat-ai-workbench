@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { GenerationStepSchema, GenerationUsageSchema } from "./generation.ts";
+import {
+	GenerationErrorInfoSchema,
+	GenerationStepSchema,
+	GenerationUsageSchema,
+} from "./generation.ts";
 
 describe("GenerationStepSchema", () => {
 	it("accepts a running and a finished step", () => {
@@ -63,5 +67,27 @@ describe("GenerationUsageSchema", () => {
 		{ inputTokens: "1" },
 	])("rejects %j", (usage) => {
 		expect(GenerationUsageSchema.safeParse(usage).success).toBe(false);
+	});
+});
+
+describe("GenerationErrorInfoSchema", () => {
+	it("accepts an error with an HTTP status and details", () => {
+		const error = {
+			code: "rate_limited",
+			message: "Too many requests",
+			status: 429,
+			details: { retryAfter: 3 },
+		};
+		expect(GenerationErrorInfoSchema.parse(error)).toEqual(error);
+		expect(
+			GenerationErrorInfoSchema.parse({ code: "aborted", message: "" }),
+		).toEqual({ code: "aborted", message: "" });
+	});
+
+	it.each([429.5, "429"])("rejects the status %j", (status) => {
+		expect(
+			GenerationErrorInfoSchema.safeParse({ code: "c", message: "m", status })
+				.success,
+		).toBe(false);
 	});
 });

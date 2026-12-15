@@ -1,6 +1,7 @@
 import {
 	ApiKeySourceSchema,
 	PresetSchema as CorePresetSchema,
+	GenerationErrorInfoSchema,
 	GenerationPurposeSchema,
 	GenerationSettingsSchema,
 	GenerationStatusSchema,
@@ -31,15 +32,6 @@ z.ZodType.prototype.openapi.call(JsonValueSchema, "JsonValue");
 function orNull<S extends z.ZodType>(schema: S) {
 	return z.union([schema, z.null()]);
 }
-
-export const GenerationErrorSchema = z
-	.object({
-		code: z.string(),
-		message: z.string(),
-		status: z.number().int().optional(),
-		details: JsonValueSchema.optional(),
-	})
-	.openapi("GenerationError");
 
 const Timestamp = z.number().int().openapi({ description: "Unix time (ms)" });
 
@@ -131,7 +123,7 @@ export const MessageGenerationSchema = z
 		status: GenerationStatusSchema,
 		usage: GenerationUsageSchema.nullable(),
 		finishReason: z.string().nullable(),
-		error: GenerationErrorSchema.nullable(),
+		error: GenerationErrorInfoSchema.nullable(),
 	})
 	.openapi("MessageGeneration", {
 		description: "Summary of the generation that wrote an assistant message",
@@ -172,7 +164,7 @@ export const GenerationSchema = z
 		status: GenerationStatusSchema,
 		usage: GenerationUsageSchema.nullable(),
 		finishReason: z.string().nullable(),
-		error: GenerationErrorSchema.nullable(),
+		error: GenerationErrorInfoSchema.nullable(),
 		startedAt: Timestamp,
 		finishedAt: Timestamp.nullable(),
 		messageId: z.string().nullable().openapi({
@@ -211,7 +203,7 @@ export const GenerationSummarySchema = z
 		status: GenerationStatusSchema,
 		usage: GenerationUsageSchema.nullable(),
 		finishReason: z.string().nullable(),
-		error: GenerationErrorSchema.nullable(),
+		error: GenerationErrorInfoSchema.nullable(),
 		attemptCount: z.number().int().openapi({
 			description:
 				"Number of request attempts (0 when it failed before the first request)",
