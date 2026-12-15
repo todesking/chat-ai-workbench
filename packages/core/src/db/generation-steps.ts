@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
 	type GenerationStep,
 	GenerationStepSchema,
@@ -70,18 +71,26 @@ export function stepTotals(
 	};
 }
 
-// Adds the totals to each generation with one query for all of them.
+// Adds the totals to each generation with one aggregate query for all of them,
+// with the meaning of `stepTotals`.
 export function withStepTotals<T extends { id: string }>(
 	db: Db,
 	items: readonly T[],
 ): (T & StepTotals)[] {
 	if (items.length === 0) return [];
-	const steps = new Map<
-		string,
-		Pick<GenerationStep, "usage" | "finishReason">[]
-	>();
 	const rows = db
-		.select()
+		.select({
+			generationId: generationSteps.generationId,
+			inputTokens: sumOf(generationSteps.inputTokens),
+			outputTokens: sumOf(generationSteps.outputTokens),
+			totalTokens: sumOf(generationSteps.totalTokens),
+			reasoningTokens: sumOf(generationSteps.reasoningTokens),
+			cachedInputTokens: sumOf(generationSteps.cachedInputTokens),
+			cacheWriteInputTokens: sumOf(generationSteps.cacheWriteInputTokens),
+			finishReason: sql<
+				string | null
+			>`(select last.finish_reason from generation_steps last where last.generation_id = generation_steps.generation_id order by last.step desc limit 1)`,
+		})
 		.from(generationSteps)
 		.where(
 			inArray(
@@ -89,21 +98,27 @@ export function withStepTotals<T extends { id: string }>(
 				items.map((item) => item.id),
 			),
 		)
-		.orderBy(asc(generationSteps.generationId), asc(generationSteps.step))
+		.groupBy(generationSteps.generationId)
 		.all();
+	const totals = new Map<string, StepTotals>();
 	for (const row of rows) {
-		const step = {
-			usage: usageFromRow(row),
-			finishReason: row.finishReason ?? undefined,
-		};
-		const list = steps.get(row.generationId);
-		if (list === undefined) steps.set(row.generationId, [step]);
-		else list.push(step);
+		let usage: GenerationUsage | null = null;
+		for (const key of TOKEN_COUNTS) {
+			const value = row[key];
+			if (value === null) continue;
+			usage ??= {};
+			usage[key] = value;
+		}
+		totals.set(row.generationId, { usage, finishReason: row.finishReason });
 	}
 	return items.map((item) => ({
 		...item,
-		...stepTotals(steps.get(item.id) ?? []),
+		...(totals.get(item.id) ?? { usage: null, finishReason: null }),
 	}));
+}
+
+function sumOf(column: SQLiteColumn) {
+	return sql<number | null>`sum(${column})`;
 }
 
 export function hasGenerationStep(

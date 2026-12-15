@@ -264,4 +264,118 @@ describe("withStepTotals", () => {
 			finishReason: null,
 		});
 	});
+
+	function step(
+		usage: GenerationStep["usage"],
+		finishReason?: string,
+	): GenerationStep {
+		return { startedAt: 1, attempts: [], usage, finishReason, toolRuns: [] };
+	}
+
+	it("gives no usage nor finish reason for a generation without steps", () => {
+		const id = create();
+		expect(withStepTotals(db, [{ id, extra: 1 }])).toEqual([
+			{ id, extra: 1, usage: null, finishReason: null },
+		]);
+	});
+
+	it("sums each token count over the steps that reported it", () => {
+		const id = create();
+		save(id, [
+			step({ inputTokens: 10, outputTokens: 1 }, "tool-calls"),
+			step(undefined, "tool-calls"),
+			step({ inputTokens: 20, reasoningTokens: 0, raw: { a: 1 } }, "stop"),
+		]);
+		const [totals] = withStepTotals(db, [{ id }]);
+		expect(totals).toEqual({
+			id,
+			usage: { inputTokens: 30, outputTokens: 1, reasoningTokens: 0 },
+			finishReason: "stop",
+		});
+		expect(Object.keys(totals?.usage ?? {}).sort()).toEqual([
+			"inputTokens",
+			"outputTokens",
+			"reasoningTokens",
+		]);
+	});
+
+	it("gives no usage when the steps have only the provider's usage", () => {
+		const id = create();
+		save(id, [step({ raw: providerUsage }), step({ raw: { a: 1 } }, "length")]);
+		expect(withStepTotals(db, [{ id }])).toEqual([
+			{ id, usage: null, finishReason: "length" },
+		]);
+	});
+
+	it("takes the finish reason of the last step even when it has none", () => {
+		const id = create();
+		save(id, [step({ outputTokens: 3 }, "tool-calls"), step(undefined)]);
+		expect(withStepTotals(db, [{ id }])).toEqual([
+			{ id, usage: { outputTokens: 3 }, finishReason: null },
+		]);
+	});
+
+	it("totals several generations apart, in the order given", () => {
+		const a = create();
+		const b = create();
+		const c = create();
+		save(a, [step({ inputTokens: 1 }, "stop")]);
+		save(b, [step({ inputTokens: 2 }), step({ outputTokens: 5 }, "length")]);
+		save(
+			c,
+			Array.from({ length: 12 }, (_, i) => step({ totalTokens: i }, `r${i}`)),
+		);
+		expect(
+			withStepTotals(
+				db,
+				[c, create(), a, b].map((id) => ({ id })),
+			),
+		).toEqual([
+			{ id: c, usage: { totalTokens: 66 }, finishReason: "r11" },
+			expect.objectContaining({ usage: null, finishReason: null }),
+			{ id: a, usage: { inputTokens: 1 }, finishReason: "stop" },
+			{
+				id: b,
+				usage: { inputTokens: 2, outputTokens: 5 },
+				finishReason: "length",
+			},
+		]);
+	});
+
+	it("agrees with stepTotals over the saved steps", () => {
+		const cases: GenerationStep[][] = [
+			[],
+			steps,
+			[step({ raw: providerUsage })],
+			[step(undefined, "stop")],
+			[
+				step({ inputTokens: 10, cachedInputTokens: 4 }, "tool-calls"),
+				step({ raw: { a: 1 } }, "tool-calls"),
+				step(
+					{
+						inputTokens: 12,
+						outputTokens: 3,
+						totalTokens: 15,
+						reasoningTokens: 2,
+						cacheWriteInputTokens: 1,
+					},
+					"stop",
+				),
+			],
+			[step({ outputTokens: 0 }), step({ outputTokens: 0 }, "error")],
+		];
+		const ids = cases.map((records) => {
+			const id = create();
+			save(id, records);
+			return id;
+		});
+		expect(
+			withStepTotals(
+				db,
+				ids.map((id) => ({ id })),
+			),
+		).toEqual(
+			ids.map((id) => ({ id, ...stepTotals(getGenerationSteps(db, id)) })),
+		);
+	});
 });
