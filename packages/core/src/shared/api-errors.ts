@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { JsonValueSchema } from "./json-value.ts";
 
 // Every `error.code` the HTTP API can return. The codes of failed
 // generations (`generation.error.code`) are not listed: they include values
@@ -53,3 +54,15 @@ export const ApiErrorCodeSchema = z.enum([
 	"unknown",
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCodeSchema>;
+
+// The body of an error response, given the codes a route may return (listed
+// in the OpenAPI document as an enum).
+export function apiErrorBodySchema(codes: readonly ApiErrorCode[]) {
+	return z.object({
+		error: z.object({
+			code: z.enum(codes),
+			message: z.string(),
+			details: JsonValueSchema.optional(),
+		}),
+	});
+}

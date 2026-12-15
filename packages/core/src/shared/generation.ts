@@ -1,5 +1,8 @@
 import * as z from "zod";
+import { MessageContentSchema } from "./content.ts";
 import { JsonValueSchema } from "./json-value.ts";
+import { TimestampSchema } from "./schema-helpers.ts";
+import { GenerationSettingsSchema } from "./settings.ts";
 
 export const GenerationPurposeSchema = z.enum(["reply", "title"]);
 export type GenerationPurpose = z.infer<typeof GenerationPurposeSchema>;
@@ -77,10 +80,102 @@ export const ChunkSeqSchema = z.number().int().nonnegative();
 export const ResponseChunksSchema = z.array(ResponseChunkSchema);
 
 // Stored as JSON in generations.error.
-export const GenerationErrorInfoSchema = z.object({
-	code: z.string(),
-	message: z.string(),
-	status: z.number().optional(),
-	details: JsonValueSchema.optional(),
-});
+export const GenerationErrorInfoSchema = z
+	.object({
+		code: z.string(),
+		message: z.string(),
+		status: z.number().int().optional(),
+		details: JsonValueSchema.optional(),
+	})
+	.meta({ id: "GenerationError" });
 export type GenerationErrorInfo = z.infer<typeof GenerationErrorInfoSchema>;
+
+export const GenerationSchema = z
+	.object({
+		id: z.string(),
+		conversationId: z.string(),
+		purpose: GenerationPurposeSchema,
+		presetId: z.string().nullable(),
+		provider: z.string(),
+		model: z.string(),
+		settings: GenerationSettingsSchema,
+		providerSnapshot: ProviderSnapshotSchema,
+		inputMessageIds: z.array(z.string()),
+		status: GenerationStatusSchema,
+		usage: GenerationUsageSchema.nullable(),
+		finishReason: z.string().nullable(),
+		error: GenerationErrorInfoSchema.nullable(),
+		startedAt: TimestampSchema,
+		finishedAt: TimestampSchema.nullable(),
+		messageId: z.string().nullable().meta({
+			description:
+				"The assistant message written by the generation (null for title generations)",
+		}),
+		previousGenerationId: z.string().nullable().meta({
+			description:
+				"The generation of the nearest ancestor assistant message of the reply, the one its settings were resolved from (null for the first reply and for title generations)",
+		}),
+		// Null while running, when the generation was cut off or its result could
+		// not be saved, and for old title generations. Title generations hold the
+		// output before normalization.
+		output: MessageContentSchema.nullable(),
+		steps: z.array(GenerationStepSchema).meta({
+			description:
+				"One entry per LLM call (empty when the generation ended before the first one)",
+		}),
+	})
+	.meta({ id: "Generation" });
+
+export const OUTPUT_PREVIEW_LENGTH = 200;
+
+export const GenerationSummarySchema = z
+	.object({
+		id: z.string(),
+		conversationId: z.string(),
+		conversationTitle: z.string().nullable(),
+		conversationDeleted: z.boolean().meta({
+			description: "Whether the conversation is in the trash",
+		}),
+		purpose: GenerationPurposeSchema,
+		presetId: z.string().nullable(),
+		provider: z.string(),
+		model: z.string(),
+		status: GenerationStatusSchema,
+		usage: GenerationUsageSchema.nullable(),
+		finishReason: z.string().nullable(),
+		error: GenerationErrorInfoSchema.nullable(),
+		attemptCount: z.number().int().meta({
+			description:
+				"Number of request attempts (0 when it failed before the first request)",
+		}),
+		startedAt: TimestampSchema,
+		finishedAt: TimestampSchema.nullable(),
+		messageId: z.string().nullable().meta({
+			description:
+				"The assistant message written by the generation (null for title generations)",
+		}),
+		outputPreview: z
+			.string()
+			.nullable()
+			.meta({
+				description: `The text parts of the output joined, with whitespace collapsed, cut to ${OUTPUT_PREVIEW_LENGTH} characters (an ellipsis is appended when cut). Null without output text.`,
+			}),
+	})
+	.meta({ id: "GenerationSummary" });
+
+export const GenerationPageSchema = z
+	.object({
+		items: z.array(GenerationSummarySchema),
+		nextCursor: z.string().nullable(),
+	})
+	.meta({ id: "GenerationPage" });
+
+export const GenerationRawSchema = z
+	.object({
+		generationId: z.string(),
+		requestBody: z.string().nullable().meta({
+			description: "The request body as sent (null until recorded)",
+		}),
+		responseChunks: z.array(ResponseChunkSchema),
+	})
+	.meta({ id: "GenerationRaw" });

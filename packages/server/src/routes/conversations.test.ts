@@ -1,21 +1,19 @@
 import {
 	addMessage,
+	ConversationDetailSchema,
+	ConversationPageSchema,
+	ConversationSchema,
 	createConversation,
 	createGeneration,
+	EffectiveSettingsSchema,
+	GenerationSchema,
 	getConversation,
 	markConversationSeen,
+	PostMessagesResultSchema,
 	softDeleteConversation,
 	updateGeneration,
 } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	ConversationDetailSchema,
-	ConversationPageSchema,
-	ConversationSchema,
-	EffectiveSettingsSchema,
-	GenerationSchema,
-	PostMessagesResultSchema,
-} from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,

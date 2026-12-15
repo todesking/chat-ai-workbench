@@ -1,14 +1,15 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ConfigSchema, createConversation } from "@caw/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	AppSettingsSchema,
 	BackupResultSchema,
+	ConfigSchema,
 	ConfigStatusSchema,
+	createConversation,
 	ProviderSchema,
-} from "../schemas.ts";
+} from "@caw/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,
 	expectError,

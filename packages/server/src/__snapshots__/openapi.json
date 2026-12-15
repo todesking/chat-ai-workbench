@@ -116,125 +116,159 @@
 				]
 			},
 			"Conversation": {
-				"allOf": [
-					{
-						"$ref": "#/components/schemas/ConversationSummary"
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
 					},
-					{
+					"title": {
+						"type": "string",
+						"nullable": true
+					},
+					"createdAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"updatedAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"deletedAt": {
+						"type": "integer",
+						"nullable": true,
+						"description": "Unix time (ms)"
+					},
+					"running": {
+						"type": "boolean",
+						"description": "Whether a reply generation of the conversation is running"
+					},
+					"unseenResult": {
+						"type": "string",
+						"nullable": true,
+						"enum": [
+							"complete",
+							"error",
+							null
+						],
+						"description": "The status of the newest reply generation that finished after the user last saw the conversation (aborted ones are skipped); null when there is none"
+					},
+					"activeLeafId": {
+						"type": "string",
+						"nullable": true
+					},
+					"defaultSettings": {
 						"type": "object",
+						"nullable": true,
 						"properties": {
-							"activeLeafId": {
+							"provider": {
 								"type": "string",
-								"nullable": true
+								"minLength": 1
 							},
-							"defaultSettings": {
+							"model": {
+								"type": "string",
+								"minLength": 1
+							},
+							"presetId": {
+								"type": "string"
+							},
+							"system": {
+								"type": "string"
+							},
+							"params": {
 								"type": "object",
-								"nullable": true,
 								"properties": {
-									"provider": {
-										"type": "string",
-										"minLength": 1
+									"temperature": {
+										"type": "number"
 									},
-									"model": {
-										"type": "string",
-										"minLength": 1
+									"topP": {
+										"type": "number"
 									},
-									"presetId": {
-										"type": "string"
+									"topK": {
+										"type": "integer"
 									},
-									"system": {
-										"type": "string"
-									},
-									"params": {
-										"type": "object",
-										"properties": {
-											"temperature": {
-												"type": "number"
-											},
-											"topP": {
-												"type": "number"
-											},
-											"topK": {
-												"type": "integer"
-											},
-											"maxOutputTokens": {
-												"type": "integer",
-												"minimum": 0,
-												"exclusiveMinimum": true
-											},
-											"stopSequences": {
-												"type": "array",
-												"items": {
-													"type": "string"
-												}
-											},
-											"seed": {
-												"type": "integer"
-											},
-											"presencePenalty": {
-												"type": "number"
-											},
-											"frequencyPenalty": {
-												"type": "number"
-											},
-											"reasoning": {
-												"type": "string",
-												"enum": [
-													"provider-default",
-													"none",
-													"minimal",
-													"low",
-													"medium",
-													"high",
-													"xhigh",
-													"max"
-												]
-											}
-										},
-										"additionalProperties": false
-									},
-									"providerOptions": {
-										"type": "object",
-										"additionalProperties": {
-											"type": "object",
-											"additionalProperties": {
-												"$ref": "#/components/schemas/JsonValue"
-											}
-										}
-									},
-									"extraBody": {
-										"type": "object",
-										"additionalProperties": {
-											"$ref": "#/components/schemas/JsonValue"
-										}
-									},
-									"tools": {
-										"type": "object",
-										"additionalProperties": {
-											"type": "object",
-											"additionalProperties": {
-												"$ref": "#/components/schemas/JsonValue"
-											}
-										}
-									},
-									"maxSteps": {
+									"maxOutputTokens": {
 										"type": "integer",
 										"minimum": 0,
 										"exclusiveMinimum": true
+									},
+									"stopSequences": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"seed": {
+										"type": "integer"
+									},
+									"presencePenalty": {
+										"type": "number"
+									},
+									"frequencyPenalty": {
+										"type": "number"
+									},
+									"reasoning": {
+										"type": "string",
+										"enum": [
+											"provider-default",
+											"none",
+											"minimal",
+											"low",
+											"medium",
+											"high",
+											"xhigh",
+											"max"
+										]
 									}
 								},
-								"required": [
-									"provider",
-									"model"
-								],
 								"additionalProperties": false
+							},
+							"providerOptions": {
+								"type": "object",
+								"additionalProperties": {
+									"type": "object",
+									"additionalProperties": {
+										"$ref": "#/components/schemas/JsonValue"
+									}
+								}
+							},
+							"extraBody": {
+								"type": "object",
+								"additionalProperties": {
+									"$ref": "#/components/schemas/JsonValue"
+								}
+							},
+							"tools": {
+								"type": "object",
+								"additionalProperties": {
+									"type": "object",
+									"additionalProperties": {
+										"$ref": "#/components/schemas/JsonValue"
+									}
+								}
+							},
+							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
 							}
 						},
 						"required": [
-							"activeLeafId",
-							"defaultSettings"
-						]
+							"provider",
+							"model"
+						],
+						"additionalProperties": false
 					}
+				},
+				"required": [
+					"id",
+					"title",
+					"createdAt",
+					"updatedAt",
+					"deletedAt",
+					"running",
+					"unseenResult",
+					"activeLeafId",
+					"defaultSettings"
 				]
 			},
 			"CreateConversationBody": {
@@ -350,24 +384,166 @@
 				"additionalProperties": false
 			},
 			"ConversationDetail": {
-				"allOf": [
-					{
-						"$ref": "#/components/schemas/Conversation"
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
 					},
-					{
+					"title": {
+						"type": "string",
+						"nullable": true
+					},
+					"createdAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"updatedAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"deletedAt": {
+						"type": "integer",
+						"nullable": true,
+						"description": "Unix time (ms)"
+					},
+					"running": {
+						"type": "boolean",
+						"description": "Whether a reply generation of the conversation is running"
+					},
+					"unseenResult": {
+						"type": "string",
+						"nullable": true,
+						"enum": [
+							"complete",
+							"error",
+							null
+						],
+						"description": "The status of the newest reply generation that finished after the user last saw the conversation (aborted ones are skipped); null when there is none"
+					},
+					"activeLeafId": {
+						"type": "string",
+						"nullable": true
+					},
+					"defaultSettings": {
 						"type": "object",
+						"nullable": true,
 						"properties": {
-							"messages": {
-								"type": "array",
-								"items": {
-									"$ref": "#/components/schemas/Message"
+							"provider": {
+								"type": "string",
+								"minLength": 1
+							},
+							"model": {
+								"type": "string",
+								"minLength": 1
+							},
+							"presetId": {
+								"type": "string"
+							},
+							"system": {
+								"type": "string"
+							},
+							"params": {
+								"type": "object",
+								"properties": {
+									"temperature": {
+										"type": "number"
+									},
+									"topP": {
+										"type": "number"
+									},
+									"topK": {
+										"type": "integer"
+									},
+									"maxOutputTokens": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									},
+									"stopSequences": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"seed": {
+										"type": "integer"
+									},
+									"presencePenalty": {
+										"type": "number"
+									},
+									"frequencyPenalty": {
+										"type": "number"
+									},
+									"reasoning": {
+										"type": "string",
+										"enum": [
+											"provider-default",
+											"none",
+											"minimal",
+											"low",
+											"medium",
+											"high",
+											"xhigh",
+											"max"
+										]
+									}
+								},
+								"additionalProperties": false
+							},
+							"providerOptions": {
+								"type": "object",
+								"additionalProperties": {
+									"type": "object",
+									"additionalProperties": {
+										"$ref": "#/components/schemas/JsonValue"
+									}
 								}
+							},
+							"extraBody": {
+								"type": "object",
+								"additionalProperties": {
+									"$ref": "#/components/schemas/JsonValue"
+								}
+							},
+							"tools": {
+								"type": "object",
+								"additionalProperties": {
+									"type": "object",
+									"additionalProperties": {
+										"$ref": "#/components/schemas/JsonValue"
+									}
+								}
+							},
+							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
 							}
 						},
 						"required": [
-							"messages"
-						]
+							"provider",
+							"model"
+						],
+						"additionalProperties": false
+					},
+					"messages": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Message"
+						}
 					}
+				},
+				"required": [
+					"id",
+					"title",
+					"createdAt",
+					"updatedAt",
+					"deletedAt",
+					"running",
+					"unseenResult",
+					"activeLeafId",
+					"defaultSettings",
+					"messages"
 				]
 			},
 			"Message": {

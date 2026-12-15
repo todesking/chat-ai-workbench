@@ -1,5 +1,9 @@
 import {
+	GenerationInputSchema,
+	GenerationPageSchema,
 	GenerationPurposeSchema,
+	GenerationRawSchema,
+	GenerationSchema,
 	GenerationStatusSchema,
 	getGeneration,
 	getGenerationRaw,
@@ -10,15 +14,8 @@ import {
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
+import { GenerationStepParamSchema, IdParamSchema } from "../params.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
-import {
-	GenerationInputSchema,
-	GenerationPageSchema,
-	GenerationRawSchema,
-	GenerationSchema,
-	GenerationStepParamSchema,
-	IdParamSchema,
-} from "../schemas.ts";
 import {
 	generationSummaryView,
 	messageViews,

@@ -55,6 +55,66 @@ export const PresetSettingsSchema = GenerationSettingsSchema.omit({
 });
 export type PresetSettings = z.infer<typeof PresetSettingsSchema>;
 
+export const EffectiveSettingsSchema = z
+	.object({
+		settings: GenerationSettingsSchema,
+		source: z.discriminatedUnion("type", [
+			z.object({
+				type: z.literal("generation"),
+				generationId: z.string(),
+				messageId: z.string(),
+			}),
+			z.object({ type: z.literal("conversation") }),
+			z.object({ type: z.literal("preset"), presetId: z.string() }),
+		]),
+	})
+	.meta({ id: "EffectiveSettings" });
+
+// Built like z.json(), whose inner references are to an unnamed copy: naming
+// that copy with `.meta({ id })` makes the OpenAPI generator recurse forever.
+export const MergePatchSchema: z.ZodType<JsonValue> = z
+	.lazy(() =>
+		z.union([
+			z.string(),
+			z.number(),
+			z.boolean(),
+			z.null(),
+			z.array(MergePatchSchema),
+			z.record(z.string(), MergePatchSchema),
+		]),
+	)
+	.meta({
+		id: "MergePatch",
+		description: "A JSON Merge Patch (RFC 7386) applied to the settings",
+	});
+
+export const SettingsBaseSchema = z
+	.discriminatedUnion("type", [
+		z.strictObject({ type: z.literal("position") }).meta({
+			description: "The effective settings at the generation's position",
+		}),
+		z
+			.strictObject({
+				type: z.literal("generation"),
+				generationId: z.string().min(1),
+			})
+			.meta({
+				description:
+					"The settings snapshot of a generation, of any conversation",
+			}),
+		z
+			.strictObject({
+				type: z.literal("preset"),
+				presetId: z.string().min(1),
+			})
+			.meta({ description: "The current values of a preset" }),
+	])
+	.meta({
+		id: "SettingsBase",
+		description:
+			"What the settings start from. An unknown generation or preset fails with 400 invalid_reference",
+	});
+
 export type SettingsErrorCode = "settings_not_configured" | "invalid_settings";
 
 export type SettingsIssue = { path: (string | number)[]; message: string };

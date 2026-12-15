@@ -1,7 +1,6 @@
-import { searchConversations } from "@caw/core";
+import { SearchPageSchema, searchConversations } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
-import { SearchPageSchema } from "../schemas.ts";
 import { conversationSummaryView } from "../views.ts";
 
 const searchRoute = createRoute({

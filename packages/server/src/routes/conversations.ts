@@ -1,37 +1,35 @@
 import {
 	type Conversation,
+	ConversationDetailSchema,
 	ConversationListStateSchema,
+	ConversationPageSchema,
+	ConversationSchema,
+	CreateConversationBodySchema,
 	createConversation,
+	EffectiveSettingsSchema,
+	GenerationSchema,
 	getConversation,
 	listConversations,
 	listMessages,
 	markConversationSeen,
+	PostMessagesBodySchema,
+	PostMessagesResultSchema,
 	resolveEffectiveSettings,
 	restoreConversation,
 	softDeleteConversation,
+	UpdateConversationBodySchema,
 	updateConversation,
 	withConversationStatus,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
+import { IdParamSchema } from "../params.ts";
 import {
 	type AppDeps,
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
 } from "../router.ts";
-import {
-	ConversationDetailSchema,
-	ConversationPageSchema,
-	ConversationSchema,
-	CreateConversationBodySchema,
-	EffectiveSettingsSchema,
-	GenerationSchema,
-	IdParamSchema,
-	PostMessagesBodySchema,
-	PostMessagesResultSchema,
-	UpdateConversationBodySchema,
-} from "../schemas.ts";
 import {
 	conversationSummaryView,
 	conversationView,

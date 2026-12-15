@@ -7,14 +7,12 @@ import {
 	CHATGPT_JWKS_URL,
 	CHATGPT_REVOKE_URL,
 	CHATGPT_TOKEN_URL,
-	type Config,
-} from "@caw/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
 	ChatGptLoginSchema,
 	ChatGptStatusSchema,
+	type Config,
 	ProviderSchema,
-} from "../schemas.ts";
+} from "@caw/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,
 	expectError,

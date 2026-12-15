@@ -1,17 +1,18 @@
 import { writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type AppEvent, createConversation } from "@caw/core";
+import {
+	type AppEvent,
+	ConversationSchema,
+	createConversation,
+	GenerationSchema,
+	PostMessagesResultSchema,
+	PresetViewSchema,
+} from "@caw/core";
 import { settle } from "@caw/core/testing";
 import { serve } from "@hono/node-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
-import {
-	ConversationSchema,
-	GenerationSchema,
-	PostMessagesResultSchema,
-	PresetSchema,
-} from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,
@@ -172,7 +173,7 @@ describe("GET /api/events", () => {
 				settings: { provider: "p", model: "m" },
 			}),
 			201,
-			PresetSchema,
+			PresetViewSchema,
 		);
 		expect(await events.received()).toEqual([config]);
 		await t.json("PATCH", `/api/presets/${preset.id}`, { name: "Q" });

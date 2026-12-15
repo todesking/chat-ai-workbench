@@ -1,14 +1,12 @@
 import {
+	ConversationDetailSchema,
 	createConversation,
 	getConversation,
 	getGeneration,
 	listMessages,
+	PostMessagesResultSchema,
 } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	ConversationDetailSchema,
-	PostMessagesResultSchema,
-} from "../schemas.ts";
 import {
 	createTestContext,
 	expectError,

@@ -1,17 +1,17 @@
+import {
+	CreatePresetBodySchema,
+	PresetViewSchema,
+	UpdatePresetBodySchema,
+} from "@caw/core";
 import { createRoute } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
+import { IdParamSchema } from "../params.ts";
 import {
 	type AppDeps,
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
 } from "../router.ts";
-import {
-	CreatePresetBodySchema,
-	IdParamSchema,
-	PresetSchema,
-	UpdatePresetBodySchema,
-} from "../schemas.ts";
 
 const tags = ["presets"];
 
@@ -23,7 +23,7 @@ const listRoute = createRoute({
 	responses: {
 		200: {
 			description: "The presets in config order",
-			content: { "application/json": { schema: PresetSchema.array() } },
+			content: { "application/json": { schema: PresetViewSchema.array() } },
 		},
 		...errorResponses(),
 	},
@@ -43,7 +43,7 @@ const createPresetRoute = createRoute({
 	responses: {
 		201: {
 			description: "The created preset",
-			content: { "application/json": { schema: PresetSchema } },
+			content: { "application/json": { schema: PresetViewSchema } },
 		},
 		...errorResponses(BODY_ERRORS, { 409: ["config_invalid"] }),
 	},
@@ -64,7 +64,7 @@ const updateRoute = createRoute({
 	responses: {
 		200: {
 			description: "The updated preset",
-			content: { "application/json": { schema: PresetSchema } },
+			content: { "application/json": { schema: PresetViewSchema } },
 		},
 		...errorResponses(BODY_ERRORS, {
 			404: ["not_found"],

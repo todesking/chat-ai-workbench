@@ -1,8 +1,8 @@
 import { getBlob } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
+import { BlobHashParamSchema } from "../params.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
-import { BlobHashParamSchema } from "../schemas.ts";
 
 const blobRoute = createRoute({
 	method: "get",
