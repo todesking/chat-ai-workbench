@@ -468,6 +468,34 @@ describe("PATCH /api/conversations/:id", () => {
 		);
 	});
 
+	it("rejects an active leaf inside an aside", async () => {
+		const id = createConversation(t.db).id;
+		const user = addMessage(t.db, {
+			conversationId: id,
+			parentId: null,
+			role: "user",
+			content: text("hi"),
+		});
+		const reply = addMessage(t.db, {
+			conversationId: id,
+			parentId: user.id,
+			role: "assistant",
+			content: text("hello"),
+		});
+		const root = addMessage(t.db, {
+			conversationId: id,
+			parentId: reply.id,
+			role: "user",
+			content: text("more"),
+			aside: { quote: "hello" },
+		});
+		await expectError(
+			t.json("PATCH", `/api/conversations/${id}`, { activeLeafId: root.id }),
+			400,
+			"invalid_aside",
+		);
+	});
+
 	it("validates the body and returns 404 for unknown conversations", async () => {
 		const id = createConversation(t.db).id;
 		await expectError(

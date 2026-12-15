@@ -102,6 +102,7 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 			case "invalid_cursor":
 			case "invalid_query":
 			case "invalid_reference":
+			case "invalid_aside":
 				return new ApiError(400, error.code, error.message);
 			case "immutable":
 			case "not_deleted":

@@ -3,6 +3,7 @@ export type RepositoryErrorCode =
 	| "invalid_cursor"
 	| "invalid_query"
 	| "invalid_reference"
+	| "invalid_aside"
 	| "immutable"
 	| "not_deleted";
 

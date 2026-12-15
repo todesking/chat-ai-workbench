@@ -23,6 +23,7 @@ import {
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
+import { hasAsideAncestor } from "./messages.ts";
 import {
 	type Conversation,
 	conversations,
@@ -249,6 +250,12 @@ export function updateConversation(
 				throw new RepositoryError(
 					"invalid_reference",
 					`message ${input.activeLeafId} does not belong to conversation ${id}`,
+				);
+			}
+			if (hasAsideAncestor(db, input.activeLeafId)) {
+				throw new RepositoryError(
+					"invalid_aside",
+					`message ${input.activeLeafId} is inside an aside and cannot be the active leaf`,
 				);
 			}
 		}
