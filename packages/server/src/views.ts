@@ -168,13 +168,14 @@ export function generationSummaryView(
 // Secret values are never included; only whether one is set.
 export function providerView(
 	providers: Pick<ProvidersApi, "hasSecret">,
-	name: string,
+	id: string,
 	provider: ProviderConfig,
 ): ProviderView {
-	const { apiKey, ...rest } = provider;
-	if (apiKey === undefined) return { name, ...rest };
+	const { name, apiKey, ...rest } = provider;
+	const named = { id, name: name ?? null };
+	if (apiKey === undefined) return { ...named, ...rest };
 	return {
-		name,
+		...named,
 		...rest,
 		apiKey:
 			"secret" in apiKey

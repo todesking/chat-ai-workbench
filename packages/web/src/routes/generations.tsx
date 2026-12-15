@@ -12,7 +12,12 @@ import {
 	updateGenerationListSearch,
 	validateGenerationListSearch,
 } from "../lib/generation-list.ts";
-import { conversationQuery, generationListQuery } from "../lib/queries.ts";
+import { providerLabel } from "../lib/provider-names.ts";
+import {
+	conversationQuery,
+	generationListQuery,
+	providersQuery,
+} from "../lib/queries.ts";
 import { useLoadMore } from "../lib/use-load-more.ts";
 
 const route = getRouteApi("/generations");
@@ -54,6 +59,8 @@ export function GenerationsPage() {
 		search.conversationId,
 		generations,
 	);
+	const providers = useQuery(providersQuery);
+	const providerName = (id: string) => providerLabel(id, providers.data);
 	const change = (update: GenerationListChange) =>
 		void navigate({
 			search: (previous) => updateGenerationListSearch(previous, update),
@@ -74,6 +81,7 @@ export function GenerationsPage() {
 			<GenerationTable
 				generations={generations}
 				search={search}
+				providerName={providerName}
 				onFilter={change}
 				onOpen={(generationId) =>
 					void navigate({
@@ -95,6 +103,7 @@ export function GenerationsPage() {
 			<GenerationFilters
 				search={search}
 				conversationTitle={conversationTitle}
+				providerName={providerName}
 				onChange={change}
 			/>
 			{body}

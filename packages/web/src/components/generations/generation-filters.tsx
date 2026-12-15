@@ -90,10 +90,13 @@ function FilterChip({
 export function GenerationFilters({
 	search,
 	conversationTitle,
+	providerName,
 	onChange,
 }: {
 	search: GenerationListSearch;
 	conversationTitle: string | undefined;
+	// How a provider ID is shown.
+	providerName: (id: string) => string;
 	onChange: (change: GenerationListChange) => void;
 }) {
 	const trashId = useId();
@@ -139,7 +142,7 @@ export function GenerationFilters({
 					{search.provider !== undefined && (
 						<FilterChip
 							label="Provider"
-							value={search.provider}
+							value={providerName(search.provider)}
 							onRemove={() => onChange({ provider: undefined })}
 						/>
 					)}

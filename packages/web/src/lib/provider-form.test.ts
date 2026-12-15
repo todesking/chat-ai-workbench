@@ -4,12 +4,15 @@ import {
 	describeApiKey,
 	emptyProviderForm,
 	formFromProvider,
+	newProviderForm,
 	type ProviderForm,
+	providerIdCandidate,
 	providerRequests,
+	withIdCandidate,
 } from "./provider-form.ts";
 
 function form(overrides: Partial<ProviderForm>): ProviderForm {
-	return { ...emptyProviderForm(), name: "p", ...overrides };
+	return { ...emptyProviderForm(), id: "p", ...overrides };
 }
 
 describe("providerRequests", () => {
@@ -23,7 +26,7 @@ describe("providerRequests", () => {
 		).toEqual({
 			ok: true,
 			requests: {
-				name: "p",
+				id: "p",
 				secret: { name: "p", value: "sk-1" },
 				body: { type: "openai", apiKey: { secret: "p" } },
 			},
@@ -51,14 +54,15 @@ describe("providerRequests", () => {
 		).toEqual({ ok: false, errors: { secretValue: "Enter the API key" } });
 
 		const existing: Provider = {
-			name: "p",
+			id: "p",
+			name: null,
 			type: "openai",
 			apiKey: { secret: "p", hasSecret: true },
 		};
 		expect(providerRequests(formFromProvider(existing), existing, [])).toEqual({
 			ok: true,
 			requests: {
-				name: "p",
+				id: "p",
 				secret: undefined,
 				body: { type: "openai", apiKey: { secret: "p" } },
 			},
@@ -83,7 +87,7 @@ describe("providerRequests", () => {
 		).toEqual({
 			ok: true,
 			requests: {
-				name: "p",
+				id: "p",
 				secret: undefined,
 				body: { type: "openai", apiKey: { env: "OPENAI_API_KEY" } },
 			},
@@ -103,7 +107,7 @@ describe("providerRequests", () => {
 		).toEqual({
 			ok: true,
 			requests: {
-				name: "p",
+				id: "p",
 				secret: undefined,
 				body: {
 					type: "openai",
@@ -131,7 +135,7 @@ describe("providerRequests", () => {
 			),
 		).toEqual({
 			ok: true,
-			requests: { name: "p", secret: undefined, body: { type: "openai" } },
+			requests: { id: "p", secret: undefined, body: { type: "openai" } },
 		});
 	});
 
@@ -151,7 +155,7 @@ describe("providerRequests", () => {
 		).toEqual({
 			ok: true,
 			requests: {
-				name: "p",
+				id: "p",
 				secret: undefined,
 				body: {
 					type: "openai-compatible",
@@ -167,7 +171,7 @@ describe("providerRequests", () => {
 		expect(
 			providerRequests(
 				form({
-					name: " ",
+					id: " ",
 					type: "openai-compatible",
 					apiKeyMode: "none",
 					headers: "no colon",
@@ -178,7 +182,7 @@ describe("providerRequests", () => {
 		).toEqual({
 			ok: false,
 			errors: {
-				name: "Required",
+				id: "Required",
 				baseURL: "Required for OpenAI-compatible providers",
 				headers: 'Expected "Name: value": no colon',
 			},
@@ -192,7 +196,7 @@ describe("providerRequests", () => {
 		).toEqual({
 			ok: false,
 			errors: {
-				name: "A provider with this name already exists",
+				id: "A provider with this ID already exists",
 				baseURL: "Enter a URL",
 			},
 		});
@@ -216,38 +220,124 @@ describe("providerRequests", () => {
 		).toEqual({
 			ok: true,
 			requests: {
-				name: "p",
+				id: "p",
 				secret: undefined,
 				body: { type: "chatgpt", models: ["gpt-x"] },
 			},
 		});
 		expect(
-			providerRequests(form({ type: "chatgpt", name: "" }), undefined, []),
-		).toEqual({ ok: false, errors: { name: "Required" } });
+			providerRequests(form({ type: "chatgpt", id: "" }), undefined, []),
+		).toEqual({ ok: false, errors: { id: "Required" } });
 
-		const existing: Provider = { name: "p", type: "chatgpt" };
+		const existing: Provider = { id: "p", name: null, type: "chatgpt" };
 		expect(providerRequests(formFromProvider(existing), existing, [])).toEqual({
 			ok: true,
-			requests: { name: "p", secret: undefined, body: { type: "chatgpt" } },
+			requests: { id: "p", secret: undefined, body: { type: "chatgpt" } },
 		});
 	});
 
-	it("keeps the name of the provider being edited", () => {
-		const existing: Provider = { name: "p", type: "google" };
+	it("keeps the ID of the provider being edited", () => {
+		const existing: Provider = { id: "p", name: "Old", type: "google" };
 		expect(
 			providerRequests(
-				{ ...formFromProvider(existing), name: "renamed" },
+				{ ...formFromProvider(existing), id: "renamed", name: " New " },
 				existing,
 				["q"],
 			),
-		).toMatchObject({ ok: true, requests: { name: "p" } });
+		).toMatchObject({
+			ok: true,
+			requests: { id: "p", body: { name: "New", type: "google" } },
+		});
+	});
+
+	it("sends the display name only when one is given", () => {
+		expect(
+			providerRequests(
+				form({ name: " Work ", apiKeyMode: "none" }),
+				undefined,
+				[],
+			),
+		).toEqual({
+			ok: true,
+			requests: {
+				id: "p",
+				secret: undefined,
+				body: { name: "Work", type: "openai" },
+			},
+		});
+		expect(
+			providerRequests(form({ name: " ", apiKeyMode: "none" }), undefined, []),
+		).toMatchObject({ ok: true, requests: { body: { type: "openai" } } });
+	});
+
+	it("names the secret after the ID, not the display name", () => {
+		expect(
+			providerRequests(
+				form({ name: "Work", apiKeyMode: "secret", secretValue: "k" }),
+				undefined,
+				[],
+			),
+		).toMatchObject({
+			ok: true,
+			requests: {
+				secret: { name: "p", value: "k" },
+				body: { apiKey: { secret: "p" } },
+			},
+		});
+	});
+});
+
+describe("providerIdCandidate", () => {
+	it("makes the ID from the letters and digits of the name", () => {
+		expect(providerIdCandidate("Work OpenAI", "openai", [])).toBe(
+			"work-openai",
+		);
+		expect(providerIdCandidate("  Ollama (local) v2! ", "openai", [])).toBe(
+			"ollama-local-v2",
+		);
+		expect(providerIdCandidate("Crème Brûlée", "anthropic", [])).toBe(
+			"creme-brulee",
+		);
+		expect(providerIdCandidate("社内 GPT", "openai", [])).toBe("gpt");
+	});
+
+	it("falls back to the type when the name gives nothing", () => {
+		expect(providerIdCandidate("社内用", "openai-compatible", [])).toBe(
+			"openai-compatible",
+		);
+		expect(providerIdCandidate("", "chatgpt", [])).toBe("chatgpt");
+	});
+
+	it("appends a number while the ID is taken", () => {
+		expect(providerIdCandidate("社内用", "openai", ["openai"])).toBe(
+			"openai-2",
+		);
+		expect(
+			providerIdCandidate("Work", "openai", ["work", "work-2", "work-4"]),
+		).toBe("work-3");
+	});
+});
+
+describe("withIdCandidate", () => {
+	it("lets the ID follow the name and the type until it is typed in", () => {
+		const start = newProviderForm(["openai"]);
+		expect(start.id).toBe("openai-2");
+		const named = withIdCandidate({ ...start, name: "Work" }, ["openai"]);
+		expect(named.id).toBe("work");
+		expect(
+			withIdCandidate({ ...named, name: "社内", type: "google" }, []).id,
+		).toBe("google");
+
+		const typed = { ...named, id: "mine", idEdited: true };
+		expect(withIdCandidate({ ...typed, name: "Other" }, []).id).toBe("mine");
 	});
 });
 
 describe("formFromProvider", () => {
 	it("never carries a key value", () => {
 		const provider: Provider = {
-			name: "p",
+			id: "p",
+			name: "Display",
 			type: "anthropic",
 			baseURL: "https://example.com",
 			headers: { A: "1", B: "2" },
@@ -255,7 +345,9 @@ describe("formFromProvider", () => {
 			apiKey: { secret: "p", hasSecret: true },
 		};
 		expect(formFromProvider(provider)).toEqual({
-			name: "p",
+			name: "Display",
+			id: "p",
+			idEdited: true,
 			type: "anthropic",
 			baseURL: "https://example.com",
 			headers: "A: 1\nB: 2",
@@ -269,9 +361,9 @@ describe("formFromProvider", () => {
 		expect(
 			formFromProvider({ ...provider, apiKey: { command: ["a", "b c"] } }),
 		).toMatchObject({ apiKeyMode: "command", command: '["a","b c"]' });
-		expect(formFromProvider({ name: "p", type: "openai" }).apiKeyMode).toBe(
-			"none",
-		);
+		expect(
+			formFromProvider({ id: "p", name: null, type: "openai" }),
+		).toMatchObject({ name: "", apiKeyMode: "none" });
 	});
 });
 
@@ -279,20 +371,27 @@ describe("describeApiKey", () => {
 	it("tells only whether a direct key is set", () => {
 		expect(
 			describeApiKey({
-				name: "p",
+				id: "p",
+				name: null,
 				type: "openai",
 				apiKey: { secret: "p", hasSecret: true },
 			}),
 		).toBe("Entered directly: Set");
 		expect(
 			describeApiKey({
-				name: "p",
+				id: "p",
+				name: null,
 				type: "openai",
 				apiKey: { secret: "p", hasSecret: false },
 			}),
 		).toBe("Entered directly: Not set");
 		expect(
-			describeApiKey({ name: "p", type: "openai", apiKey: { env: "KEY" } }),
+			describeApiKey({
+				id: "p",
+				name: null,
+				type: "openai",
+				apiKey: { env: "KEY" },
+			}),
 		).toBe("Environment variable KEY");
 	});
 });

@@ -16,6 +16,7 @@ import {
 } from "../../components/ui/select.tsx";
 import { apiCall, client } from "../../lib/api.ts";
 import type { AppSettings, AppSettingsPatch } from "../../lib/api-types.ts";
+import { providerLabel } from "../../lib/provider-names.ts";
 import {
 	appSettingsQuery,
 	presetsQuery,
@@ -132,12 +133,14 @@ function Badge({ children }: { children: string }) {
 
 function PresetItem({
 	preset,
+	providerName,
 	isDefault,
 	isTitle,
 	onEdit,
 	onDelete,
 }: {
 	preset: Preset;
+	providerName: string;
 	isDefault: boolean;
 	isTitle: boolean;
 	onEdit: () => void;
@@ -155,7 +158,7 @@ function PresetItem({
 					{isTitle && <Badge>Titles</Badge>}
 				</div>
 				<span className="truncate text-xs text-muted-foreground">
-					{preset.settings.provider} · {preset.settings.model}
+					{providerName} · {preset.settings.model}
 				</span>
 			</div>
 			<div className="flex shrink-0 gap-1">
@@ -239,6 +242,10 @@ export function PresetsPage() {
 								<PresetItem
 									key={preset.id}
 									preset={preset}
+									providerName={providerLabel(
+										preset.settings.provider,
+										providers.data,
+									)}
 									isDefault={preset.id === defaultPresetId}
 									isTitle={preset.id === titlePresetId}
 									onEdit={() => setEditing({ kind: "edit", preset })}
@@ -252,7 +259,7 @@ export function PresetsPage() {
 			{editing !== null && (
 				<PresetDialog
 					existing={editing.kind === "edit" ? editing.preset : undefined}
-					defaultProvider={providers.data?.[0]?.name ?? ""}
+					defaultProvider={providers.data?.[0]?.id ?? ""}
 					onSaved={() => void refreshPresets()}
 					onOpenChange={(open) => {
 						if (!open) setEditing(null);

@@ -125,7 +125,11 @@ function routes(): ApiRoute[] {
 				},
 			],
 		],
-		["GET", /^\/api\/providers$/, () => [{ name: "p", type: "openai" }]],
+		[
+			"GET",
+			/^\/api\/providers$/,
+			() => [{ id: "p", name: null, type: "openai" }],
+		],
 		[
 			"GET",
 			/^\/api\/providers\/p\/models$/,

@@ -4,6 +4,7 @@ import {
 	ConfigSchema,
 	configJsonSchema,
 	createDefaultConfig,
+	providerLabel,
 	serverPort,
 	submitKey,
 } from "./schema.ts";
@@ -46,6 +47,23 @@ describe("ConfigSchema", () => {
 			tools: { web_fetch: {} },
 		};
 		expect(ConfigSchema.parse(config)).toEqual(config);
+	});
+
+	it("accepts providers with and without a display name", () => {
+		const config = {
+			providers: {
+				old: { type: "openai" },
+				named: { name: "Work OpenAI", type: "openai" },
+			},
+			presets: [],
+		};
+		expect(ConfigSchema.parse(config)).toEqual(config);
+		expect(
+			ConfigSchema.safeParse({
+				providers: { a: { name: "", type: "openai" } },
+				presets: [],
+			}).success,
+		).toBe(false);
 	});
 
 	it("accepts the three API key sources of a tool", () => {
@@ -151,6 +169,15 @@ describe("ConfigSchema", () => {
 		expect(submitKey(config)).toBe("mod+enter");
 		expect(serverPort({ ...config, server: { port: 1234 } })).toBe(1234);
 		expect(submitKey({ ...config, ui: { submitKey: "enter" } })).toBe("enter");
+	});
+});
+
+describe("providerLabel", () => {
+	it("names a provider by its display name, else by its ID", () => {
+		expect(providerLabel("work", { name: "Work", type: "openai" })).toBe(
+			"Work",
+		);
+		expect(providerLabel("work", { type: "openai" })).toBe("work");
 	});
 });
 

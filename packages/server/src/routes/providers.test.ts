@@ -42,7 +42,8 @@ describe("providers", () => {
 			),
 		).toEqual([
 			{
-				name: "mock",
+				id: "mock",
+				name: null,
 				type: "openai-compatible",
 				baseURL: "http://llm.test/v1",
 			},
@@ -58,7 +59,8 @@ describe("providers", () => {
 			ProviderSchema,
 		);
 		expect(created).toEqual({
-			name: "claude",
+			id: "claude",
+			name: null,
 			type: "anthropic",
 			apiKey: { env: "ANTHROPIC_API_KEY" },
 			models: ["claude-x"],
@@ -96,6 +98,55 @@ describe("providers", () => {
 			t.request("/api/providers/claude", { method: "DELETE" }),
 			404,
 			"not_found",
+		);
+	});
+
+	it("saves and returns the display name apart from the ID", async () => {
+		const created = await expectJson(
+			t.json("PUT", "/api/providers/work-openai", {
+				name: "Work OpenAI",
+				type: "openai",
+				apiKey: { secret: "work-openai" },
+			}),
+			200,
+			ProviderSchema,
+		);
+		expect(created).toEqual({
+			id: "work-openai",
+			name: "Work OpenAI",
+			type: "openai",
+			apiKey: { secret: "work-openai", hasSecret: false },
+		});
+		expect(configFile().providers["work-openai"]).toEqual({
+			name: "Work OpenAI",
+			type: "openai",
+			apiKey: { secret: "work-openai" },
+		});
+		const listed = await expectJson(
+			t.request("/api/providers"),
+			200,
+			ProviderSchema.array(),
+		);
+		expect(listed.find((p) => p.id === "work-openai")?.name).toBe(
+			"Work OpenAI",
+		);
+
+		// Saving without a name removes it; the ID stays.
+		const renamed = await expectJson(
+			t.json("PUT", "/api/providers/work-openai", { type: "openai" }),
+			200,
+			ProviderSchema,
+		);
+		expect(renamed).toMatchObject({ id: "work-openai", name: null });
+		expect(configFile().providers["work-openai"]).toEqual({ type: "openai" });
+
+		await expectError(
+			t.json("PUT", "/api/providers/work-openai", {
+				name: "",
+				type: "openai",
+			}),
+			400,
+			"validation_error",
 		);
 	});
 
@@ -176,7 +227,7 @@ describe("secrets", () => {
 			200,
 			ProviderSchema.array(),
 		);
-		expect(providers.find((p) => p.name === "openai")?.apiKey).toEqual({
+		expect(providers.find((p) => p.id === "openai")?.apiKey).toEqual({
 			secret: "openai-key",
 			hasSecret: true,
 		});
@@ -196,7 +247,7 @@ describe("secrets", () => {
 			200,
 			ProviderSchema.array(),
 		);
-		expect(after.find((p) => p.name === "openai")?.apiKey).toEqual({
+		expect(after.find((p) => p.id === "openai")?.apiKey).toEqual({
 			secret: "openai-key",
 			hasSecret: false,
 		});

@@ -556,7 +556,11 @@ describe("ConversationPage", () => {
 		],
 	])("links to %s", async (_, error, label, href) => {
 		mockApi([
-			["GET", /^\/api\/providers$/, () => [{ name: "p", type: "chatgpt" }]],
+			[
+				"GET",
+				/^\/api\/providers$/,
+				() => [{ id: "p", name: null, type: "chatgpt" }],
+			],
 			detailRoute(() =>
 				conversation([
 					user("u1", null, "Question", 1),

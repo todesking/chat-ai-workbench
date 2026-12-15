@@ -52,7 +52,11 @@ describe("GenerationSettingsEditor", () => {
 
 	it("offers the manual models when the provider's model list fails", async () => {
 		mockApi([
-			["GET", /^\/api\/providers$/, () => [{ name: "p", type: "openai" }]],
+			[
+				"GET",
+				/^\/api\/providers$/,
+				() => [{ id: "p", name: null, type: "openai" }],
+			],
 			[
 				"GET",
 				/^\/api\/providers\/p\/models$/,
@@ -79,6 +83,44 @@ describe("GenerationSettingsEditor", () => {
 		expect(screen.queryByLabelText("Preset")).toBeNull();
 	});
 
+	it("shows the providers by their display names", async () => {
+		mockApi([
+			[
+				"GET",
+				/^\/api\/providers$/,
+				() => [
+					{ id: "work", name: "OpenAI", type: "openai" },
+					{ id: "home", name: "OpenAI", type: "openai" },
+					{ id: "claude", name: "Claude", type: "anthropic" },
+					{ id: "plain", name: null, type: "google" },
+				],
+			],
+			["GET", /^\/api\/providers\/[^/]+\/models$/, () => ({ models: [] })],
+		]);
+		const latest = renderEditor({ provider: "gone", model: "m" });
+		const provider = screen.getByRole("combobox", { name: "Provider" });
+		await waitFor(() =>
+			expect(
+				screen.getByText("This provider is not configured"),
+			).toBeInTheDocument(),
+		);
+		expect(provider).toHaveTextContent("gone");
+		await userEvent.click(provider);
+		expect(optionNames()).toEqual([
+			"OpenAI (work)",
+			"OpenAI (home)",
+			"Claude",
+			"plain",
+			"gone",
+		]);
+		await userEvent.click(screen.getByRole("option", { name: "Claude" }));
+		expect(provider).toHaveTextContent("Claude");
+		expect(latest()).toMatchObject({
+			ok: false,
+			errors: { model: expect.any(String) },
+		});
+	});
+
 	describe("model", () => {
 		const models = [
 			{ id: "gpt-5.6", displayName: "GPT-5.6", manual: false },
@@ -87,7 +129,11 @@ describe("GenerationSettingsEditor", () => {
 		];
 		const routes = () =>
 			mockApi([
-				["GET", /^\/api\/providers$/, () => [{ name: "p", type: "openai" }]],
+				[
+					"GET",
+					/^\/api\/providers$/,
+					() => [{ id: "p", name: null, type: "openai" }],
+				],
 				["GET", /^\/api\/providers\/p\/models$/, () => ({ models })],
 			]);
 		const settings = (latest: () => SettingsResult | undefined) => {

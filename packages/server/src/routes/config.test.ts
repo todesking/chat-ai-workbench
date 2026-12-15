@@ -69,7 +69,7 @@ describe("GET /api/config/status", () => {
 			200,
 			ProviderSchema.array(),
 		);
-		expect(providers.map((p) => p.name)).toEqual(["mock"]);
+		expect(providers.map((p) => p.id)).toEqual(["mock"]);
 
 		const error = await expectError(
 			t.json("PUT", "/api/providers/other", { type: "openai" }),

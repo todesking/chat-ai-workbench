@@ -60,10 +60,13 @@ export type ChatGptAuthErrorCode =
 export class ChatGptAuthError extends Error {
 	override name = "ChatGptAuthError";
 	readonly code: ChatGptAuthErrorCode;
+	// Why a refresh failed, without the provider's name.
+	readonly reason: string | undefined;
 
-	constructor(code: ChatGptAuthErrorCode, message: string) {
+	constructor(code: ChatGptAuthErrorCode, message: string, reason?: string) {
 		super(message);
 		this.code = code;
+		this.reason = reason;
 	}
 }
 
@@ -537,6 +540,7 @@ export class ChatGptAuth {
 			throw new ChatGptAuthError(
 				"refresh-failed",
 				`Failed to refresh the ChatGPT access token for provider "${provider}": ${reason}`,
+				reason,
 			);
 		}
 		// A sign-in or sign-out that finished meanwhile wins.

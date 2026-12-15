@@ -413,6 +413,17 @@ export const NameParamSchema = z.object({
 		.openapi({ param: { name: "name", in: "path" } }),
 });
 
+export const ProviderIdParamSchema = z.object({
+	id: z
+		.string()
+		.min(1)
+		.refine((id) => id !== "__proto__", "Reserved name")
+		.openapi({
+			param: { name: "id", in: "path" },
+			description: "The provider's ID, its key in config.json",
+		}),
+});
+
 const ConfigIssueSchema = z.object({
 	path: z.array(z.union([z.string(), z.number()])),
 	message: z.string(),
@@ -450,7 +461,13 @@ export const ApiKeySourceViewSchema = z
 
 export const ProviderSchema = z
 	.object({
-		name: z.string(),
+		id: z.string().openapi({
+			description:
+				"The key in config.json, which generations and presets refer to; it never changes",
+		}),
+		name: z.string().nullable().openapi({
+			description: "The display name; null when the ID is shown instead",
+		}),
 		type: ProviderTypeSchema,
 		baseURL: z.string().optional(),
 		headers: z.record(z.string(), z.string()).optional(),
@@ -460,6 +477,9 @@ export const ProviderSchema = z
 	.openapi("Provider");
 
 export const ProviderBodySchema = ProviderConfigSchema.safeExtend({
+	name: z.string().min(1).optional().openapi({
+		description: "The display name; without it the ID is shown",
+	}),
 	apiKey: ApiKeySourceSchema.optional().openapi({
 		description:
 			"Where the API key comes from: a name in secrets.json, an environment variable or a command",

@@ -8,7 +8,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, SlidersHorizontal, Undo2 } from "lucide-react";
 import { Suspense, useState } from "react";
-import { presetsQuery } from "../../lib/queries.ts";
+import { providerLabel } from "../../lib/provider-names.ts";
+import { presetsQuery, providersQuery } from "../../lib/queries.ts";
 import {
 	applyPatch,
 	isEmptyPatch,
@@ -52,6 +53,7 @@ export function ComposerSettings({
 }) {
 	const [editing, setEditing] = useState(false);
 	const presets = useQuery(presetsQuery);
+	const providers = useQuery(providersQuery);
 
 	if (base === undefined) {
 		if (loading) {
@@ -116,7 +118,7 @@ export function ComposerSettings({
 			{/* Keeps up to 4rem of the model name while the preset name shrinks. */}
 			<span
 				className="max-w-fit shrink-0 grow basis-16 truncate text-xs text-muted-foreground"
-				title={`${settings.provider} / ${settings.model}`}
+				title={`${providerLabel(settings.provider, providers.data)} / ${settings.model}`}
 			>
 				{settings.model}
 			</span>

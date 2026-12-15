@@ -101,6 +101,8 @@ export const GenerationAttemptSchema = z.strictObject({
 export type GenerationAttempt = z.infer<typeof GenerationAttemptSchema>;
 
 export const ProviderSnapshotSchema = z.strictObject({
+	// The provider's display name when the generation was created.
+	name: z.string().min(1).optional(),
 	type: z.string().min(1),
 	baseURL: z.string().optional(),
 });

@@ -53,10 +53,10 @@ export type Provider = InferResponseType<
 	200
 >[number];
 export type ModelList = InferResponseType<
-	(typeof client.api.providers)[":name"]["models"]["$get"],
+	(typeof client.api.providers)[":id"]["models"]["$get"],
 	200
 >;
-type ChatGptApi = (typeof client.api.providers)[":name"]["chatgpt"];
+type ChatGptApi = (typeof client.api.providers)[":id"]["chatgpt"];
 export type ChatGptStatus = InferResponseType<ChatGptApi["$get"], 200>;
 export type ChatGptLogin = InferResponseType<ChatGptApi["login"]["$post"], 200>;
 export type Preset = InferResponseType<
@@ -65,7 +65,7 @@ export type Preset = InferResponseType<
 >[number];
 export type ProviderType = Provider["type"];
 export type ProviderBody = InferRequestType<
-	(typeof client.api.providers)[":name"]["$put"]
+	(typeof client.api.providers)[":id"]["$put"]
 >["json"];
 export type ConfigStatus = InferResponseType<
 	typeof client.api.config.status.$get,

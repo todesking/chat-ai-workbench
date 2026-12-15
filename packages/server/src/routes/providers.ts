@@ -12,6 +12,7 @@ import {
 	ModelListSchema,
 	NameParamSchema,
 	ProviderBodySchema,
+	ProviderIdParamSchema,
 	ProviderSchema,
 	SecretBodySchema,
 } from "../schemas.ts";
@@ -36,13 +37,13 @@ const listRoute = createRoute({
 
 const putRoute = createRoute({
 	method: "put",
-	path: "/providers/{name}",
+	path: "/providers/{id}",
 	tags: ["providers"],
 	summary: "Create or replace a provider",
 	description:
 		"Changing the type of a chatgpt provider revokes and removes its ChatGPT sign-in.",
 	request: {
-		params: NameParamSchema,
+		params: ProviderIdParamSchema,
 		body: {
 			content: { "application/json": { schema: ProviderBodySchema } },
 			required: true,
@@ -60,12 +61,12 @@ const putRoute = createRoute({
 
 const deleteRoute = createRoute({
 	method: "delete",
-	path: "/providers/{name}",
+	path: "/providers/{id}",
 	tags: ["providers"],
 	summary: "Delete a provider",
 	description:
 		"Presets and conversations that still refer to it are kept; generating with them fails. Deleting a chatgpt provider revokes and removes its ChatGPT sign-in (a failed revocation does not fail the deletion).",
-	request: { params: NameParamSchema },
+	request: { params: ProviderIdParamSchema },
 	responses: {
 		204: { description: "Deleted" },
 		...errorResponses,
@@ -109,12 +110,12 @@ const deleteSecretRoute = createRoute({
 
 const modelsRoute = createRoute({
 	method: "get",
-	path: "/providers/{name}/models",
+	path: "/providers/{id}/models",
 	tags: ["providers"],
 	summary: "List the provider's models",
 	description:
 		"Asks the provider's model list API (so it doubles as a connection check) and merges in the models configured by hand. If the API fails, the error is returned with the provider's HTTP status and response in `details` (and the manual models in `details.models`).",
-	request: { params: NameParamSchema },
+	request: { params: ProviderIdParamSchema },
 	responses: {
 		200: {
 			description: "Manual models first, then the listed ones",
@@ -162,30 +163,30 @@ export function providerRoutes(deps: AppDeps) {
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const list = Object.entries(config.getConfig().providers).map(
-				([name, provider]) => providerView(providers, name, provider),
+				([id, provider]) => providerView(providers, id, provider),
 			);
 			return c.json(list, 200);
 		})
 		.openapi(putRoute, async (c) => {
-			const { name } = c.req.valid("param");
+			const { id } = c.req.valid("param");
 			const body = c.req.valid("json");
-			await providers.put(name, body);
-			const saved = providers.get(name) ?? body;
-			return c.json(providerView(providers, name, saved), 200);
+			await providers.put(id, body);
+			const saved = providers.get(id) ?? body;
+			return c.json(providerView(providers, id, saved), 200);
 		})
 		.openapi(deleteRoute, async (c) => {
-			const { name } = c.req.valid("param");
-			if (!(await providers.delete(name))) {
-				throw notFound(`provider ${name} not found`);
+			const { id } = c.req.valid("param");
+			if (!(await providers.delete(id))) {
+				throw notFound(`provider ${id} not found`);
 			}
 			return c.body(null, 204);
 		})
 		.openapi(modelsRoute, async (c) => {
-			const { name } = c.req.valid("param");
-			if (providers.get(name) === undefined) {
-				throw notFound(`provider ${name} not found`);
+			const { id } = c.req.valid("param");
+			if (providers.get(id) === undefined) {
+				throw notFound(`provider ${id} not found`);
 			}
-			const result = await providers.listModels(name, {
+			const result = await providers.listModels(id, {
 				signal: c.req.raw.signal,
 				...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
 			});

@@ -11,7 +11,12 @@ import type { ResolvedProvider } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import { hasConnectionFields } from "../shared/providers.ts";
 import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
-import type { ApiKeySource, Config, ProviderConfig } from "./schema.ts";
+import {
+	type ApiKeySource,
+	type Config,
+	type ProviderConfig,
+	providerLabel,
+} from "./schema.ts";
 import { SecretsFile } from "./secrets.ts";
 import { type ConfigStore, ConfigStoreError } from "./store.ts";
 
@@ -198,7 +203,7 @@ export class Providers {
 	): Promise<ResolvedProvider> {
 		const apiKey =
 			provider.type === "chatgpt"
-				? await this.#chatgptAccessToken(name)
+				? await this.#chatgptAccessToken(name, providerLabel(name, provider))
 				: await this.#apiKeys.resolve(provider.apiKey);
 		return resolvedProvider(provider, apiKey);
 	}
@@ -216,7 +221,8 @@ export class Providers {
 		}
 	}
 
-	async #chatgptAccessToken(name: string): Promise<string> {
+	// `label` names the provider in the errors shown to the user.
+	async #chatgptAccessToken(name: string, label: string): Promise<string> {
 		if (this.#chatgptAuth === undefined) {
 			throw new ApiKeyError(
 				"chatgpt-unavailable",
@@ -231,15 +237,18 @@ export class Providers {
 				case "signed-out":
 					throw new ApiKeyError(
 						"chatgpt-signed-out",
-						`Provider "${name}" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.`,
+						`Provider "${label}" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.`,
 					);
 				case "needs-sign-in":
 					throw new ApiKeyError(
 						"chatgpt-needs-sign-in",
-						`The ChatGPT sign-in of provider "${name}" is no longer valid. Sign in with ChatGPT again in Settings → Providers.`,
+						`The ChatGPT sign-in of provider "${label}" is no longer valid. Sign in with ChatGPT again in Settings → Providers.`,
 					);
 				case "refresh-failed":
-					throw new ApiKeyError("chatgpt-refresh-failed", error.message);
+					throw new ApiKeyError(
+						"chatgpt-refresh-failed",
+						`Failed to refresh the ChatGPT access token for provider "${label}": ${error.reason ?? "unexpected response"}`,
+					);
 			}
 		}
 	}

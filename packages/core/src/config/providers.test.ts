@@ -8,7 +8,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CHATGPT_TOKEN_URL, ChatGptAuth } from "../chatgpt/oauth.ts";
+import {
+	CHATGPT_TOKEN_URL,
+	ChatGptAuth,
+	ChatGptAuthError,
+} from "../chatgpt/oauth.ts";
 import type { AppEvent } from "../shared/app-events.ts";
 import {
 	type ChatGptAuthSource,
@@ -430,6 +434,44 @@ describe("Providers ChatGPT sign-ins", () => {
 		});
 	});
 
+	it("names the provider by its display name in sign-in errors", async () => {
+		const errors = [
+			new ChatGptAuthError("signed-out", "signed out"),
+			new ChatGptAuthError("needs-sign-in", "expired"),
+			new ChatGptAuthError(
+				"refresh-failed",
+				'Failed to refresh ... for provider "g": HTTP 500',
+				"HTTP 500",
+			),
+		];
+		const auth: ChatGptAuthSource = {
+			getAccessToken: async () => {
+				const error = errors.shift();
+				if (error === undefined) throw new Error("no more errors");
+				throw error;
+			},
+			requestRefresh: () => {},
+			remove: async () => true,
+		};
+		const { providers } = open({ chatgptAuth: auth });
+		await providers.put("g", { name: "My plan", type: "chatgpt" });
+		await expect(providers.resolve("g")).rejects.toMatchObject({
+			code: "chatgpt-signed-out",
+			message:
+				'Provider "My plan" is not signed in to ChatGPT. Sign in with ChatGPT in Settings → Providers.',
+		});
+		await expect(providers.resolve("g")).rejects.toMatchObject({
+			code: "chatgpt-needs-sign-in",
+			message:
+				'The ChatGPT sign-in of provider "My plan" is no longer valid. Sign in with ChatGPT again in Settings → Providers.',
+		});
+		await expect(providers.resolve("g")).rejects.toMatchObject({
+			code: "chatgpt-refresh-failed",
+			message:
+				'Failed to refresh the ChatGPT access token for provider "My plan": HTTP 500',
+		});
+	});
+
 	it("fails without a ChatGPT sign-in manager", async () => {
 		const { providers } = open();
 		await providers.put("g", { type: "chatgpt" });
@@ -460,6 +502,7 @@ describe("Providers ChatGPT sign-ins", () => {
 		const { store, providers } = open({ chatgptAuth: auth });
 		await providers.put("g", { type: "chatgpt" });
 		await providers.put("g", { type: "chatgpt", models: ["x"] });
+		await providers.put("g", { name: "Renamed", type: "chatgpt" });
 		await providers.put("o", { type: "openai" });
 		await providers.put("o", { type: "chatgpt" });
 		expect(removed).toEqual([]);

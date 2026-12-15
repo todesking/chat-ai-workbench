@@ -33,7 +33,7 @@ import {
 const config: Config = {
 	providers: {
 		mock: { type: "openai-compatible", baseURL: "http://llm.test/v1" },
-		other: { type: "anthropic" },
+		other: { name: "Other LLM", type: "anthropic" },
 	},
 	presets: [
 		{
@@ -230,6 +230,19 @@ describe("postMessages", () => {
 		expect(raw?.responseChunks).toHaveLength(
 			stream.rawData.responseChunks.length,
 		);
+	});
+
+	it("records the provider's display name in the snapshot", async () => {
+		const result = post({
+			parentId: null,
+			message: { role: "user", content: text("Hello") },
+			generate: { patch: { provider: "other", model: "m" } },
+		});
+		expect(
+			getGeneration(db, result.generation?.id ?? "")?.providerSnapshot,
+		).toEqual({ name: "Other LLM", type: "anthropic" });
+		(await llm.next()).finish();
+		await runner.idle();
 	});
 
 	it("continues a conversation under the previous reply", async () => {

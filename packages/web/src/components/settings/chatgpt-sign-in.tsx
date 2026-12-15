@@ -34,11 +34,14 @@ const STATUS_CLASS: Record<ChatGptStatus["status"], string> = {
 // events tell about; until then, or until the pending sign-in expires, this
 // shows that it is waiting.
 export function ChatGptSignIn({
-	name,
+	id,
+	label,
 	onSignedIn,
 	onSignedOut,
 }: {
-	name: string;
+	id: string;
+	// How the provider is named to the user.
+	label: string;
 	onSignedIn: () => void;
 	onSignedOut: () => void;
 }) {
@@ -46,7 +49,7 @@ export function ChatGptSignIn({
 	const [signIn, setSignIn] = useState<SignIn>(IDLE);
 	const [confirmingSignOut, setConfirmingSignOut] = useState(false);
 	const waiting = signIn.kind === "waiting";
-	const status = useQuery(chatgptStatusQuery(name));
+	const status = useQuery(chatgptStatusQuery(id));
 	const current = status.data?.status;
 
 	useEffect(() => {
@@ -73,7 +76,7 @@ export function ChatGptSignIn({
 		setSignIn({ kind: "starting" });
 		try {
 			const login = await apiCall(
-				client.api.providers[":name"].chatgpt.login.$post({ param: { name } }),
+				client.api.providers[":id"].chatgpt.login.$post({ param: { id } }),
 			);
 			const tab = window.open(login.authorizeUrl, "_blank");
 			// The authorization page has no business with this one.
@@ -92,9 +95,9 @@ export function ChatGptSignIn({
 
 	const signOut = async () => {
 		const next = await apiCall(
-			client.api.providers[":name"].chatgpt.logout.$post({ param: { name } }),
+			client.api.providers[":id"].chatgpt.logout.$post({ param: { id } }),
 		);
-		queryClient.setQueryData(queryKeys.chatgptStatus(name), next);
+		queryClient.setQueryData(queryKeys.chatgptStatus(id), next);
 		onSignedOut();
 	};
 
@@ -156,7 +159,7 @@ export function ChatGptSignIn({
 			<div className="flex items-start justify-between gap-2">
 				<span
 					role="status"
-					aria-label={`ChatGPT sign-in of ${name}`}
+					aria-label={`ChatGPT sign-in of ${label}`}
 					className="min-w-0"
 				>
 					{state}
@@ -190,7 +193,7 @@ export function ChatGptSignIn({
 			)}
 			{confirmingSignOut && (
 				<ConfirmDialog
-					title={`Sign out of ChatGPT for ${name}?`}
+					title={`Sign out of ChatGPT for ${label}?`}
 					description="Generating with this provider fails until you sign in again."
 					confirmLabel="Sign out"
 					onConfirm={signOut}
