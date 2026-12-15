@@ -22,7 +22,7 @@ import {
 	openDatabase,
 	openMemoryDatabase,
 } from "./database.ts";
-import { getGenerationSteps } from "./generation-steps.ts";
+import { getGenerationSteps, saveGenerationStep } from "./generation-steps.ts";
 import {
 	getGeneration,
 	getGenerationRaw,
@@ -430,6 +430,11 @@ describe("tool steps migration", () => {
 				responseChunks: [{ t: 0, data: "x" }],
 			});
 			expect(getGeneration(db, "g1")?.status).toBe("complete");
+			saveGenerationStep(db, "g1", 1, {
+				startedAt: 2,
+				attempts: [],
+				toolRuns: [],
+			});
 			saveRequestBody(db, "g1", { step: 1, requestBody: '{"b":2}' });
 			expect(getGenerationRaw(db, "g1", 1)?.requestBody).toBe('{"b":2}');
 			expect(getGenerationRaw(db, "g1")?.requestBody).toBe('{"a":1}');
@@ -825,6 +830,91 @@ describe("generation step migrations", () => {
 				title: null,
 				orphan: null,
 			});
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("raw data step migrations", () => {
+	it("give the raw data without a step a step row and keep it all", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0017_raw-data-steps",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at, finished_at)
+				VALUES
+					('g1', 'c1', 'reply', 'p', 'm', '{}', '{}', '[]', 'complete', 100, 200),
+					('g2', 'c1', 'reply', 'p', 'm', '{}', '{}', '[]', 'running', 300, NULL);
+				INSERT INTO generation_steps (generation_id, step, started_at, finished_at, finish_reason, input_tokens)
+				VALUES ('g1', 0, 110, 150, 'tool-calls', 7);
+				INSERT INTO generation_attempts (generation_id, step, attempt, started_at, finished_at, status)
+				VALUES ('g1', 0, 0, 111, 149, 200);
+				INSERT INTO generation_raw (generation_id, step, request_body)
+				VALUES ('g1', 0, 'with step'), ('g1', 1, 'request only'), ('g2', 0, 'running');
+				INSERT INTO generation_raw_chunks (generation_id, step, seq, chunks)
+				VALUES
+					('g1', 0, 0, '[{"t":0,"data":"a"}]'),
+					('g1', 2, 0, '[{"t":0,"data":"b"}]'),
+					('g1', 2, 1, '[{"t":1,"data":"c"}]'),
+					('g2', 0, 0, '[{"t":0,"data":"d"}]');
+			`);
+			const rows = (table: string) =>
+				db.$client
+					.prepare(`SELECT * FROM ${table} ORDER BY generation_id, step`)
+					.all();
+			const rawBefore = rows("generation_raw");
+			const chunksBefore = db.$client
+				.prepare(
+					"SELECT * FROM generation_raw_chunks ORDER BY generation_id, step, seq",
+				)
+				.all();
+
+			migrateDatabase(db);
+
+			expect(db.$client.pragma("foreign_key_check")).toEqual([]);
+			expect(rows("generation_raw")).toEqual(rawBefore);
+			expect(
+				db.$client
+					.prepare(
+						"SELECT * FROM generation_raw_chunks ORDER BY generation_id, step, seq",
+					)
+					.all(),
+			).toEqual(chunksBefore);
+			expect(
+				db.$client
+					.prepare(
+						"SELECT generation_id, step, started_at, finished_at FROM generation_steps ORDER BY generation_id, step",
+					)
+					.raw()
+					.all(),
+			).toEqual([
+				["g1", 0, 110, 150],
+				["g1", 1, 100, 200],
+				["g1", 2, 100, 200],
+				["g2", 0, 300, null],
+			]);
+			expect(getGenerationSteps(db, "g1")).toEqual([
+				{
+					startedAt: 110,
+					finishedAt: 150,
+					finishReason: "tool-calls",
+					usage: { inputTokens: 7 },
+					attempts: [{ startedAt: 111, finishedAt: 149, status: 200 }],
+					toolRuns: [],
+				},
+				{ startedAt: 100, finishedAt: 200, attempts: [], toolRuns: [] },
+				{ startedAt: 100, finishedAt: 200, attempts: [], toolRuns: [] },
+			]);
+			expect(getGenerationSteps(db, "g2")).toEqual([
+				{ startedAt: 300, attempts: [], toolRuns: [] },
+			]);
 		} finally {
 			db.$client.close();
 		}

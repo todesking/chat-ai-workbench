@@ -380,9 +380,21 @@ describe("raw data", () => {
 			)
 			.raw()
 			.get();
+	// The raw data refers to the step's row.
+	const createWithSteps = (steps: number) => {
+		const generation = create();
+		for (let step = 0; step < steps; step++) {
+			saveGenerationStep(db, generation.id, step, {
+				startedAt: step,
+				attempts: [],
+				toolRuns: [],
+			});
+		}
+		return generation;
+	};
 
 	it("replaces the request body of a step", () => {
-		const generation = create();
+		const generation = createWithSteps(1);
 		expect(getGenerationRaw(db, generation.id)).toBeUndefined();
 		for (const requestBody of ['{"a":1}', '{"a":2}']) {
 			saveRequestBody(db, generation.id, { step: 0, requestBody });
@@ -397,7 +409,7 @@ describe("raw data", () => {
 	});
 
 	it("joins the appended chunks in the order of their positions", () => {
-		const generation = create();
+		const generation = createWithSteps(1);
 		const chunks = Array.from({ length: 12 }, (_, t) => ({ t, data: `${t}` }));
 		saveRequestBody(db, generation.id, { step: 0, requestBody: "" });
 		// 10 sorts before 2 as text.
@@ -423,7 +435,7 @@ describe("raw data", () => {
 	});
 
 	it("does not overwrite stored chunks", () => {
-		const generation = create();
+		const generation = createWithSteps(1);
 		saveRequestBody(db, generation.id, { step: 0, requestBody: "" });
 		const append = (data: string) =>
 			appendResponseChunks(db, generation.id, {
@@ -439,8 +451,8 @@ describe("raw data", () => {
 	});
 
 	it("keeps the raw data of each step apart", () => {
-		const generation = create();
-		const other = create();
+		const generation = createWithSteps(2);
+		const other = createWithSteps(2);
 		const save = (id: string, step: number, data: string) => {
 			saveRequestBody(db, id, { step, requestBody: `request ${data}` });
 			appendResponseChunks(db, id, {
@@ -490,8 +502,8 @@ describe("raw data", () => {
 		}
 	});
 
-	it("is deleted with the generation", () => {
-		const { id } = create();
+	it("is deleted with its step and so with the generation", () => {
+		const { id } = createWithSteps(2);
 		for (const step of [0, 1]) {
 			saveRequestBody(db, id, { step, requestBody: "" });
 			appendResponseChunks(db, id, {
@@ -501,7 +513,25 @@ describe("raw data", () => {
 			});
 		}
 		expect(rawRows()).toEqual([2, 2]);
+		db.$client.prepare("DELETE FROM generation_steps WHERE step = 1").run();
+		expect(rawRows()).toEqual([1, 1]);
+		expect(getGenerationRaw(db, id, 1)).toBeUndefined();
 		db.$client.prepare("DELETE FROM generations").run();
+		expect(rawRows()).toEqual([0, 0]);
+	});
+
+	it("cannot be written for a step without a row", () => {
+		const { id } = createWithSteps(1);
+		expect(() => saveRequestBody(db, id, { step: 1, requestBody: "" })).toThrow(
+			/FOREIGN KEY constraint failed/,
+		);
+		expect(() =>
+			appendResponseChunks(db, id, {
+				step: 1,
+				seq: 0,
+				chunks: [{ t: 0, data: "" }],
+			}),
+		).toThrow(/FOREIGN KEY constraint failed/);
 		expect(rawRows()).toEqual([0, 0]);
 	});
 });
