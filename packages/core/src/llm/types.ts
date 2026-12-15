@@ -1,6 +1,7 @@
 import type { ProviderType } from "../config/schema.ts";
-import type { GenerationSettings, JsonObject, JsonValue } from "../settings.ts";
 import type { LlmPartType } from "../shared/generation-events.ts";
+import type { JsonObject, JsonValue } from "../shared/json-value.ts";
+import type { GenerationSettings } from "../shared/settings.ts";
 
 export type { LlmPartType } from "../shared/generation-events.ts";
 

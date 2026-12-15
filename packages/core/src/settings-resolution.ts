@@ -5,13 +5,13 @@ import { RepositoryError } from "./db/errors.ts";
 import { getGeneration } from "./db/generations.ts";
 import { getPathToRoot } from "./db/messages.ts";
 import type { Generation, Message } from "./db/schema.ts";
+import type { JsonValue } from "./shared/json-value.ts";
 import {
 	applySettingsChanges,
 	type GenerationSettings,
-	type JsonValue,
 	presetToSettings,
 	SettingsError,
-} from "./settings.ts";
+} from "./shared/settings.ts";
 
 export type SettingsContext = {
 	db: Db;

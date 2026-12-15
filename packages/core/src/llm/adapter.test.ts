@@ -1,6 +1,9 @@
 import type { LanguageModelCallOptions } from "ai";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import type { GenerationParams, GenerationSettings } from "../settings.ts";
+import type {
+	GenerationParams,
+	GenerationSettings,
+} from "../shared/settings.ts";
 import { streamLlm } from "./adapter.ts";
 import {
 	anthropicTextStream,

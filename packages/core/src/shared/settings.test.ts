@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { Preset } from "./config/schema.ts";
+import type { Preset } from "../config/schema.ts";
+import type { JsonValue } from "./json-value.ts";
+import { applyMergePatch } from "./merge-patch.ts";
 import {
-	applyMergePatch,
 	applySettingsChanges,
 	createPresetPatch,
 	GenerationParamsSchema,
 	type GenerationSettings,
 	GenerationSettingsSchema,
 	getPresetStatus,
-	type JsonValue,
 	PresetSettingsSchema,
 	presetToSettings,
 	SettingsError,

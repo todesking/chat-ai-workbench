@@ -1,5 +1,4 @@
 import * as z from "zod";
-import { JsonValueSchema } from "../settings.ts";
 import {
 	GenerationPurposeSchema,
 	GenerationUsageSchema,
@@ -8,6 +7,7 @@ import {
 	ToolCallPartSchema,
 	ToolResultPartSchema,
 } from "./json.ts";
+import { JsonValueSchema } from "./json-value.ts";
 
 export const LlmPartTypeSchema = z.enum(["text", "reasoning"]);
 export type LlmPartType = z.infer<typeof LlmPartTypeSchema>;

@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "./settings.ts";
+import type { JsonObject, JsonValue } from "./json-value.ts";
 
 // JSON Merge Patch (RFC 7386).
 

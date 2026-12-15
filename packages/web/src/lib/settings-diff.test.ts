@@ -1,4 +1,4 @@
-import type { GenerationSettings } from "@caw/core/settings";
+import type { GenerationSettings } from "@caw/core/shared";
 import { describe, expect, it } from "vitest";
 import {
 	DIFF_CONTEXT_LINES,

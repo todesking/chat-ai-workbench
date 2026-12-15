@@ -4,7 +4,7 @@ import {
 	type JsonObject,
 	type PresetStatus,
 	presetToSettings,
-} from "@caw/core/settings";
+} from "@caw/core/shared";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, SlidersHorizontal, Undo2 } from "lucide-react";
 import { Suspense, useState } from "react";

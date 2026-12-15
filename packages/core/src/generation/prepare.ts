@@ -15,13 +15,13 @@ import {
 	hasAsideAncestor,
 } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
-import type { GenerationSettings } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import {
 	type MessageAside,
 	MessageAsideSchema,
 	type ProviderSnapshot,
 } from "../shared/json.ts";
+import type { GenerationSettings } from "../shared/settings.ts";
 import { GenerationRequestError } from "./errors.ts";
 import type { PostMessagesInput } from "./runner.ts";
 

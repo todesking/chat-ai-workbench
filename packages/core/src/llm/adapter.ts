@@ -6,12 +6,12 @@ import {
 	type ToolSet,
 	tool,
 } from "ai";
-import { type JsonValue, JsonValueSchema } from "../settings.ts";
 import {
 	type GenerationUsage,
 	type ProviderMetadata,
 	ProviderMetadataSchema,
 } from "../shared/json.ts";
+import { type JsonValue, JsonValueSchema } from "../shared/json-value.ts";
 import { providerDriver } from "./drivers/index.ts";
 import { normalizeError } from "./errors.ts";
 import { toModelMessages } from "./messages.ts";

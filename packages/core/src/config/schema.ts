@@ -1,10 +1,10 @@
 import * as z from "zod";
-import { PresetSettingsSchema } from "../settings.ts";
 import {
 	CONNECTION_FIELDS,
 	hasConnectionFields,
 	ProviderTypeSchema,
 } from "../shared/providers.ts";
+import { PresetSettingsSchema } from "../shared/settings.ts";
 
 export const DEFAULT_SERVER_PORT = 8787;
 export const DEFAULT_SUBMIT_KEY = "mod+enter";

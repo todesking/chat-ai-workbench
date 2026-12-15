@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import type { JsonValue } from "../settings.ts";
+import type { JsonValue } from "../shared/json-value.ts";
 import type { Db } from "./database.ts";
 import { toolCache } from "./schema.ts";
 

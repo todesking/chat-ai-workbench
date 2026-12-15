@@ -4,7 +4,6 @@ import type {
 	ToolResultPart as ModelToolResultPart,
 	ToolContent,
 } from "ai";
-import type { JsonObject, JsonValue } from "../settings.ts";
 import type {
 	ContentPart,
 	FilePart,
@@ -12,6 +11,7 @@ import type {
 	ToolCallPart,
 	ToolResultPart,
 } from "../shared/json.ts";
+import type { JsonObject, JsonValue } from "../shared/json-value.ts";
 import { LlmConfigError } from "./errors.ts";
 import type { LlmMessage, LoadBlob, LoadFile } from "./types.ts";
 

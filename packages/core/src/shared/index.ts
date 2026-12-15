@@ -2,5 +2,8 @@ export * from "./api-errors.ts";
 export * from "./app-events.ts";
 export * from "./generation-events.ts";
 export * from "./json.ts";
+export * from "./json-value.ts";
+export * from "./merge-patch.ts";
 export * from "./providers.ts";
 export * from "./search.ts";
+export * from "./settings.ts";

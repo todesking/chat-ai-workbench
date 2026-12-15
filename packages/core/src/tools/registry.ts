@@ -2,13 +2,15 @@ import * as z from "zod";
 import { errorMessage } from "../error-message.ts";
 import type { LlmTool } from "../llm/types.ts";
 import {
-	formatIssues,
 	type JsonObject,
 	JsonObjectSchema,
 	type JsonValue,
+} from "../shared/json-value.ts";
+import {
+	formatIssues,
 	type SettingsIssue,
 	zodIssues,
-} from "../settings.ts";
+} from "../shared/settings.ts";
 import {
 	type Tool,
 	type ToolExecutionContext,

@@ -10,12 +10,12 @@ import type {
 	LlmRequest,
 	LlmStream,
 } from "../llm/types.ts";
-import type { JsonValue } from "../settings.ts";
 import type {
 	GenerationStatus,
 	GenerationUsage,
 	ProviderMetadata,
 } from "../shared/json.ts";
+import type { JsonValue } from "../shared/json-value.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
 export { migrationsBefore } from "../db/test-helpers.ts";

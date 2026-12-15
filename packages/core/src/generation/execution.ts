@@ -13,7 +13,6 @@ import type {
 	LoadBlob,
 	LoadFile,
 } from "../llm/types.ts";
-import { formatIssues, type JsonObject } from "../settings.ts";
 import type {
 	GenerationErrorInfo,
 	GenerationEventData,
@@ -26,6 +25,8 @@ import type {
 	ToolResultPart,
 	ToolRun,
 } from "../shared/json.ts";
+import type { JsonObject } from "../shared/json-value.ts";
+import { formatIssues } from "../shared/settings.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
 import type { GenerationEventBuffer } from "./events.ts";

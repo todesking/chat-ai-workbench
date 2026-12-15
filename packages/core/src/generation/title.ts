@@ -10,9 +10,12 @@ import {
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { Logger } from "../logger.ts";
-import { type GenerationSettings, presetToSettings } from "../settings.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import type { ContentPart } from "../shared/json.ts";
+import {
+	type GenerationSettings,
+	presetToSettings,
+} from "../shared/settings.ts";
 import { GenerationRequestError } from "./errors.ts";
 import { createGenerationRecord } from "./prepare.ts";
 import type { GenerationConfigSource } from "./runner.ts";

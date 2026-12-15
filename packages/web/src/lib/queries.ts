@@ -2,7 +2,7 @@ import {
 	GenerationSettingsSchema,
 	type Preset,
 	PresetSettingsSchema,
-} from "@caw/core/settings";
+} from "@caw/core/shared";
 import {
 	infiniteQueryOptions,
 	keepPreviousData,

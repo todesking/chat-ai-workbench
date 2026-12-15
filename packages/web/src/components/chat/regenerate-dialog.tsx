@@ -1,4 +1,4 @@
-import type { JsonObject } from "@caw/core/settings";
+import type { JsonObject } from "@caw/core/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Suspense } from "react";
 import { errorMessage } from "../../lib/api.ts";

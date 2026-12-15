@@ -13,7 +13,7 @@ import * as z from "zod";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
-} from "../settings.ts";
+} from "../shared/settings.ts";
 import { uuidv7 } from "../uuid.ts";
 import {
 	type CursorConditions,

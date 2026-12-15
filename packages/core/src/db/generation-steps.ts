@@ -1,12 +1,12 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
-import { JsonValueSchema } from "../settings.ts";
 import {
 	type GenerationStep,
 	GenerationStepSchema,
 	type GenerationUsage,
 	StepIndexSchema,
 } from "../shared/json.ts";
+import { JsonValueSchema } from "../shared/json-value.ts";
 import type { Db } from "./database.ts";
 import {
 	generationAttempts,

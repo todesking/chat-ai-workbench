@@ -1,8 +1,4 @@
-import type {
-	GenerationSettings,
-	JsonObject,
-	Preset,
-} from "@caw/core/settings";
+import type { GenerationSettings, JsonObject, Preset } from "@caw/core/shared";
 import { useState } from "react";
 import { type FieldErrors, settingsPatch } from "../../lib/settings-form.ts";
 import { Button } from "../ui/button.tsx";

@@ -3,7 +3,7 @@ import {
 	getPresetStatus,
 	type Preset,
 	presetToSettings,
-} from "@caw/core/settings";
+} from "@caw/core/shared";
 import { describe, expect, it } from "vitest";
 import {
 	applyPatch,

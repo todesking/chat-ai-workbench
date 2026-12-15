@@ -1,25 +1,16 @@
 import * as z from "zod";
-import type { Preset } from "./config/schema.ts";
+import type { Preset } from "../config/schema.ts";
+import {
+	type JsonObject,
+	JsonObjectSchema,
+	type JsonValue,
+	JsonValueSchema,
+} from "./json-value.ts";
 import {
 	applyMergePatch,
 	createMergePatch,
 	jsonEquals,
 } from "./merge-patch.ts";
-
-export type JsonValue =
-	| string
-	| number
-	| boolean
-	| null
-	| JsonValue[]
-	| { [key: string]: JsonValue };
-export type JsonObject = { [key: string]: JsonValue };
-
-export const JsonValueSchema: z.ZodType<JsonValue> = z.json();
-export const JsonObjectSchema: z.ZodType<JsonObject> = z.record(
-	z.string(),
-	JsonValueSchema,
-);
 
 // Mirrors the AI SDK's `reasoning` call option (checked by a type test in
 // the llm directory, as this module must not import the SDK).
@@ -160,5 +151,3 @@ export function getPresetStatus(
 		? { kind: "unmodified", preset }
 		: { kind: "modified", preset };
 }
-
-export * from "./merge-patch.ts";

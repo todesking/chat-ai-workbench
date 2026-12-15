@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { JsonValueSchema } from "../settings.ts";
+import { JsonValueSchema } from "./json-value.ts";
 
 export const ProviderMetadataSchema = z.record(
 	z.string(),

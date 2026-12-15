@@ -1,6 +1,7 @@
 import type * as z from "zod";
-import { type JsonValue, type SettingsIssue, zodIssues } from "../settings.ts";
 import type { ToolResultBlob } from "../shared/json.ts";
+import type { JsonValue } from "../shared/json-value.ts";
+import { type SettingsIssue, zodIssues } from "../shared/settings.ts";
 
 export type ToolFetchInit = {
 	// Defaults to GET.

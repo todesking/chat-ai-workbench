@@ -1,9 +1,5 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import {
-	type GenerationSettings,
-	GenerationSettingsSchema,
-} from "../settings.ts";
-import {
 	type GenerationErrorInfo,
 	GenerationErrorInfoSchema,
 } from "../shared/generation-events.ts";
@@ -20,6 +16,10 @@ import {
 	ResponseChunksSchema,
 	StepIndexSchema,
 } from "../shared/json.ts";
+import {
+	type GenerationSettings,
+	GenerationSettingsSchema,
+} from "../shared/settings.ts";
 import { uuidv7 } from "../uuid.ts";
 import {
 	type CursorConditions,

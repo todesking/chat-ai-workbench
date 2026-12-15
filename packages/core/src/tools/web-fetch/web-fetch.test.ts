@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { JsonObject } from "../../settings.ts";
+import type { JsonObject } from "../../shared/json-value.ts";
 import { createToolRegistry } from "../registry.ts";
 import { type TestToolContext, testToolContext } from "../test-helpers.ts";
 import type { ToolFetch, ToolFetchInit, ToolResult } from "../types.ts";

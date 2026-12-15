@@ -1,5 +1,5 @@
 import type { LanguageModel } from "ai";
-import type { GenerationSettings } from "../../settings.ts";
+import type { GenerationSettings } from "../../shared/settings.ts";
 import type { ModelListClient, RemoteModel } from "../models.ts";
 import type { FetchFunction, ResolvedProvider } from "../types.ts";
 
