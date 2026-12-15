@@ -16,10 +16,9 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
 import {
 	type AppDeps,
-	conflictResponse,
+	BODY_ERRORS,
 	createRouter,
 	errorResponses,
-	shuttingDownResponse,
 } from "../router.ts";
 import {
 	ConversationDetailSchema,
@@ -62,7 +61,7 @@ const listRoute = createRoute({
 			description: "A page of conversations",
 			content: { "application/json": { schema: ConversationPageSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 400: ["invalid_cursor"] }),
 	},
 });
 
@@ -83,7 +82,7 @@ const createConversationRoute = createRoute({
 			description: "The created conversation",
 			content: { "application/json": { schema: ConversationSchema } },
 		},
-		...errorResponses,
+		...errorResponses(BODY_ERRORS),
 	},
 });
 
@@ -100,7 +99,7 @@ const getRoute = createRoute({
 			description: "The conversation and its messages",
 			content: { "application/json": { schema: ConversationDetailSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -123,7 +122,10 @@ const updateRoute = createRoute({
 			description: "The updated conversation",
 			content: { "application/json": { schema: ConversationSchema } },
 		},
-		...errorResponses,
+		...errorResponses(BODY_ERRORS, {
+			400: ["invalid_reference"],
+			404: ["not_found"],
+		}),
 	},
 });
 
@@ -138,7 +140,7 @@ const deleteRoute = createRoute({
 			description: "The deleted conversation",
 			content: { "application/json": { schema: ConversationSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -153,7 +155,7 @@ const restoreRoute = createRoute({
 			description: "The restored conversation",
 			content: { "application/json": { schema: ConversationSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -167,8 +169,7 @@ const purgeRoute = createRoute({
 	request: { params: IdParamSchema },
 	responses: {
 		204: { description: "Deleted" },
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses({ 404: ["not_found"], 409: ["not_deleted"] }),
 	},
 });
 
@@ -182,7 +183,7 @@ const seenRoute = createRoute({
 	request: { params: IdParamSchema },
 	responses: {
 		204: { description: "Recorded" },
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -206,9 +207,22 @@ const postMessagesRoute = createRoute({
 				"The created messages (including the reply being generated) and the started generation (null when none was requested)",
 			content: { "application/json": { schema: PostMessagesResultSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
-		...shuttingDownResponse,
+		...errorResponses(BODY_ERRORS, {
+			400: [
+				"empty_request",
+				"invalid_reference",
+				"invalid_generation_position",
+				"invalid_aside",
+				"invalid_settings",
+			],
+			404: ["not_found"],
+			409: [
+				"parent_streaming",
+				"provider_not_found",
+				"settings_not_configured",
+			],
+			503: ["shutting_down"],
+		}),
 	},
 });
 
@@ -231,8 +245,11 @@ const effectiveSettingsRoute = createRoute({
 			description: "The effective settings and where they come from",
 			content: { "application/json": { schema: EffectiveSettingsSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses({
+			400: ["invalid_reference"],
+			404: ["not_found"],
+			409: ["settings_not_configured"],
+		}),
 	},
 });
 
@@ -249,9 +266,17 @@ const regenerateTitleRoute = createRoute({
 			description: "The started title generation",
 			content: { "application/json": { schema: GenerationSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
-		...shuttingDownResponse,
+		...errorResponses({
+			400: ["empty_conversation", "invalid_settings"],
+			404: ["not_found"],
+			409: [
+				"parent_streaming",
+				"title_generation_running",
+				"provider_not_found",
+				"settings_not_configured",
+			],
+			503: ["shutting_down"],
+		}),
 	},
 });
 

@@ -8,9 +8,9 @@ import type {
 	Logger,
 	Providers,
 } from "@caw/core";
-import { OpenAPIHono } from "@hono/zod-openapi";
-import { errorResponse, validationError } from "./errors.ts";
-import { ErrorSchema } from "./schemas.ts";
+import { type ApiErrorCode, JsonValueSchema } from "@caw/core";
+import { OpenAPIHono, z } from "@hono/zod-openapi";
+import { type ErrorBody, errorResponse, validationError } from "./errors.ts";
 
 export type ConfigSource = Pick<
 	ConfigStore,
@@ -71,23 +71,68 @@ export function createRouter() {
 	});
 }
 
-function errorResponseSpec(description: string) {
-	return {
-		description,
-		content: { "application/json": { schema: ErrorSchema } },
-	};
+const ERROR_DESCRIPTIONS = {
+	400: "Invalid request",
+	403: "Rejected Host or Origin",
+	404: "Not found",
+	409: "The request conflicts with the current state",
+	500: "Internal server error",
+	502: "The provider failed",
+	503: "The server is shutting down",
+} as const;
+
+type ErrorStatus = keyof typeof ERROR_DESCRIPTIONS;
+
+// The codes a route returns besides those every route can return.
+export type RouteErrors = Partial<Record<ErrorStatus, readonly ApiErrorCode[]>>;
+
+// What any route can return: invalid parameters, a rejected Host or Origin
+// and unexpected failures.
+export const COMMON_ERRORS = {
+	400: ["validation_error"],
+	403: ["forbidden_host", "forbidden_origin"],
+	500: ["internal_error"],
+} as const satisfies RouteErrors;
+
+// A route with a JSON body also fails on malformed JSON.
+export const BODY_ERRORS = {
+	400: ["bad_request"],
+} as const satisfies RouteErrors;
+
+type ErrorResponseSpec = {
+	description: string;
+	content: { "application/json": { schema: z.ZodType<ErrorBody> } };
+};
+
+function errorSchema(codes: readonly ApiErrorCode[]): z.ZodType<ErrorBody> {
+	return z.object({
+		error: z.object({
+			code: z.enum(codes),
+			message: z.string(),
+			details: JsonValueSchema.optional(),
+		}),
+	});
 }
 
-export const errorResponses = {
-	400: errorResponseSpec("Invalid request"),
-	403: errorResponseSpec("Rejected Host or Origin"),
-	404: errorResponseSpec("Not found"),
-} as const;
+const ERROR_STATUSES = [400, 403, 404, 409, 500, 502, 503] as const;
 
-export const conflictResponse = {
-	409: errorResponseSpec("The request conflicts with the current state"),
-} as const;
-
-export const shuttingDownResponse = {
-	503: errorResponseSpec("The server is shutting down"),
-} as const;
+// The error responses of a route: for each status, the codes it may come
+// with (listed in the OpenAPI document as an enum), with COMMON_ERRORS added.
+export function errorResponses(
+	...routeErrors: RouteErrors[]
+): Partial<Record<ErrorStatus, ErrorResponseSpec>> {
+	const responses: Partial<Record<ErrorStatus, ErrorResponseSpec>> = {};
+	for (const status of ERROR_STATUSES) {
+		const codes = new Set(
+			[COMMON_ERRORS, ...routeErrors].flatMap(
+				(errors: RouteErrors) => errors[status] ?? [],
+			),
+		);
+		if (codes.size === 0) continue;
+		responses[status] = {
+			description: ERROR_DESCRIPTIONS[status],
+			content: { "application/json": { schema: errorSchema([...codes]) } },
+		};
+	}
+	return responses;
+}

@@ -14,7 +14,7 @@ const listRoute = createRoute({
 			description: "The available tools",
 			content: { "application/json": { schema: ToolInfoSchema.array() } },
 		},
-		...errorResponses,
+		...errorResponses(),
 	},
 });
 

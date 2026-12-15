@@ -15,7 +15,7 @@ const eventsRoute = createRoute({
 			description: "An event stream",
 			content: { "text/event-stream": { schema: z.string() } },
 		},
-		...errorResponses,
+		...errorResponses(),
 	},
 });
 

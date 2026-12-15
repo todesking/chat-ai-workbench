@@ -32,16 +32,6 @@ function orNull<S extends z.ZodType>(schema: S) {
 	return z.union([schema, z.null()]);
 }
 
-export const ErrorSchema = z
-	.object({
-		error: z.object({
-			code: z.string(),
-			message: z.string(),
-			details: JsonValueSchema.optional(),
-		}),
-	})
-	.openapi("Error");
-
 export const GenerationErrorSchema = z
 	.object({
 		code: z.string(),

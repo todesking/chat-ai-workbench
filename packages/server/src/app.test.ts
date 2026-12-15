@@ -111,7 +111,6 @@ describe("GET /api/openapi.json", () => {
 		);
 		expect(Object.keys(doc.components.schemas)).toEqual(
 			expect.arrayContaining([
-				"Error",
 				"Conversation",
 				"Message",
 				"Generation",

@@ -23,7 +23,7 @@ const searchRoute = createRoute({
 			description: "A page of matching conversations with their hits",
 			content: { "application/json": { schema: SearchPageSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 400: ["invalid_query", "invalid_cursor"] }),
 	},
 });
 

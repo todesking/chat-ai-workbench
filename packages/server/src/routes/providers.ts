@@ -1,14 +1,13 @@
-import type { JsonValue, LlmError, ModelInfo } from "@caw/core";
+import type { JsonValue, LlmError, LlmErrorCode, ModelInfo } from "@caw/core";
 import { createRoute } from "@hono/zod-openapi";
 import { ApiError, notFound } from "../errors.ts";
 import {
 	type AppDeps,
-	conflictResponse,
+	BODY_ERRORS,
 	createRouter,
 	errorResponses,
 } from "../router.ts";
 import {
-	ErrorSchema,
 	ModelListSchema,
 	NameParamSchema,
 	ProviderBodySchema,
@@ -17,6 +16,23 @@ import {
 	SecretBodySchema,
 } from "../schemas.ts";
 import { providerView } from "../views.ts";
+
+// The provider's model list failures other than invalid_config (409).
+const MODEL_LIST_ERROR_CODES = [
+	"aborted",
+	"network_error",
+	"rate_limited",
+	"quota_exceeded",
+	"authentication_failed",
+	"invalid_request",
+	"server_error",
+	"http_error",
+	"stream_error",
+	"invalid_response",
+	"unknown",
+] as const satisfies readonly LlmErrorCode[];
+
+type ModelListErrorCode = (typeof MODEL_LIST_ERROR_CODES)[number];
 
 const listRoute = createRoute({
 	method: "get",
@@ -30,8 +46,7 @@ const listRoute = createRoute({
 			description: "The providers in config order",
 			content: { "application/json": { schema: ProviderSchema.array() } },
 		},
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses({ 409: ["secrets_invalid"] }),
 	},
 });
 
@@ -54,8 +69,9 @@ const putRoute = createRoute({
 			description: "The saved provider",
 			content: { "application/json": { schema: ProviderSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses(BODY_ERRORS, {
+			409: ["config_invalid", "secrets_invalid"],
+		}),
 	},
 });
 
@@ -69,8 +85,7 @@ const deleteRoute = createRoute({
 	request: { params: ProviderIdParamSchema },
 	responses: {
 		204: { description: "Deleted" },
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses({ 404: ["not_found"], 409: ["config_invalid"] }),
 	},
 });
 
@@ -90,8 +105,7 @@ const putSecretRoute = createRoute({
 	},
 	responses: {
 		204: { description: "Saved" },
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses(BODY_ERRORS, { 409: ["secrets_invalid"] }),
 	},
 });
 
@@ -103,8 +117,7 @@ const deleteSecretRoute = createRoute({
 	request: { params: NameParamSchema },
 	responses: {
 		204: { description: "Deleted" },
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses({ 404: ["not_found"], 409: ["secrets_invalid"] }),
 	},
 });
 
@@ -121,12 +134,11 @@ const modelsRoute = createRoute({
 			description: "Manual models first, then the listed ones",
 			content: { "application/json": { schema: ModelListSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
-		502: {
-			description: "The provider's model list API failed",
-			content: { "application/json": { schema: ErrorSchema } },
-		},
+		...errorResponses({
+			404: ["not_found"],
+			409: ["api_key_unavailable", "secrets_invalid", "invalid_config"],
+			502: MODEL_LIST_ERROR_CODES,
+		}),
 	},
 });
 
@@ -149,10 +161,12 @@ function modelListError(
 		...(error.details === undefined ? {} : { response: error.details }),
 		models,
 	};
+	// Fails to compile when a code is missing from MODEL_LIST_ERROR_CODES.
+	const code: ModelListErrorCode | "invalid_config" = error.code;
 	// Some providers echo the key back in their error responses.
 	return new ApiError(
-		error.code === "invalid_config" ? 409 : 502,
-		error.code,
+		code === "invalid_config" ? 409 : 502,
+		code,
 		redact(error.message, apiKey),
 		JSON.parse(redact(JSON.stringify(details), apiKey)),
 	);
