@@ -10,7 +10,7 @@ import { RepositoryError } from "../db/errors.ts";
 import { addMessage } from "../db/messages.ts";
 import type { AppEvent } from "../shared/app-events.ts";
 import type { Config } from "../shared/config.ts";
-import type { MessageContent } from "../shared/json.ts";
+import type { MessageContent } from "../shared/content.ts";
 import { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,

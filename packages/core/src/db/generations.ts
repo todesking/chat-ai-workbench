@@ -1,21 +1,21 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import {
-	type GenerationErrorInfo,
-	GenerationErrorInfoSchema,
-} from "../shared/generation-events.ts";
+	type MessageContent,
+	MessageContentSchema,
+} from "../shared/content.ts";
 import {
 	ChunkSeqSchema,
+	type GenerationErrorInfo,
+	GenerationErrorInfoSchema,
 	type GenerationPurpose,
 	type GenerationStatus,
 	InputMessageIdsSchema,
-	type MessageContent,
-	MessageContentSchema,
 	type ProviderSnapshot,
 	ProviderSnapshotSchema,
 	type ResponseChunk,
 	ResponseChunksSchema,
 	StepIndexSchema,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,

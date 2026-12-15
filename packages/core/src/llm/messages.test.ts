@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ToolCallPart, ToolResultPart } from "../shared/json.ts";
+import type { ToolCallPart, ToolResultPart } from "../shared/content.ts";
 import { LlmConfigError } from "./errors.ts";
 import { toModelMessages } from "./messages.ts";
 import type { LlmMessage } from "./types.ts";

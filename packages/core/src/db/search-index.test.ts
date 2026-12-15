@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MessageContent } from "../shared/json.ts";
+import type { MessageContent } from "../shared/content.ts";
 import { createConversation, updateConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { createGeneration } from "./generations.ts";

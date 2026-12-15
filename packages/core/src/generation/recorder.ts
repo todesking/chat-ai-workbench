@@ -11,15 +11,12 @@ import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { LlmRawData, LlmStream } from "../llm/types.ts";
 import type { Logger } from "../logger.ts";
+import type { ContentPart, MessageContent } from "../shared/content.ts";
 import type {
 	GenerationErrorInfo,
-	GenerationEventData,
-} from "../shared/generation-events.ts";
-import type {
-	ContentPart,
 	GenerationStep,
-	MessageContent,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
+import type { GenerationEventData } from "../shared/generation-events.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import type { Outcome } from "./execution.ts";
 import { saveTitle } from "./title.ts";

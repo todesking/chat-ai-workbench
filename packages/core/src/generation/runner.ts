@@ -11,12 +11,9 @@ import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
 import type { LlmAdapterOptions, LlmRequest, LlmStream } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import type { SettingsRequest } from "../settings-resolution.ts";
+import type { MessageContent } from "../shared/content.ts";
+import type { MessageAside, MessageRole } from "../shared/conversation.ts";
 import type { GenerationEvent } from "../shared/generation-events.ts";
-import type {
-	MessageAside,
-	MessageContent,
-	MessageRole,
-} from "../shared/json.ts";
 import { defaultToolRegistry } from "../tools/builtin.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolFetch } from "../tools/types.ts";

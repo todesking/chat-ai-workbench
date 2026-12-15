@@ -8,7 +8,7 @@ import {
 	getGenerationRaw,
 } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
-import type { ContentPart } from "../shared/json.ts";
+import type { ContentPart } from "../shared/content.ts";
 import { GenerationRecorder, type RecordedStep } from "./recorder.ts";
 import { MockLlmStream } from "./test-helpers.ts";
 

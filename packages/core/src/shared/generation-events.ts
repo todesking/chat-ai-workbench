@@ -1,25 +1,18 @@
 import * as z from "zod";
 import {
-	GenerationPurposeSchema,
-	GenerationUsageSchema,
 	MessageContentSchema,
 	ProviderMetadataSchema,
 	ToolCallPartSchema,
 	ToolResultPartSchema,
-} from "./json.ts";
-import { JsonValueSchema } from "./json-value.ts";
+} from "./content.ts";
+import {
+	GenerationErrorInfoSchema,
+	GenerationPurposeSchema,
+	GenerationUsageSchema,
+} from "./generation.ts";
 
 export const LlmPartTypeSchema = z.enum(["text", "reasoning"]);
 export type LlmPartType = z.infer<typeof LlmPartTypeSchema>;
-
-// Stored as JSON in generations.error.
-export const GenerationErrorInfoSchema = z.object({
-	code: z.string(),
-	message: z.string(),
-	status: z.number().optional(),
-	details: JsonValueSchema.optional(),
-});
-export type GenerationErrorInfo = z.infer<typeof GenerationErrorInfoSchema>;
 
 const index = z.number().int().nonnegative();
 

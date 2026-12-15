@@ -16,12 +16,12 @@ import { getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import type { LlmMessage } from "../llm/types.ts";
 import type { Config } from "../shared/config.ts";
-import type { GenerationEvent } from "../shared/generation-events.ts";
 import type {
 	MessageContent,
 	ToolCallPart,
 	ToolResultPart,
-} from "../shared/json.ts";
+} from "../shared/content.ts";
+import type { GenerationEvent } from "../shared/generation-events.ts";
 import type { JsonObject } from "../shared/json-value.ts";
 import {
 	createKagiSearchTool,

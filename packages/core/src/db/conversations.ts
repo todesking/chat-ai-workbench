@@ -9,7 +9,7 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import * as z from "zod";
+import type { ConversationListState } from "../shared/conversation.ts";
 import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
@@ -134,9 +134,6 @@ export function markConversationSeen(
 		.get();
 	return updated !== undefined;
 }
-
-export const ConversationListStateSchema = z.enum(["active", "deleted", "all"]);
-export type ConversationListState = z.infer<typeof ConversationListStateSchema>;
 
 export type ListConversationsOptions = {
 	limit?: number;

@@ -5,7 +5,7 @@ import {
 	GenerationStepSchema,
 	type GenerationUsage,
 	StepIndexSchema,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
 import { JsonValueSchema } from "../shared/json-value.ts";
 import type { Db } from "./database.ts";
 import {

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/database.ts";
 import { generations } from "../db/schema.ts";
-import type { GenerationErrorInfo } from "../shared/generation-events.ts";
+import type { GenerationErrorInfo } from "../shared/generation.ts";
 
 export const INTERRUPTED_ERROR_CODE = "interrupted";
 

@@ -14,17 +14,14 @@ import type {
 	LoadFile,
 } from "../llm/types.ts";
 import type {
-	GenerationErrorInfo,
-	GenerationEventData,
-} from "../shared/generation-events.ts";
-import type {
 	ContentPart,
 	ReasoningPart,
 	TextPart,
 	ToolCallPart,
 	ToolResultPart,
-	ToolRun,
-} from "../shared/json.ts";
+} from "../shared/content.ts";
+import type { GenerationErrorInfo, ToolRun } from "../shared/generation.ts";
+import type { GenerationEventData } from "../shared/generation-events.ts";
 import type { JsonObject } from "../shared/json-value.ts";
 import { formatIssues } from "../shared/settings.ts";
 import type { ToolRegistry } from "../tools/registry.ts";

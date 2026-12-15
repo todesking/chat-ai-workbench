@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MessageRole } from "../shared/json.ts";
+import type { MessageRole } from "../shared/conversation.ts";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { createGeneration, updateGeneration } from "./generations.ts";

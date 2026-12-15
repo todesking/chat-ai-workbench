@@ -1,5 +1,5 @@
 import type * as z from "zod";
-import type { ToolResultBlob } from "../shared/json.ts";
+import type { ToolResultBlob } from "../shared/content.ts";
 import type { JsonValue } from "../shared/json-value.ts";
 import { type SettingsIssue, zodIssues } from "../shared/settings.ts";
 

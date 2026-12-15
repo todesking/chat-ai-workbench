@@ -7,13 +7,15 @@ export type { LlmPartType } from "../shared/generation-events.ts";
 
 import type {
 	FilePart,
+	MessageContent,
+	ProviderMetadata,
+} from "../shared/content.ts";
+import type { MessageRole } from "../shared/conversation.ts";
+import type {
 	GenerationAttempt,
 	GenerationUsage,
-	MessageContent,
-	MessageRole,
-	ProviderMetadata,
 	ResponseChunk,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
 
 export type FetchFunction = (
 	input: string | URL | Request,

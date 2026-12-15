@@ -7,10 +7,10 @@ import {
 	tool,
 } from "ai";
 import {
-	type GenerationUsage,
 	type ProviderMetadata,
 	ProviderMetadataSchema,
-} from "../shared/json.ts";
+} from "../shared/content.ts";
+import type { GenerationUsage } from "../shared/generation.ts";
 import { type JsonValue, JsonValueSchema } from "../shared/json-value.ts";
 import { providerDriver } from "./drivers/index.ts";
 import { normalizeError } from "./errors.ts";

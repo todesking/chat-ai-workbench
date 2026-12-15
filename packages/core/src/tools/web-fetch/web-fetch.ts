@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { ToolResultBlob } from "../../shared/json.ts";
+import type { ToolResultBlob } from "../../shared/content.ts";
 import type { JsonObject } from "../../shared/json-value.ts";
 import { discardBody, readBody } from "../response-body.ts";
 import {

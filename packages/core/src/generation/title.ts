@@ -12,7 +12,7 @@ import type { Logger } from "../logger.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import type { Config } from "../shared/config.ts";
 import { presetToSettings } from "../shared/config.ts";
-import type { ContentPart } from "../shared/json.ts";
+import type { ContentPart } from "../shared/content.ts";
 import type { GenerationSettings } from "../shared/settings.ts";
 import { GenerationRequestError } from "./errors.ts";
 import { createGenerationRecord } from "./prepare.ts";

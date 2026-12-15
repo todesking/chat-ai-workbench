@@ -10,11 +10,11 @@ import type {
 	LlmStream,
 } from "../llm/types.ts";
 import type { Config } from "../shared/config.ts";
+import type { ProviderMetadata } from "../shared/content.ts";
 import type {
 	GenerationStatus,
 	GenerationUsage,
-	ProviderMetadata,
-} from "../shared/json.ts";
+} from "../shared/generation.ts";
 import type { JsonValue } from "../shared/json-value.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 

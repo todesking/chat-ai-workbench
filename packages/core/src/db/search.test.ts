@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MessageRole } from "../shared/json.ts";
+import type { MessageRole } from "../shared/conversation.ts";
 import type { SearchSegment } from "../shared/search.ts";
 import {
 	createConversation,

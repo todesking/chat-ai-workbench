@@ -10,7 +10,7 @@ import {
 	type SettingsContext,
 } from "./settings-resolution.ts";
 import type { Preset } from "./shared/config.ts";
-import type { MessageRole } from "./shared/json.ts";
+import type { MessageRole } from "./shared/conversation.ts";
 import type { GenerationSettings } from "./shared/settings.ts";
 
 const preset: Preset = {
