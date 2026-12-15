@@ -13,6 +13,7 @@ import {
 	validateGenerationListSearch,
 } from "../lib/generation-list.ts";
 import { conversationQuery, generationListQuery } from "../lib/queries.ts";
+import { useLoadMore } from "../lib/use-load-more.ts";
 
 const route = getRouteApi("/generations");
 
@@ -45,7 +46,9 @@ export function GenerationsPage() {
 	// ones, so the search is validated again here.
 	const search = route.useSearch({ select: validateGenerationListSearch });
 	const navigate = route.useNavigate();
-	const list = useInfiniteQuery(generationListQuery(search));
+	const listQuery = generationListQuery(search);
+	const list = useInfiniteQuery(listQuery);
+	const more = useLoadMore(listQuery.queryKey, list);
 	const generations = list.data?.pages.flatMap((page) => page.items);
 	const conversationTitle = useConversationTitle(
 		search.conversationId,
@@ -100,10 +103,10 @@ export function GenerationsPage() {
 					type="button"
 					variant="outline"
 					className="self-center"
-					disabled={list.isFetchingNextPage}
-					onClick={() => void list.fetchNextPage()}
+					disabled={more.loading}
+					onClick={() => void more.loadMore()}
 				>
-					{list.isFetchingNextPage ? "Loading..." : "Load more"}
+					{more.loading ? "Loading..." : "Load more"}
 				</Button>
 			)}
 		</Page>

@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { apiCall, client } from "../../lib/api.ts";
 import type { ConversationSummary } from "../../lib/api-types.ts";
 import { queryKeys, trashQuery } from "../../lib/queries.ts";
+import { useLoadMore } from "../../lib/use-load-more.ts";
 
 function formatDeletedAt(deletedAt: number): string {
 	return new Date(deletedAt).toLocaleString(undefined, {
@@ -59,6 +60,7 @@ function TrashItem({
 export function TrashPage() {
 	const queryClient = useQueryClient();
 	const trash = useInfiniteQuery(trashQuery);
+	const more = useLoadMore(queryKeys.trash, trash);
 	const restore = useMutation({
 		mutationFn: (id: string) =>
 			apiCall(client.api.conversations[":id"].restore.$post({ param: { id } })),
@@ -116,10 +118,10 @@ export function TrashPage() {
 					type="button"
 					variant="outline"
 					className="self-center"
-					disabled={trash.isFetchingNextPage}
-					onClick={() => void trash.fetchNextPage()}
+					disabled={more.loading}
+					onClick={() => void more.loadMore()}
 				>
-					{trash.isFetchingNextPage ? "Loading..." : "Load more"}
+					{more.loading ? "Loading..." : "Load more"}
 				</Button>
 			)}
 		</Page>

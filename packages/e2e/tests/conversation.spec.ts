@@ -279,6 +279,57 @@ test("loads more conversations when the sidebar is scrolled", async ({
 	).toBeVisible();
 });
 
+test("keeps the sidebar up to date when it is scrolled during a refetch", async ({
+	page,
+	api,
+	llm,
+}) => {
+	// One more page than the list's page size of 50.
+	for (let i = 1; i <= 55; i++) {
+		await createConversation(api, { title: `Conversation ${i}` });
+	}
+	const other = await createConversation(api, { title: "Other chat" });
+	const reply = llm.replyStream();
+	await sendMessage(api, other.id, null, "Question");
+	await page.goto("/");
+	const link = (name: string) =>
+		sidebar(page).getByRole("link", { name, exact: true });
+	await expect(link("Generating Other chat")).toBeVisible();
+
+	// Holds the refetch of the first page that the reply's end brings.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let refetching = () => {};
+	const refetchStarted = new Promise<void>((resolve) => {
+		refetching = resolve;
+	});
+	await page.route(/\/api\/conversations\?/, async (route) => {
+		const url = new URL(route.request().url());
+		if (!url.searchParams.has("cursor")) {
+			refetching();
+			await held;
+		}
+		await route.continue();
+	});
+	await reply.send("Answer");
+	await reply.finish();
+	await refetchStarted;
+
+	await sidebar(page).hover();
+	await page.mouse.wheel(0, 10_000);
+	// The next page waits for the refetch (or, as it must not, cancels it).
+	await expect(
+		sidebar(page)
+			.getByRole("button", { name: "Loading..." })
+			.or(link("Conversation 1")),
+	).toBeAttached();
+	release();
+	await expect(link("New reply Other chat")).toBeVisible();
+	await expect(link("Conversation 1")).toBeAttached();
+});
+
 test("cuts long titles in the sidebar short of the menu button", async ({
 	page,
 	api,

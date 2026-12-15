@@ -21,17 +21,25 @@ export function queuedConversationChanges(
 	});
 }
 
-// Fetches the matching queries in use again. TanStack Query restarts running
-// fetches only of queries that have data: a first load, whose response may be
-// older than the change, is followed by another one.
+// Fetches the matching queries in use again. A running fetch is restarted,
+// except for a first load (TanStack Query does not restart those) and the
+// load of an infinite query's next page (which would be lost): they are
+// followed by another fetch, as their response may be older than the change.
 function refetch(queryClient: QueryClient, filters: QueryFilters) {
 	for (const { queryKey, state } of queryClient
 		.getQueryCache()
 		.findAll(filters)) {
 		const exact = { queryKey, exact: true };
-		const loading = state.data === undefined && state.fetchStatus !== "idle";
-		const done = queryClient.invalidateQueries(exact);
-		if (loading) void done.then(() => queryClient.invalidateQueries(exact));
+		const loading =
+			state.fetchStatus !== "idle" &&
+			(state.data === undefined || state.fetchMeta?.fetchMore !== undefined);
+		if (loading) {
+			void queryClient
+				.refetchQueries(exact, { cancelRefetch: false })
+				.then(() => queryClient.invalidateQueries(exact));
+		} else {
+			void queryClient.invalidateQueries(exact);
+		}
 	}
 }
 
