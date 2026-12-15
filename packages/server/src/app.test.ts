@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ApiErrorCodeSchema } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
@@ -111,7 +112,6 @@ describe("GET /api/openapi.json", () => {
 		);
 		expect(Object.keys(doc.components.schemas)).toEqual(
 			expect.arrayContaining([
-				"Error",
 				"Conversation",
 				"Message",
 				"Generation",
@@ -139,6 +139,92 @@ describe("GET /api/openapi.json", () => {
 			expect(generation).toContain(`"enum":["${type}"]`);
 		}
 		expect(generation).toContain('"toolRuns"');
+	});
+
+	it("lists the error codes of each route's error responses", async () => {
+		const ErrorResponseSchema = z.object({
+			description: z.string(),
+			content: z.object({
+				"application/json": z.object({
+					schema: z.looseObject({
+						properties: z.looseObject({
+							error: z.looseObject({
+								properties: z.looseObject({
+									code: z.object({
+										type: z.literal("string"),
+										enum: z.array(ApiErrorCodeSchema).nonempty(),
+									}),
+								}),
+							}),
+						}),
+					}),
+				}),
+			}),
+		});
+		const doc = await expectJson(
+			t.request("/api/openapi.json"),
+			200,
+			z.looseObject({
+				paths: z.record(
+					z.string(),
+					z.record(
+						z.string(),
+						z.looseObject({ responses: z.record(z.string(), z.unknown()) }),
+					),
+				),
+			}),
+		);
+		const errorCodes = (method: string, path: string) => {
+			const responses = doc.paths[path]?.[method]?.responses ?? {};
+			return Object.fromEntries(
+				Object.entries(responses)
+					.filter(([status]) => Number(status) >= 400)
+					.map(([status, response]) => [
+						status,
+						ErrorResponseSchema.parse(response).content["application/json"]
+							.schema.properties.error.properties.code.enum,
+					]),
+			);
+		};
+
+		for (const [path, methods] of Object.entries(doc.paths)) {
+			for (const method of Object.keys(methods)) {
+				expect(errorCodes(method, path)).toMatchObject({
+					400: expect.arrayContaining(["validation_error"]),
+					403: ["forbidden_host", "forbidden_origin"],
+					500: ["internal_error"],
+				});
+			}
+		}
+		expect(errorCodes("post", "/api/conversations/{id}/purge")).toEqual({
+			400: ["validation_error"],
+			403: ["forbidden_host", "forbidden_origin"],
+			404: ["not_found"],
+			409: ["not_deleted"],
+			500: ["internal_error"],
+		});
+		expect(errorCodes("get", "/api/search")).toEqual({
+			400: ["validation_error", "invalid_query", "invalid_cursor"],
+			403: ["forbidden_host", "forbidden_origin"],
+			500: ["internal_error"],
+		});
+		expect(errorCodes("patch", "/api/config/app")).toEqual({
+			400: ["validation_error", "bad_request"],
+			403: ["forbidden_host", "forbidden_origin"],
+			409: ["config_invalid"],
+			415: ["unsupported_media_type"],
+			500: ["internal_error"],
+		});
+		expect(
+			errorCodes("post", "/api/conversations/{id}/messages"),
+		).toMatchObject({
+			409: [
+				"parent_streaming",
+				"provider_not_found",
+				"settings_not_configured",
+			],
+			503: ["shutting_down"],
+		});
 	});
 });
 

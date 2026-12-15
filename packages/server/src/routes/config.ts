@@ -1,7 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import {
 	type AppDeps,
-	conflictResponse,
+	BODY_ERRORS,
 	createRouter,
 	errorResponses,
 } from "../router.ts";
@@ -23,7 +23,7 @@ const statusRoute = createRoute({
 			description: "The config path and the load error, if any",
 			content: { "application/json": { schema: ConfigStatusSchema } },
 		},
-		...errorResponses,
+		...errorResponses(),
 	},
 });
 
@@ -37,7 +37,7 @@ const getAppRoute = createRoute({
 			description: "The app settings",
 			content: { "application/json": { schema: AppSettingsSchema } },
 		},
-		...errorResponses,
+		...errorResponses(),
 	},
 });
 
@@ -57,8 +57,7 @@ const patchAppRoute = createRoute({
 			description: "The updated app settings",
 			content: { "application/json": { schema: AppSettingsSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses(BODY_ERRORS, { 409: ["config_invalid"] }),
 	},
 });
 
@@ -73,7 +72,7 @@ const backupRoute = createRoute({
 			description: "The path of the backup file",
 			content: { "application/json": { schema: BackupResultSchema } },
 		},
-		...errorResponses,
+		...errorResponses(),
 	},
 });
 

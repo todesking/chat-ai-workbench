@@ -21,7 +21,7 @@ export function refreshConfigStatusOn(
 	queryClient: QueryClient,
 	error: unknown,
 ) {
-	if (toApiError(error).code === "config_invalid") {
+	if (toApiError(error).hasCode("config_invalid")) {
 		void queryClient.invalidateQueries({ queryKey: queryKeys.configStatus });
 	}
 }

@@ -54,7 +54,7 @@ const listRoute = createRoute({
 			description: "A page of generations",
 			content: { "application/json": { schema: GenerationPageSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 400: ["invalid_cursor"] }),
 	},
 });
 
@@ -69,7 +69,7 @@ const getRoute = createRoute({
 			description: "The generation",
 			content: { "application/json": { schema: GenerationSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -86,7 +86,7 @@ const rawRoute = createRoute({
 			description: "The raw data recorded so far",
 			content: { "application/json": { schema: GenerationRawSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -103,7 +103,7 @@ const inputRoute = createRoute({
 			description: "The generation's input",
 			content: { "application/json": { schema: GenerationInputSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -128,7 +128,7 @@ const eventsRoute = createRoute({
 			description: "An event stream",
 			content: { "text/event-stream": { schema: z.string() } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 
@@ -145,7 +145,7 @@ const abortRoute = createRoute({
 			description: "The generation after the abort",
 			content: { "application/json": { schema: GenerationSchema } },
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 

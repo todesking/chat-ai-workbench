@@ -22,6 +22,7 @@ import { type MockLlm, type MockLlmStream, mockLlm } from "@caw/core/testing";
 import { expect } from "vitest";
 import * as z from "zod";
 import { type CreateAppOptions, createApp } from "./app.ts";
+import { COMMON_ERRORS } from "./router.ts";
 
 export const TEST_PORT = 8787;
 export const TEST_HOST = `localhost:${TEST_PORT}`;
@@ -155,10 +156,28 @@ export function createTestContext(
 		logger: { warn: () => {} },
 		...options.app,
 	});
-	const request = (path: string, init: RequestInit = {}) => {
+	const send = (path: string, init: RequestInit = {}) => {
 		const headers = new Headers(init.headers);
 		if (!headers.has("host")) headers.set("host", TEST_HOST);
 		return Promise.resolve(app.request(path, { ...init, headers }));
+	};
+	// Fails the request when its error response is not declared for the
+	// route in the OpenAPI document.
+	const request = async (path: string, init: RequestInit = {}) => {
+		const response = await send(path, init);
+		if (response.status < 400 || init.method === "HEAD") return response;
+		declared ??= send("/api/openapi.json").then(async (res) =>
+			declaredErrors(await res.json()),
+		);
+		const problem = undeclaredError(
+			await declared,
+			init.method ?? "GET",
+			new URL(path, "http://localhost").pathname,
+			response.status,
+			await errorBody(response),
+		);
+		if (problem !== undefined) throw new Error(problem);
+		return response;
 	};
 	return {
 		dataDir,
@@ -196,6 +215,130 @@ export function createTestContext(
 			rmSync(dataDir, { recursive: true, force: true });
 		},
 	};
+}
+
+// The error codes the OpenAPI document declares for a request, by status.
+export type DeclaredErrors = (
+	method: string,
+	path: string,
+) => ReadonlyMap<number, ReadonlySet<string>>;
+
+let declared: Promise<DeclaredErrors> | undefined;
+
+const ErrorResponseDocSchema = z.looseObject({
+	content: z.looseObject({
+		"application/json": z.looseObject({
+			schema: z.looseObject({
+				properties: z.looseObject({
+					error: z.looseObject({
+						properties: z.looseObject({
+							code: z.looseObject({ enum: z.array(z.string()) }),
+						}),
+					}),
+				}),
+			}),
+		}),
+	}),
+});
+
+const OpenApiPathsSchema = z.looseObject({
+	paths: z.record(
+		z.string(),
+		z.record(
+			z.string(),
+			z.looseObject({ responses: z.record(z.string(), z.unknown()) }),
+		),
+	),
+});
+
+function codeSets(
+	entries: Iterable<[number, Iterable<string>]>,
+): Map<number, Set<string>> {
+	return new Map(
+		[...entries].map(([status, codes]) => [status, new Set(codes)]),
+	);
+}
+
+// Requests no route handles get the common errors or 404 not_found.
+const UNROUTED_ERRORS = codeSets([
+	...Object.entries(COMMON_ERRORS).map(
+		([status, codes]): [number, readonly string[]] => [Number(status), codes],
+	),
+	[404, ["not_found"]],
+]);
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function pathPattern(template: string): RegExp {
+	const parts = template.split(/\{[^}]+\}/).map((part) => escapeRegExp(part));
+	return new RegExp(`^${parts.join("[^/]+")}$`);
+}
+
+export function declaredErrors(document: unknown): DeclaredErrors {
+	const routes = Object.entries(
+		OpenApiPathsSchema.parse(document).paths,
+	).flatMap(([template, operations]) =>
+		Object.entries(operations).map(([method, operation]) => ({
+			method: method.toUpperCase(),
+			pattern: pathPattern(template),
+			errors: codeSets(
+				Object.entries(operation.responses).flatMap(
+					([status, response]): [number, string[]][] => {
+						const parsed = ErrorResponseDocSchema.safeParse(response);
+						return parsed.success
+							? [
+									[
+										Number(status),
+										parsed.data.content["application/json"].schema.properties
+											.error.properties.code.enum,
+									],
+								]
+							: [];
+					},
+				),
+			),
+		})),
+	);
+	return (method, path) =>
+		routes.find(
+			(route) =>
+				route.method === method.toUpperCase() && route.pattern.test(path),
+		)?.errors ?? UNROUTED_ERRORS;
+}
+
+async function errorBody(response: Response): Promise<unknown> {
+	const text = await response.clone().text();
+	try {
+		return JSON.parse(text);
+	} catch {
+		return text;
+	}
+}
+
+const ErrorEnvelopeSchema = z.object({ error: z.object({ code: z.string() }) });
+
+// Why an error response is not one the OpenAPI document declares for the
+// request, or undefined when it is.
+export function undeclaredError(
+	declared: DeclaredErrors,
+	method: string,
+	path: string,
+	status: number,
+	body: unknown,
+): string | undefined {
+	const request = `${method.toUpperCase()} ${path}`;
+	const envelope = ErrorEnvelopeSchema.safeParse(body);
+	if (!envelope.success) {
+		// Pages outside the API (such as the sign-in callback) are not JSON.
+		if (!path.startsWith("/api/") && typeof body === "string") return undefined;
+		return `${request} returned ${status} without an error body`;
+	}
+	const { code } = envelope.data.error;
+	const codes = declared(method, path).get(status);
+	if (codes?.has(code)) return undefined;
+	return `${request} returned ${status} ${code}, which its route does not declare (declared for ${status}: ${codes === undefined ? "none" : [...codes].join(", ")})`;
 }
 
 export type SseEvent = { id?: string; event?: string; data: string };

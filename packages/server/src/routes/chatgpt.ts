@@ -5,6 +5,7 @@ import {
 	createRouter,
 	errorResponses,
 	type ProvidersApi,
+	type RouteErrors,
 } from "../router.ts";
 import {
 	ChatGptLoginSchema,
@@ -16,6 +17,11 @@ export const CHATGPT_CALLBACK_PATH = "/auth/callback";
 
 const notChatGptDescription =
 	"404 if the provider does not exist, 400 (`invalid_provider_type`) if it is not of type `chatgpt`.";
+
+const CHATGPT_PROVIDER_ERRORS = {
+	400: ["invalid_provider_type"],
+	404: ["not_found"],
+} as const satisfies RouteErrors;
 
 const statusRoute = createRoute({
 	method: "get",
@@ -29,7 +35,7 @@ const statusRoute = createRoute({
 			description: "The sign-in state",
 			content: { "application/json": { schema: ChatGptStatusSchema } },
 		},
-		...errorResponses,
+		...errorResponses(CHATGPT_PROVIDER_ERRORS),
 	},
 });
 
@@ -45,7 +51,7 @@ const loginRoute = createRoute({
 			description: "The sign-in request",
 			content: { "application/json": { schema: ChatGptLoginSchema } },
 		},
-		...errorResponses,
+		...errorResponses(CHATGPT_PROVIDER_ERRORS),
 	},
 });
 
@@ -61,7 +67,7 @@ const logoutRoute = createRoute({
 			description: "The new sign-in state",
 			content: { "application/json": { schema: ChatGptStatusSchema } },
 		},
-		...errorResponses,
+		...errorResponses(CHATGPT_PROVIDER_ERRORS),
 	},
 });
 

@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from "@caw/core/shared";
 import type { AppType } from "@caw/server";
 import {
 	type ClientResponse,
@@ -8,10 +9,14 @@ import {
 
 export const client = hc<AppType>("/");
 
+// The codes of errors that did not come with the server's error envelope.
+export type ClientErrorCode = "http_error" | "network_error" | "unknown_error";
+
 // Mirrors the server's error envelope: `{ error: { code, message, details? } }`.
 export class ApiError extends Error {
 	override name = "ApiError";
 	readonly status: number;
+	// As received: a server may send codes this client does not know.
 	readonly code: string;
 	readonly details: unknown;
 
@@ -25,6 +30,11 @@ export class ApiError extends Error {
 		this.status = status;
 		this.code = code;
 		this.details = details;
+	}
+
+	// Compare codes with this, so that the compiler checks the code exists.
+	hasCode(code: ApiErrorCode | ClientErrorCode): boolean {
+		return this.code === code;
 	}
 
 	get isClientError(): boolean {

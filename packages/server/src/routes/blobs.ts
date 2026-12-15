@@ -21,7 +21,7 @@ const blobRoute = createRoute({
 				},
 			},
 		},
-		...errorResponses,
+		...errorResponses({ 404: ["not_found"] }),
 	},
 });
 

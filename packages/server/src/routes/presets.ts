@@ -2,7 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
 import {
 	type AppDeps,
-	conflictResponse,
+	BODY_ERRORS,
 	createRouter,
 	errorResponses,
 } from "../router.ts";
@@ -25,7 +25,7 @@ const listRoute = createRoute({
 			description: "The presets in config order",
 			content: { "application/json": { schema: PresetSchema.array() } },
 		},
-		...errorResponses,
+		...errorResponses(),
 	},
 });
 
@@ -45,8 +45,7 @@ const createPresetRoute = createRoute({
 			description: "The created preset",
 			content: { "application/json": { schema: PresetSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses(BODY_ERRORS, { 409: ["config_invalid"] }),
 	},
 });
 
@@ -67,8 +66,10 @@ const updateRoute = createRoute({
 			description: "The updated preset",
 			content: { "application/json": { schema: PresetSchema } },
 		},
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses(BODY_ERRORS, {
+			404: ["not_found"],
+			409: ["config_invalid"],
+		}),
 	},
 });
 
@@ -82,8 +83,7 @@ const deleteRoute = createRoute({
 	request: { params: IdParamSchema },
 	responses: {
 		204: { description: "Deleted" },
-		...errorResponses,
-		...conflictResponse,
+		...errorResponses({ 404: ["not_found"], 409: ["config_invalid"] }),
 	},
 });
 
