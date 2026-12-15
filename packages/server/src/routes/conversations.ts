@@ -108,6 +108,8 @@ const updateRoute = createRoute({
 	path: "/conversations/{id}",
 	tags,
 	summary: "Update the title, default settings or active leaf",
+	description:
+		"The active leaf must be a message of the conversation outside its asides (400 invalid_aside for an aside root or a message below one).",
 	request: {
 		params: IdParamSchema,
 		body: {
@@ -123,7 +125,7 @@ const updateRoute = createRoute({
 			content: { "application/json": { schema: ConversationSchema } },
 		},
 		...errorResponses(BODY_ERRORS, {
-			400: ["invalid_reference"],
+			400: ["invalid_reference", "invalid_aside"],
 			404: ["not_found"],
 		}),
 	},

@@ -219,6 +219,48 @@ describe("updateConversation", () => {
 			updateConversation(db, a.id, { activeLeafId: msg.id }),
 		).toThrow(expect.objectContaining({ code: "invalid_reference" }));
 	});
+
+	it("rejects an active leaf inside an aside and keeps the value", () => {
+		const conv = createConversation(db);
+		const user = addMessage(db, {
+			conversationId: conv.id,
+			parentId: null,
+			role: "user",
+			content: [],
+		});
+		const reply = addMessage(db, {
+			conversationId: conv.id,
+			parentId: user.id,
+			role: "assistant",
+			content: [],
+		});
+		const root = addMessage(db, {
+			conversationId: conv.id,
+			parentId: reply.id,
+			role: "user",
+			content: [],
+			aside: { quote: "q" },
+		});
+		const inner = addMessage(db, {
+			conversationId: conv.id,
+			parentId: root.id,
+			role: "assistant",
+			content: [],
+		});
+		updateConversation(db, conv.id, { activeLeafId: reply.id });
+		for (const id of [root.id, inner.id]) {
+			expect(() =>
+				updateConversation(db, conv.id, { activeLeafId: id }),
+			).toThrow(expect.objectContaining({ code: "invalid_aside" }));
+		}
+		expect(getConversation(db, conv.id)?.activeLeafId).toBe(reply.id);
+		expect(
+			updateConversation(db, conv.id, { activeLeafId: user.id }),
+		).toMatchObject({ activeLeafId: user.id });
+		expect(
+			updateConversation(db, conv.id, { activeLeafId: null }),
+		).toMatchObject({ activeLeafId: null });
+	});
 });
 
 describe("conversation status", () => {
