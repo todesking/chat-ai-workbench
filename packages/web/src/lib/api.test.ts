@@ -47,6 +47,27 @@ describe("apiCall", () => {
 		});
 	});
 
+	it("keeps codes the client does not know", async () => {
+		const error = await apiCall(
+			client.api.health.$get(undefined, {
+				fetch: async () =>
+					jsonResponse(
+						{ error: { code: "added_later", message: "Something new" } },
+						409,
+					),
+			}),
+		).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(ApiError);
+		if (!(error instanceof ApiError)) return;
+		expect(error).toMatchObject({ status: 409, code: "added_later" });
+		expect(error.hasCode("config_invalid")).toBe(false);
+		// @ts-expect-error: not a code of the API
+		expect(error.hasCode("added_later")).toBe(true);
+		expect(
+			new ApiError(409, "config_invalid", "").hasCode("config_invalid"),
+		).toBe(true);
+	});
+
 	it("handles responses without the envelope", async () => {
 		const error = await apiCall(
 			client.api.health.$get(undefined, {
