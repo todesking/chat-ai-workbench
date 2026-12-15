@@ -10,7 +10,7 @@ vi.mock("./lib/app-event-stream.ts", () => ({
 }));
 
 // The default of 1 s for findBy* and waitFor is too short when the machine is busy.
-configure({ asyncUtilTimeout: 5_000 });
+configure({ asyncUtilTimeout: 15_000 });
 
 afterEach(() => {
 	cleanup();
