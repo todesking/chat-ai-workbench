@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import type { Config } from "../config/schema.ts";
 import { getBlob } from "../db/blobs.ts";
-import { createConversation } from "../db/conversations.ts";
+import {
+	createConversation,
+	softDeleteConversation,
+} from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
 import {
@@ -20,6 +23,10 @@ import type {
 	ToolCallPart,
 	ToolResultPart,
 } from "../shared/json.ts";
+import {
+	createKagiSearchTool,
+	KAGI_SEARCH_URL,
+} from "../tools/kagi-search/kagi-search.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
@@ -693,6 +700,70 @@ describe("tool cache", () => {
 			expect(await fetchPage()).toMatchObject({ cached: false });
 			expect(await fetchPage()).toMatchObject({ cached: true });
 			expect(toolFetch).toHaveBeenCalledTimes(1);
+		} finally {
+			await fetching.close();
+		}
+	});
+	it("fetches again once the blobs of the cache were deleted with a purged conversation", async () => {
+		const toolFetch = vi.fn<ToolFetch>(async (url) =>
+			url === KAGI_SEARCH_URL
+				? Response.json({
+						data: { search: [{ url: "https://example.com/", title: "R" }] },
+					})
+				: new Response("page text", {
+						status: 200,
+						headers: { "content-type": "text/plain" },
+					}),
+		);
+		const fetching = createRunner({
+			tools: createToolRegistry([createWebFetchTool(), createKagiSearchTool()]),
+			toolFetch,
+			providers: testProviders(() => config, {
+				toolApiKey: async () => "kagi-key",
+			}),
+		});
+		const useTools = async (inConversation: string) => {
+			const result = fetching.postMessages({
+				conversationId: inConversation,
+				parentId: null,
+				message: { role: "user", content: text("Q") },
+				generate: { patch: { tools: { web_fetch: {}, kagi_search: {} } } },
+			});
+			const id = result.generation?.id ?? "";
+			const first = await llm.next();
+			first.toolCall("call_1", "web_fetch", { url: "https://example.com/" });
+			first.toolCall("call_2", "kagi_search", { query: "example" });
+			first.finish("tool-calls");
+			const second = await llm.next();
+			const sent = second.request.messages.at(-1)?.content ?? [];
+			second.text("Done");
+			second.finish();
+			await fetching.wait(id);
+			return sent.flatMap((part) =>
+				part.type === "tool-result"
+					? [{ isError: part.isError, output: part.output, raw: part.raw }]
+					: [],
+			);
+		};
+
+		try {
+			const first = await useTools(conversationId);
+			expect(first).toMatchObject([
+				{ isError: false, output: { cached: false } },
+				{ isError: false, output: { cached: false } },
+			]);
+			softDeleteConversation(db, conversationId);
+			await fetching.purgeConversation(conversationId);
+			for (const result of first) {
+				expect(getBlob(db, result.raw?.blobHash ?? "")).toBeUndefined();
+			}
+
+			const other = createConversation(db, { title: "Other" }).id;
+			expect(await useTools(other)).toMatchObject([
+				{ isError: false, output: { cached: false } },
+				{ isError: false, output: { cached: false } },
+			]);
+			expect(toolFetch).toHaveBeenCalledTimes(4);
 		} finally {
 			await fetching.close();
 		}
