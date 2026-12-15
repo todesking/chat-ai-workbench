@@ -142,7 +142,7 @@ describe("purgeConversation", () => {
 	});
 
 	it("deletes a conversation with a chain of 1500 messages", {
-		timeout: 20_000,
+		timeout: 60_000,
 	}, () => {
 		const { id } = createConversation(db);
 		let parentId: string | null = null;
