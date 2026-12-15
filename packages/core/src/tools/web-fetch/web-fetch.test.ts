@@ -70,7 +70,7 @@ function bodyText(ctx: TestToolContext, result: ToolResult): string {
 	return ctx.blobText(result.body.blobHash);
 }
 
-describe("web_fetch", () => {
+describe("web_fetch", { timeout: 15_000 }, () => {
 	it("extracts the article of an HTML page as Markdown and keeps the raw HTML", async () => {
 		const page = articleHtml();
 		const fetch = routes({

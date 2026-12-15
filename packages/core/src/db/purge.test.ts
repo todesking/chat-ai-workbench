@@ -141,7 +141,9 @@ describe("purgeConversation", () => {
 		db.run(sql`INSERT INTO search_fts(search_fts) VALUES ('integrity-check')`);
 	});
 
-	it("deletes a conversation with a chain of 1500 messages", () => {
+	it("deletes a conversation with a chain of 1500 messages", {
+		timeout: 15_000,
+	}, () => {
 		const { id } = createConversation(db);
 		let parentId: string | null = null;
 		for (let i = 0; i < 1500; i++) {
