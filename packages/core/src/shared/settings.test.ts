@@ -1,16 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Preset } from "../config/schema.ts";
 import type { JsonValue } from "./json-value.ts";
-import { applyMergePatch } from "./merge-patch.ts";
 import {
 	applySettingsChanges,
-	createPresetPatch,
 	GenerationParamsSchema,
 	type GenerationSettings,
 	GenerationSettingsSchema,
-	getPresetStatus,
 	PresetSettingsSchema,
-	presetToSettings,
 	SettingsError,
 } from "./settings.ts";
 
@@ -235,114 +230,5 @@ describe("applySettingsChanges", () => {
 				issues: [{ path: ["params", "topK"] }],
 			});
 		}
-	});
-});
-
-const preset: Preset = {
-	id: "preset-2",
-	name: "Fast",
-	settings: {
-		provider: "openai",
-		model: "gpt-x",
-		params: { temperature: 0.2 },
-		providerOptions: { openai: { reasoningEffort: "low" } },
-	},
-};
-
-describe("createPresetPatch", () => {
-	it("turns the current settings into the preset with its presetId", () => {
-		const patch = createPresetPatch(base, preset);
-		expect(patch).toEqual({
-			provider: "openai",
-			model: "gpt-x",
-			presetId: "preset-2",
-			system: null,
-			params: { temperature: 0.2, topP: null },
-			providerOptions: { openai: { reasoningEffort: "low" } },
-		});
-		const applied = applySettingsChanges(base, patch);
-		expect(applied).toEqual(presetToSettings(preset));
-		expect(getPresetStatus(applied, [preset])).toEqual({
-			kind: "unmodified",
-			preset,
-		});
-	});
-
-	it("writes every preset value even when unchanged", () => {
-		const current = presetToSettings(preset);
-		expect(createPresetPatch(current, preset)).toEqual({
-			provider: "openai",
-			model: "gpt-x",
-			presetId: "preset-2",
-			params: { temperature: 0.2 },
-			providerOptions: { openai: { reasoningEffort: "low" } },
-		});
-	});
-
-	it("can be applied on top of other settings as well", () => {
-		const patch = createPresetPatch(base, preset);
-		const other: GenerationSettings = {
-			provider: "google",
-			model: "gemini",
-			extraBody: { a: 1 },
-		};
-		expect(applyMergePatch(other, patch)).toMatchObject(
-			presetToSettings(preset),
-		);
-	});
-});
-
-describe("getPresetStatus", () => {
-	const presets = [preset];
-
-	it("reports settings without a preset", () => {
-		const { presetId: _, ...settings } = base;
-		expect(getPresetStatus(settings, presets)).toEqual({ kind: "none" });
-	});
-
-	it("reports a deleted preset", () => {
-		expect(getPresetStatus(base, presets)).toEqual({
-			kind: "deleted",
-			presetId: "preset-1",
-		});
-	});
-
-	it("reports unmodified settings regardless of key order", () => {
-		const settings: GenerationSettings = {
-			providerOptions: { openai: { reasoningEffort: "low" } },
-			params: { temperature: 0.2 },
-			model: "gpt-x",
-			provider: "openai",
-			presetId: "preset-2",
-			system: undefined,
-		};
-		expect(getPresetStatus(settings, presets)).toEqual({
-			kind: "unmodified",
-			preset,
-		});
-	});
-
-	it("reports modified settings", () => {
-		const settings = applySettingsChanges(presetToSettings(preset), {
-			params: { topP: 0.5 },
-		});
-		expect(getPresetStatus(settings, presets)).toEqual({
-			kind: "modified",
-			preset,
-		});
-		const withSystem = applySettingsChanges(presetToSettings(preset), {
-			system: "x",
-		});
-		expect(getPresetStatus(withSystem, presets).kind).toBe("modified");
-	});
-
-	it("is not affected by later edits of the copied preset", () => {
-		const settings = presetToSettings(preset);
-		const edited: Preset = {
-			...preset,
-			settings: { ...preset.settings, model: "gpt-y" },
-		};
-		expect(settings.model).toBe("gpt-x");
-		expect(getPresetStatus(settings, [edited]).kind).toBe("modified");
 	});
 });

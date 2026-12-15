@@ -5,6 +5,16 @@ import { errorMessage } from "../error-message.ts";
 import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import {
+	type Config,
+	ConfigSchema,
+	configJsonSchema,
+	createDefaultConfig,
+	type Preset,
+	type TitleGenerationConfig,
+	type UiConfig,
+} from "../shared/config.ts";
+import type { ProviderConfig } from "../shared/providers.ts";
+import {
 	formatIssues,
 	type PresetSettings,
 	type SettingsIssue,
@@ -17,16 +27,6 @@ import {
 	ensureDataDirs,
 	resolveDataPaths,
 } from "./paths.ts";
-import {
-	type Config,
-	ConfigSchema,
-	configJsonSchema,
-	createDefaultConfig,
-	type Preset,
-	type ProviderConfig,
-	type TitleGenerationConfig,
-	type UiConfig,
-} from "./schema.ts";
 
 export type ConfigIssue = SettingsIssue;
 

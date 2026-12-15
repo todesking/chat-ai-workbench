@@ -1,4 +1,3 @@
-import type { Config } from "../config/schema.ts";
 import {
 	getConversation,
 	markConversationSeen,
@@ -16,6 +15,7 @@ import {
 } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
+import type { Config } from "../shared/config.ts";
 import {
 	type MessageAside,
 	MessageAsideSchema,

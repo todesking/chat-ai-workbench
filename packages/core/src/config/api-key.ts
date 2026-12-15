@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import type { ApiKeySource } from "./schema.ts";
+import type { ApiKeySource } from "../shared/providers.ts";
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 10_000;
 

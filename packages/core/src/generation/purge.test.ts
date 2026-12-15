@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Config } from "../config/schema.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import {
 	createConversation,
@@ -10,6 +9,7 @@ import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import { addMessage } from "../db/messages.ts";
 import type { AppEvent } from "../shared/app-events.ts";
+import type { Config } from "../shared/config.ts";
 import type { MessageContent } from "../shared/json.ts";
 import { GenerationRunner } from "./runner.ts";
 import {

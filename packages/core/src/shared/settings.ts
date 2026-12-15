@@ -1,16 +1,10 @@
 import * as z from "zod";
-import type { Preset } from "../config/schema.ts";
 import {
-	type JsonObject,
 	JsonObjectSchema,
 	type JsonValue,
 	JsonValueSchema,
 } from "./json-value.ts";
-import {
-	applyMergePatch,
-	createMergePatch,
-	jsonEquals,
-} from "./merge-patch.ts";
+import { applyMergePatch } from "./merge-patch.ts";
 
 // Mirrors the AI SDK's `reasoning` call option (checked by a type test in
 // the llm directory, as this module must not import the SDK).
@@ -60,7 +54,6 @@ export const PresetSettingsSchema = GenerationSettingsSchema.omit({
 	presetId: true,
 });
 export type PresetSettings = z.infer<typeof PresetSettingsSchema>;
-export type { Preset };
 
 export type SettingsErrorCode = "settings_not_configured" | "invalid_settings";
 
@@ -114,40 +107,4 @@ export function formatIssues(issues: SettingsIssue[]): string {
 				: `${issue.path.join(".")}: ${issue.message}`,
 		)
 		.join("; ");
-}
-
-export function presetToSettings(preset: Preset): GenerationSettings {
-	return { ...structuredClone(preset.settings), presetId: preset.id };
-}
-
-// A merge patch that turns `current` into the preset's settings (with its
-// presetId), writing every preset value so it can be sent as is.
-export function createPresetPatch(
-	current: GenerationSettings,
-	preset: Preset,
-): JsonObject {
-	const patch = createMergePatch(current, presetToSettings(preset), {
-		includeUnchanged: true,
-	});
-	return JsonObjectSchema.parse(patch);
-}
-
-export type PresetStatus =
-	| { kind: "none" }
-	| { kind: "deleted"; presetId: string }
-	| { kind: "unmodified"; preset: Preset }
-	| { kind: "modified"; preset: Preset };
-
-// Whether the settings still match the preset they were copied from.
-export function getPresetStatus(
-	settings: GenerationSettings,
-	presets: readonly Preset[],
-): PresetStatus {
-	const { presetId, ...values } = settings;
-	if (presetId === undefined) return { kind: "none" };
-	const preset = presets.find((p) => p.id === presetId);
-	if (preset === undefined) return { kind: "deleted", presetId };
-	return jsonEquals(values, preset.settings)
-		? { kind: "unmodified", preset }
-		: { kind: "modified", preset };
 }

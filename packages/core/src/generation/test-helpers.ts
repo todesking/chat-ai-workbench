@@ -1,5 +1,4 @@
 import { resolvedProvider } from "../config/providers.ts";
-import type { Config } from "../config/schema.ts";
 import type { Db } from "../db/database.ts";
 import { getMessageStatus } from "../db/messages.ts";
 import type { Message } from "../db/schema.ts";
@@ -10,6 +9,7 @@ import type {
 	LlmRequest,
 	LlmStream,
 } from "../llm/types.ts";
+import type { Config } from "../shared/config.ts";
 import type {
 	GenerationStatus,
 	GenerationUsage,

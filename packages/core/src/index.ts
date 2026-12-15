@@ -3,7 +3,6 @@ export * from "./chatgpt/index.ts";
 export * from "./config/api-key.ts";
 export * from "./config/paths.ts";
 export * from "./config/providers.ts";
-export * from "./config/schema.ts";
 export * from "./config/secrets.ts";
 export * from "./config/store.ts";
 export * from "./db/index.ts";

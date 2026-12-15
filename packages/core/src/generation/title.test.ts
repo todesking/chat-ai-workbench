@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Config } from "../config/schema.ts";
 import {
 	createConversation,
 	getConversation,
@@ -10,6 +9,7 @@ import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getGeneration } from "../db/generations.ts";
 import { addMessage, listMessages } from "../db/messages.ts";
 import { type Generation, generations } from "../db/schema.ts";
+import type { Config } from "../shared/config.ts";
 import { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
