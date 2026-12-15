@@ -6,15 +6,17 @@ import type { Provider, ProviderType } from "../../lib/api-types.ts";
 import {
 	API_KEY_MODES,
 	type ApiKeyMode,
-	emptyProviderForm,
 	formFromProvider,
 	hasStoredSecret,
+	newProviderForm,
 	PROVIDER_TYPES,
 	type ProviderErrors,
 	type ProviderForm,
 	type ProviderRequests,
 	providerRequests,
+	withIdCandidate,
 } from "../../lib/provider-form.ts";
+import { providerLabel } from "../../lib/provider-names.ts";
 import { refreshConfigStatusOn } from "../../lib/query.ts";
 import { Button } from "../ui/button.tsx";
 import {
@@ -49,8 +51,8 @@ async function saveProvider(requests: ProviderRequests): Promise<Provider> {
 		);
 	}
 	return apiCall(
-		client.api.providers[":name"].$put({
-			param: { name: requests.name },
+		client.api.providers[":id"].$put({
+			param: { id: requests.id },
 			json: requests.body,
 		}),
 	);
@@ -120,7 +122,7 @@ function ApiKeyFields({
 							id={secretNameId}
 							autoComplete="off"
 							spellCheck={false}
-							placeholder={form.name.trim() || "Provider name"}
+							placeholder={form.id.trim() || "Provider ID"}
 							value={form.secretName}
 							onChange={(event) =>
 								onChange({ ...form, secretName: event.target.value })
@@ -179,17 +181,18 @@ function ApiKeyFields({
 
 function ProviderFormBody({
 	existing,
-	takenNames,
+	takenIds,
 	onSaved,
 	onOpenChange,
 }: {
 	existing: Provider | undefined;
-	takenNames: readonly string[];
+	takenIds: readonly string[];
 	onSaved: (provider: Provider) => void;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const id = useId();
 	const nameId = `${id}-name`;
+	const idId = `${id}-id`;
 	const typeId = `${id}-type`;
 	const baseUrlId = `${id}-base-url`;
 	const keyModeId = `${id}-key-mode`;
@@ -198,14 +201,19 @@ function ProviderFormBody({
 	// Kept in component state only (not in a query or mutation cache), since
 	// it may hold a key typed in.
 	const [form, setForm] = useState<ProviderForm>(() =>
-		existing === undefined ? emptyProviderForm() : formFromProvider(existing),
+		existing === undefined
+			? newProviderForm(takenIds)
+			: formFromProvider(existing),
 	);
 	const [submitted, setSubmitted] = useState(false);
 	const queryClient = useQueryClient();
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
 
-	const result = providerRequests(form, existing, takenNames);
+	const result = providerRequests(form, existing, takenIds);
+	// A new provider's ID follows the name and the type until it is typed in.
+	const update = (next: ProviderForm) =>
+		setForm(existing === undefined ? withIdCandidate(next, takenIds) : next);
 	const errors: ProviderErrors = submitted && !result.ok ? result.errors : {};
 	const stored = hasStoredSecret(form, existing);
 	const connectionFields = hasConnectionFields(form.type);
@@ -241,29 +249,48 @@ function ProviderFormBody({
 						id={nameId}
 						label="Name"
 						error={errors.name}
-						hint={
-							existing === undefined
-								? "Presets refer to the provider by this name"
-								: "The name cannot be changed"
-						}
+						hint="Shown in lists; can be changed at any time"
 					>
 						<Input
 							id={nameId}
 							autoComplete="off"
 							spellCheck={false}
-							disabled={existing !== undefined}
+							placeholder={form.id.trim() || undefined}
 							value={form.name}
 							onChange={(event) =>
-								setForm({ ...form, name: event.target.value })
+								update({ ...form, name: event.target.value })
 							}
 							{...invalidProps(nameId, errors.name)}
+						/>
+					</Field>
+					<Field
+						id={idId}
+						label="ID"
+						error={errors.id}
+						hint={
+							existing === undefined
+								? "Presets and generations refer to the provider by this ID"
+								: "The ID cannot be changed"
+						}
+					>
+						<Input
+							id={idId}
+							className="font-mono"
+							autoComplete="off"
+							spellCheck={false}
+							disabled={existing !== undefined}
+							value={form.id}
+							onChange={(event) =>
+								setForm({ ...form, id: event.target.value, idEdited: true })
+							}
+							{...invalidProps(idId, errors.id)}
 						/>
 					</Field>
 					<Field id={typeId} label="Type" error={undefined}>
 						<Select
 							value={form.type}
 							onValueChange={(type) => {
-								if (isProviderType(type)) setForm({ ...form, type });
+								if (isProviderType(type)) update({ ...form, type });
 							}}
 						>
 							<SelectTrigger id={typeId} className="w-full">
@@ -402,21 +429,27 @@ function ProviderFormBody({
 // while it should be shown.
 export function ProviderDialog({
 	existing,
-	takenNames,
+	providers,
 	onSaved,
 	onOpenChange,
 }: {
 	existing: Provider | undefined;
-	takenNames: readonly string[];
+	// The configured providers, for the IDs in use and the title.
+	providers: readonly Provider[];
 	onSaved: (provider: Provider) => void;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const takenIds = providers
+		.map((provider) => provider.id)
+		.filter((id) => id !== existing?.id);
 	return (
 		<Dialog open onOpenChange={onOpenChange}>
 			<DialogContent className="flex max-h-11/12 flex-col pb-0 sm:max-w-2xl">
 				<DialogHeader>
 					<DialogTitle>
-						{existing === undefined ? "Add provider" : `Edit ${existing.name}`}
+						{existing === undefined
+							? "Add provider"
+							: `Edit ${providerLabel(existing.id, providers)}`}
 					</DialogTitle>
 					<DialogDescription>
 						After saving, the model list is requested to check the connection.
@@ -424,7 +457,7 @@ export function ProviderDialog({
 				</DialogHeader>
 				<ProviderFormBody
 					existing={existing}
-					takenNames={takenNames}
+					takenIds={takenIds}
 					onSaved={onSaved}
 					onOpenChange={onOpenChange}
 				/>

@@ -331,6 +331,34 @@ describe("generation list page", () => {
 		);
 	});
 
+	it("shows providers by their display names and filters by their IDs", async () => {
+		const api = mockApi([
+			listRoute(() => page([summary()])),
+			[
+				"GET",
+				/^\/api\/providers$/,
+				() => [{ id: "openai", name: "Work OpenAI", type: "openai" }],
+			],
+		]);
+		await renderApp("/generations");
+		await table();
+		await userEvent.click(
+			await screen.findByRole("button", { name: "gpt-x (Work OpenAI)" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", {
+				name: "Filter by provider Work OpenAI",
+			}),
+		);
+		await waitFor(() =>
+			expect(lastQuery(api.requests)).toEqual({ provider: "openai" }),
+		);
+		const chips = within(screen.getByRole("list", { name: "Filters" }));
+		expect(
+			chips.getAllByRole("listitem").map((chip) => chip.textContent),
+		).toEqual(["Provider:Work OpenAI"]);
+	});
+
 	it("filters by the conversation from a row", async () => {
 		const api = mockApi([listRoute(() => page([summary()]))]);
 		const { router } = await renderApp("/generations?status=complete");

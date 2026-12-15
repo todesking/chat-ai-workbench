@@ -151,15 +151,13 @@ const LINKED_ERROR_CODES = new Set(["quota_exceeded", "authentication_failed"]);
 
 function ErrorLinks({
 	error,
-	providerName,
+	providerId,
 }: {
 	error: GenerationError;
-	providerName: string | undefined;
+	providerId: string | undefined;
 }) {
 	const providers = useQuery(providersQuery);
-	const providerType = providers.data?.find(
-		(p) => p.name === providerName,
-	)?.type;
+	const providerType = providers.data?.find((p) => p.id === providerId)?.type;
 	const links = generationErrorLinks(error, providerType);
 	if (links.length === 0) return null;
 	const className = "text-primary underline underline-offset-4";
@@ -189,16 +187,16 @@ function ErrorLinks({
 
 function ErrorBox({
 	error,
-	providerName,
+	providerId,
 }: {
 	error: GenerationError | null;
-	providerName: string | undefined;
+	providerId: string | undefined;
 }) {
 	return (
 		<div className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm break-words text-destructive">
 			<p>{error?.message ?? "The generation failed"}</p>
 			{error !== null && LINKED_ERROR_CODES.has(error.code) && (
-				<ErrorLinks error={error} providerName={providerName} />
+				<ErrorLinks error={error} providerId={providerId} />
 			)}
 			{error?.details !== undefined && (
 				<details>
@@ -279,7 +277,7 @@ function AssistantMessage({
 				<p className="text-xs font-medium text-warning">Aborted</p>
 			)}
 			{status === "error" && (
-				<ErrorBox error={error} providerName={message.generation?.provider} />
+				<ErrorBox error={error} providerId={message.generation?.provider} />
 			)}
 			{/* Kept above the composer while the reply is in view. */}
 			<div className="sticky-above-composer z-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-background py-1">

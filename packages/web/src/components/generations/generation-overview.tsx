@@ -20,7 +20,8 @@ import {
 	stepRows,
 	usageEntries,
 } from "../../lib/generation-details.ts";
-import { presetsQuery } from "../../lib/queries.ts";
+import { providerLabel } from "../../lib/provider-names.ts";
+import { presetsQuery, providersQuery } from "../../lib/queries.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Table,
@@ -182,6 +183,12 @@ export function GenerationOverview({
 	onViewPresetDiff: () => void;
 }) {
 	const presets = useQuery(presetsQuery);
+	const providers = useQuery(providersQuery);
+	const providerName = providerLabel(
+		g.provider,
+		providers.data,
+		g.providerSnapshot,
+	);
 	const usage = usageEntries(g.usage);
 	const link = conversationLink(g);
 	const settings = displayedSettings(g.settings);
@@ -203,7 +210,7 @@ export function GenerationOverview({
 				items={[
 					["Status", g.status],
 					["Purpose", g.purpose],
-					["Provider / model", `${g.provider} / ${g.model}`],
+					["Provider / model", `${providerName} / ${g.model}`],
 					[
 						"Preset",
 						<PresetField
@@ -271,6 +278,7 @@ export function GenerationOverview({
 			<Block title="Provider">
 				<Fields
 					items={[
+						["ID", g.provider],
 						["Type", g.providerSnapshot.type],
 						["Base URL", g.providerSnapshot.baseURL ?? "Default"],
 					]}

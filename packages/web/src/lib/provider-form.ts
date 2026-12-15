@@ -23,7 +23,12 @@ export const API_KEY_MODES = [
 ] as const satisfies readonly { value: ApiKeyMode; label: string }[];
 
 export type ProviderForm = {
+	// The display name; empty means none (the ID is shown).
 	name: string;
+	// Only editable when adding a provider.
+	id: string;
+	// Set once the ID is typed in; until then it follows the display name.
+	idEdited: boolean;
 	type: ProviderType;
 	baseURL: string;
 	// One `Name: value` per line.
@@ -31,7 +36,7 @@ export type ProviderForm = {
 	// One model id per line.
 	models: string;
 	apiKeyMode: ApiKeyMode;
-	// Empty means the provider name.
+	// Empty means the provider ID.
 	secretName: string;
 	// The key typed in; empty keeps the stored one. Never filled from the server.
 	secretValue: string;
@@ -40,13 +45,18 @@ export type ProviderForm = {
 	command: string;
 };
 
-export type ProviderField = Exclude<keyof ProviderForm, "apiKeyMode" | "type">;
+export type ProviderField = Exclude<
+	keyof ProviderForm,
+	"apiKeyMode" | "type" | "idEdited"
+>;
 
 export type ProviderErrors = Partial<Record<ProviderField, string>>;
 
 export function emptyProviderForm(): ProviderForm {
 	return {
 		name: "",
+		id: "",
+		idEdited: false,
 		type: "openai",
 		baseURL: "",
 		headers: "",
@@ -63,7 +73,9 @@ export function formFromProvider(provider: Provider): ProviderForm {
 	const { apiKey } = provider;
 	return {
 		...emptyProviderForm(),
-		name: provider.name,
+		name: provider.name ?? "",
+		id: provider.id,
+		idEdited: true,
 		type: provider.type,
 		baseURL: provider.baseURL ?? "",
 		headers: Object.entries(provider.headers ?? {})
@@ -89,9 +101,46 @@ export function formFromProvider(provider: Provider): ProviderForm {
 	};
 }
 
+function slug(text: string): string {
+	return text
+		.normalize("NFKD")
+		.replace(/\p{M}/gu, "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+}
+
+// An unused ID made of lowercase letters, digits and hyphens: from the
+// display name, or from the type when the name has none of those letters,
+// with "-2", "-3"... appended while it is taken.
+export function providerIdCandidate(
+	name: string,
+	type: ProviderType,
+	takenIds: readonly string[],
+): string {
+	const base = slug(name) || type;
+	let id = base;
+	for (let n = 2; takenIds.includes(id); n++) id = `${base}-${n}`;
+	return id;
+}
+
+// A new provider's form after a change of the name or the type: the ID
+// follows them until it is typed in.
+export function withIdCandidate(
+	form: ProviderForm,
+	takenIds: readonly string[],
+): ProviderForm {
+	if (form.idEdited) return form;
+	return { ...form, id: providerIdCandidate(form.name, form.type, takenIds) };
+}
+
+export function newProviderForm(takenIds: readonly string[]): ProviderForm {
+	return withIdCandidate(emptyProviderForm(), takenIds);
+}
+
 export function secretNameOf(form: ProviderForm): string {
 	const name = form.secretName.trim();
-	return name === "" ? form.name.trim() : name;
+	return name === "" ? form.id.trim() : name;
 }
 
 // Whether the server already holds the key the form refers to.
@@ -109,10 +158,10 @@ export function hasStoredSecret(
 }
 
 export type ProviderRequests = {
-	name: string;
+	id: string;
 	// PUT /api/secrets/:name, sent before the provider when a key was typed in.
 	secret: { name: string; value: string } | undefined;
-	// PUT /api/providers/:name
+	// PUT /api/providers/:id
 	body: ProviderBody;
 };
 
@@ -174,27 +223,29 @@ function isUrl(text: string): boolean {
 }
 
 // Validates the form and builds the requests that save it. `existing` is
-// the provider being edited (undefined when adding one); `takenNames` are
-// the names of the other providers.
+// the provider being edited (undefined when adding one); `takenIds` are the
+// IDs of the other providers.
 export function providerRequests(
 	form: ProviderForm,
 	existing: Provider | undefined,
-	takenNames: readonly string[],
+	takenIds: readonly string[],
 ): ProviderRequestsResult {
 	const errors: ProviderErrors = {};
-	const name = existing?.name ?? form.name.trim();
-	if (name === "") errors.name = "Required";
-	else if (name === "__proto__") errors.name = "Reserved name";
-	else if (existing === undefined && takenNames.includes(name)) {
-		errors.name = "A provider with this name already exists";
+	const id = existing?.id ?? form.id.trim();
+	if (id === "") errors.id = "Required";
+	else if (id === "__proto__") errors.id = "Reserved name";
+	else if (existing === undefined && takenIds.includes(id)) {
+		errors.id = "A provider with this ID already exists";
 	}
 
 	const body: ProviderBody = { type: form.type };
+	const name = form.name.trim();
+	if (name !== "") body.name = name;
 	const models = [...new Set(lines(form.models))];
 	if (!hasConnectionFields(form.type)) {
 		if (models.length > 0) body.models = models;
 		if (Object.keys(errors).length > 0) return { ok: false, errors };
-		return { ok: true, requests: { name, secret: undefined, body } };
+		return { ok: true, requests: { id, secret: undefined, body } };
 	}
 
 	const baseURL = form.baseURL.trim();
@@ -243,7 +294,7 @@ export function providerRequests(
 	}
 
 	if (Object.keys(errors).length > 0) return { ok: false, errors };
-	return { ok: true, requests: { name, secret, body } };
+	return { ok: true, requests: { id, secret, body } };
 }
 
 // How the provider gets its API key, without the key itself.

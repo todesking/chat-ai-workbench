@@ -46,9 +46,11 @@ export type FilterChange = Partial<
 
 function ModelMenu({
 	generation: g,
+	providerName,
 	onFilter,
 }: {
 	generation: GenerationSummary;
+	providerName: string;
 	onFilter: (change: FilterChange) => void;
 }) {
 	return (
@@ -59,10 +61,12 @@ function ModelMenu({
 					variant="ghost"
 					size="xs"
 					className="max-w-full min-w-0"
-					title={`${g.provider} / ${g.model}`}
+					title={`${providerName} / ${g.model}`}
 				>
 					<span className="truncate">{g.model}</span>{" "}
-					<span className="truncate text-muted-foreground">({g.provider})</span>
+					<span className="truncate text-muted-foreground">
+						({providerName})
+					</span>
 					<ChevronDown />
 				</Button>
 			</DropdownMenuTrigger>
@@ -73,7 +77,7 @@ function ModelMenu({
 					Filter by this model
 				</DropdownMenuItem>
 				<DropdownMenuItem onSelect={() => onFilter({ provider: g.provider })}>
-					Filter by provider {g.provider}
+					Filter by provider {providerName}
 				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
@@ -140,11 +144,14 @@ function ConversationMenu({
 export function GenerationTable({
 	generations,
 	search,
+	providerName,
 	onOpen,
 	onFilter,
 }: {
 	generations: GenerationSummary[];
 	search: GenerationListSearch;
+	// How a provider ID is shown.
+	providerName: (id: string) => string;
 	onOpen: (id: string) => void;
 	onFilter: (change: FilterChange) => void;
 }) {
@@ -195,7 +202,11 @@ export function GenerationTable({
 						<TableCell className={STATUS_CLASS[g.status]}>{g.status}</TableCell>
 						<TableCell className={OPTIONAL_COLUMN}>{g.purpose}</TableCell>
 						<TableCell className="max-w-56">
-							<ModelMenu generation={g} onFilter={onFilter} />
+							<ModelMenu
+								generation={g}
+								providerName={providerName(g.provider)}
+								onFilter={onFilter}
+							/>
 						</TableCell>
 						<TableCell className="max-w-64">
 							<ConversationMenu generation={g} onFilter={onFilter} />

@@ -158,6 +158,7 @@ describe("generation page", () => {
 			panel.getByRole("region", { name: "Settings JSON" }).textContent,
 		).toBe(JSON.stringify({ params: { temperature: 0.5 } }, null, 2));
 		const provider = panel.getByRole("region", { name: "Provider" });
+		expect(field(provider, "ID")).toBe("p");
 		expect(field(provider, "Type")).toBe("openai");
 		expect(field(provider, "Base URL")).toBe("https://api.example.com");
 
@@ -167,6 +168,35 @@ describe("generation page", () => {
 				panel.getByRole("region", { name: "Snapshot JSON" }).textContent ?? "",
 			),
 		).toMatchObject({ id: "g1", inputMessageIds: ["u1", "a1", "u2"] });
+	});
+
+	it.each([
+		["the current display name", [{ id: "p", name: "Now" }], "Now"],
+		["the snapshot's name of a deleted provider", [], "Then"],
+		["the ID when neither has a name", [{ id: "p", name: null }], "p"],
+	])("names the provider by %s", async (_, providers, shown) => {
+		mockApi([
+			...routes(() =>
+				snapshot({
+					providerSnapshot: {
+						type: "openai",
+						...(shown === "p" ? {} : { name: "Then" }),
+					},
+				}),
+			),
+			[
+				"GET",
+				/^\/api\/providers$/,
+				() => providers.map((p) => ({ ...p, type: "openai" })),
+			],
+		]);
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		const fields = panel.getByText("Status", { selector: "dt" }).closest("dl");
+		if (!(fields instanceof HTMLElement)) throw new Error("no fields");
+		await waitFor(() =>
+			expect(field(fields, "Provider / model")).toBe(`${shown} / model-1`),
+		);
 	});
 
 	it("shows the error and the attempts of a failed title generation", async () => {

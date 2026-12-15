@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { type ApiError, errorMessage } from "../../lib/api.ts";
 import type { ModelOption } from "../../lib/model-filter.ts";
+import { providerLabel } from "../../lib/provider-names.ts";
 import { providerModelsQuery, providersQuery } from "../../lib/queries.ts";
 import {
 	type FieldErrors,
@@ -123,9 +124,9 @@ function ModelFields({
 		...providerModelsQuery(form.provider),
 		enabled: form.provider !== "",
 	});
-	const names = providers.data?.map((provider) => provider.name) ?? [];
-	if (form.provider !== "" && !names.includes(form.provider)) {
-		names.push(form.provider);
+	const ids = providers.data?.map((provider) => provider.id) ?? [];
+	if (form.provider !== "" && !ids.includes(form.provider)) {
+		ids.push(form.provider);
 	}
 	const options: ModelOption[] =
 		models.data?.models ?? modelsFromError(models.error);
@@ -145,7 +146,7 @@ function ModelFields({
 				hint={
 					providers.data !== undefined &&
 					form.provider !== "" &&
-					!providers.data.some((p) => p.name === form.provider)
+					!providers.data.some((p) => p.id === form.provider)
 						? "This provider is not configured"
 						: undefined
 				}
@@ -164,9 +165,9 @@ function ModelFields({
 						<SelectValue placeholder="Choose a provider" />
 					</SelectTrigger>
 					<SelectContent>
-						{names.map((name) => (
-							<SelectItem key={name} value={name}>
-								{name}
+						{ids.map((id) => (
+							<SelectItem key={id} value={id}>
+								{providerLabel(id, providers.data)}
 							</SelectItem>
 						))}
 					</SelectContent>

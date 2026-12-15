@@ -10,6 +10,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { type ApiError, apiCall, client } from "../../lib/api.ts";
 import type { Provider } from "../../lib/api-types.ts";
 import { describeApiKey, providerTypeLabel } from "../../lib/provider-form.ts";
+import { providerLabel } from "../../lib/provider-names.ts";
 import {
 	chatgptStatusQuery,
 	providerModelsQuery,
@@ -39,9 +40,9 @@ function connectionError(error: ApiError): {
 	};
 }
 
-function ConnectionStatus({ name }: { name: string }) {
+function ConnectionStatus({ id, label }: { id: string; label: string }) {
 	// Only fetched on request (and after saving).
-	const models = useQuery({ ...providerModelsQuery(name), enabled: false });
+	const models = useQuery({ ...providerModelsQuery(id), enabled: false });
 	let status = (
 		<span className="text-muted-foreground">Connection not checked</span>
 	);
@@ -75,7 +76,7 @@ function ConnectionStatus({ name }: { name: string }) {
 	return (
 		<div
 			role="status"
-			aria-label={`Connection of ${name}`}
+			aria-label={`Connection of ${label}`}
 			className="flex items-start justify-between gap-2 text-xs"
 		>
 			{status}
@@ -94,12 +95,15 @@ function ConnectionStatus({ name }: { name: string }) {
 
 function ProviderItem({
 	provider,
+	label,
 	onEdit,
 	onDelete,
 	onSignedIn,
 	onSignedOut,
 }: {
 	provider: Provider;
+	// The display name, with the ID when another provider has the same name.
+	label: string;
 	onEdit: () => void;
 	onDelete: () => void;
 	onSignedIn: () => void;
@@ -110,13 +114,16 @@ function ProviderItem({
 	const models = provider.models ?? [];
 	return (
 		<li
-			aria-label={provider.name}
+			aria-label={label}
 			className="flex flex-col gap-3 rounded-lg border border-border p-4"
 		>
 			<div className="flex items-start justify-between gap-2">
 				<div className="flex min-w-0 flex-col">
-					<span className="truncate font-medium">{provider.name}</span>
+					<span className="truncate font-medium">
+						{provider.name ?? provider.id}
+					</span>
 					<span className="truncate text-xs text-muted-foreground">
+						{provider.name !== null && `ID: ${provider.id} · `}
 						{providerTypeLabel(provider.type)}
 						{provider.baseURL !== undefined && ` · ${provider.baseURL}`}
 					</span>
@@ -159,12 +166,13 @@ function ProviderItem({
 			)}
 			{chatgpt && (
 				<ChatGptSignIn
-					name={provider.name}
+					id={provider.id}
+					label={label}
 					onSignedIn={onSignedIn}
 					onSignedOut={onSignedOut}
 				/>
 			)}
-			<ConnectionStatus name={provider.name} />
+			<ConnectionStatus id={provider.id} label={label} />
 		</li>
 	);
 }
@@ -178,18 +186,18 @@ export function ProvidersPage() {
 	const [deleting, setDeleting] = useState<Provider | null>(null);
 	const list = providers.data ?? [];
 
-	const checkConnection = async (name: string) => {
-		const key = queryKeys.providerModels(name);
+	const checkConnection = async (id: string) => {
+		const key = queryKeys.providerModels(id);
 		await queryClient.resetQueries({ queryKey: key, exact: true });
 		// The result is shown from the query's state.
 		await queryClient
-			.fetchQuery(providerModelsQuery(name))
+			.fetchQuery(providerModelsQuery(id))
 			.catch(() => undefined);
 	};
 
-	const forgetConnection = (name: string) => {
+	const forgetConnection = (id: string) => {
 		void queryClient.resetQueries({
-			queryKey: queryKeys.providerModels(name),
+			queryKey: queryKeys.providerModels(id),
 			exact: true,
 		});
 	};
@@ -199,33 +207,33 @@ export function ProvidersPage() {
 			queryKey: queryKeys.providers,
 			exact: true,
 		});
-		const statusKey = queryKeys.chatgptStatus(saved.name);
+		const statusKey = queryKeys.chatgptStatus(saved.id);
 		if (hasConnectionFields(saved.type)) {
 			queryClient.removeQueries({ queryKey: statusKey, exact: true });
 		} else {
 			// The model list needs a sign-in; the sign-in checks the connection.
 			const status = await queryClient
-				.fetchQuery({ ...chatgptStatusQuery(saved.name), staleTime: 0 })
+				.fetchQuery({ ...chatgptStatusQuery(saved.id), staleTime: 0 })
 				.catch(() => undefined);
 			if (status?.status !== "signed-in") {
-				forgetConnection(saved.name);
+				forgetConnection(saved.id);
 				return;
 			}
 		}
-		await checkConnection(saved.name);
+		await checkConnection(saved.id);
 	};
 
 	const deleteProvider = async (provider: Provider) => {
 		await apiCall(
-			client.api.providers[":name"].$delete({
-				param: { name: provider.name },
+			client.api.providers[":id"].$delete({
+				param: { id: provider.id },
 			}),
 		);
 		queryClient.removeQueries({
-			queryKey: queryKeys.providerModels(provider.name),
+			queryKey: queryKeys.providerModels(provider.id),
 		});
 		queryClient.removeQueries({
-			queryKey: queryKeys.chatgptStatus(provider.name),
+			queryKey: queryKeys.chatgptStatus(provider.id),
 		});
 		await queryClient.invalidateQueries({
 			queryKey: queryKeys.providers,
@@ -256,12 +264,13 @@ export function ProvidersPage() {
 				<ul aria-label="Providers" className="flex flex-col gap-3">
 					{list.map((provider) => (
 						<ProviderItem
-							key={provider.name}
+							key={provider.id}
 							provider={provider}
+							label={providerLabel(provider.id, list)}
 							onEdit={() => setEditing({ kind: "edit", provider })}
 							onDelete={() => setDeleting(provider)}
-							onSignedIn={() => void checkConnection(provider.name)}
-							onSignedOut={() => forgetConnection(provider.name)}
+							onSignedIn={() => void checkConnection(provider.id)}
+							onSignedOut={() => forgetConnection(provider.id)}
 						/>
 					))}
 				</ul>
@@ -269,7 +278,7 @@ export function ProvidersPage() {
 			{editing !== null && (
 				<ProviderDialog
 					existing={editing.kind === "edit" ? editing.provider : undefined}
-					takenNames={list.map((p) => p.name)}
+					providers={list}
 					onSaved={(saved) => void onSaved(saved)}
 					onOpenChange={(open) => {
 						if (!open) setEditing(null);
@@ -278,8 +287,8 @@ export function ProvidersPage() {
 			)}
 			{deleting !== null && (
 				<ConfirmDialog
-					title={`Delete ${deleting.name}?`}
-					description="Presets and conversations that use this provider are kept, but generating with them fails until a provider with the same name is added."
+					title={`Delete ${providerLabel(deleting.id, list)}?`}
+					description="Presets and conversations that use this provider are kept, but generating with them fails until a provider with the same ID is added."
 					confirmLabel="Delete"
 					onConfirm={() => deleteProvider(deleting)}
 					onOpenChange={(open) => {

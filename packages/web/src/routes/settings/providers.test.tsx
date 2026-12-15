@@ -29,7 +29,7 @@ function providerApi(
 	chatgpt = new Map<string, ChatGptStatus>(),
 	loginTtlMs = 10 * 60_000,
 ) {
-	const providers = new Map<string, unknown>(initial.map((p) => [p.name, p]));
+	const providers = new Map<string, unknown>(initial.map((p) => [p.id, p]));
 	const secrets = new Set<string>(
 		initial.flatMap((p) =>
 			p.apiKey !== undefined && "secret" in p.apiKey && p.apiKey.hasSecret
@@ -37,19 +37,20 @@ function providerApi(
 				: [],
 		),
 	);
-	const view = (name: string, body: unknown): unknown => {
+	const view = (id: string, body: unknown): unknown => {
 		if (!isRecord(body)) return body;
 		const { apiKey } = body;
 		return isRecord(apiKey) && typeof apiKey.secret === "string"
 			? {
-					name,
+					id,
+					name: null,
 					...body,
 					apiKey: {
 						secret: apiKey.secret,
 						hasSecret: secrets.has(apiKey.secret),
 					},
 				}
-			: { name, ...body };
+			: { id, name: null, ...body };
 	};
 	return mockApi([
 		["GET", /^\/api\/providers$/, () => [...providers.values()]],
@@ -73,9 +74,9 @@ function providerApi(
 			"PUT",
 			/^\/api\/providers\/([^/]+)$/,
 			({ params, body }) => {
-				const name = params[0] ?? "";
-				const saved = view(name, body);
-				providers.set(name, saved);
+				const id = params[0] ?? "";
+				const saved = view(id, body);
+				providers.set(id, saved);
 				return saved;
 			},
 		],
@@ -159,7 +160,8 @@ describe("providers page", () => {
 		expect(await screen.findByText(/No providers yet/)).toBeInTheDocument();
 
 		const dialog = await openDialog("Add provider");
-		await userEvent.type(dialog.getByLabelText("Name"), "openai");
+		await userEvent.type(dialog.getByLabelText("Name"), "OpenAI");
+		expect(dialog.getByLabelText("ID")).toHaveValue("openai");
 		expect(
 			dialog.getByRole("combobox", { name: "API key source" }),
 		).toHaveTextContent("Enter directly");
@@ -168,7 +170,8 @@ describe("providers page", () => {
 		await userEvent.type(keyInput, KEY);
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
 
-		const openai = await item("openai");
+		const openai = await item("OpenAI");
+		expect(openai.getByText(/ID: openai/)).toBeInTheDocument();
 		expect(
 			await openai.findByText("Connected: 2 models available"),
 		).toBeInTheDocument();
@@ -178,7 +181,7 @@ describe("providers page", () => {
 			{
 				method: "PUT",
 				path: "/api/providers/openai",
-				body: { type: "openai", apiKey: { secret: "openai" } },
+				body: { name: "OpenAI", type: "openai", apiKey: { secret: "openai" } },
 			},
 			{ method: "GET", path: "/api/providers/openai/models", body: undefined },
 		]);
@@ -199,6 +202,7 @@ describe("providers page", () => {
 
 		// Editing again shows only that a key is set and keeps it when left empty.
 		const edit = await openDialog("Edit", openai);
+		expect(edit.getByLabelText("ID")).toBeDisabled();
 		const editKey = edit.getByLabelText("API key");
 		expect(editKey).toHaveValue("");
 		expect(editKey).toHaveAttribute("placeholder", "Set");
@@ -214,6 +218,7 @@ describe("providers page", () => {
 				method: "PUT",
 				path: "/api/providers/openai",
 				body: {
+					name: "OpenAI",
 					type: "openai",
 					models: ["custom-model"],
 					apiKey: { secret: "openai" },
@@ -222,10 +227,81 @@ describe("providers page", () => {
 		]);
 	});
 
+	it("suggests an ID from the name until the ID is typed in", async () => {
+		const api = providerApi([{ id: "openai", name: "OpenAI", type: "openai" }]);
+		await renderApp("/settings/providers");
+		const dialog = await openDialog("Add provider");
+		const id = dialog.getByLabelText("ID");
+		expect(id).toHaveValue("openai-2");
+		await userEvent.type(dialog.getByLabelText("Name"), "社内用");
+		expect(id).toHaveValue("openai-2");
+		await chooseOption(
+			dialog.getByRole("combobox", { name: "Type" }),
+			"Anthropic",
+		);
+		expect(id).toHaveValue("anthropic");
+		await userEvent.clear(id);
+		await userEvent.type(id, "in-house");
+		await userEvent.type(dialog.getByLabelText("Name"), " Claude");
+		expect(id).toHaveValue("in-house");
+		await chooseOption(
+			dialog.getByRole("combobox", { name: "API key source" }),
+			"Environment variable",
+		);
+		await userEvent.type(dialog.getByLabelText("Variable name"), "KEY");
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+		const saved = await item("社内用 Claude");
+		expect(saved.getByText(/ID: in-house/)).toBeInTheDocument();
+		expect(
+			api.requests
+				.filter((r) => r.method === "PUT")
+				.map((r) => [r.path, r.body]),
+		).toEqual([
+			[
+				"/api/providers/in-house",
+				{ name: "社内用 Claude", type: "anthropic", apiKey: { env: "KEY" } },
+			],
+		]);
+	});
+
+	it("renames a provider without changing its ID", async () => {
+		const api = providerApi([
+			{
+				id: "work",
+				name: "Work",
+				type: "openai",
+				apiKey: { secret: "work", hasSecret: true },
+			},
+			{ id: "home", name: "Home", type: "openai" },
+		]);
+		await renderApp("/settings/providers");
+		const dialog = await openDialog("Edit", await item("Work"));
+		expect(dialog.getByLabelText("ID")).toHaveValue("work");
+		await userEvent.clear(dialog.getByLabelText("Name"));
+		await userEvent.type(dialog.getByLabelText("Name"), "Home");
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+		// Both are now shown as "Home", so their IDs tell them apart.
+		expect(await item("Home (work)")).toBeTruthy();
+		expect(await item("Home (home)")).toBeTruthy();
+		expect(
+			api.requests
+				.filter((r) => r.method === "PUT")
+				.map((r) => [r.path, r.body]),
+		).toEqual([
+			[
+				"/api/providers/work",
+				{ name: "Home", type: "openai", apiKey: { secret: "work" } },
+			],
+		]);
+	});
+
 	it("sends an environment variable or a command as the key source", async () => {
 		const api = providerApi([
 			{
-				name: "local",
+				id: "local",
+				name: null,
 				type: "openai-compatible",
 				baseURL: "http://localhost:11434/v1",
 			},
@@ -235,7 +311,7 @@ describe("providers page", () => {
 		expect(local.getByText("No API key")).toBeInTheDocument();
 
 		let dialog = await openDialog("Edit", local);
-		expect(dialog.getByLabelText("Name")).toBeDisabled();
+		expect(dialog.getByLabelText("ID")).toBeDisabled();
 		await chooseOption(
 			dialog.getByRole("combobox", { name: "API key source" }),
 			"Environment variable",
@@ -282,19 +358,17 @@ describe("providers page", () => {
 	});
 
 	it("shows the field errors and sends nothing until they are fixed", async () => {
-		const api = providerApi([{ name: "taken", type: "google" }]);
+		const api = providerApi([{ id: "taken", name: null, type: "google" }]);
 		await renderApp("/settings/providers");
 		const dialog = await openDialog("Add provider");
+		await userEvent.clear(dialog.getByLabelText("ID"));
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
-		expect(dialog.getByLabelText("Name")).toHaveAttribute(
-			"aria-invalid",
-			"true",
-		);
+		expect(dialog.getByLabelText("ID")).toHaveAttribute("aria-invalid", "true");
 		expect(dialog.getByText("Enter the API key")).toBeInTheDocument();
 
-		await userEvent.type(dialog.getByLabelText("Name"), "taken");
+		await userEvent.type(dialog.getByLabelText("ID"), "taken");
 		expect(
-			dialog.getByText("A provider with this name already exists"),
+			dialog.getByText("A provider with this ID already exists"),
 		).toBeInTheDocument();
 		expect(api.requests.filter((r) => r.method !== "GET")).toEqual([]);
 	});
@@ -304,7 +378,9 @@ describe("providers page", () => {
 			[
 				"GET",
 				/^\/api\/providers$/,
-				() => [{ name: "p", type: "anthropic", apiKey: { env: "K" } }],
+				() => [
+					{ id: "p", name: null, type: "anthropic", apiKey: { env: "K" } },
+				],
 			],
 			[
 				"GET",
@@ -335,8 +411,13 @@ describe("providers page", () => {
 
 	it("deletes only the provider and keeps its stored key", async () => {
 		const api = providerApi([
-			{ name: "a", type: "openai", apiKey: { secret: "a", hasSecret: true } },
-			{ name: "b", type: "openai" },
+			{
+				id: "a",
+				name: null,
+				type: "openai",
+				apiKey: { secret: "a", hasSecret: true },
+			},
+			{ id: "b", name: null, type: "openai" },
 		]);
 		await renderApp("/settings/providers");
 		const confirm = await openDialog("Delete", await item("a"));
@@ -379,7 +460,7 @@ describe("providers page", () => {
 			{
 				method: "PUT",
 				path: "/api/providers/chat",
-				body: { type: "chatgpt", models: ["gpt-x"] },
+				body: { name: "chat", type: "chatgpt", models: ["gpt-x"] },
 			},
 		]);
 	});
@@ -387,7 +468,8 @@ describe("providers page", () => {
 	it("drops the connection fields when a provider becomes a ChatGPT one", async () => {
 		const api = providerApi([
 			{
-				name: "p",
+				id: "p",
+				name: null,
 				type: "openai",
 				baseURL: "https://example.com/v1",
 				headers: { "X-Org": "acme" },
@@ -414,9 +496,9 @@ describe("providers page", () => {
 	it("shows the ChatGPT sign-in state of each chatgpt provider", async () => {
 		providerApi(
 			[
-				{ name: "out", type: "chatgpt" },
-				{ name: "in", type: "chatgpt" },
-				{ name: "expired", type: "chatgpt" },
+				{ id: "out", name: null, type: "chatgpt" },
+				{ id: "in", name: null, type: "chatgpt" },
+				{ id: "expired", name: null, type: "chatgpt" },
 			],
 			new Map([
 				["in", SIGNED_IN],
@@ -467,7 +549,10 @@ describe("providers page", () => {
 	it("opens the ChatGPT sign-in page and waits until signed in", async () => {
 		const open = vi.spyOn(window, "open").mockReturnValue(window);
 		const chatgpt = new Map<string, ChatGptStatus>();
-		const api = providerApi([{ name: "chat", type: "chatgpt" }], chatgpt);
+		const api = providerApi(
+			[{ id: "chat", name: null, type: "chatgpt" }],
+			chatgpt,
+		);
 		await renderApp("/settings/providers");
 		const chat = await item("chat");
 		await userEvent.click(
@@ -498,7 +583,7 @@ describe("providers page", () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		vi.spyOn(window, "open").mockReturnValue(window);
 		const api = providerApi(
-			[{ name: "chat", type: "chatgpt" }],
+			[{ id: "chat", name: null, type: "chatgpt" }],
 			new Map(),
 			10_000,
 		);
@@ -538,7 +623,7 @@ describe("providers page", () => {
 
 	it("links to the ChatGPT sign-in page when the new tab is blocked", async () => {
 		vi.spyOn(window, "open").mockReturnValue(null);
-		providerApi([{ name: "chat", type: "chatgpt" }]);
+		providerApi([{ id: "chat", name: null, type: "chatgpt" }]);
 		await renderApp("/settings/providers");
 		const chat = await item("chat");
 		await userEvent.click(
@@ -554,7 +639,7 @@ describe("providers page", () => {
 
 	it("signs out of ChatGPT after confirmation", async () => {
 		const api = providerApi(
-			[{ name: "chat", type: "chatgpt" }],
+			[{ id: "chat", name: null, type: "chatgpt" }],
 			new Map([["chat", SIGNED_IN]]),
 		);
 		await renderApp("/settings/providers");
