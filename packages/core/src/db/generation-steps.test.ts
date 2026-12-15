@@ -71,8 +71,8 @@ const steps: GenerationStep[] = [
 			reasoningTokens: 0,
 			cachedInputTokens: 40,
 			cacheWriteInputTokens: 7,
-			raw: providerUsage,
 		},
+		providerUsage,
 		finishReason: "tool-calls",
 		toolRuns: [
 			{
@@ -95,13 +95,12 @@ const steps: GenerationStep[] = [
 ];
 
 describe("sumUsage", () => {
-	it("sums the reported token counts and leaves raw out, null without any", () => {
+	it("sums the reported token counts, null without any", () => {
 		expect(sumUsage([])).toBeNull();
 		expect(sumUsage([undefined, {}])).toBeNull();
-		expect(sumUsage([{ raw: { a: 1 } }, undefined])).toBeNull();
 		expect(
 			sumUsage([
-				{ inputTokens: 1, outputTokens: 2, raw: { a: 1 } },
+				{ inputTokens: 1, outputTokens: 2 },
 				undefined,
 				{ inputTokens: 3, cacheWriteInputTokens: 4 },
 			]),
@@ -119,6 +118,25 @@ describe("generation steps", () => {
 			JSON.parse(JSON.stringify(steps)),
 		);
 		expect(getGenerationSteps(db, create())).toEqual([]);
+	});
+
+	it("read the provider's usage back as providerUsage, apart from the token counts", () => {
+		const id = create();
+		const step: GenerationStep = {
+			startedAt: 1,
+			attempts: [],
+			usage: { inputTokens: 3 },
+			providerUsage: [1, "a", { b: null }],
+			toolRuns: [],
+		};
+		save(id, [step, { ...step, usage: undefined, providerUsage: { a: 1 } }]);
+		const [first, second] = getGenerationSteps(db, id);
+		expect(first?.providerUsage).toEqual([1, "a", { b: null }]);
+		expect(first?.usage).toEqual({ inputTokens: 3 });
+		expect(first?.usage).not.toHaveProperty("raw");
+		expect(second?.providerUsage).toEqual({ a: 1 });
+		expect(second?.usage).toBeUndefined();
+		expect(getGenerationSteps(db, id)[0]).toEqual(step);
 	});
 
 	it("keep the token counts in columns and the provider's usage apart", () => {
@@ -268,8 +286,16 @@ describe("withStepTotals", () => {
 	function step(
 		usage: GenerationStep["usage"],
 		finishReason?: string,
+		providerUsage?: GenerationStep["providerUsage"],
 	): GenerationStep {
-		return { startedAt: 1, attempts: [], usage, finishReason, toolRuns: [] };
+		return {
+			startedAt: 1,
+			attempts: [],
+			usage,
+			providerUsage,
+			finishReason,
+			toolRuns: [],
+		};
 	}
 
 	it("gives no usage nor finish reason for a generation without steps", () => {
@@ -284,7 +310,7 @@ describe("withStepTotals", () => {
 		save(id, [
 			step({ inputTokens: 10, outputTokens: 1 }, "tool-calls"),
 			step(undefined, "tool-calls"),
-			step({ inputTokens: 20, reasoningTokens: 0, raw: { a: 1 } }, "stop"),
+			step({ inputTokens: 20, reasoningTokens: 0 }, "stop", { a: 1 }),
 		]);
 		const [totals] = withStepTotals(db, [{ id }]);
 		expect(totals).toEqual({
@@ -301,7 +327,10 @@ describe("withStepTotals", () => {
 
 	it("gives no usage when the steps have only the provider's usage", () => {
 		const id = create();
-		save(id, [step({ raw: providerUsage }), step({ raw: { a: 1 } }, "length")]);
+		save(id, [
+			step(undefined, undefined, providerUsage),
+			step(undefined, "length", { a: 1 }),
+		]);
 		expect(withStepTotals(db, [{ id }])).toEqual([
 			{ id, usage: null, finishReason: "length" },
 		]);
@@ -346,11 +375,11 @@ describe("withStepTotals", () => {
 		const cases: GenerationStep[][] = [
 			[],
 			steps,
-			[step({ raw: providerUsage })],
+			[step(undefined, undefined, providerUsage)],
 			[step(undefined, "stop")],
 			[
 				step({ inputTokens: 10, cachedInputTokens: 4 }, "tool-calls"),
-				step({ raw: { a: 1 } }, "tool-calls"),
+				step(undefined, "tool-calls", { a: 1 }),
 				step(
 					{
 						inputTokens: 12,

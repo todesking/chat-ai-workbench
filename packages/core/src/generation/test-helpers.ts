@@ -93,8 +93,16 @@ export class MockLlmStream implements LlmStream {
 	finish(
 		finishReason = "stop",
 		usage: GenerationUsage = { inputTokens: 1, outputTokens: 2 },
+		providerUsage?: JsonValue,
 	): void {
-		this.emit({ type: "usage", usage }, { type: "finish", finishReason });
+		this.emit(
+			{
+				type: "usage",
+				usage,
+				...(providerUsage === undefined ? {} : { providerUsage }),
+			},
+			{ type: "finish", finishReason },
+		);
 		this.close();
 	}
 

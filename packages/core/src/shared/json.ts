@@ -110,7 +110,7 @@ export type ProviderSnapshot = z.infer<typeof ProviderSnapshotSchema>;
 
 export const InputMessageIdsSchema = z.array(z.string().min(1));
 
-export const GenerationUsageSchema = z.looseObject({
+export const GenerationUsageSchema = z.strictObject({
 	inputTokens: z.number().optional(),
 	outputTokens: z.number().optional(),
 	totalTokens: z.number().optional(),
@@ -135,6 +135,8 @@ export const GenerationStepSchema = z.strictObject({
 	finishedAt: z.number().int().optional(),
 	attempts: z.array(GenerationAttemptSchema),
 	usage: GenerationUsageSchema.optional(),
+	// The usage as the provider returned it.
+	providerUsage: JsonValueSchema.optional(),
 	finishReason: z.string().optional(),
 	toolRuns: z.array(ToolRunSchema),
 });

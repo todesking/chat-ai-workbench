@@ -455,6 +455,44 @@ describe("GET /api/generations/:id", () => {
 		expect(await res.json()).not.toHaveProperty("attempts");
 	});
 
+	it("returns the provider's usage of each step apart from the token counts", async () => {
+		const { generationId, stream } = await send();
+		const providerUsage = {
+			prompt_tokens: 5,
+			completion_tokens: 6,
+			prompt_tokens_details: { cached_tokens: 2 },
+		};
+		stream.text("hello");
+		stream.finish(
+			"stop",
+			{ inputTokens: 5, outputTokens: 6, cachedInputTokens: 2 },
+			providerUsage,
+		);
+		await t.runner.idle();
+
+		const generation = await expectJson(
+			t.request(`/api/generations/${generationId}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.steps).toEqual([
+			expect.objectContaining({
+				usage: { inputTokens: 5, outputTokens: 6, cachedInputTokens: 2 },
+				providerUsage,
+			}),
+		]);
+		expect(Object.keys(generation.steps[0]?.usage ?? {}).sort()).toEqual([
+			"cachedInputTokens",
+			"inputTokens",
+			"outputTokens",
+		]);
+		expect(generation.usage).toEqual({
+			inputTokens: 5,
+			outputTokens: 6,
+			cachedInputTokens: 2,
+		});
+	});
+
 	it("returns a null output while running and for unrecorded generations", async () => {
 		const { generationId, stream } = await send();
 		stream.text("partial");

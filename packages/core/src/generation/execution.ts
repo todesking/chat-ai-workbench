@@ -268,6 +268,9 @@ export class GenerationExecution implements GenerationProgress {
 				}
 				case "usage":
 					step.record.usage = event.usage;
+					if (event.providerUsage !== undefined) {
+						step.record.providerUsage = event.providerUsage;
+					}
 					recorder.stepChanged(index);
 					push({ type: "usage", usage: totalUsage() });
 					break;

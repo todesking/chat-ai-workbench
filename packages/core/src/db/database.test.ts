@@ -574,8 +574,13 @@ describe("generation step migrations", () => {
 		reasoningTokens: 0,
 		cachedInputTokens: 5,
 		cacheWriteInputTokens: 6,
-		raw: { prompt_tokens: 1, details: { cached: 5, note: 'a "日本" b' } },
 	};
+	const providerUsage = {
+		prompt_tokens: 1,
+		details: { cached: 5, note: 'a "日本" b' },
+	};
+	// The usage as the generations recorded it before the steps had rows.
+	const oldUsage = { ...usage, raw: providerUsage };
 	const retried = [
 		{ startedAt: 10, finishedAt: 11, status: 503, error: 'HTTP 503: "busy"' },
 		{ startedAt: 12, finishedAt: 13, error: "network error" },
@@ -587,6 +592,7 @@ describe("generation step migrations", () => {
 			finishedAt: 20,
 			attempts: retried,
 			usage,
+			providerUsage,
 			finishReason: "tool-calls",
 			toolRuns: [
 				{
@@ -615,6 +621,11 @@ describe("generation step migrations", () => {
 		},
 		{ startedAt: 23, attempts: [], toolRuns: [] },
 	];
+	const oldSteps = steps.map(({ providerUsage, ...step }) =>
+		providerUsage === undefined
+			? step
+			: { ...step, usage: { ...step.usage, raw: providerUsage } },
+	);
 
 	type OldGeneration = {
 		id: string;
@@ -686,12 +697,12 @@ describe("generation step migrations", () => {
 			{
 				id: "steps",
 				attempts: steps.flatMap((step) => step.attempts),
-				steps,
+				steps: oldSteps,
 				usage: { inputTokens: 5 },
 				output: "[]",
 			},
 			{ id: "no-steps", status: "error", steps: [], output: "[]" },
-			{ id: "running", status: "running", steps: steps.slice(0, 1) },
+			{ id: "running", status: "running", steps: oldSteps.slice(0, 1) },
 		]);
 		try {
 			expect(getGenerationSteps(db, "steps")).toEqual(steps);
@@ -734,7 +745,12 @@ describe("generation step migrations", () => {
 
 	it("give generations without recorded steps a single one if they sent a request", () => {
 		const db = migrated([
-			{ id: "retried", attempts: retried, usage, finishReason: "stop" },
+			{
+				id: "retried",
+				attempts: retried,
+				usage: oldUsage,
+				finishReason: "stop",
+			},
 			{
 				id: "failed",
 				status: "error",
@@ -750,6 +766,7 @@ describe("generation step migrations", () => {
 					finishedAt: 200,
 					attempts: retried,
 					usage,
+					providerUsage,
 					finishReason: "stop",
 					toolRuns: [],
 				},
