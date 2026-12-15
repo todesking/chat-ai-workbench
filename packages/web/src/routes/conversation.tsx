@@ -4,6 +4,7 @@ import { Activity, Search, X } from "lucide-react";
 import { type ReactNode, Suspense, useRef, useState } from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
 import { AsidePane } from "../components/chat/aside-pane.tsx";
+import { SelectionAsk } from "../components/chat/selection-ask.tsx";
 import { ThreadComposer } from "../components/chat/thread-composer.tsx";
 import { ThreadMessages } from "../components/chat/thread-messages.tsx";
 import { useComposerHeight } from "../components/chat/use-composer-height.ts";
@@ -14,10 +15,7 @@ import { useSearchHighlight } from "../components/chat/use-search-highlight.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { useDocumentTitle } from "../components/layout/use-document-title.ts";
-import {
-	LazyGenerationDetailsSheet,
-	LazySelectionAsk,
-} from "../components/settings/lazy.ts";
+import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { conversationDraftKey } from "../lib/composer-draft.ts";
@@ -249,9 +247,7 @@ export function ConversationPage({
 						/>
 					</AsideFrame>
 				)}
-				<Suspense fallback={null}>
-					<LazySelectionAsk />
-				</Suspense>
+				<SelectionAsk />
 				{detailsId !== null && (
 					<Suspense fallback={null}>
 						<LazyGenerationDetailsSheet
