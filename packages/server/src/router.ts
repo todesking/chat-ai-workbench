@@ -76,6 +76,7 @@ const ERROR_DESCRIPTIONS = {
 	403: "Rejected Host or Origin",
 	404: "Not found",
 	409: "The request conflicts with the current state",
+	415: "The request body is not JSON",
 	500: "Internal server error",
 	502: "The provider failed",
 	503: "The server is shutting down",
@@ -94,9 +95,11 @@ export const COMMON_ERRORS = {
 	500: ["internal_error"],
 } as const satisfies RouteErrors;
 
-// A route with a JSON body also fails on malformed JSON.
+// A route with a JSON body also fails on malformed JSON and other media
+// types.
 export const BODY_ERRORS = {
 	400: ["bad_request"],
+	415: ["unsupported_media_type"],
 } as const satisfies RouteErrors;
 
 type ErrorResponseSpec = {
@@ -114,7 +117,9 @@ function errorSchema(codes: readonly ApiErrorCode[]): z.ZodType<ErrorBody> {
 	});
 }
 
-const ERROR_STATUSES = [400, 403, 404, 409, 500, 502, 503] as const;
+const ERROR_STATUSES = [
+	400, 403, 404, 409, 415, 500, 502, 503,
+] as const satisfies readonly ErrorStatus[];
 
 // The error responses of a route: for each status, the codes it may come
 // with (listed in the OpenAPI document as an enum), with COMMON_ERRORS added.
