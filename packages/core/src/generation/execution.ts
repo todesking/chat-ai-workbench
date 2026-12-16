@@ -134,6 +134,10 @@ export class GenerationExecution implements GenerationProgress {
 				},
 			};
 		}
+		const toolOptions = resolution.options;
+		if (Object.keys(toolOptions).length > 0) {
+			this.#recorder.toolOptionsResolved(toolOptions);
+		}
 		let provider: LlmRequest["provider"];
 		try {
 			provider = await this.#env.providers.resolve(generation.provider);
@@ -150,7 +154,6 @@ export class GenerationExecution implements GenerationProgress {
 				},
 			};
 		}
-		const toolOptions = resolution.options;
 		const tools = this.#env.tools.llmTools(toolOptions);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();

@@ -15,6 +15,7 @@ import type { ContentPart, MessageContent } from "../shared/content.ts";
 import type {
 	GenerationErrorInfo,
 	GenerationStep,
+	ToolOptions,
 } from "../shared/generation.ts";
 import type { GenerationEventData } from "../shared/generation-events.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
@@ -76,6 +77,11 @@ export class GenerationRecorder {
 		this.#messageId = options.messageId;
 		this.#now = options.now;
 		this.#logger = options.logger;
+	}
+
+	// Saves the options the enabled tools run with, once resolved.
+	toolOptionsResolved(options: ToolOptions): void {
+		updateGeneration(this.#db, this.#generation.id, { toolOptions: options });
 	}
 
 	contentChanged(): void {

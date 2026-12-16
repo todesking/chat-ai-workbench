@@ -582,7 +582,11 @@ describe("tool steps", () => {
 		await runner.wait(id);
 		expect(llm.streams).toHaveLength(0);
 		const generation = getGeneration(db, id);
-		expect(generation).toMatchObject({ status: "error", output: [] });
+		expect(generation).toMatchObject({
+			status: "error",
+			output: [],
+			toolOptions: null,
+		});
 		expect(getGenerationSteps(db, id)).toEqual([]);
 		expect(
 			listGenerations(db, { conversationId }).items.map((g) => [
@@ -616,6 +620,7 @@ describe("tool steps", () => {
 		stream.text("Hi");
 		stream.finish();
 		await runner.wait(id);
+		expect(getGeneration(db, id)?.toolOptions).toBeNull();
 		expect(getGenerationSteps(db, id)).toEqual([
 			{
 				startedAt: expect.any(Number),
@@ -661,9 +666,16 @@ describe("tool options from config.json", () => {
 		const { id } = post({ tools: { echo: {} } });
 		const first = await llm.next();
 		expect(first.request.tools?.map((tool) => tool.name)).toEqual(["echo"]);
+		expect(getGeneration(db, id)?.toolOptions).toEqual({
+			echo: { prefix: "cfg> ", suffix: "!" },
+		});
 		expect(await echoOutput(first)).toEqual({ echo: "cfg> hi!" });
 		await runner.wait(id);
-		expect(getGeneration(db, id)?.settings.tools).toEqual({ echo: {} });
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "complete",
+			settings: { tools: { echo: {} } },
+			toolOptions: { echo: { prefix: "cfg> ", suffix: "!" } },
+		});
 	});
 
 	it("applies the settings over the defaults", async () => {
@@ -681,6 +693,19 @@ describe("tool options from config.json", () => {
 		};
 		expect(await echoOutput(first)).toEqual({ echo: "cfg> hi!" });
 		await runner.wait(id);
+		expect(getGeneration(db, id)?.toolOptions).toEqual({
+			echo: { prefix: "cfg> ", suffix: "!" },
+		});
+	});
+
+	it("records the schema's defaults without config.json defaults", async () => {
+		current = { ...current, tools: {} };
+		const { id } = post({ tools: { echo: {}, fail: {} } });
+		await llm.next();
+		expect(getGeneration(db, id)?.toolOptions).toEqual({
+			echo: { suffix: "" },
+			fail: {},
+		});
 	});
 
 	it("fails with invalid_settings on invalid defaults", async () => {
@@ -688,6 +713,7 @@ describe("tool options from config.json", () => {
 		const { id } = post({ tools: { echo: {} } });
 		await runner.wait(id);
 		expect(llm.streams).toHaveLength(0);
+		expect(getGeneration(db, id)?.toolOptions).toBeNull();
 		expect(getGeneration(db, id)?.error).toEqual({
 			code: "invalid_settings",
 			message: expect.stringContaining(
@@ -739,7 +765,10 @@ describe("title generation after a reply with tools", () => {
 			.from(generations)
 			.all()
 			.find((g) => g.purpose === "title");
-		expect(titleGeneration).toMatchObject({ status: "complete" });
+		expect(titleGeneration).toMatchObject({
+			status: "complete",
+			toolOptions: null,
+		});
 	});
 });
 

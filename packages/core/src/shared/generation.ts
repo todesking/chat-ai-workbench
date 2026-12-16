@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { MessageContentSchema } from "./content.ts";
-import { JsonValueSchema } from "./json-value.ts";
+import { JsonObjectSchema, JsonValueSchema } from "./json-value.ts";
 import { TimestampSchema } from "./schema-helpers.ts";
 import { GenerationSettingsSchema } from "./settings.ts";
 
@@ -22,6 +22,10 @@ export const GenerationAttemptSchema = z.strictObject({
 	error: z.string().optional(),
 });
 export type GenerationAttempt = z.infer<typeof GenerationAttemptSchema>;
+
+// The options each enabled tool ran with, by tool name.
+export const ToolOptionsSchema = z.record(z.string(), JsonObjectSchema);
+export type ToolOptions = z.infer<typeof ToolOptionsSchema>;
 
 export const ProviderSnapshotSchema = z.strictObject({
 	// The provider's display name when the generation was created.

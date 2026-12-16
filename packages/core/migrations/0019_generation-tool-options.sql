@@ -1,0 +1,1 @@
+ALTER TABLE `generations` ADD `tool_options` text;

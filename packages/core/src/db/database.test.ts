@@ -753,6 +753,7 @@ describe("generation step migrations", () => {
 				"started_at",
 				"finished_at",
 				"output",
+				"tool_options",
 			]);
 		} finally {
 			db.$client.close();
@@ -989,6 +990,36 @@ describe("message status migration", () => {
 					"INSERT INTO search_fts(search_fts, rank) VALUES ('integrity-check', 1)",
 				)
 				.run();
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("generation tool options migration", () => {
+	it("leaves the tool options of existing generations null", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0019_generation-tool-options",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at)
+				VALUES ('g1', 'c1', 'reply', 'p', 'm',
+					'{"provider":"p","model":"m","tools":{"web_fetch":{}}}',
+					'{"type":"openai"}', '[]', 'complete', 1);
+			`);
+
+			migrateDatabase(db);
+
+			expect(getGeneration(db, "g1")).toMatchObject({
+				settings: { tools: { web_fetch: {} } },
+				toolOptions: null,
+			});
 		} finally {
 			db.$client.close();
 		}

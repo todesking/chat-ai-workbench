@@ -15,6 +15,8 @@ import {
 	type ResponseChunk,
 	ResponseChunksSchema,
 	StepIndexSchema,
+	type ToolOptions,
+	ToolOptionsSchema,
 } from "../shared/generation.ts";
 import {
 	type GenerationSettings,
@@ -245,6 +247,7 @@ export type UpdateGenerationInput = {
 	error?: GenerationErrorInfo | null;
 	finishedAt?: number | null;
 	output?: MessageContent | null;
+	toolOptions?: ToolOptions | null;
 };
 
 export function updateGeneration(
@@ -264,6 +267,12 @@ export function updateGeneration(
 	if (input.output !== undefined) {
 		values.output =
 			input.output === null ? null : MessageContentSchema.parse(input.output);
+	}
+	if (input.toolOptions !== undefined) {
+		values.toolOptions =
+			input.toolOptions === null
+				? null
+				: ToolOptionsSchema.parse(input.toolOptions);
 	}
 	if (Object.keys(values).length === 0) return getGeneration(db, id);
 	return db
