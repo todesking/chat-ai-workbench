@@ -328,6 +328,16 @@
 								"additionalProperties": false
 							}
 						]
+					},
+					"options": {
+						"description": "Default options of the tool, which `tools.<name>` in generation settings overrides as a JSON Merge Patch",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {
+							"$ref": "#/definitions/__schema0"
+						}
 					}
 				},
 				"additionalProperties": false

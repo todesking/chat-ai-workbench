@@ -426,6 +426,65 @@ describe("ConfigStore mutations", () => {
 		expect(readJson(store.paths.configPath)).not.toHaveProperty("ui");
 	});
 
+	it("sets and removes the default options of tools", () => {
+		const store = open();
+		store.setToolOptions("web_fetch", { maxLength: 100 });
+		store.setToolOptions("kagi_search", { limit: 3 });
+		expect(store.getConfig().tools).toEqual({
+			web_fetch: { options: { maxLength: 100 } },
+			kagi_search: { options: { limit: 3 } },
+		});
+
+		writeJson(store.paths.configPath, {
+			...store.getConfig(),
+			tools: {
+				...store.getConfig().tools,
+				kagi_search: {
+					apiKey: { env: "KAGI" },
+					options: { limit: 3 },
+				},
+			},
+		});
+		store.setToolOptions("kagi_search", { limit: 5 });
+		expect(store.getConfig().tools?.kagi_search).toEqual({
+			apiKey: { env: "KAGI" },
+			options: { limit: 5 },
+		});
+
+		expect(store.setToolOptions("kagi_search", null)).toBe(true);
+		expect(store.getConfig().tools?.kagi_search).toEqual({
+			apiKey: { env: "KAGI" },
+		});
+		expect(store.setToolOptions("kagi_search", null)).toBe(false);
+
+		store.setToolOptions("web_fetch", null);
+		expect(store.getConfig().tools).toEqual({
+			kagi_search: { apiKey: { env: "KAGI" } },
+		});
+		writeJson(store.paths.configPath, { providers: {}, presets: [] });
+		store.setToolOptions("web_fetch", { maxLength: 1 });
+		store.setToolOptions("web_fetch", null);
+		expect(readJson(store.paths.configPath)).not.toHaveProperty("tools");
+		expect(() => store.setToolOptions("__proto__", {})).toThrow(
+			expect.objectContaining({ code: "validation" }),
+		);
+	});
+
+	it("reports changes of tool options to subscribers", () => {
+		const store = open();
+		const events: ConfigStoreEvent[] = [];
+		store.subscribe((event) => events.push(event));
+		store.setToolOptions("web_fetch", { maxLength: 100 });
+		expect(events).toEqual([
+			{
+				type: "change",
+				config: expect.objectContaining({
+					tools: { web_fetch: { options: { maxLength: 100 } } },
+				}),
+			},
+		]);
+	});
+
 	it("does not leak internal state through returned objects", () => {
 		const store = open();
 		store.getConfig().providers.x = { type: "openai" };

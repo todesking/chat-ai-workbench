@@ -199,6 +199,7 @@ describe("configJsonSchema", () => {
 			.parse(configJsonSchema());
 		const tools = JSON.stringify(properties.tools);
 		expect(tools).toContain('"apiKey"');
+		expect(tools).toContain('"options"');
 		expect(tools).toContain('"additionalProperties":false');
 	});
 
