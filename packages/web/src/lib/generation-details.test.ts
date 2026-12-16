@@ -10,6 +10,7 @@ import {
 	refetchIntervalFor,
 	stepRows,
 	stepTokens,
+	toolOptionsRows,
 	usageEntries,
 } from "./generation-details.ts";
 
@@ -198,5 +199,30 @@ describe("stepRows", () => {
 				],
 			},
 		]);
+	});
+});
+
+describe("toolOptionsRows", () => {
+	it("lists each tool's options with their values as JSON", () => {
+		expect(
+			toolOptionsRows({
+				web_fetch: { maxChars: 500, mode: "fast", safe: false },
+				search: {},
+			}),
+		).toEqual([
+			{
+				name: "web_fetch",
+				options: [
+					{ key: "maxChars", value: "500" },
+					{ key: "mode", value: '"fast"' },
+					{ key: "safe", value: "false" },
+				],
+			},
+			{ name: "search", options: [] },
+		]);
+	});
+
+	it("gives nothing when the options were not recorded", () => {
+		expect(toolOptionsRows(null)).toBeNull();
 	});
 });

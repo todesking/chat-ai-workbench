@@ -18,6 +18,8 @@ import {
 	presetLabel,
 	type StepRow,
 	stepRows,
+	type ToolOptionsRow,
+	toolOptionsRows,
 	usageEntries,
 } from "../../lib/generation-details.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
@@ -145,6 +147,35 @@ function Steps({ rows }: { rows: StepRow[] }) {
 	);
 }
 
+function ToolOptions({ rows }: { rows: ToolOptionsRow[] }) {
+	if (rows.length === 0) return <Status>No tools were enabled.</Status>;
+	return (
+		<div className="flex flex-col gap-3">
+			{rows.map((row) => (
+				<section
+					key={row.name}
+					aria-label={`${row.name} options`}
+					className="flex flex-col gap-1"
+				>
+					<h4 className="font-mono text-xs font-medium">{row.name}</h4>
+					{row.options.length === 0 ? (
+						<Status>No options.</Status>
+					) : (
+						<Fields
+							items={row.options.map(({ key, value }) => [
+								key,
+								<code key={key} className="font-mono text-xs">
+									{value}
+								</code>,
+							])}
+						/>
+					)}
+				</section>
+			))}
+		</div>
+	);
+}
+
 // The preset's name, marked when the settings differ from its current values.
 function PresetField({
 	settings,
@@ -193,6 +224,7 @@ export function GenerationOverview({
 	const link = conversationLink(g);
 	const settings = displayedSettings(g.settings);
 	const steps = stepRows(g.steps, g.startedAt);
+	const toolOptions = toolOptionsRows(g.toolOptions);
 	const attempts = g.steps.flatMap((step) => step.attempts);
 	const errorFields: Field[] =
 		g.error === null
@@ -275,6 +307,11 @@ export function GenerationOverview({
 					<JsonView label="Settings JSON" value={settings} />
 				)}
 			</Block>
+			{toolOptions !== null && (
+				<Block title="Tool options">
+					<ToolOptions rows={toolOptions} />
+				</Block>
+			)}
 			<Block title="Provider">
 				<Fields
 					items={[
