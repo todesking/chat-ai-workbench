@@ -94,11 +94,24 @@ const inputSchema = z.strictObject({
 });
 
 const optionsSchema = z.strictObject({
-	// Upper limit of the body sent to the model, in code points.
-	maxChars: z.number().int().positive().optional(),
-	// How long a fetched response is reused for the same URL, in seconds.
-	// 0 neither reads nor writes the cache.
-	cacheMaxAge: z.number().int().nonnegative().optional(),
+	maxChars: z
+		.number()
+		.int()
+		.positive()
+		.default(WEB_FETCH_DEFAULT_MAX_CHARS)
+		.meta({
+			description:
+				"Upper limit of the page text sent to the model, in characters (code points)",
+		}),
+	cacheMaxAge: z
+		.number()
+		.int()
+		.nonnegative()
+		.default(WEB_FETCH_DEFAULT_CACHE_MAX_AGE)
+		.meta({
+			description:
+				"How long a fetched page is reused for the same URL, in seconds; 0 neither reads nor writes the cache",
+		}),
 });
 
 const CachedResponseSchema = z.object({
@@ -549,7 +562,7 @@ export function createWebFetchTool(
 			try {
 				const page = await loadPage(
 					input.url,
-					options.cacheMaxAge ?? WEB_FETCH_DEFAULT_CACHE_MAX_AGE,
+					options.cacheMaxAge,
 					limits,
 					ctx,
 					controller.signal,
@@ -557,7 +570,7 @@ export function createWebFetchTool(
 				return await pageResult(
 					input.url,
 					page,
-					options.maxChars ?? WEB_FETCH_DEFAULT_MAX_CHARS,
+					options.maxChars,
 					ctx,
 					controller.signal,
 				);

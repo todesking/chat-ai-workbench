@@ -12,8 +12,8 @@ const echoTool = defineTool({
 		times: z.number().int().positive().optional(),
 	}),
 	optionsSchema: z.strictObject({
-		prefix: z.string().optional(),
-		limit: z.number().int().positive().optional(),
+		prefix: z.string().optional().meta({ description: "Put before the text" }),
+		limit: z.number().int().positive().default(3),
 	}),
 	async execute(input, options) {
 		return {
@@ -92,6 +92,28 @@ describe("llmTools", () => {
 				},
 			},
 		]);
+	});
+});
+
+describe("optionsJsonSchema", () => {
+	it("gives the JSON Schema of the options as accepted in the settings", () => {
+		const tool = registry.get("echo");
+		if (tool === undefined) throw new Error("missing");
+		const schema = registry.optionsJsonSchema(tool);
+		expect(schema).toEqual({
+			type: "object",
+			properties: {
+				prefix: { type: "string", description: "Put before the text" },
+				limit: {
+					type: "integer",
+					default: 3,
+					exclusiveMinimum: 0,
+					maximum: expect.any(Number),
+				},
+			},
+			additionalProperties: false,
+		});
+		expect(registry.optionsJsonSchema(tool)).toBe(schema);
 	});
 });
 

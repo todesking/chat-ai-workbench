@@ -4,6 +4,7 @@ import {
 	defineTool,
 	GenerationEventSchema,
 	kagiSearchTool,
+	optionsJsonSchema,
 	PostMessagesResultSchema,
 	putBlob,
 	ToolInfoSchema,
@@ -52,16 +53,38 @@ describe("GET /api/tools", () => {
 			ToolInfoSchema.array(),
 		);
 		expect(tools).toEqual([
-			{ name: "web_fetch", description: webFetchTool.description },
-			{ name: "kagi_search", description: kagiSearchTool.description },
+			{
+				name: "web_fetch",
+				description: webFetchTool.description,
+				optionsSchema: optionsJsonSchema(webFetchTool),
+			},
+			{
+				name: "kagi_search",
+				description: kagiSearchTool.description,
+				optionsSchema: optionsJsonSchema(kagiSearchTool),
+			},
 		]);
+		expect(tools[0]?.optionsSchema).toMatchObject({
+			type: "object",
+			properties: { maxChars: { type: "integer", default: 100_000 } },
+		});
 	});
 
 	it("lists the runner's tools", async () => {
 		t = createTestContext({ tools: createToolRegistry([echoTool]) });
 		expect(
 			await expectJson(t.request("/api/tools"), 200, ToolInfoSchema.array()),
-		).toEqual([{ name: "echo", description: "Echoes the text." }]);
+		).toEqual([
+			{
+				name: "echo",
+				description: "Echoes the text.",
+				optionsSchema: {
+					type: "object",
+					properties: {},
+					additionalProperties: false,
+				},
+			},
+		]);
 	});
 });
 
