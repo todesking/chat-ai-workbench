@@ -71,6 +71,7 @@ function ToolItem({
 					name={row.name}
 					schema={row.optionsSchema}
 					draft={row.options}
+					defaults={row.defaults}
 					errors={errors}
 					onChange={onOptionsChange}
 				/>
@@ -98,7 +99,16 @@ export function ToolsField({
 			<legend className="mb-1 text-xs font-medium">Tools</legend>
 			<p className="text-xs text-muted-foreground">
 				Tools the model can call while writing a reply. The app runs them and
-				records the results.
+				records the results. Options left empty use the defaults set on the{" "}
+				<a
+					href="/settings/tools"
+					target="_blank"
+					rel="noreferrer"
+					className="text-primary underline-offset-4 hover:underline"
+				>
+					Tools settings page
+				</a>
+				.
 			</p>
 			{tools.isPending && (
 				<p className="text-xs text-muted-foreground">Loading tools...</p>

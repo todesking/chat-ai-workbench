@@ -16,6 +16,7 @@ import {
 	setToolOptions,
 	settingsFromForm,
 	settingsPatch,
+	type ToolInfo,
 	toolOptionErrors,
 	toolRows,
 } from "./settings-form.ts";
@@ -420,9 +421,19 @@ describe("tool option fields", () => {
 
 describe("toolRows", () => {
 	const schema = { type: "object", properties: {} };
-	const available = [
-		{ name: "web_fetch", description: "Fetch a page", optionsSchema: schema },
-		{ name: "search", description: "Search", optionsSchema: schema },
+	const available: ToolInfo[] = [
+		{
+			name: "web_fetch",
+			description: "Fetch a page",
+			optionsSchema: schema,
+			defaults: { maxChars: 10 },
+		},
+		{
+			name: "search",
+			description: "Search",
+			optionsSchema: schema,
+			defaults: {},
+		},
 	];
 
 	it("lists the available tools, then enabled tools that are gone", () => {
@@ -436,6 +447,7 @@ describe("toolRows", () => {
 				name: "web_fetch",
 				description: "Fetch a page",
 				optionsSchema: schema,
+				defaults: { maxChars: 10 },
 				enabled: true,
 				options: editOptionsJson("{}"),
 			},
@@ -443,6 +455,7 @@ describe("toolRows", () => {
 				name: "search",
 				description: "Search",
 				optionsSchema: schema,
+				defaults: {},
 				enabled: false,
 				options: optionsDraft(),
 			},
@@ -450,6 +463,7 @@ describe("toolRows", () => {
 				name: "gone",
 				description: undefined,
 				optionsSchema: undefined,
+				defaults: undefined,
 				enabled: true,
 				options: optionsDraft({ x: 1 }),
 			},
