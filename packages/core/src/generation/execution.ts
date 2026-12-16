@@ -32,7 +32,11 @@ import type {
 	GenerationRecorder,
 	RecordedStep,
 } from "./recorder.ts";
-import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
+import type {
+	GenerationConfigSource,
+	GenerationProviderSource,
+	StreamLlmFunction,
+} from "./runner.ts";
 import { TITLE_REQUEST } from "./title.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
@@ -45,6 +49,7 @@ export type Outcome =
 // What every execution shares.
 export type ExecutionEnvironment = {
 	db: Db;
+	config: GenerationConfigSource;
 	providers: GenerationProviderSource;
 	streamLlm: StreamLlmFunction;
 	tools: ToolRegistry;
@@ -106,11 +111,15 @@ export class GenerationExecution implements GenerationProgress {
 	async run(): Promise<Outcome> {
 		const generation = this.#generation;
 		const signal = this.#signal;
-		// Title generations never use tools, whatever their settings.
-		const toolSettings =
-			generation.purpose === "title" ? undefined : generation.settings.tools;
-		const issues = this.#env.tools.validateSettings(toolSettings);
-		if (issues.length > 0) {
+		// Title generations never use tools, whatever their settings. The
+		// options are resolved once, so that changes to config.json do not
+		// affect a running generation.
+		const resolution = this.#env.tools.resolveOptions(
+			generation.purpose === "title" ? undefined : generation.settings.tools,
+			this.#env.config.getConfig().tools,
+		);
+		if (!resolution.ok) {
+			const { issues } = resolution;
 			return {
 				status: "error",
 				error: {
@@ -141,7 +150,8 @@ export class GenerationExecution implements GenerationProgress {
 				},
 			};
 		}
-		const tools = this.#env.tools.llmTools(toolSettings);
+		const toolOptions = resolution.options;
+		const tools = this.#env.tools.llmTools(toolOptions);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
 		for (let index = 0; ; index++) {
@@ -178,7 +188,7 @@ export class GenerationExecution implements GenerationProgress {
 				return { status: "complete" };
 			}
 			this.#recorder.closeStep(this, index);
-			const completed = await this.#runTools(index, step, calls, toolSettings);
+			const completed = await this.#runTools(index, step, calls, toolOptions);
 			if (!completed) return { status: "aborted" };
 			step.record.finishedAt = this.#env.now();
 			this.#recorder.stepChanged(index);
@@ -312,7 +322,7 @@ export class GenerationExecution implements GenerationProgress {
 		index: number,
 		step: Step,
 		calls: ToolCallPart[],
-		toolSettings: Record<string, JsonObject> | undefined,
+		toolOptions: Record<string, JsonObject>,
 	): Promise<boolean> {
 		const { db, now, tools } = this.#env;
 		const signal = this.#signal;
@@ -346,7 +356,7 @@ export class GenerationExecution implements GenerationProgress {
 				this.#recorder.stepChanged(index);
 				const result = await tools.execute(
 					{ toolName: call.toolName, input: call.input },
-					toolSettings,
+					toolOptions,
 					ctx,
 				);
 				run.finishedAt = now();

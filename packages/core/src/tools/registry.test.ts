@@ -48,24 +48,100 @@ describe("createToolRegistry", () => {
 	});
 });
 
-describe("validateSettings", () => {
-	it("accepts known tools with valid options", () => {
-		expect(registry.validateSettings(undefined)).toEqual([]);
+describe("resolveOptions", () => {
+	it("fills in the schema's defaults for the enabled tools", () => {
+		expect(registry.resolveOptions(undefined, undefined)).toEqual({
+			ok: true,
+			options: {},
+		});
 		expect(
-			registry.validateSettings({ echo: { prefix: "> " }, fail: {} }),
-		).toEqual([]);
+			registry.resolveOptions({ echo: { prefix: "> " }, fail: {} }, undefined),
+		).toEqual({
+			ok: true,
+			options: { echo: { prefix: "> ", limit: 3 }, fail: {} },
+		});
+	});
+
+	it("applies the settings to the defaults of config.json as a merge patch", () => {
+		const configs = {
+			echo: { options: { prefix: "> ", limit: 5 } },
+			fail: { apiKey: { env: "KEY" } },
+		};
+		expect(registry.resolveOptions({ echo: {} }, configs)).toEqual({
+			ok: true,
+			options: { echo: { prefix: "> ", limit: 5 } },
+		});
+		expect(
+			registry.resolveOptions(
+				{ echo: { prefix: null, limit: 7 }, fail: {} },
+				configs,
+			),
+		).toEqual({ ok: true, options: { echo: { limit: 7 }, fail: {} } });
+		// Defaults of tools that are not enabled are not used.
+		expect(registry.resolveOptions({ fail: {} }, configs)).toEqual({
+			ok: true,
+			options: { fail: {} },
+		});
 	});
 
 	it("reports unknown tools and invalid options with paths", () => {
 		expect(
-			registry.validateSettings({
-				nope: {},
-				echo: { limit: 0, extra: true },
-			}),
-		).toEqual([
-			{ path: ["tools", "nope"], message: "Unknown tool: nope" },
-			{ path: ["tools", "echo", "limit"], message: expect.any(String) },
-			{ path: ["tools", "echo"], message: expect.stringContaining("extra") },
+			registry.resolveOptions(
+				{ nope: {}, echo: { limit: 0, extra: true } },
+				undefined,
+			),
+		).toEqual({
+			ok: false,
+			issues: [
+				{ path: ["tools", "nope"], message: "Unknown tool: nope" },
+				{ path: ["tools", "echo", "limit"], message: expect.any(String) },
+				{
+					path: ["tools", "echo"],
+					message: expect.stringContaining("extra"),
+				},
+			],
+		});
+	});
+
+	it("reports invalid defaults in config.json as such", () => {
+		expect(
+			registry.resolveOptions(
+				{ echo: { limit: 2 } },
+				{ echo: { options: { limit: -1 } } },
+			),
+		).toEqual({
+			ok: false,
+			issues: [
+				{
+					path: ["tools", "echo", "limit"],
+					message: expect.stringMatching(
+						/^Invalid default in config\.json \(tools\.echo\.options\): /,
+					),
+				},
+			],
+		});
+	});
+
+	it("reports results made invalid by the merge", () => {
+		expect(
+			registry.resolveOptions(
+				{ echo: { prefix: 1 } },
+				{ echo: { options: { prefix: "> " } } },
+			),
+		).toEqual({
+			ok: false,
+			issues: [
+				{ path: ["tools", "echo", "prefix"], message: expect.any(String) },
+			],
+		});
+	});
+});
+
+describe("validateOptions", () => {
+	it("checks options against the tool's schema with relative paths", () => {
+		expect(registry.validateOptions(echoTool, {})).toEqual([]);
+		expect(registry.validateOptions(echoTool, { limit: 0 })).toEqual([
+			{ path: ["limit"], message: expect.any(String) },
 		]);
 	});
 });

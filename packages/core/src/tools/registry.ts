@@ -1,11 +1,13 @@
 import * as z from "zod";
 import { errorMessage } from "../error-message.ts";
 import type { LlmTool } from "../llm/types.ts";
+import type { ToolConfig } from "../shared/config.ts";
 import {
 	type JsonObject,
 	JsonObjectSchema,
 	type JsonValue,
 } from "../shared/json-value.ts";
+import { applyMergePatch } from "../shared/merge-patch.ts";
 import {
 	formatIssues,
 	type SettingsIssue,
@@ -20,6 +22,13 @@ import {
 
 export type ToolSettings = Record<string, JsonObject>;
 
+// The `tools` section of config.json.
+export type ToolConfigs = Record<string, ToolConfig>;
+
+export type ToolOptionsResolution =
+	| { ok: true; options: ToolSettings }
+	| { ok: false; issues: SettingsIssue[] };
+
 export type ToolCallRequest = {
 	toolName: string;
 	input: JsonValue;
@@ -31,13 +40,23 @@ export type ToolRegistry = {
 	// The JSON Schema of the options (as accepted in the settings) of one of
 	// the registry's tools, built once per tool.
 	optionsJsonSchema(tool: Tool): JsonObject;
-	// Checks the `tools` generation setting: unknown tool names and options
-	// that do not match the tool's schema. Paths start with "tools".
-	validateSettings(tools: ToolSettings | undefined): SettingsIssue[];
+	// Checks options against the tool's schema. Paths are relative to the
+	// options.
+	validateOptions(tool: Tool, options: JsonValue): SettingsIssue[];
+	// The options each tool enabled by the `tools` generation setting runs
+	// with: the tool's default options in config.json with the setting's value
+	// applied as a JSON Merge Patch, parsed by the tool's schema (which fills
+	// in its defaults). Unknown tools, invalid defaults in config.json and
+	// invalid results are issues, with paths starting with "tools".
+	resolveOptions(
+		tools: ToolSettings | undefined,
+		configs: ToolConfigs | undefined,
+	): ToolOptionsResolution;
 	// The definitions passed to the LLM for the enabled tools.
 	llmTools(tools: ToolSettings | undefined): LlmTool[];
-	// Runs one tool call against the enabled tools. Invalid calls and failures
-	// become error results; only an abort of `ctx.signal` is rethrown.
+	// Runs one tool call against the enabled tools, whose options are given
+	// as resolved by resolveOptions. Invalid calls and failures become error
+	// results; only an abort of `ctx.signal` is rethrown.
 	execute(
 		call: ToolCallRequest,
 		tools: ToolSettings | undefined,
@@ -64,6 +83,27 @@ export function inputJsonSchema(tool: Tool): JsonObject {
 
 export function optionsJsonSchema(tool: Tool): JsonObject {
 	return jsonSchemaOf(tool.optionsSchema);
+}
+
+function parseOptions(
+	tool: Tool,
+	options: JsonValue,
+): { ok: true; options: JsonObject } | { ok: false; issues: SettingsIssue[] } {
+	const result = tool.optionsSchema.safeParse(options);
+	if (!result.success) return { ok: false, issues: zodIssues(result.error) };
+	const json = JsonObjectSchema.safeParse(result.data);
+	if (!json.success) {
+		return {
+			ok: false,
+			issues: [{ path: [], message: "The options are not a JSON object" }],
+		};
+	}
+	return { ok: true, options: json.data };
+}
+
+function validateOptions(tool: Tool, options: JsonValue): SettingsIssue[] {
+	const parsed = parseOptions(tool, options);
+	return parsed.ok ? [] : parsed.issues;
 }
 
 function cachedPerTool(
@@ -96,9 +136,12 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 		list: () => [...byName.values()],
 		optionsJsonSchema: optionsSchemaOf,
 
-		validateSettings(settings) {
+		validateOptions,
+
+		resolveOptions(settings, configs) {
 			const issues: SettingsIssue[] = [];
-			for (const [name, options] of Object.entries(settings ?? {})) {
+			const resolved: ToolSettings = {};
+			for (const [name, override] of Object.entries(settings ?? {})) {
 				const tool = byName.get(name);
 				if (tool === undefined) {
 					issues.push({
@@ -107,14 +150,32 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 					});
 					continue;
 				}
-				const result = tool.optionsSchema.safeParse(options);
-				if (!result.success) {
-					for (const issue of zodIssues(result.error)) {
+				const defaults =
+					configs !== undefined && Object.hasOwn(configs, name)
+						? (configs[name]?.options ?? {})
+						: {};
+				const defaultIssues = validateOptions(tool, defaults);
+				if (defaultIssues.length > 0) {
+					for (const issue of defaultIssues) {
+						issues.push({
+							path: ["tools", name, ...issue.path],
+							message: `Invalid default in config.json (tools.${name}.options): ${issue.message}`,
+						});
+					}
+					continue;
+				}
+				const parsed = parseOptions(tool, applyMergePatch(defaults, override));
+				if (!parsed.ok) {
+					for (const issue of parsed.issues) {
 						issues.push({ ...issue, path: ["tools", name, ...issue.path] });
 					}
+					continue;
 				}
+				resolved[name] = parsed.options;
 			}
-			return issues;
+			return issues.length > 0
+				? { ok: false, issues }
+				: { ok: true, options: resolved };
 		},
 
 		llmTools(settings) {
