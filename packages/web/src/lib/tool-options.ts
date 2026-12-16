@@ -337,3 +337,41 @@ export function combinedOptionErrors(
 	];
 	return messages.length === 0 ? undefined : messages.join("; ");
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The errors of options the server rejected (`invalid_settings`), from the
+// issues of the error's details, whose paths are relative to the options.
+// Undefined when the details hold no issues.
+export function optionIssueErrors(
+	details: unknown,
+): ToolOptionErrors | undefined {
+	if (!isRecord(details) || !Array.isArray(details.issues)) return undefined;
+	const whole: string[] = [];
+	const fields: Record<string, string[]> = {};
+	for (const issue of details.issues) {
+		if (!isRecord(issue) || typeof issue.message !== "string") continue;
+		const path = Array.isArray(issue.path) ? issue.path : [];
+		const [key, ...rest] = path;
+		if (typeof key !== "string") {
+			whole.push(issue.message);
+			continue;
+		}
+		const message =
+			rest.length === 0 ? issue.message : `${rest.join(".")}: ${issue.message}`;
+		fields[key] = [...(fields[key] ?? []), message];
+	}
+	if (whole.length === 0 && Object.keys(fields).length === 0) return undefined;
+	const errors: ToolOptionErrors = {
+		fields: Object.fromEntries(
+			Object.entries(fields).map(([key, messages]) => [
+				key,
+				messages.join("; "),
+			]),
+		),
+	};
+	if (whole.length > 0) errors.options = whole.join("; ");
+	return errors;
+}

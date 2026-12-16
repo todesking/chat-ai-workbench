@@ -146,3 +146,26 @@ export function stepRows(
 		})),
 	}));
 }
+
+export type ToolOptionsRow = {
+	name: string;
+	// Each option with its value as JSON.
+	options: { key: string; value: string }[];
+};
+
+// The options each enabled tool ran with, or null when the generation did not
+// record them.
+export function toolOptionsRows(
+	toolOptions: Readonly<
+		Record<string, Readonly<Record<string, unknown>>>
+	> | null,
+): ToolOptionsRow[] | null {
+	if (toolOptions === null) return null;
+	return Object.entries(toolOptions).map(([name, options]) => ({
+		name,
+		options: Object.entries(options).map(([key, value]) => ({
+			key,
+			value: JSON.stringify(value),
+		})),
+	}));
+}

@@ -280,13 +280,16 @@ export type ToolInfo = {
 	name: string;
 	description: string;
 	optionsSchema: JsonObject;
+	// The default options of config.json.
+	defaults: JsonObject;
 };
 
 export type ToolRow = {
 	name: string;
-	// Both undefined for a tool that is not available (any more).
+	// All undefined for a tool that is not available (any more).
 	description: string | undefined;
 	optionsSchema: JsonObject | undefined;
+	defaults: JsonObject | undefined;
 	enabled: boolean;
 	options: ToolOptionsDraft;
 };
@@ -298,12 +301,13 @@ export function toolRows(
 	tools: readonly ToolForm[],
 ): ToolRow[] {
 	const rows: ToolRow[] = available.map(
-		({ name, description, optionsSchema }) => {
+		({ name, description, optionsSchema, defaults }) => {
 			const enabled = tools.find((tool) => tool.name === name);
 			return {
 				name,
 				description,
 				optionsSchema,
+				defaults,
 				enabled: enabled !== undefined,
 				options: enabled?.options ?? optionsDraft(),
 			};
@@ -315,6 +319,7 @@ export function toolRows(
 			name,
 			description: undefined,
 			optionsSchema: undefined,
+			defaults: undefined,
 			enabled: true,
 			options,
 		});

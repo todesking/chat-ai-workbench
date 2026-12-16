@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { ConfigSchema } from "@caw/core";
 import type { Locator, Page } from "@playwright/test";
+import { parseResponse } from "hono/client";
 import {
 	type ApiClient,
 	createConversation,
@@ -229,6 +232,49 @@ test("shows the images of a Markdown body as links that open a new tab", async (
 	await expect(image).toHaveAttribute("rel", "noopener noreferrer");
 	await expect(body.locator("img")).toHaveCount(0);
 	expect(site.requestsTo("/diagram.png")).toBe(0);
+});
+
+test("runs the tools with the default options saved on the tools settings page", async ({
+	page,
+	api,
+	llm,
+	site,
+	server,
+}) => {
+	await page.goto("/settings/tools");
+	const settings = page.getByRole("region", { name: "web_fetch" });
+	await expect(settings.getByLabel("maxChars")).toHaveValue("");
+	await settings.getByLabel("maxChars").fill("40");
+	await settings.getByRole("button", { name: "Save" }).click();
+	await expect(settings.getByRole("status")).toHaveText("Saved");
+	const config = ConfigSchema.parse(
+		JSON.parse(readFileSync(server.configPath, "utf8")),
+	);
+	expect(config.tools).toEqual({ web_fetch: { options: { maxChars: 40 } } });
+
+	site.page(ARTICLE_PATH, ARTICLE_HTML);
+	const conversation = await createConversation(api, { title: "Tools" });
+	replyFetchingArticle(llm, site, "A summary of the article.");
+	await sendMessage(api, conversation.id, null, "Summarize");
+	const saved = await waitForConversation(
+		api,
+		conversation.id,
+		(c) => c.messages.length === 2,
+	);
+	expect(newestToolOutput(saved)).toMatchObject({ truncated: true });
+	const generationId = saved.messages.at(-1)?.generation?.id;
+	if (generationId === undefined) throw new Error("No generation");
+	const generation = await parseResponse(
+		api.api.generations[":id"].$get({ param: { id: generationId } }),
+	);
+	expect(generation.toolOptions).toMatchObject({ web_fetch: { maxChars: 40 } });
+
+	await page.goto(`/generations/${generationId}`);
+	const options = page
+		.getByRole("region", { name: "Tool options" })
+		.getByRole("region", { name: "web_fetch options" });
+	await expect(options.getByText("maxChars")).toBeVisible();
+	await expect(options.getByText("40", { exact: true })).toBeVisible();
 });
 
 restartTest(

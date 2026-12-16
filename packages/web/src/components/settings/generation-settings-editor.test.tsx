@@ -1,4 +1,4 @@
-import type { GenerationSettings } from "@caw/core/shared";
+import type { GenerationSettings, JsonObject } from "@caw/core/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -400,7 +400,7 @@ describe("GenerationSettingsEditor", () => {
 			},
 			additionalProperties: false,
 		};
-		const routes = () =>
+		const routes = (webFetchDefaults: JsonObject = {}) =>
 			mockApi([
 				["GET", /^\/api\/providers$/, () => []],
 				["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
@@ -412,7 +412,7 @@ describe("GenerationSettingsEditor", () => {
 							name: "web_fetch",
 							description: "Fetch a web page",
 							optionsSchema: webFetchSchema,
-							defaults: {},
+							defaults: webFetchDefaults,
 						},
 						{
 							name: "search",
@@ -554,6 +554,28 @@ describe("GenerationSettingsEditor", () => {
 					},
 				}),
 			);
+		});
+
+		it("shows the defaults of the configuration as placeholders", async () => {
+			routes({ maxChars: 5000, mode: "slow" });
+			renderEditor({ provider: "p", model: "m", tools: { web_fetch: {} } });
+			const group = within(
+				await screen.findByRole("group", { name: "web_fetch options" }),
+			);
+			expect(group.getByLabelText("maxChars")).toHaveAttribute(
+				"placeholder",
+				"5000",
+			);
+			expect(group.getByRole("combobox", { name: "mode" })).toHaveTextContent(
+				"Default (slow)",
+			);
+			// Options the configuration does not set show the schema's default.
+			expect(group.getByRole("combobox", { name: "safe" })).toHaveTextContent(
+				"Not set",
+			);
+			expect(
+				screen.getByRole("link", { name: "Tools settings page" }),
+			).toHaveAttribute("href", "/settings/tools");
 		});
 
 		it("removes an option whose field is emptied", async () => {

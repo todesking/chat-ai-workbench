@@ -156,6 +156,7 @@ function routes(): ApiRoute[] {
 				finishedAt: 2,
 				messageId: "a2",
 				output: null,
+				toolOptions: null,
 				steps: [
 					{
 						startedAt: 1,

@@ -171,6 +171,40 @@ describe("generation page", () => {
 		).toMatchObject({ id: "g1", inputMessageIds: ["u1", "a1", "u2"] });
 	});
 
+	it("shows the options the tools ran with", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({
+					toolOptions: {
+						web_fetch: { maxChars: 500, cacheMaxAge: 3600 },
+						search: {},
+					},
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		const tools = panel.getByRole("region", { name: "Tool options" });
+		const webFetch = within(tools).getByRole("region", {
+			name: "web_fetch options",
+		});
+		expect(field(webFetch, "maxChars")).toBe("500");
+		expect(field(webFetch, "cacheMaxAge")).toBe("3600");
+		expect(
+			within(
+				within(tools).getByRole("region", { name: "search options" }),
+			).getByText("No options."),
+		).toBeInTheDocument();
+	});
+
+	it("shows no tool options when none were recorded", async () => {
+		mockApi(routes(() => snapshot()));
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		expect(panel.getByRole("region", { name: "Usage" })).toBeInTheDocument();
+		expect(panel.queryByRole("region", { name: "Tool options" })).toBeNull();
+	});
+
 	it.each([
 		["the current display name", [{ id: "p", name: "Now" }], "Now"],
 		["the snapshot's name of a deleted provider", [], "Then"],
