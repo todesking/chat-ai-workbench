@@ -36,6 +36,7 @@ function snapshot(
 		messageId: `m-${id}`,
 		previousGenerationId: null,
 		output: [],
+		toolOptions: null,
 		steps: [],
 		...overrides,
 	};

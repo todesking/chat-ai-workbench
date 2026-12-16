@@ -123,6 +123,10 @@ export const GenerationSchema = z
 		// not be saved, and for old title generations. Title generations hold the
 		// output before normalization.
 		output: MessageContentSchema.nullable(),
+		toolOptions: ToolOptionsSchema.nullable().meta({
+			description:
+				"The options each enabled tool ran with: the defaults of the tool and of config.json with the settings' `tools` applied (null for generations without tools, title generations, generations that failed before resolving them and older generations)",
+		}),
 		steps: z.array(GenerationStepSchema).meta({
 			description:
 				"One entry per LLM call (empty when the generation ended before the first one)",

@@ -22,6 +22,7 @@ export type ConfigSource = Pick<
 	| "updatePreset"
 	| "deletePreset"
 	| "updateAppSettings"
+	| "setToolOptions"
 >;
 
 export type ProvidersApi = Pick<

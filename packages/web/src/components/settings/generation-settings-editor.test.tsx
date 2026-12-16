@@ -412,6 +412,7 @@ describe("GenerationSettingsEditor", () => {
 							name: "web_fetch",
 							description: "Fetch a web page",
 							optionsSchema: webFetchSchema,
+							defaults: {},
 						},
 						{
 							name: "search",
@@ -420,6 +421,7 @@ describe("GenerationSettingsEditor", () => {
 								type: "object",
 								properties: { sites: { type: "array" } },
 							},
+							defaults: {},
 						},
 					],
 				],

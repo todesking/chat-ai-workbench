@@ -115,6 +115,7 @@ describe("GET /api/openapi.json", () => {
 				"POST /api/backup",
 				"GET /api/blobs/{hash}",
 				"GET /api/tools",
+				"PUT /api/tools/{name}/options",
 				"GET /api/search",
 				"GET /api/events",
 			].sort(),

@@ -37,6 +37,7 @@ function snapshot(
 		messageId: "a2",
 		previousGenerationId: null,
 		output: [{ type: "text", text: "Second **answer**" }],
+		toolOptions: null,
 		steps: [
 			{
 				startedAt: 1000,
