@@ -85,6 +85,7 @@ export function createAppEventRefresher(
 		refetch(queryClient, { queryKey: queryKeys.providers, exact: true });
 		refetch(queryClient, { queryKey: queryKeys.presets });
 		refetch(queryClient, { queryKey: queryKeys.appSettings });
+		refetch(queryClient, { queryKey: queryKeys.tools });
 	};
 
 	const flush = () => {

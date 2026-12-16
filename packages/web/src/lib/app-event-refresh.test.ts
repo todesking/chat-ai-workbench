@@ -28,6 +28,7 @@ const SHOWN = {
 	settings: queryKeys.appSettings,
 	providers: queryKeys.providers,
 	presets: queryKeys.presets,
+	tools: queryKeys.tools,
 	"p models": queryKeys.providerModels("p"),
 	"p chatgpt": queryKeys.chatgptStatus("p"),
 	"q chatgpt": queryKeys.chatgptStatus("q"),
@@ -45,6 +46,7 @@ const EVERYTHING = [
 	"settings",
 	"providers",
 	"presets",
+	"tools",
 	"p chatgpt",
 	"q chatgpt",
 ];
@@ -100,7 +102,7 @@ describe("createAppEventRefresher", () => {
 		[
 			"what comes from config.json",
 			{ type: "config" },
-			["status", "settings", "providers", "presets"],
+			["status", "settings", "providers", "presets", "tools"],
 		],
 		[
 			"the provider's sign-in",

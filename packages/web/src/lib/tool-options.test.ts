@@ -8,6 +8,7 @@ import {
 	optionDefault,
 	optionFields,
 	optionHint,
+	optionIssueErrors,
 	optionRange,
 	optionsDraft,
 	readToolOptions,
@@ -251,5 +252,35 @@ describe("option hints", () => {
 		expect(combinedOptionErrors(errors)).toBe("Bad; a: x; b: y");
 		expect(combinedOptionErrors(errors, ["a"])).toBe("Bad; b: y");
 		expect(combinedOptionErrors({ fields: { a: "x" } }, ["a"])).toBeUndefined();
+	});
+});
+
+describe("optionIssueErrors", () => {
+	it("puts the server's issues on the options they are about", () => {
+		expect(
+			optionIssueErrors({
+				issues: [
+					{ path: ["maxChars"], message: "Too small" },
+					{ path: ["sites", 0], message: "Invalid URL" },
+					{ path: ["maxChars"], message: "Not an integer" },
+					{ path: [], message: "Unknown key: extra" },
+				],
+			}),
+		).toEqual({
+			options: "Unknown key: extra",
+			fields: {
+				maxChars: "Too small; Not an integer",
+				sites: "0: Invalid URL",
+			},
+		});
+		expect(
+			optionIssueErrors({ issues: [{ path: ["a"], message: "Bad" }] }),
+		).toEqual({ fields: { a: "Bad" } });
+	});
+
+	it("gives nothing without issues", () => {
+		expect(optionIssueErrors(undefined)).toBeUndefined();
+		expect(optionIssueErrors({ issues: [] })).toBeUndefined();
+		expect(optionIssueErrors({ issues: [{ path: ["a"] }] })).toBeUndefined();
 	});
 });

@@ -102,6 +102,15 @@ const presetsRoute = createRoute({
 	),
 });
 
+const toolsRoute = createRoute({
+	getParentRoute: () => settingsRoute,
+	path: "/tools",
+	component: lazyRouteComponent(
+		() => import("./routes/settings/tools.tsx"),
+		"ToolsPage",
+	),
+});
+
 const generalRoute = createRoute({
 	getParentRoute: () => settingsRoute,
 	path: "/general",
@@ -130,6 +139,7 @@ const routeTree = rootRoute.addChildren([
 		settingsIndexRoute,
 		providersRoute,
 		presetsRoute,
+		toolsRoute,
 		generalRoute,
 		trashRoute,
 	]),

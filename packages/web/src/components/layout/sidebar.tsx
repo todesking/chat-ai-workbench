@@ -13,6 +13,7 @@ import {
 	Search,
 	Settings,
 	Trash2,
+	Wrench,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { apiCall, client } from "../../lib/api.ts";
@@ -127,6 +128,10 @@ export function Sidebar() {
 				<NavLink to="/settings/presets">
 					<Layers className="size-4" />
 					Presets
+				</NavLink>
+				<NavLink to="/settings/tools">
+					<Wrench className="size-4" />
+					Tools
 				</NavLink>
 				<NavLink to="/settings/general">
 					<Settings className="size-4" />
