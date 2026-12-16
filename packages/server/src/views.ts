@@ -114,6 +114,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		messageId: message?.id ?? null,
 		previousGenerationId: previous?.generation.id ?? null,
 		output: row.output,
+		toolOptions: row.toolOptions,
 		steps,
 	};
 }

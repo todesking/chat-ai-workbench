@@ -13,6 +13,7 @@ import {
 	type TitleGenerationConfig,
 	type UiConfig,
 } from "../shared/config.ts";
+import type { JsonObject } from "../shared/json-value.ts";
 import type { ProviderConfig } from "../shared/providers.ts";
 import {
 	formatIssues,
@@ -268,6 +269,27 @@ export class ConfigStore {
 			const presets = config.presets.filter((p) => p.id !== id);
 			if (presets.length === config.presets.length) return false;
 			config.presets = presets;
+		});
+	}
+
+	// Replaces the default options of a tool (null removes them), keeping its
+	// other settings; a tool left with no settings loses its entry. Returns
+	// whether the file changed.
+	setToolOptions(name: string, options: JsonObject | null): boolean {
+		if (name === "__proto__") {
+			throw new ConfigStoreError("validation", "Invalid tool name");
+		}
+		return this.#mutate((config) => {
+			const tools = config.tools ?? {};
+			const { options: previous, ...rest } = Object.hasOwn(tools, name)
+				? (tools[name] ?? {})
+				: {};
+			if (options === null && previous === undefined) return false;
+			const next = options === null ? rest : { ...rest, options };
+			if (Object.keys(next).length === 0) delete tools[name];
+			else tools[name] = next;
+			if (Object.keys(tools).length === 0) delete config.tools;
+			else config.tools = tools;
 		});
 	}
 

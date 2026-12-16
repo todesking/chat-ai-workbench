@@ -65,7 +65,10 @@ const echoTool = defineTool({
 	name: "echo",
 	description: "Echoes the text.",
 	inputSchema: z.strictObject({ text: z.string() }),
-	optionsSchema: z.strictObject({ prefix: z.string().optional() }),
+	optionsSchema: z.strictObject({
+		prefix: z.string().optional(),
+		suffix: z.string().default(""),
+	}),
 	async execute(input, options, ctx) {
 		const body = `Body of ${input.text}`;
 		const blobHash = await ctx.saveBlob(
@@ -73,7 +76,7 @@ const echoTool = defineTool({
 			"text/markdown",
 		);
 		return {
-			output: { echo: `${options.prefix ?? ""}${input.text}` },
+			output: { echo: `${options.prefix ?? ""}${input.text}${options.suffix}` },
 			body: { blobHash, mediaType: "text/markdown" },
 		};
 	},
@@ -579,7 +582,11 @@ describe("tool steps", () => {
 		await runner.wait(id);
 		expect(llm.streams).toHaveLength(0);
 		const generation = getGeneration(db, id);
-		expect(generation).toMatchObject({ status: "error", output: [] });
+		expect(generation).toMatchObject({
+			status: "error",
+			output: [],
+			toolOptions: null,
+		});
 		expect(getGenerationSteps(db, id)).toEqual([]);
 		expect(
 			listGenerations(db, { conversationId }).items.map((g) => [
@@ -613,6 +620,7 @@ describe("tool steps", () => {
 		stream.text("Hi");
 		stream.finish();
 		await runner.wait(id);
+		expect(getGeneration(db, id)?.toolOptions).toBeNull();
 		expect(getGenerationSteps(db, id)).toEqual([
 			{
 				startedAt: expect.any(Number),
@@ -624,6 +632,102 @@ describe("tool steps", () => {
 			},
 		]);
 		expect((await events).map((e) => e.type)).not.toContain("step-start");
+	});
+});
+
+describe("tool options from config.json", () => {
+	let current: Config;
+
+	beforeEach(async () => {
+		current = {
+			...structuredClone(config),
+			tools: {
+				echo: { options: { prefix: "cfg> ", suffix: "!" } },
+				fail: { apiKey: { env: "KEY" } },
+			},
+		};
+		await runner.close();
+		runner = createRunner({ config: { getConfig: () => current } });
+	});
+
+	async function echoOutput(stream: MockLlmStream) {
+		stream.toolCall("call_1", "echo", { text: "hi" });
+		stream.finish("tool-calls");
+		const next = await llm.next();
+		const result = next.request.messages
+			.at(-1)
+			?.content.find((part) => part.type === "tool-result");
+		next.text("Done");
+		next.finish();
+		return result?.type === "tool-result" ? result.output : undefined;
+	}
+
+	it("runs the tools with the defaults of config.json", async () => {
+		const { id } = post({ tools: { echo: {} } });
+		const first = await llm.next();
+		expect(first.request.tools?.map((tool) => tool.name)).toEqual(["echo"]);
+		expect(getGeneration(db, id)?.toolOptions).toEqual({
+			echo: { prefix: "cfg> ", suffix: "!" },
+		});
+		expect(await echoOutput(first)).toEqual({ echo: "cfg> hi!" });
+		await runner.wait(id);
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "complete",
+			settings: { tools: { echo: {} } },
+			toolOptions: { echo: { prefix: "cfg> ", suffix: "!" } },
+		});
+	});
+
+	it("applies the settings over the defaults", async () => {
+		const { id } = post({ tools: { echo: { prefix: "> " } } });
+		expect(await echoOutput(await llm.next())).toEqual({ echo: "> hi!" });
+		await runner.wait(id);
+	});
+
+	it("keeps the options resolved at the start when config.json changes", async () => {
+		const { id } = post({ tools: { echo: {} } });
+		const first = await llm.next();
+		current = {
+			...current,
+			tools: { echo: { options: { prefix: "new> " } } },
+		};
+		expect(await echoOutput(first)).toEqual({ echo: "cfg> hi!" });
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.toolOptions).toEqual({
+			echo: { prefix: "cfg> ", suffix: "!" },
+		});
+	});
+
+	it("records the schema's defaults without config.json defaults", async () => {
+		current = { ...current, tools: {} };
+		const { id } = post({ tools: { echo: {}, fail: {} } });
+		await llm.next();
+		expect(getGeneration(db, id)?.toolOptions).toEqual({
+			echo: { suffix: "" },
+			fail: {},
+		});
+	});
+
+	it("fails with invalid_settings on invalid defaults", async () => {
+		current = { ...current, tools: { echo: { options: { prefix: 1 } } } };
+		const { id } = post({ tools: { echo: {} } });
+		await runner.wait(id);
+		expect(llm.streams).toHaveLength(0);
+		expect(getGeneration(db, id)?.toolOptions).toBeNull();
+		expect(getGeneration(db, id)?.error).toEqual({
+			code: "invalid_settings",
+			message: expect.stringContaining(
+				"Invalid default in config.json (tools.echo.options)",
+			),
+			details: {
+				issues: [
+					{
+						path: ["tools", "echo", "prefix"],
+						message: expect.stringContaining("Invalid default in config.json"),
+					},
+				],
+			},
+		});
 	});
 });
 
@@ -661,7 +765,10 @@ describe("title generation after a reply with tools", () => {
 			.from(generations)
 			.all()
 			.find((g) => g.purpose === "title");
-		expect(titleGeneration).toMatchObject({ status: "complete" });
+		expect(titleGeneration).toMatchObject({
+			status: "complete",
+			toolOptions: null,
+		});
 	});
 });
 

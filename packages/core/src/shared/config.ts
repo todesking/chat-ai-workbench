@@ -67,6 +67,10 @@ export type TitleGenerationConfig = z.infer<typeof TitleGenerationConfigSchema>;
 // tool's API key. Tool names are not checked against the registry.
 export const ToolConfigSchema = z.strictObject({
 	apiKey: ApiKeySourceSchema.optional(),
+	options: JsonObjectSchema.optional().meta({
+		description:
+			"Default options of the tool, which `tools.<name>` in generation settings overrides as a JSON Merge Patch",
+	}),
 });
 export type ToolConfig = z.infer<typeof ToolConfigSchema>;
 

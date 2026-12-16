@@ -1431,6 +1431,17 @@
 							]
 						}
 					},
+					"toolOptions": {
+						"type": "object",
+						"nullable": true,
+						"additionalProperties": {
+							"type": "object",
+							"additionalProperties": {
+								"$ref": "#/components/schemas/JsonValue"
+							}
+						},
+						"description": "The options each enabled tool ran with: the defaults of the tool and of config.json with the settings' `tools` applied (null for generations without tools, title generations, generations that failed before resolving them and older generations)"
+					},
 					"steps": {
 						"type": "array",
 						"items": {
@@ -1555,6 +1566,7 @@
 					"messageId",
 					"previousGenerationId",
 					"output",
+					"toolOptions",
 					"steps"
 				]
 			},
@@ -3052,12 +3064,20 @@
 							"$ref": "#/components/schemas/JsonValue"
 						},
 						"description": "The JSON Schema of the tool's options, the value of `tools.<name>` in the generation settings"
+					},
+					"defaults": {
+						"type": "object",
+						"additionalProperties": {
+							"$ref": "#/components/schemas/JsonValue"
+						},
+						"description": "The tool's default options in config.json (`tools.<name>.options`, empty when unset), which `tools.<name>` in the generation settings overrides as a JSON Merge Patch; the schema's defaults apply to what neither sets"
 					}
 				},
 				"required": [
 					"name",
 					"description",
-					"optionsSchema"
+					"optionsSchema",
+					"defaults"
 				]
 			},
 			"SearchPage": {
@@ -10039,6 +10059,271 @@
 													"enum": [
 														"forbidden_host",
 														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/tools/{name}/options": {
+			"put": {
+				"tags": [
+					"tools"
+				],
+				"summary": "Replace the default options of a tool",
+				"description": "Writes `tools.<name>.options` in config.json. Invalid options are rejected with `invalid_settings`, whose issue paths are relative to the body.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "name",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"additionalProperties": {
+									"$ref": "#/components/schemas/JsonValue"
+								},
+								"description": "The tool's default options, checked against its options schema and saved as sent; an empty object removes them"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The tool with its new defaults",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ToolInfo"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request",
+														"invalid_settings"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"config_invalid"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not JSON",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
 													]
 												},
 												"message": {

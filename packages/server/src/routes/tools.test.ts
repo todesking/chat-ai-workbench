@@ -3,6 +3,7 @@ import {
 	createToolRegistry,
 	defineTool,
 	GenerationEventSchema,
+	GenerationSchema,
 	kagiSearchTool,
 	optionsJsonSchema,
 	PostMessagesResultSchema,
@@ -16,8 +17,10 @@ import {
 	createTestContext,
 	expectError,
 	expectJson,
+	followEvents,
 	parseSse,
 	type TestContext,
+	testConfig,
 } from "../test-helpers.ts";
 
 const echoTool = defineTool({
@@ -57,11 +60,13 @@ describe("GET /api/tools", () => {
 				name: "web_fetch",
 				description: webFetchTool.description,
 				optionsSchema: optionsJsonSchema(webFetchTool),
+				defaults: {},
 			},
 			{
 				name: "kagi_search",
 				description: kagiSearchTool.description,
 				optionsSchema: optionsJsonSchema(kagiSearchTool),
+				defaults: {},
 			},
 		]);
 		expect(tools[0]?.optionsSchema).toMatchObject({
@@ -83,8 +88,138 @@ describe("GET /api/tools", () => {
 					properties: {},
 					additionalProperties: false,
 				},
+				defaults: {},
 			},
 		]);
+	});
+
+	it("gives the defaults of config.json", async () => {
+		t = createTestContext({
+			config: {
+				...testConfig(),
+				tools: {
+					web_fetch: { options: { maxChars: 1000 } },
+					kagi_search: { apiKey: { env: "KAGI_API_KEY" } },
+					unknown: { options: { x: 1 } },
+				},
+			},
+		});
+		const tools = await expectJson(
+			t.request("/api/tools"),
+			200,
+			ToolInfoSchema.array(),
+		);
+		expect(tools.map(({ name, defaults }) => ({ name, defaults }))).toEqual([
+			{ name: "web_fetch", defaults: { maxChars: 1000 } },
+			{ name: "kagi_search", defaults: {} },
+		]);
+	});
+});
+
+describe("PUT /api/tools/{name}/options", () => {
+	it("replaces the defaults in config.json with the options as sent", async () => {
+		const ctx = createTestContext({
+			config: {
+				...testConfig(),
+				tools: {
+					kagi_search: {
+						apiKey: { env: "KAGI_API_KEY" },
+						options: { limit: 3 },
+					},
+				},
+			},
+		});
+		t = ctx;
+		const events = await followEvents(ctx);
+		const tool = await expectJson(
+			ctx.json("PUT", "/api/tools/kagi_search/options", { region: "jp" }),
+			200,
+			ToolInfoSchema,
+		);
+		expect(tool).toEqual({
+			name: "kagi_search",
+			description: kagiSearchTool.description,
+			optionsSchema: optionsJsonSchema(kagiSearchTool),
+			defaults: { region: "jp" },
+		});
+		expect(ctx.store.getConfig().tools).toEqual({
+			kagi_search: {
+				apiKey: { env: "KAGI_API_KEY" },
+				options: { region: "jp" },
+			},
+		});
+		expect(await events.received()).toEqual([{ type: "config" }]);
+		const listed = await expectJson(
+			ctx.request("/api/tools"),
+			200,
+			ToolInfoSchema.array(),
+		);
+		expect(
+			listed.find((item) => item.name === "kagi_search")?.defaults,
+		).toEqual({ region: "jp" });
+		await events.close();
+	});
+
+	it("removes the defaults when given an empty object", async () => {
+		const ctx = createTestContext({
+			config: {
+				...testConfig(),
+				tools: {
+					web_fetch: { options: { maxChars: 1000 } },
+					kagi_search: {
+						apiKey: { env: "KAGI_API_KEY" },
+						options: { limit: 3 },
+					},
+				},
+			},
+		});
+		t = ctx;
+		for (const name of ["web_fetch", "kagi_search"]) {
+			const tool = await expectJson(
+				ctx.json("PUT", `/api/tools/${name}/options`, {}),
+				200,
+				ToolInfoSchema,
+			);
+			expect(tool.defaults).toEqual({});
+		}
+		expect(ctx.store.getConfig().tools).toEqual({
+			kagi_search: { apiKey: { env: "KAGI_API_KEY" } },
+		});
+	});
+
+	it("rejects options that do not match the tool's schema", async () => {
+		const ctx = createTestContext();
+		t = ctx;
+		const error = await expectError(
+			ctx.json("PUT", "/api/tools/web_fetch/options", { maxChars: 0 }),
+			400,
+			"invalid_settings",
+		);
+		expect(error.details?.issues).toEqual([
+			{ path: ["maxChars"], message: expect.any(String) },
+		]);
+		expect(ctx.store.getConfig().tools).toBeUndefined();
+	});
+
+	it("returns 404 for unknown tools", async () => {
+		const ctx = createTestContext();
+		t = ctx;
+		await expectError(
+			ctx.json("PUT", "/api/tools/missing/options", {}),
+			404,
+			"not_found",
+		);
+		expect(ctx.store.getConfig().tools).toBeUndefined();
+	});
+
+	it("rejects bodies that are not objects", async () => {
+		const ctx = createTestContext();
+		t = ctx;
+		await expectError(
+			ctx.json("PUT", "/api/tools/web_fetch/options", [1]),
+			400,
+			"validation_error",
+		);
 	});
 });
 
@@ -184,10 +319,65 @@ describe("generations with tools", () => {
 		expect(body.headers.get("content-type")).toBe("text/markdown");
 		expect(await body.text()).toBe("Body of hi");
 
+		const generation = await expectJson(
+			ctx.request(`/api/generations/${id}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.toolOptions).toEqual({ echo: {} });
+
 		const step1 = await ctx.request(`/api/generations/${id}/steps/1/raw`);
 		expect(step1.status).toBe(200);
 		expect(
 			(await ctx.request(`/api/generations/${id}/steps/2/raw`)).status,
 		).toBe(404);
+	});
+});
+
+describe("GET /api/generations/{id} toolOptions", () => {
+	async function generate(ctx: TestContext, patch: object) {
+		const conversationId = createConversation(ctx.db, { title: "Chat" }).id;
+		const result = await expectJson(
+			ctx.json("POST", `/api/conversations/${conversationId}/messages`, {
+				parentId: null,
+				message: { role: "user", content: [{ type: "text", text: "Q" }] },
+				generate: { patch },
+			}),
+			201,
+			PostMessagesResultSchema,
+		);
+		const stream = await ctx.nextStream();
+		stream.text("A");
+		stream.finish();
+		await ctx.runner.idle();
+		return expectJson(
+			ctx.request(`/api/generations/${result.generation?.id ?? ""}`),
+			200,
+			GenerationSchema,
+		);
+	}
+
+	it("gives the options the tools ran with", async () => {
+		const ctx = createTestContext({
+			config: {
+				...testConfig(),
+				tools: { web_fetch: { options: { maxChars: 1000 } } },
+			},
+		});
+		t = ctx;
+		const generation = await generate(ctx, {
+			tools: { web_fetch: { cacheMaxAge: 0 } },
+		});
+		expect(generation.settings.tools).toEqual({
+			web_fetch: { cacheMaxAge: 0 },
+		});
+		expect(generation.toolOptions).toEqual({
+			web_fetch: { maxChars: 1000, cacheMaxAge: 0 },
+		});
+	});
+
+	it("is null without tools", async () => {
+		t = createTestContext();
+		expect((await generate(t, {})).toolOptions).toBeNull();
 	});
 });

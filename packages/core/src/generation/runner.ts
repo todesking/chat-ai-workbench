@@ -132,6 +132,7 @@ export class GenerationRunner {
 		this.#tools = options.tools ?? defaultToolRegistry;
 		this.#env = {
 			db: this.#db,
+			config: this.#config,
 			providers: this.#providers,
 			streamLlm:
 				options.streamLlm ??

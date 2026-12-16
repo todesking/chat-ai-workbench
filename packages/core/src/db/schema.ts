@@ -16,6 +16,7 @@ import type {
 	GenerationErrorInfo,
 	ProviderSnapshot,
 	ResponseChunk,
+	ToolOptions,
 } from "../shared/generation.ts";
 import type { JsonValue } from "../shared/json-value.ts";
 import type { GenerationSettings } from "../shared/settings.ts";
@@ -101,6 +102,10 @@ export const generations = sqliteTable(
 		// running, when the generation was cut off or its result could not be
 		// saved, and for old title generations.
 		output: text("output", { mode: "json" }).$type<MessageContent>(),
+		// The options the enabled tools ran with, saved once they were resolved
+		// at the start. Null without tools, for title generations, generations
+		// that failed before and older generations.
+		toolOptions: text("tool_options", { mode: "json" }).$type<ToolOptions>(),
 	},
 	(t) => [
 		index("generations_started_at_idx").on(t.startedAt),

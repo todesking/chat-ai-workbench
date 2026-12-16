@@ -533,6 +533,7 @@ function snapshot(): GenerationSnapshot {
 		messageId: "a1",
 		previousGenerationId: null,
 		output: null,
+		toolOptions: null,
 		steps: [],
 	};
 }

@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../shared/json-value.ts";
 import { defaultToolRegistry } from "./builtin.ts";
 
+function settingsIssues(tools: Record<string, JsonObject>) {
+	const resolved = defaultToolRegistry.resolveOptions(tools, undefined);
+	return resolved.ok ? [] : resolved.issues;
+}
+
 describe("defaultToolRegistry", () => {
 	it("provides web_fetch and kagi_search", () => {
 		expect(defaultToolRegistry.list().map((tool) => tool.name)).toEqual([
@@ -28,19 +33,15 @@ describe("defaultToolRegistry", () => {
 	});
 
 	it("validates the web_fetch options", () => {
+		expect(settingsIssues({ web_fetch: { maxChars: 1000 } })).toEqual([]);
 		expect(
-			defaultToolRegistry.validateSettings({ web_fetch: { maxChars: 1000 } }),
-		).toEqual([]);
-		expect(
-			defaultToolRegistry.validateSettings({
+			settingsIssues({
 				web_fetch: { maxChars: 1.5 },
 			}),
 		).toEqual([
 			{ path: ["tools", "web_fetch", "maxChars"], message: expect.any(String) },
 		]);
-		expect(
-			defaultToolRegistry.validateSettings({ web_fetch: { maxChars: 0 } }),
-		).toHaveLength(1);
+		expect(settingsIssues({ web_fetch: { maxChars: 0 } })).toHaveLength(1);
 	});
 
 	it("provides kagi_search with its LLM definition and options", () => {
@@ -59,7 +60,7 @@ describe("defaultToolRegistry", () => {
 			},
 		]);
 		expect(
-			defaultToolRegistry.validateSettings({
+			settingsIssues({
 				kagi_search: {
 					limit: 50,
 					region: "jp",
@@ -79,7 +80,7 @@ describe("defaultToolRegistry", () => {
 		];
 		for (const options of invalid) {
 			expect(
-				defaultToolRegistry.validateSettings({ kagi_search: options }),
+				settingsIssues({ kagi_search: options }),
 				JSON.stringify(options),
 			).toHaveLength(1);
 		}
