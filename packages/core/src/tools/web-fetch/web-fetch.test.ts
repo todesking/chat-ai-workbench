@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../shared/json-value.ts";
-import { createToolRegistry } from "../registry.ts";
+import { createToolRegistry, optionsJsonSchema } from "../registry.ts";
 import { type TestToolContext, testToolContext } from "../test-helpers.ts";
 import type { ToolFetch, ToolFetchInit, ToolResult } from "../types.ts";
 import { isBlockedAddress } from "./address.ts";
@@ -16,6 +16,7 @@ import {
 	createWebFetchTool,
 	DEFAULT_WEB_FETCH_LIMITS,
 	WEB_FETCH_DEFAULT_CACHE_MAX_AGE,
+	WEB_FETCH_DEFAULT_MAX_CHARS,
 	type WebFetchLimits,
 } from "./web-fetch.ts";
 
@@ -69,6 +70,31 @@ function bodyText(ctx: TestToolContext, result: ToolResult): string {
 	if (result.body === undefined) throw new Error("No body");
 	return ctx.blobText(result.body.blobHash);
 }
+
+describe("web_fetch options", () => {
+	it("describes each option and gives the defaults in the JSON Schema", () => {
+		expect(optionsJsonSchema(createWebFetchTool())).toEqual({
+			type: "object",
+			properties: {
+				maxChars: {
+					type: "integer",
+					default: WEB_FETCH_DEFAULT_MAX_CHARS,
+					description: expect.stringContaining("characters"),
+					exclusiveMinimum: 0,
+					maximum: expect.any(Number),
+				},
+				cacheMaxAge: {
+					type: "integer",
+					default: WEB_FETCH_DEFAULT_CACHE_MAX_AGE,
+					description: expect.stringContaining("seconds"),
+					minimum: 0,
+					maximum: expect.any(Number),
+				},
+			},
+			additionalProperties: false,
+		});
+	});
+});
 
 describe("web_fetch", { timeout: 15_000 }, () => {
 	it("extracts the article of an HTML page as Markdown and keeps the raw HTML", async () => {

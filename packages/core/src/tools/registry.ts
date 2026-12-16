@@ -28,6 +28,9 @@ export type ToolCallRequest = {
 export type ToolRegistry = {
 	get(name: string): Tool | undefined;
 	list(): Tool[];
+	// The JSON Schema of the options (as accepted in the settings) of one of
+	// the registry's tools, built once per tool.
+	optionsJsonSchema(tool: Tool): JsonObject;
 	// Checks the `tools` generation setting: unknown tool names and options
 	// that do not match the tool's schema. Paths start with "tools".
 	validateSettings(tools: ToolSettings | undefined): SettingsIssue[];
@@ -50,11 +53,31 @@ function issuesJson(issues: SettingsIssue[]): JsonValue {
 	return issues.map((issue) => ({ path: issue.path, message: issue.message }));
 }
 
-export function inputJsonSchema(tool: Tool): JsonObject {
-	const { $schema: _, ...schema } = z.toJSONSchema(tool.inputSchema, {
-		io: "input",
-	});
+function jsonSchemaOf(type: z.ZodType): JsonObject {
+	const { $schema: _, ...schema } = z.toJSONSchema(type, { io: "input" });
 	return JsonObjectSchema.parse(schema);
+}
+
+export function inputJsonSchema(tool: Tool): JsonObject {
+	return jsonSchemaOf(tool.inputSchema);
+}
+
+export function optionsJsonSchema(tool: Tool): JsonObject {
+	return jsonSchemaOf(tool.optionsSchema);
+}
+
+function cachedPerTool(
+	build: (tool: Tool) => JsonObject,
+): (tool: Tool) => JsonObject {
+	const cache = new Map<string, JsonObject>();
+	return (tool) => {
+		let value = cache.get(tool.name);
+		if (value === undefined) {
+			value = build(tool);
+			cache.set(tool.name, value);
+		}
+		return value;
+	};
 }
 
 export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
@@ -65,19 +88,13 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 		}
 		byName.set(tool.name, tool);
 	}
-	const schemas = new Map<string, JsonObject>();
-	const schemaOf = (tool: Tool): JsonObject => {
-		let schema = schemas.get(tool.name);
-		if (schema === undefined) {
-			schema = inputJsonSchema(tool);
-			schemas.set(tool.name, schema);
-		}
-		return schema;
-	};
+	const schemaOf = cachedPerTool(inputJsonSchema);
+	const optionsSchemaOf = cachedPerTool(optionsJsonSchema);
 
 	return {
 		get: (name) => byName.get(name),
 		list: () => [...byName.values()],
+		optionsJsonSchema: optionsSchemaOf,
 
 		validateSettings(settings) {
 			const issues: SettingsIssue[] = [];

@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiKeyError } from "../../config/api-key.ts";
 import type { JsonObject } from "../../shared/json-value.ts";
-import { createToolRegistry } from "../registry.ts";
+import { createToolRegistry, optionsJsonSchema } from "../registry.ts";
 import { type TestToolContext, testToolContext } from "../test-helpers.ts";
 import type { ToolFetch, ToolFetchInit, ToolResult } from "../types.ts";
 import { BlockedAddressError } from "../web-fetch/guarded-fetch.ts";
 import {
 	createKagiSearchTool,
 	DEFAULT_KAGI_SEARCH_LIMITS,
+	KAGI_SEARCH_DEFAULT_CACHE_MAX_AGE,
+	KAGI_SEARCH_DEFAULT_LIMIT,
 	KAGI_SEARCH_URL,
 	type KagiSearchLimits,
 } from "./kagi-search.ts";
@@ -94,6 +96,33 @@ function exposed(ctx: TestToolContext, result: ToolResult): string {
 		result.raw === undefined ? "" : ctx.blobText(result.raw.blobHash),
 	].join("\n");
 }
+
+describe("kagi_search options", () => {
+	it("describes each option and gives the defaults in the JSON Schema", () => {
+		const schema = optionsJsonSchema(createKagiSearchTool());
+		const described = { description: expect.any(String) };
+		expect(schema).toMatchObject({
+			type: "object",
+			properties: {
+				limit: {
+					...described,
+					type: "integer",
+					default: KAGI_SEARCH_DEFAULT_LIMIT,
+				},
+				region: { ...described, type: "string" },
+				safeSearch: { ...described, type: "boolean" },
+				lensId: { ...described, type: "string" },
+				cacheMaxAge: {
+					type: "integer",
+					default: KAGI_SEARCH_DEFAULT_CACHE_MAX_AGE,
+					description: expect.stringContaining("seconds"),
+				},
+			},
+			additionalProperties: false,
+		});
+		expect(schema).not.toHaveProperty("required");
+	});
+});
 
 describe("kagi_search request", () => {
 	it("posts the query with the API key and the default limit", async () => {

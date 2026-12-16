@@ -2,6 +2,7 @@ import {
 	GenerationSettingsSchema,
 	type Preset,
 	PresetSettingsSchema,
+	ToolInfoSchema,
 } from "@caw/core/shared";
 import {
 	infiniteQueryOptions,
@@ -238,7 +239,8 @@ export const presetsQuery = queryOptions({
 
 export const toolsQuery = queryOptions({
 	queryKey: queryKeys.tools,
-	queryFn: () => apiCall(client.api.tools.$get()),
+	queryFn: async () =>
+		ToolInfoSchema.array().parse(await apiCall(client.api.tools.$get())),
 	staleTime: 5 * 60_000,
 });
 

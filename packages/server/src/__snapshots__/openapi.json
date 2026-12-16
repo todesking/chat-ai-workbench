@@ -3045,11 +3045,19 @@
 					"description": {
 						"type": "string",
 						"description": "The description shown to the model"
+					},
+					"optionsSchema": {
+						"type": "object",
+						"additionalProperties": {
+							"$ref": "#/components/schemas/JsonValue"
+						},
+						"description": "The JSON Schema of the tool's options, the value of `tools.<name>` in the generation settings"
 					}
 				},
 				"required": [
 					"name",
-					"description"
+					"description",
+					"optionsSchema"
 				]
 			},
 			"SearchPage": {

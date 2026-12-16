@@ -9,30 +9,33 @@ import {
 	type SettingsForm,
 	setToolOptions,
 	type ToolRow,
-	toolField,
+	toolOptionErrors,
 	toolRows,
 } from "../../lib/settings-form.ts";
+import type {
+	ToolOptionErrors,
+	ToolOptionsDraft,
+} from "../../lib/tool-options.ts";
 import { Input } from "../ui/input.tsx";
 import { Switch } from "../ui/switch.tsx";
-import { Textarea } from "../ui/textarea.tsx";
 import { Field, invalidProps } from "./field.tsx";
+import { ToolOptionsEditor } from "./tool-options-editor.tsx";
 
 function ToolItem({
 	row,
 	listed,
-	error,
+	errors,
 	onToggle,
 	onOptionsChange,
 }: {
 	row: ToolRow;
 	// Whether the list of available tools was loaded.
 	listed: boolean;
-	error: string | undefined;
+	errors: ToolOptionErrors;
 	onToggle: (enabled: boolean) => void;
-	onOptionsChange: (options: string) => void;
+	onOptionsChange: (options: ToolOptionsDraft) => void;
 }) {
 	const switchId = useId();
-	const optionsId = useId();
 	let description = row.description;
 	if (description === undefined && listed) {
 		description = "This tool is no longer available. Turn it off to remove it.";
@@ -64,22 +67,13 @@ function ToolItem({
 				</div>
 			</div>
 			{row.enabled && (
-				<Field
-					id={optionsId}
-					label={`${row.name} options`}
-					error={error}
-					hint="Options as a JSON object; empty means {}"
-				>
-					<Textarea
-						id={optionsId}
-						className="min-h-16 font-mono text-xs md:text-xs"
-						spellCheck={false}
-						placeholder="{}"
-						value={row.options}
-						onChange={(event) => onOptionsChange(event.target.value)}
-						{...invalidProps(optionsId, error)}
-					/>
-				</Field>
+				<ToolOptionsEditor
+					name={row.name}
+					schema={row.optionsSchema}
+					draft={row.options}
+					errors={errors}
+					onChange={onOptionsChange}
+				/>
 			)}
 		</div>
 	);
@@ -125,7 +119,7 @@ export function ToolsField({
 					key={row.name}
 					row={row}
 					listed={tools.isSuccess}
-					error={errors[toolField(row.name)]}
+					errors={toolOptionErrors(errors, row.name)}
 					onToggle={(enabled) =>
 						onChange(
 							enabled

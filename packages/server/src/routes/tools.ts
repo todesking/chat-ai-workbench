@@ -22,9 +22,11 @@ export function toolRoutes(deps: AppDeps) {
 	const { runner } = deps;
 	return createRouter().openapi(listRoute, (c) =>
 		c.json(
-			runner.tools
-				.list()
-				.map((tool) => ({ name: tool.name, description: tool.description })),
+			runner.tools.list().map((tool) => ({
+				name: tool.name,
+				description: tool.description,
+				optionsSchema: runner.tools.optionsJsonSchema(tool),
+			})),
 			200,
 		),
 	);

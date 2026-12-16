@@ -74,18 +74,39 @@ const inputSchema = z.strictObject({
 });
 
 const optionsSchema = z.strictObject({
-	// The number of results to return.
-	limit: z.number().int().min(1).max(KAGI_SEARCH_MAX_LIMIT).optional(),
-	// ISO 3166-1 alpha-2 country code.
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(KAGI_SEARCH_MAX_LIMIT)
+		.default(KAGI_SEARCH_DEFAULT_LIMIT)
+		.meta({ description: "The number of results to return" }),
 	region: z
 		.string()
 		.regex(/^[A-Za-z]{2}$/, "Must be an ISO 3166-1 alpha-2 country code")
-		.optional(),
-	safeSearch: z.boolean().optional(),
-	lensId: z.string().min(1).optional(),
-	// How long a response is reused for the same request, in seconds.
-	// 0 neither reads nor writes the cache.
-	cacheMaxAge: z.number().int().nonnegative().optional(),
+		.optional()
+		.meta({
+			description:
+				"Search results for this country, as an ISO 3166-1 alpha-2 code (e.g. JP)",
+		}),
+	safeSearch: z
+		.boolean()
+		.optional()
+		.meta({ description: "Whether to filter out explicit results" }),
+	lensId: z
+		.string()
+		.min(1)
+		.optional()
+		.meta({ description: "The ID of the Kagi lens to search with" }),
+	cacheMaxAge: z
+		.number()
+		.int()
+		.nonnegative()
+		.default(KAGI_SEARCH_DEFAULT_CACHE_MAX_AGE)
+		.meta({
+			description:
+				"How long a response is reused for the same request, in seconds; 0 neither reads nor writes the cache",
+		}),
 });
 type KagiSearchOptions = z.infer<typeof optionsSchema>;
 
@@ -143,7 +164,7 @@ function kagiSearchRequestBody(
 	const body: JsonObject = {
 		query,
 		workflow: "search",
-		limit: options.limit ?? KAGI_SEARCH_DEFAULT_LIMIT,
+		limit: options.limit,
 	};
 	if (Object.keys(filters).length > 0) body.filters = filters;
 	if (options.lensId !== undefined) body.lens_id = options.lensId;
@@ -459,7 +480,7 @@ export function createKagiSearchTool(
 			try {
 				const response = await loadResponse(
 					kagiSearchRequestBody(input.query, options),
-					options.cacheMaxAge ?? KAGI_SEARCH_DEFAULT_CACHE_MAX_AGE,
+					options.cacheMaxAge,
 					limits,
 					ctx,
 					signal,
