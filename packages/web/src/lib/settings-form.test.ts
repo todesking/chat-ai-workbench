@@ -9,14 +9,22 @@ import {
 	applyPatch,
 	disableTool,
 	enableTool,
+	fieldOf,
 	formFromSettings,
 	generateRequest,
 	type SettingsForm,
 	setToolOptions,
 	settingsFromForm,
 	settingsPatch,
+	toolOptionErrors,
 	toolRows,
 } from "./settings-form.ts";
+import {
+	editOptionField,
+	editOptionsJson,
+	optionsDraft,
+	toolOptionsView,
+} from "./tool-options.ts";
 
 const base: GenerationSettings = {
 	provider: "openai",
@@ -201,8 +209,8 @@ describe("tools and maxSteps", () => {
 	it("keeps them through an untouched form", () => {
 		const form = formFromSettings(withTools);
 		expect(form.tools).toEqual([
-			{ name: "web_fetch", options: '{\n  "maxChars": 1000\n}' },
-			{ name: "other", options: "" },
+			{ name: "web_fetch", options: optionsDraft({ maxChars: 1000 }) },
+			{ name: "other", options: optionsDraft({}) },
 		]);
 		expect(form.maxSteps).toBe("4");
 		const result = settingsFromForm(form);
@@ -258,9 +266,13 @@ describe("tools and maxSteps", () => {
 		expect(
 			toolPatch(withTools, (form) =>
 				setToolOptions(
-					setToolOptions(form, "web_fetch", '{"maxChars": 50}'),
+					setToolOptions(
+						form,
+						"web_fetch",
+						editOptionsJson('{"maxChars": 50}'),
+					),
 					"other",
-					' {"a": 1} ',
+					editOptionsJson(' {"a": 1} '),
 				),
 			),
 		).toEqual({
@@ -268,7 +280,9 @@ describe("tools and maxSteps", () => {
 			patch: { tools: { web_fetch: { maxChars: 50 }, other: { a: 1 } } },
 		});
 		expect(
-			toolPatch(withTools, (form) => setToolOptions(form, "web_fetch", "")),
+			toolPatch(withTools, (form) =>
+				setToolOptions(form, "web_fetch", editOptionsJson("")),
+			),
 		).toEqual({
 			ok: true,
 			patch: { tools: { web_fetch: { maxChars: null } } },
@@ -289,9 +303,9 @@ describe("tools and maxSteps", () => {
 		expect(
 			edit(withTools, (form) => ({
 				...setToolOptions(
-					setToolOptions(form, "web_fetch", "{"),
+					setToolOptions(form, "web_fetch", editOptionsJson("{")),
 					"other",
-					"true",
+					editOptionsJson("true"),
 				),
 				maxSteps: "0",
 			})),
@@ -311,41 +325,133 @@ describe("tools and maxSteps", () => {
 
 	it("reports a null option that a patch cannot carry on the tool", () => {
 		const result = edit(withTools, (form) =>
-			setToolOptions(form, "other", '{"a": null}'),
+			setToolOptions(form, "other", editOptionsJson('{"a": null}')),
 		);
 		if (!result.ok) throw new Error("invalid");
 		expect(settingsPatch(withTools, result.settings)).toEqual({
 			ok: false,
-			errors: { "tools.other": expect.stringContaining("tools.other.a") },
+			errors: { "tools.other.a": expect.stringContaining("tools.other.a") },
+		});
+	});
+
+	describe("as fields", () => {
+		const schema = {
+			type: "object",
+			properties: {
+				maxChars: { type: "integer", default: 100 },
+				label: { type: "string" },
+			},
+		};
+		const fieldsOf = (form: SettingsForm, name: string) => {
+			const tool = form.tools.find((t) => t.name === name);
+			if (tool === undefined) throw new Error("no tool");
+			const view = toolOptionsView(tool.options, schema);
+			if (view.kind !== "fields") throw new Error("not fields");
+			return view;
+		};
+		const setField =
+			(name: string, key: string, text: string) => (form: SettingsForm) =>
+				setToolOptions(
+					form,
+					name,
+					editOptionField(fieldsOf(form, name), key, text),
+				);
+
+		it("puts only the set fields in the options", () => {
+			expect(toolPatch(withTools, setField("web_fetch", "label", "x"))).toEqual(
+				{
+					ok: true,
+					patch: { tools: { web_fetch: { label: "x" } } },
+				},
+			);
+			expect(
+				toolPatch(withTools, (form) =>
+					setField("other", "maxChars", " 20 ")(form),
+				),
+			).toEqual({ ok: true, patch: { tools: { other: { maxChars: 20 } } } });
+		});
+
+		it("removes an option whose field is emptied", () => {
+			expect(
+				toolPatch(withTools, setField("web_fetch", "maxChars", "")),
+			).toEqual({
+				ok: true,
+				patch: { tools: { web_fetch: { maxChars: null } } },
+			});
+		});
+
+		it("reports a field that is not a number on the field", () => {
+			expect(edit(withTools, setField("web_fetch", "maxChars", "ten"))).toEqual(
+				{
+					ok: false,
+					errors: { "tools.web_fetch.maxChars": "Enter a number" },
+				},
+			);
 		});
 	});
 });
 
+describe("tool option fields", () => {
+	it("binds a settings path below a tool's option to the option", () => {
+		expect(fieldOf(["tools", "web_fetch"])).toBe("tools.web_fetch");
+		expect(fieldOf(["tools", "web_fetch", "maxChars"])).toBe(
+			"tools.web_fetch.maxChars",
+		);
+		expect(fieldOf(["tools", "web_fetch", "list", 0])).toBe(
+			"tools.web_fetch.list",
+		);
+	});
+
+	it("gathers the errors of one tool's options", () => {
+		expect(
+			toolOptionErrors(
+				{
+					"tools.a": "whole",
+					"tools.a.x": "bad x",
+					"tools.ab.y": "other tool",
+					maxSteps: "steps",
+				},
+				"a",
+			),
+		).toEqual({ options: "whole", fields: { x: "bad x" } });
+		expect(toolOptionErrors({}, "a")).toEqual({ fields: {} });
+	});
+});
+
 describe("toolRows", () => {
+	const schema = { type: "object", properties: {} };
 	const available = [
-		{ name: "web_fetch", description: "Fetch a page" },
-		{ name: "search", description: "Search" },
+		{ name: "web_fetch", description: "Fetch a page", optionsSchema: schema },
+		{ name: "search", description: "Search", optionsSchema: schema },
 	];
 
 	it("lists the available tools, then enabled tools that are gone", () => {
 		expect(
 			toolRows(available, [
-				{ name: "gone", options: '{"x": 1}' },
-				{ name: "web_fetch", options: "" },
+				{ name: "gone", options: optionsDraft({ x: 1 }) },
+				{ name: "web_fetch", options: editOptionsJson("{}") },
 			]),
 		).toEqual([
 			{
 				name: "web_fetch",
 				description: "Fetch a page",
+				optionsSchema: schema,
 				enabled: true,
-				options: "",
+				options: editOptionsJson("{}"),
 			},
-			{ name: "search", description: "Search", enabled: false, options: "" },
+			{
+				name: "search",
+				description: "Search",
+				optionsSchema: schema,
+				enabled: false,
+				options: optionsDraft(),
+			},
 			{
 				name: "gone",
 				description: undefined,
+				optionsSchema: undefined,
 				enabled: true,
-				options: '{"x": 1}',
+				options: optionsDraft({ x: 1 }),
 			},
 		]);
 	});

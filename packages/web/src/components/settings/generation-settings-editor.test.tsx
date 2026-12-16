@@ -386,6 +386,20 @@ describe("GenerationSettingsEditor", () => {
 	});
 
 	describe("tools", () => {
+		const webFetchSchema = {
+			type: "object",
+			properties: {
+				maxChars: {
+					type: "integer",
+					default: 100000,
+					description: "Upper limit, in characters",
+					exclusiveMinimum: 0,
+				},
+				safe: { type: "boolean", description: "Filter results" },
+				mode: { type: "string", enum: ["fast", "slow"] },
+			},
+			additionalProperties: false,
+		};
 		const routes = () =>
 			mockApi([
 				["GET", /^\/api\/providers$/, () => []],
@@ -394,11 +408,37 @@ describe("GenerationSettingsEditor", () => {
 					"GET",
 					/^\/api\/tools$/,
 					() => [
-						{ name: "web_fetch", description: "Fetch a web page" },
-						{ name: "search", description: "Search the web" },
+						{
+							name: "web_fetch",
+							description: "Fetch a web page",
+							optionsSchema: webFetchSchema,
+						},
+						{
+							name: "search",
+							description: "Search the web",
+							optionsSchema: {
+								type: "object",
+								properties: { sites: { type: "array" } },
+							},
+						},
 					],
 				],
 			]);
+
+		function patchOf(
+			original: GenerationSettings,
+			latest: () => SettingsResult | undefined,
+		) {
+			return () => {
+				const result = latest();
+				if (result?.ok !== true) throw new Error("invalid");
+				return settingsPatch(original, result.settings);
+			};
+		}
+
+		function optionsGroup(name: string) {
+			return screen.getByRole("group", { name: `${name} options` });
+		}
 
 		it("turns tools on and off and edits their options", async () => {
 			routes();
@@ -408,11 +448,7 @@ describe("GenerationSettingsEditor", () => {
 				tools: { search: {} },
 			};
 			const latest = renderEditor(original);
-			const patch = () => {
-				const result = latest();
-				if (result?.ok !== true) throw new Error("invalid");
-				return settingsPatch(original, result.settings);
-			};
+			const patch = patchOf(original, latest);
 			const webFetch = await screen.findByRole("switch", { name: "web_fetch" });
 			expect(screen.getByText("Fetch a web page")).toBeInTheDocument();
 			expect(webFetch).toHaveAttribute("aria-checked", "false");
@@ -420,27 +456,39 @@ describe("GenerationSettingsEditor", () => {
 				"aria-checked",
 				"true",
 			);
-			expect(screen.queryByLabelText("web_fetch options")).toBeNull();
+			expect(screen.queryByRole("group", { name: "web_fetch options" })).toBe(
+				null,
+			);
 
 			await userEvent.click(webFetch);
-			const options = screen.getByLabelText("web_fetch options");
-			expect(options).toHaveValue("");
+			const maxChars = within(optionsGroup("web_fetch")).getByLabelText(
+				"maxChars",
+			);
+			expect(maxChars).toHaveValue("");
+			expect(maxChars).toHaveAttribute("placeholder", "100000");
+			expect(
+				screen.getByText("Upper limit, in characters (more than 0)"),
+			).toBeInTheDocument();
 			expect(patch()).toEqual({
 				ok: true,
 				patch: { tools: { web_fetch: {} } },
 			});
 
-			await userEvent.type(options, "{{");
-			expect(options).toHaveAttribute("aria-invalid", "true");
+			// The search tool's schema cannot be shown as fields.
+			const searchOptions = screen.getByLabelText("search options");
+			await userEvent.type(searchOptions, "{{");
+			expect(searchOptions).toHaveAttribute("aria-invalid", "true");
 			expect(screen.getByText(/^Invalid JSON/)).toBeInTheDocument();
 			expect(latest()?.ok).toBe(false);
 
-			await userEvent.clear(options);
-			await userEvent.type(options, '{{"maxChars": 500}');
+			await userEvent.clear(searchOptions);
+			await userEvent.type(searchOptions, '{{"sites": [["a"]}');
 			await waitFor(() =>
 				expect(patch()).toEqual({
 					ok: true,
-					patch: { tools: { web_fetch: { maxChars: 500 } } },
+					patch: {
+						tools: { web_fetch: {}, search: { sites: ["a"] } },
+					},
 				}),
 			);
 
@@ -448,8 +496,122 @@ describe("GenerationSettingsEditor", () => {
 			expect(screen.queryByLabelText("search options")).toBeNull();
 			expect(patch()).toEqual({
 				ok: true,
-				patch: { tools: { web_fetch: { maxChars: 500 }, search: null } },
+				patch: { tools: { web_fetch: {}, search: null } },
 			});
+		});
+
+		it("puts only the options entered in the form in the patch", async () => {
+			routes();
+			const original: GenerationSettings = {
+				provider: "p",
+				model: "m",
+				tools: { web_fetch: {} },
+			};
+			const latest = renderEditor(original);
+			const patch = patchOf(original, latest);
+			await screen.findByRole("switch", { name: "search" });
+			const group = within(optionsGroup("web_fetch"));
+			const maxChars = group.getByLabelText("maxChars");
+
+			await userEvent.type(maxChars, "lots");
+			expect(maxChars).toHaveAttribute("aria-invalid", "true");
+			expect(group.getByText("Enter a number")).toBeInTheDocument();
+			expect(latest()?.ok).toBe(false);
+
+			await userEvent.clear(maxChars);
+			await userEvent.type(maxChars, "500");
+			await waitFor(() =>
+				expect(patch()).toEqual({
+					ok: true,
+					patch: { tools: { web_fetch: { maxChars: 500 } } },
+				}),
+			);
+
+			const safe = group.getByRole("combobox", { name: "safe" });
+			expect(safe).toHaveTextContent("Not set");
+			await userEvent.click(safe);
+			await userEvent.click(
+				await screen.findByRole("option", { name: "false" }),
+			);
+			await waitFor(() => expect(safe).toHaveTextContent("false"));
+			expect(patch()).toEqual({
+				ok: true,
+				patch: { tools: { web_fetch: { maxChars: 500, safe: false } } },
+			});
+
+			const mode = group.getByRole("combobox", { name: "mode" });
+			await userEvent.click(mode);
+			await userEvent.click(
+				await screen.findByRole("option", { name: "slow" }),
+			);
+			await waitFor(() =>
+				expect(patch()).toEqual({
+					ok: true,
+					patch: {
+						tools: { web_fetch: { maxChars: 500, safe: false, mode: "slow" } },
+					},
+				}),
+			);
+		});
+
+		it("removes an option whose field is emptied", async () => {
+			routes();
+			const original: GenerationSettings = {
+				provider: "p",
+				model: "m",
+				tools: { web_fetch: { maxChars: 500, safe: true } },
+			};
+			const latest = renderEditor(original);
+			const patch = patchOf(original, latest);
+			await screen.findByRole("switch", { name: "search" });
+			const group = within(optionsGroup("web_fetch"));
+			const maxChars = group.getByLabelText("maxChars");
+			expect(maxChars).toHaveValue("500");
+			expect(patch()).toEqual({ ok: true, patch: {} });
+
+			await userEvent.clear(maxChars);
+			await waitFor(() =>
+				expect(patch()).toEqual({
+					ok: true,
+					patch: { tools: { web_fetch: { maxChars: null } } },
+				}),
+			);
+
+			const safe = group.getByRole("combobox", { name: "safe" });
+			expect(safe).toHaveTextContent("true");
+			await userEvent.click(safe);
+			await userEvent.click(
+				await screen.findByRole("option", { name: "Not set" }),
+			);
+			await waitFor(() =>
+				expect(patch()).toEqual({
+					ok: true,
+					patch: { tools: { web_fetch: { maxChars: null, safe: null } } },
+				}),
+			);
+		});
+
+		it("edits options with keys outside the schema as JSON", async () => {
+			routes();
+			const original: GenerationSettings = {
+				provider: "p",
+				model: "m",
+				tools: { web_fetch: { maxChars: 5, legacy: true } },
+			};
+			const latest = renderEditor(original);
+			const patch = patchOf(original, latest);
+			await screen.findByRole("switch", { name: "search" });
+			const options = screen.getByLabelText("web_fetch options");
+			expect(options).toHaveValue('{\n  "maxChars": 5,\n  "legacy": true\n}');
+
+			await userEvent.clear(options);
+			await userEvent.type(options, '{{"maxChars": 5}');
+			await waitFor(() =>
+				expect(patch()).toEqual({
+					ok: true,
+					patch: { tools: { web_fetch: { legacy: null } } },
+				}),
+			);
 		});
 
 		it("shows a tool that is no longer available so that it can be turned off", async () => {
