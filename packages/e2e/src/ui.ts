@@ -6,6 +6,24 @@ export function sidebar(page: Page): Locator {
 	return page.getByRole("region", { name: "Conversations" });
 }
 
+// The sidebar's projects section, with its links, the fold button
+// ("Projects") and "New project".
+export function projectsSection(page: Page): Locator {
+	return page.getByRole("region", { name: "Projects" });
+}
+
+// Opens the menu of a conversation in the sidebar's list and picks `item`.
+export async function chooseConversationAction(
+	page: Page,
+	title: string,
+	item: string,
+): Promise<void> {
+	await sidebar(page)
+		.getByRole("button", { name: `Actions for ${title}` })
+		.click();
+	await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
 export function mainThread(page: Page): Locator {
 	return page.getByRole("region", { name: "Main thread" });
 }
