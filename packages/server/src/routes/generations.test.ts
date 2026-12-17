@@ -4,6 +4,8 @@ import {
 	type CreateGenerationInput,
 	createConversation,
 	createGeneration,
+	createProject,
+	createTextProjectDocument,
 	GenerationEventSchema,
 	GenerationInputSchema,
 	GenerationPageSchema,
@@ -451,6 +453,54 @@ describe("GET /api/generations/:id", () => {
 		});
 		const res = await t.request(`/api/generations/${generationId}`);
 		expect(await res.json()).not.toHaveProperty("attempts");
+	});
+
+	it("returns the project context of a reply in a project", async () => {
+		const projectId = createProject(t.db, {
+			name: "Research",
+			instructions: "Cite the documents.",
+		}).id;
+		const notes = createTextProjectDocument(t.db, {
+			projectId,
+			name: "Notes",
+			text: "alpha",
+			mediaType: "text/plain",
+		});
+		conversationId = createConversation(t.db, {
+			title: "In project",
+			projectId,
+		}).id;
+		const { generationId, stream } = await send();
+		stream.text("hello");
+		stream.finish();
+		await t.runner.idle();
+
+		const generation = await expectJson(
+			t.request(`/api/generations/${generationId}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.projectContext).toEqual({
+			projectId,
+			name: "Research",
+			instructions: "Cite the documents.",
+			documents: [
+				{ id: notes.id, name: "Notes", mediaType: "text/plain", chars: 5 },
+			],
+			tools: ["search_project_documents", "read_project_document"],
+		});
+	});
+
+	it("returns a null project context outside projects", async () => {
+		const { generationId, stream } = await send();
+		stream.finish();
+		await t.runner.idle();
+		const generation = await expectJson(
+			t.request(`/api/generations/${generationId}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.projectContext).toBeNull();
 	});
 
 	it("returns the provider's usage of each step apart from the token counts", async () => {
