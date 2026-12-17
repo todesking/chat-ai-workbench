@@ -17,6 +17,8 @@ export const AppEventSchema = z.discriminatedUnion("type", [
 		id: z.string(),
 		conversationId: z.string(),
 	}),
+	// A project or its documents were created, changed or deleted.
+	z.object({ type: z.literal("project"), projectId: z.string() }),
 	// config.json (including its load error) or the secrets changed.
 	z.object({ type: z.literal("config") }),
 	// The ChatGPT sign-in of a provider changed.

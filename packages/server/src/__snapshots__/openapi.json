@@ -2194,6 +2194,293 @@
 					"source"
 				]
 			},
+			"ProjectList": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Project"
+						},
+						"description": "Every project, newest `lastActivityAt` first (ties: id descending)"
+					}
+				},
+				"required": [
+					"items"
+				]
+			},
+			"Project": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"presetId": {
+						"type": "string",
+						"nullable": true,
+						"description": "The preset of new chats in the project (null: the default preset)"
+					},
+					"instructions": {
+						"type": "string",
+						"nullable": true,
+						"description": "Added to the system prompt of the project's reply generations"
+					},
+					"createdAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"updatedAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"lastActivityAt": {
+						"type": "integer",
+						"description": "The newest `updatedAt` of the project's conversations out of the trash, or `createdAt` when there is none"
+					},
+					"documentCount": {
+						"type": "integer"
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"presetId",
+					"instructions",
+					"createdAt",
+					"updatedAt",
+					"lastActivityAt",
+					"documentCount"
+				]
+			},
+			"CreateProjectBody": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200,
+						"description": "Not empty (surrounding whitespace is removed)"
+					},
+					"presetId": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1
+					},
+					"instructions": {
+						"type": "string",
+						"nullable": true
+					}
+				},
+				"required": [
+					"name"
+				],
+				"additionalProperties": false
+			},
+			"UpdateProjectBody": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200,
+						"description": "Not empty (surrounding whitespace is removed)"
+					},
+					"presetId": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1
+					},
+					"instructions": {
+						"type": "string",
+						"nullable": true
+					}
+				},
+				"additionalProperties": false
+			},
+			"ProjectDocumentList": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ProjectDocument"
+						},
+						"description": "The project's documents by name"
+					}
+				},
+				"required": [
+					"items"
+				]
+			},
+			"ProjectDocument": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"projectId": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"mediaType": {
+						"type": "string",
+						"description": "The media type of the original file"
+					},
+					"fileHash": {
+						"type": "string",
+						"description": "The blob of the original file"
+					},
+					"textHash": {
+						"type": "string",
+						"description": "The blob of the extracted text (the same as `fileHash` for text documents)"
+					},
+					"chars": {
+						"type": "integer",
+						"description": "The length of the extracted text in code points"
+					},
+					"editable": {
+						"type": "boolean",
+						"description": "Whether the document is text, whose text can be changed"
+					},
+					"createdAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"updatedAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					}
+				},
+				"required": [
+					"id",
+					"projectId",
+					"name",
+					"mediaType",
+					"fileHash",
+					"textHash",
+					"chars",
+					"editable",
+					"createdAt",
+					"updatedAt"
+				]
+			},
+			"CreateProjectDocumentBody": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 255,
+						"description": "Not empty (surrounding whitespace is removed)"
+					},
+					"text": {
+						"type": "string"
+					},
+					"mediaType": {
+						"type": "string",
+						"minLength": 1,
+						"description": "A text media type (default: text/markdown)"
+					}
+				},
+				"required": [
+					"name",
+					"text"
+				],
+				"additionalProperties": false
+			},
+			"UploadProjectDocumentBody": {
+				"type": "object",
+				"properties": {
+					"file": {
+						"type": "string",
+						"format": "binary",
+						"description": "A text (`text/*`, `application/json`; UTF-8) or PDF file, at most 5 MB of text or 20 MB of PDF. Its name becomes the document's name. Its media type comes from its Content-Type, or from the file name's extension when that is empty or `application/octet-stream`."
+					}
+				},
+				"required": [
+					"file"
+				]
+			},
+			"ProjectDocumentDetail": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"projectId": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"mediaType": {
+						"type": "string",
+						"description": "The media type of the original file"
+					},
+					"fileHash": {
+						"type": "string",
+						"description": "The blob of the original file"
+					},
+					"textHash": {
+						"type": "string",
+						"description": "The blob of the extracted text (the same as `fileHash` for text documents)"
+					},
+					"chars": {
+						"type": "integer",
+						"description": "The length of the extracted text in code points"
+					},
+					"editable": {
+						"type": "boolean",
+						"description": "Whether the document is text, whose text can be changed"
+					},
+					"createdAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"updatedAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"text": {
+						"type": "string",
+						"description": "The extracted text"
+					}
+				},
+				"required": [
+					"id",
+					"projectId",
+					"name",
+					"mediaType",
+					"fileHash",
+					"textHash",
+					"chars",
+					"editable",
+					"createdAt",
+					"updatedAt",
+					"text"
+				]
+			},
+			"UpdateProjectDocumentBody": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 255,
+						"description": "Not empty (surrounding whitespace is removed)"
+					},
+					"text": {
+						"type": "string",
+						"description": "The new text, for text documents only (409 document_not_editable for others)"
+					}
+				},
+				"additionalProperties": false
+			},
 			"GenerationPage": {
 				"type": "object",
 				"properties": {
@@ -3318,7 +3605,7 @@
 					"conversations"
 				],
 				"summary": "List conversations (newest activity first)",
-				"description": "Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). A cursor is valid only with the `state` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
+				"description": "Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist). A cursor is valid only with the `state` and `projectId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
 				"parameters": [
 					{
 						"schema": {
@@ -3351,6 +3638,17 @@
 						},
 						"required": false,
 						"name": "state",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Only the conversations of this project"
+						},
+						"required": false,
+						"description": "Only the conversations of this project",
+						"name": "projectId",
 						"in": "query"
 					}
 				],
@@ -3578,7 +3876,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -3979,7 +4277,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -4972,7 +5270,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -5498,6 +5796,2237 @@
 													"type": "string",
 													"enum": [
 														"settings_not_configured"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/projects": {
+			"get": {
+				"tags": [
+					"projects"
+				],
+				"summary": "List every project (newest activity first)",
+				"description": "Not paged. Projects are ordered by `lastActivityAt` descending, then by id descending.",
+				"responses": {
+					"200": {
+						"description": "The projects",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProjectList"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Create a project",
+				"description": "The preset is not checked: one that does not exist fails the generations that would use it (409 settings_not_configured).",
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateProjectBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "The created project",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not of a supported media type",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/projects/{id}": {
+			"get": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Get a project",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The project",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Change a project's name, preset or instructions",
+				"description": "`presetId` and `instructions` are unset with null; the name cannot be. The preset is not checked.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/UpdateProjectBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The updated project",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not of a supported media type",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Delete a project with its documents",
+				"description": "The documents are deleted for good. The project's conversations are moved to the trash, out of any project; their running generations go on.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Deleted"
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/projects/{id}/documents": {
+			"get": {
+				"tags": [
+					"projects"
+				],
+				"summary": "List a project's documents (by name, without their text)",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The documents",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProjectDocumentList"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Create a text document",
+				"description": "Fails with 415 unsupported_media_type when `mediaType` is not a text type and 413 document_too_large beyond 5 MB of UTF-8.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateProjectDocumentBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "The created document",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProjectDocument"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "The request body is too large",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"document_too_large"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not of a supported media type",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/projects/{id}/documents/upload": {
+			"post": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Upload a text or PDF file as a document",
+				"description": "The text of a PDF is extracted now; a PDF without text (such as a scan) is accepted with no text. Fails with 400 bad_request without a `file` field holding a file, 415 unsupported_media_type for other formats, 413 document_too_large beyond the size limits (the whole request is refused before it is read when it is larger than the largest file accepted), and 400 invalid_document for text that is not UTF-8 or a PDF that cannot be read.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"multipart/form-data": {
+							"schema": {
+								"$ref": "#/components/schemas/UploadProjectDocumentBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "The created document",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProjectDocument"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request",
+														"invalid_document"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "The request body is too large",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"document_too_large"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not of a supported media type",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/projects/{id}/documents/{documentId}": {
+			"get": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Get a document with its extracted text",
+				"description": "The original file is at `GET /api/blobs/{fileHash}`. A document of another project is not found.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "documentId",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The document and its text",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProjectDocumentDetail"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Rename a document or replace the text of a text document",
+				"description": "Fails with 409 document_not_editable when `text` is given for a document that is not text (a PDF), changing nothing, and 413 document_too_large beyond 5 MB of UTF-8.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "documentId",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/UpdateProjectDocumentBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The updated document",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProjectDocument"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"document_not_editable"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "The request body is too large",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"document_too_large"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not of a supported media type",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Delete a document",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "documentId",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Deleted"
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
 													]
 												},
 												"message": {
@@ -7005,7 +9534,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -7691,7 +10220,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -8776,7 +11305,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -9035,7 +11564,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -9707,7 +12236,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -10413,7 +12942,7 @@
 						}
 					},
 					"415": {
-						"description": "The request body is not JSON",
+						"description": "The request body is not of a supported media type",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -10655,7 +13184,7 @@
 					"events"
 				],
 				"summary": "Subscribe to changes of the whole application (Server-Sent Events)",
-				"description": "Each event has `event` = the event type and `data` = the event as JSON. Events tell what changed, not the new value: fetch it again. They are sent after the change has been stored, whichever client made it. `conversation` (`id`, `detail`): a conversation was created, updated, seen, deleted, restored or purged (deleted for good: fetching it gives 404), got a message, or one of its replies started or ended; `detail` is false when only what the conversation list shows changed (seen). `generation` (`id`, `conversationId`): a generation started or ended; its progress is at `GET /api/generations/{id}/events`. `config`: `config.json` (also edited by hand, or no longer valid) or the secrets changed. `chatgpt` (`provider`): a provider was signed in to or out of ChatGPT, or its sign-in is no longer valid. Events have no id and are never sent again (`Last-Event-ID` is ignored), so whenever the stream is opened, also on reconnecting, fetch everything shown again: changes made while disconnected are not reported. The stream stays open until the client disconnects or the server shuts down.",
+				"description": "Each event has `event` = the event type and `data` = the event as JSON. Events tell what changed, not the new value: fetch it again. They are sent after the change has been stored, whichever client made it. `conversation` (`id`, `detail`): a conversation was created, updated, seen, deleted, restored or purged (deleted for good: fetching it gives 404), got a message, or one of its replies started or ended; `detail` is false when only what the conversation list shows changed (seen). `generation` (`id`, `conversationId`): a generation started or ended; its progress is at `GET /api/generations/{id}/events`. `project` (`projectId`): a project was created, changed or deleted, or one of its documents was added, changed or deleted (deleting a project also sends `conversation` for each conversation it moved to the trash; moving a conversation into or out of a project sends `conversation`). `config`: `config.json` (also edited by hand, or no longer valid) or the secrets changed. `chatgpt` (`provider`): a provider was signed in to or out of ChatGPT, or its sign-in is no longer valid. Events have no id and are never sent again (`Last-Event-ID` is ignored), so whenever the stream is opened, also on reconnecting, fetch everything shown again: changes made while disconnected are not reported. The stream stays open until the client disconnects or the server shuts down.",
 				"responses": {
 					"200": {
 						"description": "An event stream",

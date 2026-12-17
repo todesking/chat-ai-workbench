@@ -77,7 +77,8 @@ const ERROR_DESCRIPTIONS = {
 	403: "Rejected Host or Origin",
 	404: "Not found",
 	409: "The request conflicts with the current state",
-	415: "The request body is not JSON",
+	413: "The request body is too large",
+	415: "The request body is not of a supported media type",
 	500: "Internal server error",
 	502: "The provider failed",
 	503: "The server is shutting down",
@@ -109,7 +110,7 @@ type ErrorResponseSpec = {
 };
 
 const ERROR_STATUSES = [
-	400, 403, 404, 409, 415, 500, 502, 503,
+	400, 403, 404, 409, 413, 415, 500, 502, 503,
 ] as const satisfies readonly ErrorStatus[];
 
 // The error responses of a route: for each status, the codes it may come

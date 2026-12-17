@@ -19,6 +19,7 @@ import type { JsonValue } from "../shared/json-value.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
 export { migrationsBefore } from "../db/test-helpers.ts";
+export { pdfBytes } from "../tools/web-fetch/fixtures.ts";
 
 // A hand-driven LlmStream: tests push events and the runner consumes them.
 // Aborting the request signal ends it with `error {code: "aborted"}`, like

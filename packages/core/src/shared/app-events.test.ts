@@ -8,6 +8,7 @@ import {
 const events: AppEvent[] = [
 	{ type: "conversation", id: "c", detail: true },
 	{ type: "generation", id: "g", conversationId: "c" },
+	{ type: "project", projectId: "p" },
 	{ type: "config" },
 	{ type: "chatgpt", provider: "p" },
 ];
@@ -25,6 +26,7 @@ describe("AppEventSchema", () => {
 			{ type: "other" },
 			{ type: "conversation", id: "c" },
 			{ type: "generation", id: "g" },
+			{ type: "project" },
 			{ type: "chatgpt" },
 		]) {
 			expect(AppEventSchema.safeParse(event).success).toBe(false);

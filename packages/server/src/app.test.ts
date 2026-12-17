@@ -90,6 +90,17 @@ describe("GET /api/openapi.json", () => {
 				"POST /api/conversations/{id}/messages",
 				"POST /api/conversations/{id}/purge",
 				"GET /api/conversations/{id}/effective-settings",
+				"GET /api/projects",
+				"POST /api/projects",
+				"GET /api/projects/{id}",
+				"PATCH /api/projects/{id}",
+				"DELETE /api/projects/{id}",
+				"GET /api/projects/{id}/documents",
+				"POST /api/projects/{id}/documents",
+				"POST /api/projects/{id}/documents/upload",
+				"GET /api/projects/{id}/documents/{documentId}",
+				"PATCH /api/projects/{id}/documents/{documentId}",
+				"DELETE /api/projects/{id}/documents/{documentId}",
 				"GET /api/generations",
 				"GET /api/generations/{id}",
 				"GET /api/generations/{id}/input",
@@ -136,6 +147,10 @@ describe("GET /api/openapi.json", () => {
 				"Preset",
 				"AppSettings",
 				"ConfigStatus",
+				"Project",
+				"ProjectDocument",
+				"ProjectDocumentDetail",
+				"UploadProjectDocumentBody",
 			]),
 		);
 		const generation = JSON.stringify(doc.components.schemas.Generation);
@@ -222,6 +237,14 @@ describe("GET /api/openapi.json", () => {
 			400: ["validation_error", "bad_request"],
 			403: ["forbidden_host", "forbidden_origin"],
 			409: ["config_invalid"],
+			415: ["unsupported_media_type"],
+			500: ["internal_error"],
+		});
+		expect(errorCodes("post", "/api/projects/{id}/documents/upload")).toEqual({
+			400: ["validation_error", "bad_request", "invalid_document"],
+			403: ["forbidden_host", "forbidden_origin"],
+			404: ["not_found"],
+			413: ["document_too_large"],
 			415: ["unsupported_media_type"],
 			500: ["internal_error"],
 		});

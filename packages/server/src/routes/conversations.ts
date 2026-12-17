@@ -46,12 +46,15 @@ const listRoute = createRoute({
 	tags,
 	summary: "List conversations (newest activity first)",
 	description:
-		"Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). A cursor is valid only with the `state` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
+		"Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist). A cursor is valid only with the `state` and `projectId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
 	request: {
 		query: z.object({
 			cursor: z.string().min(1).optional(),
 			limit: z.coerce.number().int().min(1).max(200).optional(),
 			state: ConversationListStateSchema.default("active"),
+			projectId: z.string().min(1).optional().openapi({
+				description: "Only the conversations of this project",
+			}),
 		}),
 	},
 	responses: {
