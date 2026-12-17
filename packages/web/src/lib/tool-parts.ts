@@ -157,6 +157,30 @@ function numberMember(value: unknown, key: string): number | null {
 
 type SummaryText = Pick<ToolSummary, "title" | "url" | "detail">;
 
+function formatCount(value: number): string {
+	return value.toLocaleString("en-US");
+}
+
+// The range of the text read, for calls that did not read it whole.
+function webFetchRange(
+	call: ToolCallPart,
+	result: ToolResultPart | undefined,
+): string | null {
+	const offset = numberMember(call.input, "offset") ?? 0;
+	if (result === undefined) {
+		return offset > 0 ? `from char ${formatCount(offset)}` : null;
+	}
+	if (result.isError) return null;
+	const output = result.output;
+	const totalChars = numberMember(output, "totalChars");
+	const nextOffset = numberMember(output, "nextOffset");
+	if (totalChars === null || (offset === 0 && nextOffset === null)) {
+		return null;
+	}
+	const end = nextOffset ?? totalChars;
+	return `chars ${formatCount(offset)}–${formatCount(end)} of ${formatCount(totalChars)}`;
+}
+
 function webFetchSummary(
 	call: ToolCallPart,
 	result: ToolResultPart | undefined,
@@ -165,7 +189,7 @@ function webFetchSummary(
 	return {
 		title: stringMember(output, "title"),
 		url: stringMember(output, "finalUrl") ?? stringMember(call.input, "url"),
-		detail: null,
+		detail: webFetchRange(call, result),
 	};
 }
 

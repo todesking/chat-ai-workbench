@@ -50,10 +50,11 @@ async function run(
 	url: string,
 	options: JsonObject = {},
 	limits: Partial<WebFetchLimits> = {},
+	input: JsonObject = {},
 ): Promise<ToolResult> {
 	const tool = createWebFetchTool({ ...DEFAULT_WEB_FETCH_LIMITS, ...limits });
 	return createToolRegistry([tool]).execute(
-		{ toolName: "web_fetch", input: { url } },
+		{ toolName: "web_fetch", input: { url, ...input } },
 		{ web_fetch: options },
 		ctx,
 	);
@@ -116,6 +117,8 @@ describe("web_fetch", { timeout: 15_000 }, () => {
 			siteName: "Example Site",
 			fetchedAt: "2026-01-02T03:04:05.000Z",
 			totalChars: expect.any(Number),
+			offset: 0,
+			nextOffset: null,
 			truncated: false,
 			cached: false,
 		});
@@ -233,9 +236,13 @@ describe("web_fetch", { timeout: 15_000 }, () => {
 				}),
 			});
 			const result = await run(ctx, "https://example.com/j", { maxChars: 5 });
-			expect(result.output).toMatchObject({ totalChars: 15, truncated: true });
+			expect(result.output).toMatchObject({
+				totalChars: 15,
+				nextOffset: 5,
+				truncated: true,
+			});
 			expect(bodyText(ctx, result)).toBe(
-				'{"a":\n\n[Truncated: showing the first 5 of 15 characters.]',
+				'{"a":\n\n[Truncated at character 5 of 15. To read the rest, call web_fetch again with the same url and offset: 5.]',
 			);
 		});
 
@@ -330,15 +337,225 @@ describe("web_fetch", { timeout: 15_000 }, () => {
 			}),
 		});
 		const truncated = await run(ctx, "https://example.com/", { maxChars: 4 });
-		expect(truncated.output).toMatchObject({ totalChars: 9, truncated: true });
+		expect(truncated.output).toMatchObject({
+			totalChars: 9,
+			offset: 0,
+			nextOffset: 4,
+			truncated: true,
+		});
 		expect(bodyText(ctx, truncated)).toBe(
-			"a😀bc\n\n[Truncated: showing the first 4 of 9 characters.]",
+			"a😀bc\n\n[Truncated at character 4 of 9. To read the rest, call web_fetch again with the same url and offset: 4.]",
 		);
 		expect(ctx.blobText(truncated.raw?.blobHash ?? "")).toBe("a😀bcdefgh");
 
 		const whole = await run(ctx, "https://example.com/", { maxChars: 9 });
-		expect(whole.output).toMatchObject({ totalChars: 9, truncated: false });
+		expect(whole.output).toMatchObject({
+			totalChars: 9,
+			nextOffset: null,
+			truncated: false,
+		});
 		expect(bodyText(ctx, whole)).toBe("a😀bcdefgh");
+	});
+
+	describe("offset", () => {
+		function textSite(text: string) {
+			const fetch = routes({
+				"https://example.com/": html(text, "text/plain"),
+			});
+			return { fetch, ctx: testToolContext({ fetch }) };
+		}
+
+		function note(at: number, total: number) {
+			return `[Truncated at character ${at} of ${total}. To read the rest, call web_fetch again with the same url and offset: ${at}.]`;
+		}
+
+		it("cuts after the last line break that keeps at least half of maxChars", async () => {
+			const { ctx } = textSite("aaaa\nbbbb\ncccc\n");
+			const result = await run(ctx, "https://example.com/", { maxChars: 8 });
+			expect(result.output).toMatchObject({
+				totalChars: 15,
+				offset: 0,
+				nextOffset: 5,
+				truncated: true,
+			});
+			expect(bodyText(ctx, result)).toBe(`aaaa\n\n\n${note(5, 15)}`);
+
+			const half = textSite("abc\ndefghijk");
+			const atHalf = await run(half.ctx, "https://example.com/", {
+				maxChars: 8,
+			});
+			expect(atHalf.output).toMatchObject({ nextOffset: 4 });
+			expect(bodyText(half.ctx, atHalf)).toBe(`abc\n\n\n${note(4, 12)}`);
+		});
+
+		it("cuts at maxChars when the only line break is before half of it", async () => {
+			const { ctx } = textSite("ab\ncdefghij");
+			const result = await run(ctx, "https://example.com/", { maxChars: 8 });
+			expect(result.output).toMatchObject({ nextOffset: 8, truncated: true });
+			expect(bodyText(ctx, result)).toBe(`ab\ncdefg\n\n${note(8, 11)}`);
+		});
+
+		it("continues from the offset of the input to the end", async () => {
+			const { ctx } = textSite("aaaa\nbbbb\ncccc\n");
+			const options = { maxChars: 8 };
+			const middle = await run(
+				ctx,
+				"https://example.com/",
+				options,
+				{},
+				{
+					offset: 5,
+				},
+			);
+			expect(middle.output).toMatchObject({
+				totalChars: 15,
+				offset: 5,
+				nextOffset: 10,
+				truncated: true,
+			});
+			expect(bodyText(ctx, middle)).toBe(
+				`[Continued from character 5 of 15.]\n\nbbbb\n\n\n${note(10, 15)}`,
+			);
+
+			const last = await run(
+				ctx,
+				"https://example.com/",
+				options,
+				{},
+				{
+					offset: 10,
+				},
+			);
+			expect(last.output).toMatchObject({
+				totalChars: 15,
+				offset: 10,
+				nextOffset: null,
+				truncated: false,
+			});
+			expect(bodyText(ctx, last)).toBe(
+				"[Continued from character 10 of 15.]\n\ncccc\n",
+			);
+		});
+
+		it("counts positions in code points", async () => {
+			const { ctx } = textSite("😀😀😀\n😀😀😀😀");
+			const first = await run(ctx, "https://example.com/", { maxChars: 5 });
+			expect(first.output).toMatchObject({ totalChars: 8, nextOffset: 4 });
+			expect(bodyText(ctx, first)).toBe(`😀😀😀\n\n\n${note(4, 8)}`);
+
+			const one = await run(
+				ctx,
+				"https://example.com/",
+				{ maxChars: 1 },
+				{},
+				{
+					offset: 2,
+				},
+			);
+			expect(one.output).toMatchObject({ offset: 2, nextOffset: 3 });
+			expect(bodyText(ctx, one)).toBe(
+				`[Continued from character 2 of 8.]\n\n😀\n\n${note(3, 8)}`,
+			);
+
+			const rest = await run(
+				ctx,
+				"https://example.com/",
+				{ maxChars: 5 },
+				{},
+				{
+					offset: 4,
+				},
+			);
+			expect(rest.output).toMatchObject({ nextOffset: null, truncated: false });
+			expect(bodyText(ctx, rest)).toBe(
+				"[Continued from character 4 of 8.]\n\n😀😀😀😀",
+			);
+		});
+
+		it("fails with invalid_offset at or past the end of the text", async () => {
+			const { ctx } = textSite("abc");
+			for (const offset of [3, 10]) {
+				const result = await run(
+					ctx,
+					"https://example.com/",
+					{},
+					{},
+					{
+						offset,
+					},
+				);
+				expect(result).toMatchObject({
+					isError: true,
+					output: {
+						url: "https://example.com/",
+						error: "invalid_offset",
+						message: expect.stringMatching(
+							new RegExp(`${offset}\\b.*\\b3 characters`),
+						),
+						status: 200,
+						totalChars: 3,
+					},
+				});
+				expect(result.body).toBeUndefined();
+				expect(ctx.blobText(result.raw?.blobHash ?? "")).toBe("abc");
+			}
+		});
+
+		it("returns an empty text at offset 0 but fails past it", async () => {
+			const { ctx } = textSite("");
+			const result = await run(ctx, "https://example.com/");
+			expect(result.isError).toBeUndefined();
+			expect(result.output).toMatchObject({
+				totalChars: 0,
+				offset: 0,
+				nextOffset: null,
+				truncated: false,
+			});
+			expect(bodyText(ctx, result)).toBe("");
+			await expect(
+				run(ctx, "https://example.com/", {}, {}, { offset: 1 }),
+			).resolves.toMatchObject({
+				isError: true,
+				output: { error: "invalid_offset", totalChars: 0 },
+			});
+		});
+
+		it("rejects a negative or fractional offset without fetching", async () => {
+			const { ctx, fetch } = textSite("abc");
+			for (const offset of [-1, 1.5]) {
+				await expect(
+					run(ctx, "https://example.com/", {}, {}, { offset }),
+				).resolves.toMatchObject({ isError: true });
+			}
+			expect(fetch).not.toHaveBeenCalled();
+		});
+
+		it("reads the rest from the cache without fetching again", async () => {
+			const { ctx, fetch } = textSite("abcdefgh");
+			const options = { maxChars: 3 };
+			const first = await run(ctx, "https://example.com/", options);
+			expect(first.output).toMatchObject({ nextOffset: 3, cached: false });
+			const second = await run(
+				ctx,
+				"https://example.com/",
+				options,
+				{},
+				{
+					offset: 3,
+				},
+			);
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(second.output).toMatchObject({
+				offset: 3,
+				nextOffset: 6,
+				cached: true,
+				fetchedAt: asObject(first.output).fetchedAt,
+			});
+			expect(bodyText(ctx, second)).toBe(
+				`[Continued from character 3 of 8.]\n\ndef\n\n${note(6, 8)}`,
+			);
+			expect(second.raw).toEqual(first.raw);
+		});
 	});
 
 	it("follows redirects up to the limit", async () => {
@@ -697,7 +914,7 @@ describe("web_fetch cache", () => {
 			cached: true,
 		});
 		expect(bodyText(ctx, truncated)).toBe(
-			"abc\n\n[Truncated: showing the first 3 of 8 characters.]",
+			"abc\n\n[Truncated at character 3 of 8. To read the rest, call web_fetch again with the same url and offset: 3.]",
 		);
 	});
 
@@ -963,6 +1180,8 @@ describe("web_fetch PDF", () => {
 			pageCount: 2,
 			fetchedAt: "2026-01-02T03:04:05.000Z",
 			totalChars: paperText.length,
+			offset: 0,
+			nextOffset: null,
 			truncated: false,
 			cached: false,
 		});
@@ -1165,7 +1384,7 @@ describe("web_fetch PDF", () => {
 				cached: true,
 			});
 			expect(bodyText(ctx, truncated)).toBe(
-				`--- Page 1 ---\n\n[Truncated: showing the first 14 of ${paperText.length} characters.]`,
+				`--- Page 1 ---\n\n[Truncated at character 14 of ${paperText.length}. To read the rest, call web_fetch again with the same url and offset: 14.]`,
 			);
 			expect(truncated.raw).toEqual(first.raw);
 		},

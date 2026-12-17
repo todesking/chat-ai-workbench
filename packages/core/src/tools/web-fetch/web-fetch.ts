@@ -57,6 +57,7 @@ export type WebFetchErrorCode =
 	| "unsupported_type"
 	| "too_large"
 	| "extraction_failed"
+	| "invalid_offset"
 	| "timeout"
 	| "network_error";
 
@@ -64,16 +65,22 @@ class WebFetchFailure extends Error {
 	readonly code: WebFetchErrorCode;
 	readonly status: number | undefined;
 	readonly raw: ToolResult["raw"];
+	readonly output: JsonObject | undefined;
 
 	constructor(
 		code: WebFetchErrorCode,
 		message: string,
-		extra: { status?: number; raw?: ToolResult["raw"] } = {},
+		extra: {
+			status?: number;
+			raw?: ToolResult["raw"];
+			output?: JsonObject;
+		} = {},
 	) {
 		super(message);
 		this.code = code;
 		this.status = extra.status;
 		this.raw = extra.raw;
+		this.output = extra.output;
 	}
 }
 
@@ -91,6 +98,14 @@ const inputSchema = z.strictObject({
 		.string()
 		.refine(isHttpUrl, "Must be an absolute http or https URL")
 		.describe("The absolute http or https URL of the page to fetch."),
+	offset: z
+		.number()
+		.int()
+		.nonnegative()
+		.default(0)
+		.describe(
+			"Where to start reading the page text, in characters. To read the rest of a truncated result, pass the nextOffset it gave.",
+		),
 });
 
 const optionsSchema = z.strictObject({
@@ -153,15 +168,31 @@ function tooLarge(maxBytes: number, status: number): WebFetchFailure {
 	);
 }
 
-function truncateCodePoints(text: string, maxChars: number): string {
-	let count = 0;
-	let end = 0;
+type BodyRange = { text: string; nextOffset: number | null };
+
+// The part of `text` from the code point `offset`, at most `maxChars` code
+// points long. When the rest does not fit, it ends after the last line break
+// in it if that keeps at least half of `maxChars`.
+function bodyRange(text: string, offset: number, maxChars: number): BodyRange {
+	const limit = offset + maxChars;
+	let index = 0;
+	let position = 0;
+	let start = 0;
+	let lineEnd: { index: number; position: number } | undefined;
 	for (const char of text) {
-		if (count === maxChars) break;
-		count++;
-		end += char.length;
+		if (index === offset) start = position;
+		if (index === limit) {
+			const cut =
+				lineEnd !== undefined && lineEnd.index - offset >= maxChars / 2
+					? lineEnd
+					: { index, position };
+			return { text: text.slice(start, cut.position), nextOffset: cut.index };
+		}
+		index++;
+		position += char.length;
+		if (char === "\n") lineEnd = { index, position };
 	}
-	return text.slice(0, end);
+	return { text: text.slice(start), nextOffset: null };
 }
 
 function countCodePoints(text: string): number {
@@ -476,6 +507,7 @@ async function extractBody(
 
 async function pageResult(
 	url: string,
+	offset: number,
 	page: PageResponse,
 	maxChars: number,
 	ctx: ToolContext,
@@ -490,10 +522,22 @@ async function pageResult(
 	);
 
 	const totalChars = countCodePoints(markdown);
-	const truncated = totalChars > maxChars;
-	const bodyText = truncated
-		? `${truncateCodePoints(markdown, maxChars)}\n\n[Truncated: showing the first ${maxChars} of ${totalChars} characters.]`
-		: markdown;
+	if (offset > 0 && offset >= totalChars) {
+		throw new WebFetchFailure(
+			"invalid_offset",
+			`Offset ${offset} is not before the end of the text, which has ${totalChars} characters`,
+			{ status, raw, output: { totalChars } },
+		);
+	}
+	const range = bodyRange(markdown, offset, maxChars);
+	const { nextOffset } = range;
+	let bodyText = range.text;
+	if (offset > 0) {
+		bodyText = `[Continued from character ${offset} of ${totalChars}.]\n\n${bodyText}`;
+	}
+	if (nextOffset !== null) {
+		bodyText = `${bodyText}\n\n[Truncated at character ${nextOffset} of ${totalChars}. To read the rest, call web_fetch again with the same url and offset: ${nextOffset}.]`;
+	}
 	const body = {
 		blobHash: await ctx.saveBlob(
 			new TextEncoder().encode(bodyText),
@@ -504,7 +548,9 @@ async function pageResult(
 	Object.assign(output, {
 		fetchedAt: page.fetchedAt,
 		totalChars,
-		truncated,
+		offset,
+		nextOffset,
+		truncated: nextOffset !== null,
 		cached: page.cached,
 	});
 	return { output, body, raw };
@@ -531,6 +577,7 @@ function failureResult(url: string, error: unknown): ToolResult {
 		message: failure.message,
 	};
 	if (failure.status !== undefined) output.status = failure.status;
+	if (failure.output !== undefined) Object.assign(output, failure.output);
 	const result: ToolResult = { output, isError: true };
 	if (failure.raw !== undefined) result.raw = failure.raw;
 	return result;
@@ -546,7 +593,7 @@ export function createWebFetchTool(
 	return defineTool({
 		name: "web_fetch",
 		description:
-			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML, plain text, JSON (returned as is) and PDF (as the text of each page).",
+			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML, plain text, JSON (returned as is) and PDF (as the text of each page). Long text is truncated; the result then gives a nextOffset, and calling again with the same url and that offset returns the text that follows.",
 		inputSchema,
 		optionsSchema,
 		async execute(input, options, ctx) {
@@ -569,6 +616,7 @@ export function createWebFetchTool(
 				);
 				return await pageResult(
 					input.url,
+					input.offset,
 					page,
 					options.maxChars,
 					ctx,

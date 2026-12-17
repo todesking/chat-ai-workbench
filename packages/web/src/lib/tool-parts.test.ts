@@ -113,6 +113,100 @@ describe("toolSummary", () => {
 		expect(toolSummary(fetchCall, undefined)).toMatchObject({ cached: false });
 	});
 
+	describe("the range a fetch read", () => {
+		const callAt = (offset?: number): ToolCallPart => ({
+			...fetchCall,
+			input:
+				offset === undefined
+					? { url: "https://example.com/a" }
+					: { url: "https://example.com/a", offset },
+		});
+		const resultWith = (
+			extra: Record<string, number | boolean | null>,
+		): ToolResultPart => ({
+			...fetchResult,
+			output: {
+				finalUrl: "https://example.com/b",
+				title: "Example article",
+				...extra,
+			},
+		});
+		const detail = (call: ToolCallPart, result: ToolResultPart | undefined) =>
+			toolSummary(call, result)?.detail;
+
+		it("shows the range of a continued call", () => {
+			expect(
+				detail(
+					callAt(100_000),
+					resultWith({
+						offset: 100_000,
+						nextOffset: 199_950,
+						totalChars: 250_000,
+						truncated: true,
+					}),
+				),
+			).toBe("chars 100,000–199,950 of 250,000");
+			expect(
+				detail(
+					callAt(199_950),
+					resultWith({
+						offset: 199_950,
+						nextOffset: null,
+						totalChars: 250_000,
+						truncated: false,
+					}),
+				),
+			).toBe("chars 199,950–250,000 of 250,000");
+		});
+
+		it("shows the range of a truncated first call", () => {
+			const truncated = resultWith({
+				offset: 0,
+				nextOffset: 99_990,
+				totalChars: 120_000,
+				truncated: true,
+			});
+			expect(detail(callAt(), truncated)).toBe("chars 0–99,990 of 120,000");
+			expect(detail(callAt(0), truncated)).toBe("chars 0–99,990 of 120,000");
+		});
+
+		it("shows nothing for a text read whole", () => {
+			expect(
+				detail(
+					callAt(),
+					resultWith({
+						offset: 0,
+						nextOffset: null,
+						totalChars: 5_000,
+						truncated: false,
+					}),
+				),
+			).toBeNull();
+		});
+
+		it("shows nothing for a failed call", () => {
+			const failed: ToolResultPart = {
+				...fetchResult,
+				isError: true,
+				output: {
+					url: "https://example.com/a",
+					error: "invalid_offset",
+					message: "Offset 500 is not before the end",
+					status: 200,
+					totalChars: 400,
+				},
+				body: undefined,
+			};
+			expect(detail(callAt(500), failed)).toBeNull();
+		});
+
+		it("shows where a running continued call starts", () => {
+			expect(detail(callAt(100_000), undefined)).toBe("from char 100,000");
+			expect(detail(callAt(), undefined)).toBeNull();
+			expect(detail(callAt(0), undefined)).toBeNull();
+		});
+	});
+
 	it("shows the query and result count of a Kagi search", () => {
 		const searchCall: ToolCallPart = {
 			type: "tool-call",
