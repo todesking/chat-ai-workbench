@@ -6,6 +6,7 @@ import {
 	getProjectDocument,
 	listDocumentChunks,
 	listProjectDocuments,
+	trashProject,
 } from "../db/projects.ts";
 import { pdfBytes } from "../tools/web-fetch/fixtures.ts";
 import {
@@ -201,6 +202,63 @@ describe("uploadProjectDocument", () => {
 			expect.objectContaining({ name: "RepositoryError", code: "not_found" }),
 		);
 		expect(blobCount()).toBe(0);
+	});
+});
+
+describe("documents of a project in the trash", () => {
+	const projectDeleted = expect.objectContaining({
+		name: "RepositoryError",
+		code: "project_deleted",
+	});
+
+	it("are not uploaded, refused before the PDF extraction", async () => {
+		trashProject(db, projectId);
+		// A PDF that cannot be parsed: extracting it would fail differently.
+		await expect(
+			upload("broken.pdf", encoder.encode("%PDF-1.7\nnot really a PDF")),
+		).rejects.toThrow(projectDeleted);
+		await expect(
+			upload("notes.md", encoder.encode("text"), "text/markdown"),
+		).rejects.toThrow(projectDeleted);
+		expect(blobCount()).toBe(0);
+		expect(listProjectDocuments(db, projectId)).toEqual([]);
+	});
+
+	it("are refused when the project goes to the trash during the extraction", async () => {
+		const uploaded = upload("paper.pdf", pdfBytes({ pages: [["text"]] }));
+		trashProject(db, projectId);
+		await expect(uploaded).rejects.toThrow(projectDeleted);
+		expect(blobCount()).toBe(0);
+		expect(listProjectDocuments(db, projectId)).toEqual([]);
+	});
+
+	it("are neither created, changed nor renamed", async () => {
+		const memo = createTextProjectDocument(db, {
+			projectId,
+			name: "Memo",
+			text: "text",
+		});
+		const pdf = await upload("paper.pdf", pdfBytes({ pages: [["text"]] }));
+		const blobs = blobCount();
+		trashProject(db, projectId);
+
+		expect(() =>
+			createTextProjectDocument(db, { projectId, name: "New", text: "x" }),
+		).toThrow(projectDeleted);
+		expect(() =>
+			updateProjectDocumentText(db, projectId, memo.id, "changed"),
+		).toThrow(projectDeleted);
+		expect(() =>
+			updateProjectDocumentText(db, projectId, pdf.id, "changed"),
+		).toThrow(projectDeleted);
+		expect(() =>
+			renameProjectDocument(db, projectId, memo.id, "Renamed"),
+		).toThrow(projectDeleted);
+
+		expect(listProjectDocuments(db, projectId)).toEqual([memo, pdf]);
+		expect(getProjectDocumentText(db, projectId, memo.id).text).toBe("text");
+		expect(chunks(memo.id)).toEqual([{ offset: 0, body: "text" }]);
+		expect(blobCount()).toBe(blobs);
 	});
 });
 

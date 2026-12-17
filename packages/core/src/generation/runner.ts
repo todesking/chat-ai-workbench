@@ -4,6 +4,11 @@ import type { ConfigStore } from "../config/store.ts";
 import { deleteUnreferencedBlobs } from "../db/blobs.ts";
 import { checkPurgeable, purgeConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
+import {
+	checkProjectPurgeable,
+	listProjectConversationIds,
+	purgeProject,
+} from "../db/projects.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import { toEventIterator } from "../event-iterator.ts";
@@ -247,6 +252,36 @@ export class GenerationRunner {
 		const generationIds = purgeConversation(this.#db, conversationId);
 		this.#events.forget(generationIds);
 		this.#conversationChanged(conversationId);
+		void this.deleteUnusedBlobs();
+	}
+
+	// Deletes a project in the trash with its documents and conversations and
+	// everything recorded in them, like purgeConversation: the running
+	// generations of its conversations are aborted and finalized first.
+	// Throws RepositoryError: not_found, not_deleted (before aborting
+	// anything).
+	async purgeProject(projectId: string): Promise<void> {
+		for (;;) {
+			checkProjectPurgeable(this.#db, projectId);
+			const conversationIds = new Set(
+				listProjectConversationIds(this.#db, projectId),
+			);
+			const jobs = [...this.#jobs.values()].filter((job) =>
+				conversationIds.has(job.conversationId),
+			);
+			if (jobs.length === 0) break;
+			for (const job of jobs) job.controller.abort();
+			await Promise.all(jobs.map((job) => job.done));
+		}
+		// No await between the check above and the deletion: no generation of
+		// the project's conversations can start in between.
+		const { conversationIds, generationIds } = purgeProject(
+			this.#db,
+			projectId,
+		);
+		this.#events.forget(generationIds);
+		for (const id of conversationIds) this.#conversationChanged(id);
+		this.#appEvents?.publish({ type: "project", projectId });
 		void this.deleteUnusedBlobs();
 	}
 

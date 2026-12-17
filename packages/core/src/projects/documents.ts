@@ -1,6 +1,7 @@
 import { getBlob, putBlob } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
 import {
+	checkProjectEditable,
 	createProjectDocument,
 	getProjectDocument,
 	replaceDocumentChunks,
@@ -152,11 +153,13 @@ export type UploadProjectDocumentInput = {
 // Adds an uploaded text or PDF file to a project, with its extracted text
 // and chunks. Throws DocumentError (unsupported_media_type,
 // document_too_large, invalid_document) and RepositoryError not_found when
-// the project does not exist.
+// the project does not exist, project_deleted when it is in the trash
+// (checked before extracting the text, and again when saving).
 export async function uploadProjectDocument(
 	db: Db,
 	input: UploadProjectDocumentInput,
 ): Promise<ProjectDocument> {
+	checkProjectEditable(db, input.projectId);
 	const mediaType = documentMediaType(input.contentType, input.name);
 	const value =
 		mediaType === PDF_MEDIA_TYPE
@@ -188,7 +191,7 @@ export type CreateTextProjectDocumentInput = {
 
 // Adds a text document written as text. Throws DocumentError
 // (unsupported_media_type, document_too_large) and RepositoryError not_found
-// when the project does not exist.
+// when the project does not exist, project_deleted when it is in the trash.
 export function createTextProjectDocument(
 	db: Db,
 	input: CreateTextProjectDocumentInput,
@@ -210,7 +213,7 @@ export function createTextProjectDocument(
 
 // Replaces the text of a text document, with its chunks; the old blob is no
 // longer referenced by it. Throws DocumentError document_not_editable for a
-// PDF, document_too_large, and RepositoryError not_found.
+// PDF, document_too_large, and RepositoryError not_found, project_deleted.
 export function updateProjectDocumentText(
 	db: Db,
 	projectId: string,
@@ -219,6 +222,7 @@ export function updateProjectDocumentText(
 	now?: number,
 ): ProjectDocument {
 	return db.transaction(() => {
+		checkProjectEditable(db, projectId);
 		const document = getProjectDocument(db, projectId, id);
 		if (!isTextMediaType(document.mediaType)) {
 			throw new DocumentError(
@@ -236,7 +240,7 @@ export function updateProjectDocumentText(
 	});
 }
 
-// Throws RepositoryError not_found.
+// Throws RepositoryError not_found, project_deleted.
 export function renameProjectDocument(
 	db: Db,
 	projectId: string,

@@ -8,6 +8,12 @@ import {
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import { addMessage } from "../db/messages.ts";
+import {
+	createProject,
+	createProjectDocument,
+	getProject,
+	trashProject,
+} from "../db/projects.ts";
 import type { AppEvent } from "../shared/app-events.ts";
 import type { Config } from "../shared/config.ts";
 import type { MessageContent } from "../shared/content.ts";
@@ -251,6 +257,117 @@ describe("purgeConversation", () => {
 
 		expect(getBlob(db, own.body)).toBeUndefined();
 		expect(getBlob(db, own.file)).toBeUndefined();
+	});
+});
+
+describe("purgeProject", () => {
+	it("aborts the running generations of its conversations before deleting", async () => {
+		const project = createProject(db, { name: "P" });
+		const { id } = createConversation(db, { projectId: project.id });
+		const first = send(id);
+		const reply = await llm.next();
+		reply.text("A");
+		reply.finish();
+		await runner.wait(first.id);
+		// The untitled conversation got a title generation, still running.
+		const title = await llm.next();
+		title.text("Partial");
+		const second = send(id);
+		const running = await llm.next();
+		running.text("Partial");
+		const other = createConversation(db, { title: "Other" }).id;
+		const elsewhere = send(other);
+		const otherStream = await llm.next();
+		const hash = blob("document");
+		createProjectDocument(db, {
+			projectId: project.id,
+			name: "doc",
+			mediaType: "text/plain",
+			fileHash: hash,
+			textHash: hash,
+			textChars: 8,
+		});
+		await settle();
+		trashProject(db, project.id);
+		expect(runner.isRunning(second.id)).toBe(true);
+		events.length = 0;
+
+		await runner.purgeProject(project.id);
+
+		expect(title.closed && running.closed).toBe(true);
+		expect(otherStream.closed).toBe(false);
+		expect(runner.isRunning(elsewhere.id)).toBe(true);
+		expect(() => getProject(db, project.id)).toThrow(
+			expect.objectContaining({ code: "not_found" }),
+		);
+		expect(getConversation(db, id)).toBeUndefined();
+		expect(count("project_documents")).toBe(0);
+		expect(
+			db.$client
+				.prepare(
+					"SELECT count(*) AS n FROM generations WHERE conversation_id = ?",
+				)
+				.pluck()
+				.get(id),
+		).toBe(0);
+		expect(warn).not.toHaveBeenCalled();
+		expect(events).toContainEqual({ type: "conversation", id, detail: true });
+		expect(events).toContainEqual({ type: "project", projectId: project.id });
+		expect(() =>
+			runner.subscribe(second.id, { onEvent() {}, onEnd() {} }),
+		).toThrow(expect.objectContaining({ code: "not_found" }));
+
+		// The document's blob goes once the other generation ends.
+		expect(getBlob(db, hash)).toBeDefined();
+		otherStream.text("Done");
+		otherStream.finish();
+		await runner.wait(elsewhere.id);
+		await settle();
+		expect(getBlob(db, hash)).toBeUndefined();
+	});
+
+	it("also aborts generations started while waiting", async () => {
+		const project = createProject(db, { name: "P" });
+		const { id } = createConversation(db, {
+			title: "Chat",
+			projectId: project.id,
+		});
+		const first = send(id);
+		await llm.next();
+		trashProject(db, project.id);
+
+		const purged = runner.purgeProject(project.id);
+		const late = send(id);
+		await purged;
+
+		expect(runner.isRunning(first.id) || runner.isRunning(late.id)).toBe(false);
+		expect(getConversation(db, id)).toBeUndefined();
+		expect(count("generations")).toBe(0);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("refuses projects out of the trash without aborting", async () => {
+		const project = createProject(db, { name: "P" });
+		const { id } = createConversation(db, {
+			title: "Chat",
+			projectId: project.id,
+		});
+		const generation = send(id);
+		await llm.next();
+		events.length = 0;
+
+		await expect(runner.purgeProject(project.id)).rejects.toThrow(
+			expect.objectContaining({
+				constructor: RepositoryError,
+				code: "not_deleted",
+			}),
+		);
+		expect(runner.isRunning(generation.id)).toBe(true);
+		expect(getConversation(db, id)).toBeDefined();
+		expect(events).toEqual([]);
+		await expect(runner.purgeProject("missing")).rejects.toThrow(
+			expect.objectContaining({ code: "not_found" }),
+		);
 	});
 });
 

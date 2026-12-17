@@ -24,7 +24,7 @@ import {
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { hasAsideAncestor } from "./messages.ts";
-import { projectExists } from "./projects.ts";
+import { projectState } from "./projects.ts";
 import {
 	type Conversation,
 	conversations,
@@ -39,7 +39,8 @@ export type CreateConversationInput = {
 	now?: number;
 };
 
-// Throws RepositoryError invalid_reference for an unknown project.
+// Throws RepositoryError invalid_reference for a project that does not exist
+// or is in the trash.
 export function createConversation(
 	db: Db,
 	input: CreateConversationInput = {},
@@ -67,10 +68,13 @@ export function createConversation(
 }
 
 function checkProject(db: Db, projectId: string): void {
-	if (!projectExists(db, projectId)) {
+	const state = projectState(db, projectId);
+	if (state !== "active") {
 		throw new RepositoryError(
 			"invalid_reference",
-			`project ${projectId} not found`,
+			state === undefined
+				? `project ${projectId} not found`
+				: `project ${projectId} is in the trash`,
 		);
 	}
 }
@@ -158,7 +162,8 @@ export type ListConversationsOptions = {
 	// Whether to list the conversations out of the trash (default), those in it
 	// or both.
 	state?: ConversationListState;
-	// Lists only the conversations of the project.
+	// Lists only the conversations of the project. Without it, the
+	// conversations of projects in the trash are left out.
 	projectId?: string;
 };
 
@@ -192,7 +197,9 @@ export function listConversations(
 		.where(
 			and(
 				stateCondition(state),
-				projectId === null ? undefined : eq(conversations.projectId, projectId),
+				projectId === null
+					? outOfTrashedProjects(state)
+					: eq(conversations.projectId, projectId),
 				after === undefined
 					? undefined
 					: or(
@@ -213,6 +220,12 @@ export function listConversations(
 				? encodeCursor({ key: cursorKey(last, state), id: last.id }, conditions)
 				: undefined,
 	};
+}
+
+// The conversations of a project in the trash are all in the trash too.
+function outOfTrashedProjects(state: ConversationListState) {
+	if (state === "active") return undefined;
+	return sql`not exists (select 1 from projects p where p.id = conversations.project_id and p.deleted_at is not null)`;
 }
 
 function stateCondition(state: ConversationListState) {
@@ -243,9 +256,11 @@ export type UpdateConversationInput = {
 };
 
 // updated_at tracks message activity, so metadata edits (moving the
-// conversation between projects included) leave it untouched. Throws
-// RepositoryError invalid_reference for an unknown project or a message of
-// another conversation, invalid_aside for an active leaf inside an aside.
+// conversation between projects included) leave it untouched. A moved
+// conversation is no longer one moved to the trash with its project. Throws
+// RepositoryError invalid_reference for a project that does not exist or is
+// in the trash or a message of another conversation, invalid_aside for an
+// active leaf inside an aside.
 export function updateConversation(
 	db: Db,
 	id: string,
@@ -294,7 +309,13 @@ export function updateConversation(
 		if (input.activeLeafId !== undefined) {
 			values.activeLeafId = input.activeLeafId;
 		}
-		if (input.projectId !== undefined) values.projectId = input.projectId;
+		if (
+			input.projectId !== undefined &&
+			input.projectId !== current.projectId
+		) {
+			values.projectId = input.projectId;
+			values.deletedWithProject = false;
+		}
 		if (Object.keys(values).length === 0) return current;
 		return tx
 			.update(conversations)
@@ -326,18 +347,32 @@ export function softDeleteConversation(
 	});
 }
 
+// Throws RepositoryError project_deleted, changing nothing, when the
+// conversation's project is in the trash: it comes back with the project.
 export function restoreConversation(
 	db: Db,
 	id: string,
 ): Conversation | undefined {
-	return (
-		db
+	return db.transaction(() => {
+		const current = getConversation(db, id);
+		if (current === undefined) return undefined;
+		if (
+			current.projectId !== null &&
+			projectState(db, current.projectId) === "deleted"
+		) {
+			throw new RepositoryError(
+				"project_deleted",
+				`the project of conversation ${id} is in the trash`,
+			);
+		}
+		if (current.deletedAt === null) return current;
+		return db
 			.update(conversations)
-			.set({ deletedAt: null })
-			.where(and(eq(conversations.id, id), isNotNull(conversations.deletedAt)))
+			.set({ deletedAt: null, deletedWithProject: false })
+			.where(eq(conversations.id, id))
 			.returning()
-			.get() ?? getConversation(db, id)
-	);
+			.get();
+	});
 }
 
 // Throws RepositoryError: not_found, or not_deleted when the conversation is

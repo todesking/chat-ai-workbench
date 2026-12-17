@@ -30,6 +30,7 @@ import {
 	saveRequestBody,
 } from "./generations.ts";
 import { updateStreamingMessage } from "./messages.ts";
+import { getProject } from "./projects.ts";
 import { migrationsBefore, readJournal } from "./test-helpers.ts";
 
 let dir: string;
@@ -1105,6 +1106,46 @@ describe("project migrations", () => {
 					"INSERT INTO search_fts(search_fts, rank) VALUES ('integrity-check', 1)",
 				)
 				.run();
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("project trash migration", () => {
+	it("leaves existing projects and conversations out of the trash", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0024_project-trash",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO projects (id, name, created_at, updated_at)
+				VALUES ('p1', 'Project', 1, 1);
+				INSERT INTO conversations (id, created_at, updated_at, deleted_at, project_id)
+				VALUES ('c1', 1, 1, NULL, 'p1'), ('c2', 2, 2, 5, 'p1'), ('c3', 3, 3, NULL, NULL);
+			`);
+
+			migrateDatabase(db);
+
+			expect(
+				db.$client
+					.prepare(
+						"SELECT id, deleted_at, deleted_with_project FROM conversations ORDER BY id",
+					)
+					.raw()
+					.all(),
+			).toEqual([
+				["c1", null, 0],
+				["c2", 5, 0],
+				["c3", null, 0],
+			]);
+			expect(getProject(db, "p1")).toMatchObject({
+				deletedAt: null,
+				conversationCount: 1,
+			});
 		} finally {
 			db.$client.close();
 		}

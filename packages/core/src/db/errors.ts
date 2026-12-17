@@ -5,7 +5,8 @@ export type RepositoryErrorCode =
 	| "invalid_reference"
 	| "invalid_aside"
 	| "immutable"
-	| "not_deleted";
+	| "not_deleted"
+	| "project_deleted";
 
 export class RepositoryError extends Error {
 	readonly code: RepositoryErrorCode;

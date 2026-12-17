@@ -30,6 +30,8 @@ export const projects = sqliteTable("projects", {
 	instructions: text("instructions"),
 	createdAt: integer("created_at").notNull(),
 	updatedAt: integer("updated_at").notNull(),
+	// When the project was moved to the trash (null: out of the trash).
+	deletedAt: integer("deleted_at"),
 });
 
 export const conversations = sqliteTable(
@@ -52,6 +54,10 @@ export const conversations = sqliteTable(
 		projectId: text("project_id").references(() => projects.id, {
 			onDelete: "set null",
 		}),
+		// Moved to the trash with its project, and restored with it.
+		deletedWithProject: integer("deleted_with_project", { mode: "boolean" })
+			.notNull()
+			.default(false),
 	},
 	(t) => [
 		index("conversations_updated_at_idx").on(t.updatedAt),
