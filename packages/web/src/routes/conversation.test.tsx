@@ -209,6 +209,50 @@ describe("ConversationPage", () => {
 		expect(document.title).toBe("Generated title - Chat AI Workbench");
 	});
 
+	it("links to the conversation's project before its title", async () => {
+		let detail = conversation([user("u1", null, "Question", 1)], {
+			projectId: "pr1",
+		});
+		mockApi([
+			detailRoute(() => detail),
+			[
+				"GET",
+				/^\/api\/projects\/pr1$/,
+				() => ({
+					id: "pr1",
+					name: "Research",
+					presetId: null,
+					instructions: null,
+					createdAt: 1,
+					updatedAt: 1,
+					lastActivityAt: 1,
+					documentCount: 0,
+				}),
+			],
+		]);
+		const { queryClient } = await renderApp("/c/c1");
+		const header = within(
+			(await screen.findByRole("heading", { name: "Chat" })).closest(
+				"header",
+			) ?? document.body,
+		);
+		expect(
+			await header.findByRole("link", { name: "Research" }),
+		).toHaveAttribute("href", "/p/pr1");
+
+		detail = { ...detail, projectId: null };
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: queryKeys.conversation("c1"),
+			}),
+		);
+		await waitFor(() =>
+			expect(
+				header.queryByRole("link", { name: "Research" }),
+			).not.toBeInTheDocument(),
+		);
+	});
+
 	it("titles the browser tab like the page while loading and on errors", async () => {
 		let release = () => {};
 		const held = new Promise<void>((resolve) => {
