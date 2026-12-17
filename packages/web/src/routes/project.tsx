@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
+import { ProjectDocuments } from "../components/projects/project-documents.tsx";
 import { ProjectSettingsDialog } from "../components/projects/project-settings-dialog.tsx";
 import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -29,6 +30,8 @@ import {
 import { apiCall, client } from "../lib/api.ts";
 import type { Project } from "../lib/api-types.ts";
 import { projectDraftKey } from "../lib/composer-draft.ts";
+import { formatUpdatedAt } from "../lib/project-documents.ts";
+import { validateProjectSearch } from "../lib/project-search.ts";
 import {
 	projectConversationsQuery,
 	projectQuery,
@@ -41,13 +44,6 @@ const route = getRouteApi("/p/$projectId");
 export function ProjectRoute() {
 	const { projectId } = route.useParams();
 	return <ProjectPage key={projectId} projectId={projectId} />;
-}
-
-function formatUpdatedAt(updatedAt: number): string {
-	return new Date(updatedAt).toLocaleString(undefined, {
-		dateStyle: "medium",
-		timeStyle: "short",
-	});
 }
 
 function ProjectConversations({ projectId }: { projectId: string }) {
@@ -170,13 +166,24 @@ function ProjectActions({ project }: { project: Project }) {
 }
 
 function ProjectView({ project }: { project: Project }) {
+	const { tab = "chats" } = route.useSearch({ select: validateProjectSearch });
+	const navigate = route.useNavigate();
 	return (
 		<Page title={project.name} actions={<ProjectActions project={project} />}>
 			<NewChatComposer
 				project={{ id: project.id, presetId: project.presetId }}
 				draftKey={projectDraftKey(project.id)}
 			/>
-			<Tabs defaultValue="chats" className="pt-2">
+			<Tabs
+				value={tab}
+				onValueChange={(value) =>
+					void navigate({
+						search: value === "documents" ? { tab: "documents" } : {},
+						replace: true,
+					})
+				}
+				className="pt-2"
+			>
 				<TabsList>
 					<TabsTrigger value="chats">Chats</TabsTrigger>
 					<TabsTrigger value="documents">Documents</TabsTrigger>
@@ -185,11 +192,7 @@ function ProjectView({ project }: { project: Project }) {
 					<ProjectConversations projectId={project.id} />
 				</TabsContent>
 				<TabsContent value="documents">
-					<Placeholder>
-						{project.documentCount === 0
-							? "No documents yet."
-							: `${project.documentCount} document${project.documentCount === 1 ? "" : "s"}.`}
-					</Placeholder>
+					<ProjectDocuments projectId={project.id} />
 				</TabsContent>
 			</Tabs>
 		</Page>

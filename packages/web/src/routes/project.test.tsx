@@ -164,6 +164,27 @@ describe("ProjectPage", () => {
 		).toEqual([null, "next"]);
 	});
 
+	it("keeps the chosen tab in the URL", async () => {
+		mockApi([
+			["GET", /^\/api\/projects\/pr1$/, () => project()],
+			["GET", /^\/api\/projects\/pr1\/documents$/, () => ({ items: [] })],
+		]);
+		const { router } = await renderApp("/p/pr1");
+		const user = userEvent.setup();
+		expect(
+			await screen.findByRole("tab", { name: "Chats", selected: true }),
+		).toBeInTheDocument();
+		await user.click(screen.getByRole("tab", { name: "Documents" }));
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ tab: "documents" }),
+		);
+		expect(
+			await screen.findByRole("tab", { name: "Documents", selected: true }),
+		).toBeInTheDocument();
+		await user.click(screen.getByRole("tab", { name: "Chats" }));
+		await waitFor(() => expect(router.state.location.search).toEqual({}));
+	});
+
 	it("saves the settings", async () => {
 		let current = project({ instructions: "Be brief." });
 		const api = mockApi([
