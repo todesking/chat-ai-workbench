@@ -589,4 +589,138 @@ describe("ConversationList", () => {
 			expect(ended.item).not.toHaveAttribute("aria-disabled");
 		});
 	});
+
+	describe("projects", () => {
+		function project(id: string, name: string) {
+			return {
+				id,
+				name,
+				presetId: null,
+				instructions: null,
+				createdAt: 1,
+				updatedAt: 1,
+				lastActivityAt: 1,
+				documentCount: 0,
+			};
+		}
+
+		const projects = [
+			project("pr1", "Research"),
+			project("pr2", "Writing"),
+			project("pr3", "Travel"),
+		];
+
+		function routes(now: number) {
+			return [
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					() => ({
+						items: [
+							{ ...summary("a", "Inside", now), projectId: "pr1" },
+							summary("b", "Outside", now),
+						],
+						nextCursor: null,
+					}),
+				],
+				["GET", /^\/api\/projects$/, () => ({ items: projects })],
+				[
+					"PATCH",
+					/^\/api\/conversations\/([^/]+)$/,
+					({ params }: ApiRequest) => ({
+						...summary(params[0] ?? "", "Moved", now),
+						activeLeafId: null,
+						defaultSettings: null,
+					}),
+				],
+			] satisfies Parameters<typeof mockApi>[0];
+		}
+
+		async function openMenu(title: string) {
+			const user = userEvent.setup();
+			await user.click(
+				await screen.findByRole("button", { name: `Actions for ${title}` }),
+			);
+			return user;
+		}
+
+		it("labels the conversations in a project with its name", async () => {
+			mockApi(routes(Date.now()));
+			await renderApp("/settings/providers");
+			const list = screen.getByRole("region", { name: "Conversations" });
+			expect(
+				await within(list).findByRole("link", {
+					name: "Inside in project Research",
+				}),
+			).toBeInTheDocument();
+			expect(
+				within(list).getByRole("link", { name: "Outside" }),
+			).toBeInTheDocument();
+		});
+
+		it("moves a conversation to a project chosen in the dialog", async () => {
+			const api = mockApi(routes(Date.now()));
+			await renderApp("/settings/providers");
+			const user = await openMenu("Inside");
+			expect(
+				screen.queryByRole("menuitem", { name: "Remove from project" }),
+			).toBeInTheDocument();
+			await user.click(
+				screen.getByRole("menuitem", { name: "Move to project…" }),
+			);
+			const dialog = within(
+				await screen.findByRole("dialog", { name: "Move to project" }),
+			);
+			const options = () =>
+				dialog.queryAllByRole("option").map((o) => o.textContent);
+			// Not the project it is in.
+			expect(options()).toEqual(["Writing", "Travel"]);
+			await user.type(
+				dialog.getByRole("combobox", { name: "Search projects" }),
+				"tra",
+			);
+			expect(options()).toEqual(["Travel"]);
+			await user.type(
+				dialog.getByRole("combobox", { name: "Search projects" }),
+				"x",
+			);
+			expect(options()).toEqual([]);
+			expect(dialog.getByText("No projects found.")).toBeInTheDocument();
+			await user.keyboard("{Backspace}");
+			await user.click(dialog.getByRole("option", { name: "Travel" }));
+
+			await waitFor(() =>
+				expect(
+					api.requests.filter((r) => r.method === "PATCH").map((r) => r.path),
+				).toEqual(["/api/conversations/a"]),
+			);
+			expect(api.requests.find((r) => r.method === "PATCH")?.body).toEqual({
+				projectId: "pr3",
+			});
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+
+		it("moves a conversation out of its project", async () => {
+			const api = mockApi(routes(Date.now()));
+			await renderApp("/settings/providers");
+			const outside = await openMenu("Outside");
+			expect(
+				screen.queryByRole("menuitem", { name: "Remove from project" }),
+			).not.toBeInTheDocument();
+			await outside.keyboard("{Escape}");
+
+			const user = await openMenu("Inside");
+			await user.click(
+				screen.getByRole("menuitem", { name: "Remove from project" }),
+			);
+			await waitFor(() =>
+				expect(api.requests.find((r) => r.method === "PATCH")?.body).toEqual({
+					projectId: null,
+				}),
+			);
+			expect(api.requests.find((r) => r.method === "PATCH")?.path).toBe(
+				"/api/conversations/a",
+			);
+		});
+	});
 });
