@@ -835,7 +835,10 @@ describe("tool cache", () => {
 				conversationId: inConversation,
 				parentId: null,
 				message: { role: "user", content: text("Q") },
-				generate: { patch: { tools: { web_fetch: {}, kagi_search: {} } } },
+				// One result is enough, so the search reads a single page.
+				generate: {
+					patch: { tools: { web_fetch: {}, kagi_search: { limit: 1 } } },
+				},
 			});
 			const id = result.generation?.id ?? "";
 			const first = await llm.next();

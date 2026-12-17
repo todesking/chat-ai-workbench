@@ -198,15 +198,29 @@ function kagiSearchSummary(
 	result: ToolResultPart | undefined,
 ): SummaryText {
 	const query = stringMember(call.input, "query");
-	const count = result?.isError
-		? null
-		: numberMember(result?.output, "results");
 	return {
 		title: query === null ? null : `Search: ${query}`,
 		url: null,
-		detail:
-			count === null ? null : `${count} ${count === 1 ? "result" : "results"}`,
+		detail: kagiSearchDetail(call, result),
 	};
+}
+
+// The result count, or the range returned for a call that did not start at
+// the first result or left more to read.
+function kagiSearchDetail(
+	call: ToolCallPart,
+	result: ToolResultPart | undefined,
+): string | null {
+	if (result === undefined || result.isError) return null;
+	const count = numberMember(result.output, "results");
+	if (count === null) return null;
+	const offset = numberMember(call.input, "offset") ?? 0;
+	const nextOffset = numberMember(result.output, "nextOffset");
+	if (offset > 0 || nextOffset !== null) {
+		if (count === 0) return "no more results";
+		return `results ${formatCount(offset + 1)}–${formatCount(offset + count)}`;
+	}
+	return `${count} ${count === 1 ? "result" : "results"}`;
 }
 
 const SUMMARIES = new Map<
