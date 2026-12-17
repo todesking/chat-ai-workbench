@@ -44,6 +44,43 @@ function json(value: unknown, status = 200) {
 		});
 }
 
+// The page a request body asks for.
+function pageOf(init: ToolFetchInit): number {
+	const body: unknown = JSON.parse(init.body ?? "{}");
+	if (typeof body === "object" && body !== null && "page" in body) {
+		return Number(body.page);
+	}
+	return 1;
+}
+
+// Answers page n with bodies[n - 1], and the pages after them with no results.
+function pages(...bodies: unknown[]) {
+	return (init: ToolFetchInit) =>
+		json(bodies[pageOf(init) - 1] ?? { data: { search: [] } })();
+}
+
+type Item = { url: string; title: string };
+
+// Results numbered from `from` to `to`, both included.
+function items(from: number, to: number): Item[] {
+	return Array.from({ length: to - from + 1 }, (_, i) => ({
+		url: `https://example.com/${from + i}`,
+		title: `Result ${from + i}`,
+	}));
+}
+
+function searchPage(results: Item[], related: string[] = []) {
+	return {
+		data: {
+			search: results,
+			related_search: related.map((title) => ({
+				url: `https://kagi.com/search?q=${title}`,
+				title,
+			})),
+		},
+	};
+}
+
 function kagi(respond: (init: ToolFetchInit) => Response | Promise<Response>) {
 	return vi.fn<ToolFetch>(async (url, init) => {
 		if (url !== KAGI_SEARCH_URL) throw new Error(`Unexpected fetch: ${url}`);
@@ -65,13 +102,17 @@ async function run(
 	query: string,
 	options: JsonObject = {},
 	limits: Partial<KagiSearchLimits> = {},
+	offset?: number,
 ): Promise<ToolResult> {
 	const tool = createKagiSearchTool({
 		...DEFAULT_KAGI_SEARCH_LIMITS,
 		...limits,
 	});
 	return createToolRegistry([tool]).execute(
-		{ toolName: "kagi_search", input: { query } },
+		{
+			toolName: "kagi_search",
+			input: offset === undefined ? { query } : { query, offset },
+		},
 		{ kagi_search: options },
 		ctx,
 	);
@@ -81,6 +122,17 @@ function sentBody(fetch: ReturnType<typeof kagi>, call = 0): unknown {
 	const body = fetch.mock.calls[call]?.[1].body;
 	if (body === undefined) throw new Error("No body");
 	return JSON.parse(body);
+}
+
+function sentPages(fetch: ReturnType<typeof kagi>): number[] {
+	return fetch.mock.calls.map(([, init]) => pageOf(init));
+}
+
+// The numbers and URLs of the listed results.
+function listed(text: string): string[] {
+	return [...text.matchAll(/^(\d+)\. .*\n {3}URL: (\S+)$/gm)].map(
+		(match) => `${match[1]} ${match[2]}`,
+	);
 }
 
 function bodyText(ctx: TestToolContext, result: ToolResult): string {
@@ -125,11 +177,11 @@ describe("kagi_search options", () => {
 });
 
 describe("kagi_search request", () => {
-	it("posts the query with the API key and the default limit", async () => {
-		const fetch = kagi(json(SEARCH_RESPONSE));
+	it("posts the query with the API key, without limit, and no page for the first page", async () => {
+		const fetch = kagi(pages(SEARCH_RESPONSE));
 		await run(keyedContext({ fetch }), "typescript erasable syntax");
 
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch).toHaveBeenCalledTimes(2);
 		const [url, init] = fetch.mock.calls[0] ?? [];
 		expect(url).toBe("https://kagi.com/api/v1/search");
 		expect(init?.method).toBe("POST");
@@ -140,12 +192,15 @@ describe("kagi_search request", () => {
 			accept: "application/json",
 		});
 		expect(init?.body).toBe(
-			'{"query":"typescript erasable syntax","workflow":"search","limit":10}',
+			'{"query":"typescript erasable syntax","workflow":"search"}',
+		);
+		expect(fetch.mock.calls[1]?.[1].body).toBe(
+			'{"query":"typescript erasable syntax","workflow":"search","page":2}',
 		);
 	});
 
 	it("sends the options that are set", async () => {
-		const fetch = kagi(json(SEARCH_RESPONSE));
+		const fetch = kagi(pages(SEARCH_RESPONSE));
 		const ctx = keyedContext({ fetch });
 		await run(ctx, "q", {
 			limit: 5,
@@ -159,20 +214,24 @@ describe("kagi_search request", () => {
 		expect(sentBody(fetch, 0)).toEqual({
 			query: "q",
 			workflow: "search",
-			limit: 5,
 			filters: { region: "jp", safe_search: false },
 			lens_id: "lens-1",
 		});
 		expect(sentBody(fetch, 1)).toEqual({
 			query: "q",
 			workflow: "search",
-			limit: 10,
-			filters: { region: "us" },
+			filters: { region: "jp", safe_search: false },
+			lens_id: "lens-1",
+			page: 2,
 		});
 		expect(sentBody(fetch, 2)).toEqual({
 			query: "q",
 			workflow: "search",
-			limit: 10,
+			filters: { region: "us" },
+		});
+		expect(sentBody(fetch, 4)).toEqual({
+			query: "q",
+			workflow: "search",
 			filters: { safe_search: true },
 		});
 	});
@@ -190,13 +249,17 @@ describe("kagi_search request", () => {
 
 describe("kagi_search results", () => {
 	it("returns the search results as Markdown and keeps the raw response", async () => {
-		const ctx = keyedContext({ fetch: kagi(json(SEARCH_RESPONSE)) });
-		const result = await run(ctx, "example");
+		const fetch = kagi(pages(SEARCH_RESPONSE));
+		const ctx = keyedContext({ fetch });
+		const result = await run(ctx, "example", { limit: 2 });
 
+		expect(fetch).toHaveBeenCalledTimes(1);
 		expect(result.isError).toBeUndefined();
 		expect(result.output).toEqual({
 			query: "example",
+			offset: 0,
 			results: 2,
+			nextOffset: 2,
 			cached: false,
 			fetchedAt: "2026-01-02T03:04:05.000Z",
 			relatedSearches: ["related one", "related two"],
@@ -211,6 +274,8 @@ describe("kagi_search results", () => {
 				"",
 				"2. Second result",
 				"   URL: https://example.org/b",
+				"",
+				"[More results may be available. To read them, call kagi_search again with the same query and offset: 2.]",
 			].join("\n"),
 		);
 		expect(result.raw?.mediaType).toBe("application/json");
@@ -221,12 +286,16 @@ describe("kagi_search results", () => {
 
 	it("says so when nothing is found", async () => {
 		for (const data of [{ search: [] }, {}]) {
-			const ctx = keyedContext({ fetch: kagi(json({ meta: {}, data })) });
+			const fetch = kagi(json({ meta: {}, data }));
+			const ctx = keyedContext({ fetch });
 			const result = await run(ctx, "nothing here");
+			expect(fetch).toHaveBeenCalledTimes(1);
 			expect(result.isError).toBeUndefined();
 			expect(result.output).toEqual({
 				query: "nothing here",
+				offset: 0,
 				results: 0,
+				nextOffset: null,
 				cached: false,
 				fetchedAt: "2026-01-02T03:04:05.000Z",
 			});
@@ -249,6 +318,7 @@ describe("kagi_search results", () => {
 				}),
 			),
 		});
+		// Page 2 gives the same results, so it adds none.
 		const result = await run(ctx, "q");
 		expect(result.output).toMatchObject({ results: 1 });
 		expect(bodyText(ctx, result)).toContain("1. Kept");
@@ -268,16 +338,18 @@ describe("kagi_search cache", () => {
 	}
 
 	it("reuses the response of the same request without fetching again", async () => {
-		const fetch = kagi(json(SEARCH_RESPONSE));
+		const fetch = kagi(pages(SEARCH_RESPONSE));
 		const { ctx, advance } = clockContext(fetch);
 		const first = await run(ctx, "example");
 		advance(3599);
 		const second = await run(ctx, "example");
 
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(sentPages(fetch)).toEqual([1, 2]);
 		expect(second.output).toEqual({
 			query: "example",
+			offset: 0,
 			results: 2,
+			nextOffset: null,
 			cached: true,
 			fetchedAt: "2026-01-02T03:04:05.000Z",
 			relatedSearches: ["related one", "related two"],
@@ -287,35 +359,41 @@ describe("kagi_search cache", () => {
 	});
 
 	it("fetches again for other options or after cacheMaxAge seconds", async () => {
-		const fetch = kagi(json(SEARCH_RESPONSE));
+		const fetch = kagi(pages(SEARCH_RESPONSE));
 		const { ctx, advance } = clockContext(fetch);
 		await run(ctx, "example");
-		await run(ctx, "example", { limit: 3 });
+		expect(fetch).toHaveBeenCalledTimes(2);
+		// The limit is not sent, so it shares the pages.
+		expect((await run(ctx, "example", { limit: 3 })).output).toMatchObject({
+			cached: true,
+		});
+		expect(fetch).toHaveBeenCalledTimes(2);
+		await run(ctx, "example", { region: "jp" });
 		await run(ctx, "other");
-		expect(fetch).toHaveBeenCalledTimes(3);
+		expect(fetch).toHaveBeenCalledTimes(6);
 
 		advance(3600);
 		expect((await run(ctx, "example")).output).toMatchObject({
 			cached: false,
 		});
-		expect(fetch).toHaveBeenCalledTimes(4);
+		expect(fetch).toHaveBeenCalledTimes(8);
 
 		advance(10);
 		expect(
 			(await run(ctx, "example", { cacheMaxAge: 5 })).output,
 		).toMatchObject({ cached: false });
-		expect(fetch).toHaveBeenCalledTimes(5);
+		expect(fetch).toHaveBeenCalledTimes(10);
 	});
 
 	it("neither reads nor writes the cache with cacheMaxAge 0", async () => {
-		const fetch = kagi(json(SEARCH_RESPONSE));
+		const fetch = kagi(pages(SEARCH_RESPONSE));
 		const { ctx } = clockContext(fetch);
 		await run(ctx, "example", { cacheMaxAge: 0 });
 		expect(ctx.caches.get("kagi_search")).toBeUndefined();
 		await run(ctx, "example");
 		const result = await run(ctx, "example", { cacheMaxAge: 0 });
 		expect(result.output).toMatchObject({ cached: false });
-		expect(fetch).toHaveBeenCalledTimes(3);
+		expect(fetch).toHaveBeenCalledTimes(6);
 	});
 
 	it("does not cache failed searches", async () => {
@@ -332,14 +410,212 @@ describe("kagi_search cache", () => {
 	});
 
 	it("fetches again when the cached blob is gone", async () => {
-		const fetch = kagi(json(SEARCH_RESPONSE));
+		const fetch = kagi(pages(SEARCH_RESPONSE));
 		const { ctx } = clockContext(fetch);
 		await run(ctx, "example");
 		ctx.blobs.clear();
 		expect((await run(ctx, "example")).output).toMatchObject({
 			cached: false,
 		});
-		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(fetch).toHaveBeenCalledTimes(4);
+	});
+});
+
+describe("kagi_search offset", () => {
+	it("returns the rest of the first page without fetching the second", async () => {
+		const fetch = kagi(pages(searchPage(items(1, 32))));
+		const ctx = keyedContext({ fetch });
+		const first = await run(ctx, "q");
+		const second = await run(ctx, "q", {}, {}, 10);
+
+		expect(sentPages(fetch)).toEqual([1]);
+		expect(first.output).toMatchObject({
+			offset: 0,
+			results: 10,
+			nextOffset: 10,
+		});
+		expect(listed(bodyText(ctx, first))[0]).toBe("1 https://example.com/1");
+		expect(second.output).toMatchObject({
+			offset: 10,
+			results: 10,
+			nextOffset: 20,
+			cached: true,
+		});
+		const text = bodyText(ctx, second);
+		expect(listed(text)).toEqual(
+			items(11, 20).map((item, i) => `${11 + i} ${item.url}`),
+		);
+		expect(text).toMatch(
+			/\n\n\[More results may be available\. To read them, call kagi_search again with the same query and offset: 20\.\]$/,
+		);
+	});
+
+	it("reads the next page for an offset past the first, without repeated URLs", async () => {
+		const page1 = searchPage(items(1, 12));
+		const page2 = searchPage(items(11, 25));
+		const fetch = kagi(pages(page1, page2));
+		const ctx = keyedContext({ fetch });
+		const result = await run(ctx, "q", {}, {}, 10);
+
+		expect(sentPages(fetch)).toEqual([1, 2]);
+		expect(sentBody(fetch, 1)).toEqual({
+			query: "q",
+			workflow: "search",
+			page: 2,
+		});
+		expect(result.output).toMatchObject({
+			offset: 10,
+			results: 10,
+			nextOffset: 20,
+		});
+		expect(listed(bodyText(ctx, result))).toEqual(
+			items(11, 20).map((item, i) => `${11 + i} ${item.url}`),
+		);
+		expect(result.raw?.mediaType).toBe("application/json");
+		expect(JSON.parse(ctx.blobText(result.raw?.blobHash ?? ""))).toEqual([
+			page1,
+			page2,
+		]);
+	});
+
+	it("stops at a page that adds no new result", async () => {
+		const fetch = kagi(
+			pages(searchPage(items(1, 12)), searchPage(items(5, 12))),
+		);
+		const ctx = keyedContext({ fetch });
+		const result = await run(ctx, "q", {}, {}, 10);
+
+		expect(sentPages(fetch)).toEqual([1, 2]);
+		expect(result.output).toMatchObject({
+			offset: 10,
+			results: 2,
+			nextOffset: null,
+		});
+		const text = bodyText(ctx, result);
+		expect(listed(text)).toEqual([
+			"11 https://example.com/11",
+			"12 https://example.com/12",
+		]);
+		expect(text).not.toContain("More results");
+	});
+
+	it("stops after the tenth page", async () => {
+		const tenPages = Array.from({ length: 11 }, (_, i) =>
+			searchPage(items(2 * i + 1, 2 * i + 2)),
+		);
+		// The list ends at the tenth page with exactly offset + limit results.
+		const exact = kagi(pages(...tenPages));
+		const ctx = keyedContext({ fetch: exact });
+		const result = await run(ctx, "q", {}, {}, 10);
+		expect(sentPages(exact)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+		expect(result.output).toMatchObject({
+			results: 10,
+			nextOffset: null,
+		});
+		expect(bodyText(ctx, result)).not.toContain("More results");
+
+		const short = kagi(pages(...tenPages));
+		const shortResult = await run(keyedContext({ fetch: short }), "q", {
+			limit: 30,
+		});
+		expect(sentPages(short)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+		expect(shortResult.output).toMatchObject({
+			results: 20,
+			nextOffset: null,
+		});
+	});
+
+	it("gives a next offset when the list has more results than returned", async () => {
+		const fetch = kagi(pages(searchPage(items(1, 20))));
+		const result = await run(
+			keyedContext({ fetch }),
+			"q",
+			{ limit: 20 },
+			{},
+			0,
+		);
+		expect(sentPages(fetch)).toEqual([1]);
+		// Whether a second page has more is not known without reading it.
+		expect(result.output).toMatchObject({ results: 20, nextOffset: 20 });
+	});
+
+	it("returns no results for an offset at or past the end", async () => {
+		for (const offset of [5, 7]) {
+			const fetch = kagi(pages(searchPage(items(1, 5))));
+			const ctx = keyedContext({ fetch });
+			const result = await run(ctx, "my query", {}, {}, offset);
+			expect(result.isError).toBeUndefined();
+			expect(result.output).toEqual({
+				query: "my query",
+				offset,
+				results: 0,
+				nextOffset: null,
+				cached: false,
+				fetchedAt: "2026-01-02T03:04:05.000Z",
+			});
+			expect(bodyText(ctx, result)).toBe(
+				'No more results for "my query": the search returned 5 in all.',
+			);
+		}
+	});
+
+	it("caches each page and reports the oldest fetch time", async () => {
+		const fetch = kagi(
+			pages(searchPage(items(1, 12)), searchPage(items(13, 30))),
+		);
+		let time = Date.parse("2026-01-02T03:04:05.000Z");
+		const ctx = keyedContext({ fetch, now: () => new Date(time) });
+		await run(ctx, "q");
+		expect(sentPages(fetch)).toEqual([1]);
+
+		time += 60_000;
+		const continued = await run(ctx, "q", {}, {}, 10);
+		expect(sentPages(fetch)).toEqual([1, 2]);
+		expect(continued.output).toMatchObject({
+			cached: false,
+			fetchedAt: "2026-01-02T03:04:05.000Z",
+		});
+
+		time += 60_000;
+		const again = await run(ctx, "q", {}, {}, 10);
+		expect(sentPages(fetch)).toEqual([1, 2]);
+		expect(again.output).toMatchObject({
+			cached: true,
+			fetchedAt: "2026-01-02T03:04:05.000Z",
+		});
+		expect(again.raw).toEqual(continued.raw);
+	});
+
+	it("keeps the related searches only for the first results", async () => {
+		const fetch = kagi(pages(searchPage(items(1, 30), ["related"])));
+		const ctx = keyedContext({ fetch });
+		const first = await run(ctx, "q");
+		const next = await run(ctx, "q", {}, {}, 10);
+		expect(first.output).toMatchObject({ relatedSearches: ["related"] });
+		expect(next.output).not.toHaveProperty("relatedSearches");
+	});
+
+	it("fails the whole call when a later page fails", async () => {
+		const page1 = json(searchPage(items(1, 12)));
+		const fetch = kagi((init) =>
+			pageOf(init) === 1
+				? page1()
+				: json({ error: [{ code: "x", message: "bad page" }] }, 500)(),
+		);
+		const result = await run(keyedContext({ fetch }), "q", {}, {}, 10);
+		expect(sentPages(fetch)).toEqual([1, 2]);
+		expect(result).toEqual({
+			isError: true,
+			output: {
+				query: "q",
+				error: {
+					code: "http_error",
+					message: "HTTP status 500: bad page",
+					status: 500,
+					details: [{ code: "x", message: "bad page" }],
+				},
+			},
+		});
 	});
 });
 
