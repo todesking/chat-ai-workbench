@@ -121,9 +121,15 @@ describe("toolSummary", () => {
 					? { url: "https://example.com/a" }
 					: { url: "https://example.com/a", offset },
 		});
-		const resultWith = (extra: Record<string, unknown>): ToolResultPart => ({
+		const resultWith = (
+			extra: Record<string, number | boolean | null>,
+		): ToolResultPart => ({
 			...fetchResult,
-			output: { ...fetchResult.output, ...extra },
+			output: {
+				finalUrl: "https://example.com/b",
+				title: "Example article",
+				...extra,
+			},
 		});
 		const detail = (call: ToolCallPart, result: ToolResultPart | undefined) =>
 			toolSummary(call, result)?.detail;
