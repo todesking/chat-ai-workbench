@@ -113,6 +113,17 @@ export const CreateProjectDocumentBodySchema = z
 	})
 	.meta({ id: "CreateProjectDocumentBody" });
 
+export const UploadProjectDocumentBodySchema = z
+	.object({
+		file: z.instanceof(File).meta({
+			type: "string",
+			format: "binary",
+			description:
+				"A text (`text/*`, `application/json`; UTF-8) or PDF file, at most 5 MB of text or 20 MB of PDF. Its name becomes the document's name. Its media type comes from its Content-Type, or from the file name's extension when that is empty or `application/octet-stream`.",
+		}),
+	})
+	.meta({ id: "UploadProjectDocumentBody" });
+
 export const UpdateProjectDocumentBodySchema = z
 	.strictObject({
 		name: DocumentNameSchema.optional(),
