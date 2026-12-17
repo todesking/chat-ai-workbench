@@ -7,6 +7,7 @@ export * from "./generation.ts";
 export * from "./generation-events.ts";
 export * from "./json-value.ts";
 export * from "./merge-patch.ts";
+export * from "./projects.ts";
 export * from "./providers.ts";
 export * from "./search.ts";
 export * from "./settings.ts";
