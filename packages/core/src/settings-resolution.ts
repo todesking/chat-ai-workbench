@@ -3,6 +3,7 @@ import type { Db } from "./db/database.ts";
 import { RepositoryError } from "./db/errors.ts";
 import { getGeneration } from "./db/generations.ts";
 import { getPathToRoot } from "./db/messages.ts";
+import { getProject } from "./db/projects.ts";
 import type { Generation, Message } from "./db/schema.ts";
 import type { Config } from "./shared/config.ts";
 import { presetToSettings } from "./shared/config.ts";
@@ -75,7 +76,8 @@ function nearestGenerationOnPath(
 
 // The settings a new generation under `parentId` (null for a new root)
 // starts from: the nearest ancestor assistant message with a generation,
-// then the conversation's default settings, then the default preset.
+// then the conversation's default settings, then the preset of the
+// conversation's project, then the default preset.
 export function resolveEffectiveSettings(
 	{ db, config }: SettingsContext,
 	conversationId: string,
@@ -112,6 +114,23 @@ export function resolveEffectiveSettings(
 		return {
 			settings: conversation.defaultSettings,
 			source: { type: "conversation" },
+		};
+	}
+	const projectPresetId =
+		conversation.projectId === null
+			? null
+			: getProject(db, conversation.projectId).presetId;
+	if (projectPresetId !== null) {
+		const preset = config.presets.find((p) => p.id === projectPresetId);
+		if (preset === undefined) {
+			throw new SettingsError(
+				"settings_not_configured",
+				`No generation settings: the project's preset ${projectPresetId} does not exist`,
+			);
+		}
+		return {
+			settings: presetToSettings(preset),
+			source: { type: "preset", presetId: projectPresetId },
 		};
 	}
 	const presetId = config.defaultPresetId;

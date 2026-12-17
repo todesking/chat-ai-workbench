@@ -3,6 +3,7 @@ import { createConversation, updateConversation } from "./db/conversations.ts";
 import { type Db, openMemoryDatabase } from "./db/database.ts";
 import { createGeneration } from "./db/generations.ts";
 import { addMessage } from "./db/messages.ts";
+import { createProject, updateProject } from "./db/projects.ts";
 import {
 	findAncestorGeneration,
 	resolveEffectiveSettings,
@@ -187,6 +188,68 @@ describe("resolveEffectiveSettings", () => {
 		);
 
 		context.config = { presets: [], defaultPresetId: "deleted" };
+		expect(() =>
+			resolveEffectiveSettings(context, conversationId, null),
+		).toThrow(
+			expect.objectContaining({
+				name: "SettingsError",
+				code: "settings_not_configured",
+				message: expect.stringContaining("deleted"),
+			}),
+		);
+	});
+
+	it("uses the preset of the conversation's project after the conversation default", () => {
+		const projectPreset: Preset = {
+			id: "project-preset",
+			name: "Project",
+			settings: { provider: "openai", model: "gpt-project" },
+		};
+		context.config = {
+			presets: [preset, projectPreset],
+			defaultPresetId: preset.id,
+		};
+		const project = createProject(db, {
+			name: "p",
+			presetId: projectPreset.id,
+		});
+		updateConversation(db, conversationId, { projectId: project.id });
+		const u1 = message(null, "user");
+
+		for (const parentId of [u1, null]) {
+			expect(
+				resolveEffectiveSettings(context, conversationId, parentId),
+			).toEqual({
+				settings: { ...projectPreset.settings, presetId: projectPreset.id },
+				source: { type: "preset", presetId: projectPreset.id },
+			});
+		}
+
+		// An ancestor generation and the conversation default come first.
+		const a1 = message(u1, "assistant", generation(settingsAt("m1")));
+		expect(
+			resolveEffectiveSettings(context, conversationId, a1).source,
+		).toEqual(expect.objectContaining({ type: "generation" }));
+		updateConversation(db, conversationId, {
+			defaultSettings: conversationDefault,
+		});
+		expect(resolveEffectiveSettings(context, conversationId, null)).toEqual({
+			settings: conversationDefault,
+			source: { type: "conversation" },
+		});
+
+		// A project without a preset falls back to the default preset.
+		updateConversation(db, conversationId, { defaultSettings: null });
+		updateProject(db, project.id, { presetId: null });
+		expect(resolveEffectiveSettings(context, conversationId, null)).toEqual({
+			settings: { ...preset.settings, presetId: preset.id },
+			source: { type: "preset", presetId: preset.id },
+		});
+	});
+
+	it("fails with settings_not_configured when the project's preset does not exist", () => {
+		const project = createProject(db, { name: "p", presetId: "deleted" });
+		updateConversation(db, conversationId, { projectId: project.id });
 		expect(() =>
 			resolveEffectiveSettings(context, conversationId, null),
 		).toThrow(
