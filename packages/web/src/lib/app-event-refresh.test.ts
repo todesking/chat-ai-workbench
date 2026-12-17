@@ -37,6 +37,9 @@ const SHOWN = {
 	pr1: queryKeys.project("pr1"),
 	pr2: queryKeys.project("pr2"),
 	"pr1 chats": queryKeys.projectConversations("pr1"),
+	"pr1 documents": queryKeys.projectDocuments("pr1"),
+	"pr1 d1": queryKeys.projectDocument("pr1", "d1"),
+	"pr2 documents": queryKeys.projectDocuments("pr2"),
 } satisfies Record<string, QueryKey>;
 
 const EVERYTHING = [
@@ -57,6 +60,9 @@ const EVERYTHING = [
 	"pr1",
 	"pr2",
 	"pr1 chats",
+	"pr1 documents",
+	"pr1 d1",
+	"pr2 documents",
 ];
 
 describe("createAppEventRefresher", () => {
@@ -103,9 +109,9 @@ describe("createAppEventRefresher", () => {
 			["list", "trash", "pr1 chats", "projects"],
 		],
 		[
-			"the project list and the project",
+			"the project list and the project with its documents",
 			{ type: "project", projectId: "pr1" },
-			["projects", "pr1"],
+			["projects", "pr1", "pr1 documents", "pr1 d1"],
 		],
 		[
 			"the generation lists and the generation",

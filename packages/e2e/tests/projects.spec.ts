@@ -1,3 +1,4 @@
+import { parseResponse } from "hono/client";
 import { createConversation, getConversation } from "../src/api.ts";
 import type { LlmRequest } from "../src/fake-llm.ts";
 import { expect, test, useServerConfig } from "../src/fixtures.ts";
@@ -7,6 +8,7 @@ import {
 	chooseConversationAction,
 	composer,
 	mainThread,
+	openGenerationDetails,
 	projectsSection,
 	send,
 	sidebar,
@@ -158,4 +160,90 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 			.getByRole("list", { name: "Deleted conversations" })
 			.getByRole("listitem"),
 	).toHaveCount(1);
+});
+
+test("edits and uploads documents that chats in the project read", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const project = await parseResponse(
+		api.api.projects.$post({ json: { name: "Garden" } }),
+	);
+	await page.goto(`/p/${project.id}`);
+	await page.getByRole("tab", { name: "Documents" }).click();
+	await expect(page.getByText(/No documents yet/)).toBeVisible();
+
+	// Create a text document and edit it.
+	await page.getByRole("button", { name: "New text document" }).click();
+	const create = page.getByRole("dialog", { name: "New text document" });
+	await create.getByRole("textbox", { name: "Name" }).fill("Notes");
+	await create.getByRole("button", { name: "Create" }).click();
+	await expect(page).toHaveURL(/\/documents\/[^/]+$/);
+	const documentId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+	await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+	const save = page.getByRole("button", { name: "Save" });
+	await expect(save).toBeDisabled();
+	await page
+		.getByRole("textbox", { name: "Text" })
+		.fill("# Roses\n\nThe secret word is marigold.");
+	await save.click();
+	await expect(save).toBeDisabled();
+	await expect(page.getByText("Markdown · 37 chars")).toBeVisible();
+	const saved = await parseResponse(
+		api.api.projects[":id"].documents[":documentId"].$get({
+			param: { id: project.id, documentId },
+		}),
+	);
+	expect(saved.text).toBe("# Roses\n\nThe secret word is marigold.");
+
+	// Upload a file from the documents tab.
+	await page.getByRole("link", { name: "Back to Garden" }).click();
+	await expect(page).toHaveURL(/\?tab=documents$/);
+	await page.getByLabel("Files to upload").setInputFiles({
+		name: "plan.md",
+		mimeType: "text/markdown",
+		buffer: Buffer.from("Plant tulips in autumn."),
+	});
+	const documents = page.getByRole("table", { name: "Documents" });
+	await expect(documents.getByRole("link", { name: "plan.md" })).toBeVisible();
+	await expect(documents.getByRole("link", { name: "Notes" })).toBeVisible();
+
+	// A chat in the project gets the document tools and reads a document.
+	llm.replyToolCalls([
+		{ name: "read_project_document", arguments: { documentId } },
+	]);
+	llm.reply("The secret word is marigold.");
+	await send(page, "What is the secret word?");
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
+	const reply = assistantMessages(page).first();
+	await expect(reply.getByText("The secret word is marigold.")).toBeVisible();
+	const [first, second] = llm.requestsOf("reply");
+	const tools = JSON.stringify(first?.body.tools);
+	expect(tools).toContain("search_project_documents");
+	expect(tools).toContain("read_project_document");
+	expect(systemPrompt(first)).toContain(documentId);
+	expect(JSON.stringify(second?.body.messages)).toContain(
+		"The secret word is marigold.",
+	);
+	await reply
+		.getByRole("button", { name: /^read_project_document( · |$)/ })
+		.click();
+	await expect(
+		reply.getByRole("button", { name: /^read_project_document Notes/ }),
+	).toBeVisible();
+
+	// The generation details tell what the reply was given of the project.
+	const details = await openGenerationDetails(page, reply);
+	const context = details.getByRole("region", { name: "Project" });
+	await expect(context.getByRole("link", { name: "Garden" })).toHaveAttribute(
+		"href",
+		`/p/${project.id}`,
+	);
+	const listed = context.getByRole("list", { name: "Project documents" });
+	await expect(listed).toContainText("Notes");
+	await expect(listed).toContainText("plan.md");
+	await expect(
+		context.getByRole("list", { name: "Document tools" }),
+	).toContainText("read_project_document");
 });

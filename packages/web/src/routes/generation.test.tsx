@@ -198,6 +198,107 @@ describe("generation page", () => {
 		).toBeInTheDocument();
 	});
 
+	describe("project context", () => {
+		const longInstructions = Array.from(
+			{ length: 10 },
+			(_, i) => `Rule ${i + 1}`,
+		).join("\n");
+		const context = {
+			projectId: "pr1",
+			name: "Research",
+			instructions: longInstructions,
+			documents: [
+				{ id: "d1", name: "Memo", mediaType: "text/markdown", chars: 1234 },
+				{ id: "d2", name: "paper.pdf", mediaType: "application/pdf", chars: 1 },
+			],
+			tools: ["search_project_documents", "read_project_document"],
+		};
+		const projectList = (ids: string[]): ApiRoute => [
+			"GET",
+			/^\/api\/projects$/,
+			() => ({
+				items: ids.map((id) => ({
+					id,
+					name: "Research (renamed)",
+					presetId: null,
+					instructions: null,
+					createdAt: 1,
+					updatedAt: 1,
+					lastActivityAt: 1,
+					documentCount: 2,
+				})),
+			}),
+		];
+
+		it("shows the project, its instructions, documents and tools", async () => {
+			mockApi([
+				...routes(() => snapshot({ projectContext: context })),
+				projectList(["pr1"]),
+			]);
+			await renderApp("/generations/g1");
+			const panel = await overview();
+			const project = within(panel.getByRole("region", { name: "Project" }));
+			expect(
+				await project.findByRole("link", { name: "Research" }),
+			).toHaveAttribute("href", "/p/pr1");
+			const instructions = project.getByRole("region", {
+				name: "Instructions",
+			});
+			expect(instructions).toHaveTextContent("Rule 6");
+			expect(instructions).not.toHaveTextContent("Rule 7");
+			await userEvent.click(project.getByRole("button", { name: "Show all" }));
+			expect(instructions).toHaveTextContent("Rule 10");
+			const documents = project.getByRole("list", {
+				name: "Project documents",
+			});
+			expect(
+				within(documents)
+					.getAllByRole("listitem")
+					.map((item) => item.textContent),
+			).toEqual(["Memo Markdown, 1,234 chars", "paper.pdf PDF, 1 char"]);
+			expect(
+				within(project.getByRole("list", { name: "Document tools" }))
+					.getAllByRole("listitem")
+					.map((item) => item.textContent),
+			).toEqual(["search_project_documents", "read_project_document"]);
+		});
+
+		it("names a deleted project without a link", async () => {
+			const api = mockApi([
+				...routes(() =>
+					snapshot({
+						projectContext: {
+							...context,
+							instructions: null,
+							documents: [],
+							tools: [],
+						},
+					}),
+				),
+				projectList(["pr2"]),
+			]);
+			await renderApp("/generations/g1");
+			const panel = await overview();
+			const project = within(panel.getByRole("region", { name: "Project" }));
+			await waitFor(() =>
+				expect(api.requests.map((r) => r.path)).toContain("/api/projects"),
+			);
+			expect(project.getByText("Research")).toBeInTheDocument();
+			expect(project.queryByRole("link")).toBeNull();
+			expect(
+				project.queryByRole("region", { name: "Instructions" }),
+			).toBeNull();
+			expect(project.getAllByText("None.")).toHaveLength(3);
+		});
+
+		it("is left out for a generation outside any project", async () => {
+			mockApi(routes(() => snapshot()));
+			await renderApp("/generations/g1");
+			const panel = await overview();
+			expect(panel.queryByRole("region", { name: "Project" })).toBeNull();
+		});
+	});
+
 	it("shows no tool options when none were recorded", async () => {
 		mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");

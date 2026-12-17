@@ -324,6 +324,137 @@ describe("toolSummary", () => {
 		});
 	});
 
+	describe("project document tools", () => {
+		const result = (
+			toolName: string,
+			output: ToolResultPart["output"],
+			isError = false,
+		): ToolResultPart => ({
+			type: "tool-result",
+			toolCallId: "d1",
+			toolName,
+			isError,
+			output,
+		});
+
+		it("shows the query and result count of a document search", () => {
+			const call: ToolCallPart = {
+				type: "tool-call",
+				toolCallId: "d1",
+				toolName: "search_project_documents",
+				input: { query: "budget 2026" },
+			};
+			const hit = { documentId: "doc1", name: "Memo", offset: 0, snippet: "" };
+			expect(toolSummary(call, undefined)).toEqual({
+				title: "Search: budget 2026",
+				url: null,
+				detail: null,
+				cached: false,
+				fetchedAt: null,
+			});
+			expect(
+				toolSummary(
+					call,
+					result("search_project_documents", {
+						query: "budget 2026",
+						results: [hit, hit],
+					}),
+				),
+			).toMatchObject({ title: "Search: budget 2026", detail: "2 results" });
+			expect(
+				toolSummary(
+					call,
+					result("search_project_documents", { results: [hit] }),
+				),
+			).toMatchObject({ detail: "1 result" });
+			expect(
+				toolSummary(
+					call,
+					result(
+						"search_project_documents",
+						{ query: "budget 2026", error: "invalid_input", message: "x" },
+						true,
+					),
+				),
+			).toMatchObject({ title: "Search: budget 2026", detail: null });
+		});
+
+		it("shows the document's name and the range read", () => {
+			const callAt = (offset?: number): ToolCallPart => ({
+				type: "tool-call",
+				toolCallId: "d1",
+				toolName: "read_project_document",
+				input:
+					offset === undefined
+						? { documentId: "doc1" }
+						: { documentId: "doc1", offset },
+			});
+			const read = (output: ToolResultPart["output"]) =>
+				result("read_project_document", output);
+			expect(
+				toolSummary(
+					callAt(),
+					read({ documentId: "doc1", name: "Memo", offset: 0, totalChars: 12 }),
+				),
+			).toEqual({
+				title: "Memo",
+				url: null,
+				detail: null,
+				cached: false,
+				fetchedAt: null,
+			});
+			expect(
+				toolSummary(
+					callAt(),
+					read({
+						documentId: "doc1",
+						name: "Memo",
+						offset: 0,
+						nextOffset: 100_001,
+						totalChars: 250_000,
+					}),
+				),
+			).toMatchObject({
+				title: "Memo",
+				detail: "chars 0–100,001 of 250,000",
+			});
+			expect(
+				toolSummary(
+					callAt(100_001),
+					read({
+						documentId: "doc1",
+						name: "Memo",
+						offset: 100_001,
+						totalChars: 250_000,
+					}),
+				),
+			).toMatchObject({ detail: "chars 100,001–250,000 of 250,000" });
+		});
+
+		it("shows the document ID until the result names the document", () => {
+			const call: ToolCallPart = {
+				type: "tool-call",
+				toolCallId: "d1",
+				toolName: "read_project_document",
+				input: { documentId: "doc1", offset: 500 },
+			};
+			expect(toolSummary(call, undefined)).toMatchObject({
+				title: "doc1",
+				detail: "from char 500",
+			});
+			expect(
+				toolSummary(
+					call,
+					result(
+						"read_project_document",
+						{ documentId: "doc1", error: "not_found", message: "x" },
+						true,
+					),
+				),
+			).toMatchObject({ title: "doc1", detail: null });
+		});
+	});
+
 	it("has no summary for other tools or unreadable input", () => {
 		expect(
 			toolSummary(

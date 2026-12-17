@@ -50,10 +50,16 @@ const DEFAULT_ROUTES: ApiRoute[] = [
 	["GET", /^\/api\/projects$/, () => ({ items: [] })],
 ];
 
+async function jsonBody(request: Request): Promise<unknown> {
+	const text = await request.text();
+	return text === "" ? undefined : JSON.parse(text);
+}
+
 const SEEN_PATH = /^\/api\/conversations\/([^/]+)\/seen$/;
 
 // Stubs fetch with handlers matched against the method and path; later routes
-// take precedence over earlier ones and over the defaults. A handler's value
+// take precedence over earlier ones and over the defaults. Request bodies are
+// given parsed from JSON, or as the FormData sent. A handler's value
 // is sent as JSON, except for a Response, which is sent as is. The
 // conversation page's POST /seen requests are answered with 204 unless a route
 // handles them, and are then listed in `seen` (the conversation ids) instead
@@ -64,17 +70,22 @@ export function mockApi(routes: ApiRoute[] = []) {
 	const seen: string[] = [];
 	const fetchMock = vi.fn(
 		async (input: RequestInfo | URL, init?: RequestInit) => {
+			// Taken as is: a Request would turn jsdom's FormData into Node's,
+			// whose files have lost their names.
+			const form = init?.body instanceof FormData ? init.body : undefined;
 			const request =
 				input instanceof Request
 					? input
-					: new Request(new URL(String(input), "http://localhost"), init);
+					: new Request(
+							new URL(String(input), "http://localhost"),
+							form === undefined ? init : { ...init, body: null },
+						);
 			const url = new URL(request.url);
-			const text = await request.text();
 			const base = {
 				method: request.method,
 				path: url.pathname,
 				url,
-				body: text === "" ? undefined : JSON.parse(text),
+				body: form ?? (await jsonBody(request)),
 			};
 			const handled = all.some(
 				([method, pattern]) =>

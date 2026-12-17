@@ -83,3 +83,12 @@ export type Project = InferResponseType<
 	(typeof client.api.projects)[":id"]["$get"],
 	200
 >;
+type ProjectDocumentsApi = (typeof client.api.projects)[":id"]["documents"];
+export type ProjectDocument = InferResponseType<
+	ProjectDocumentsApi["$get"],
+	200
+>["items"][number];
+export type ProjectDocumentDetail = InferResponseType<
+	ProjectDocumentsApi[":documentId"]["$get"],
+	200
+>;

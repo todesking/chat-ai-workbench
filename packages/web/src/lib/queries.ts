@@ -52,6 +52,11 @@ export const queryKeys = {
 	projects: ["projects"] as const,
 	projectList: ["projects", "list"] as const,
 	project: (id: string) => ["projects", "detail", id] as const,
+	// Under the project so that its event refreshes these too.
+	projectDocuments: (projectId: string) =>
+		["projects", "detail", projectId, "documents"] as const,
+	projectDocument: (projectId: string, documentId: string) =>
+		["projects", "detail", projectId, "documents", documentId] as const,
 };
 
 export const conversationListQuery = infiniteQueryOptions({
@@ -296,5 +301,33 @@ export function projectQuery(id: string) {
 	return queryOptions({
 		queryKey: queryKeys.project(id),
 		queryFn: () => apiCall(client.api.projects[":id"].$get({ param: { id } })),
+	});
+}
+
+// The project's documents by name, without their text.
+export function projectDocumentsQuery(projectId: string) {
+	return queryOptions({
+		queryKey: queryKeys.projectDocuments(projectId),
+		queryFn: async () =>
+			(
+				await apiCall(
+					client.api.projects[":id"].documents.$get({
+						param: { id: projectId },
+					}),
+				)
+			).items,
+	});
+}
+
+// A document with its extracted text.
+export function projectDocumentQuery(projectId: string, documentId: string) {
+	return queryOptions({
+		queryKey: queryKeys.projectDocument(projectId, documentId),
+		queryFn: () =>
+			apiCall(
+				client.api.projects[":id"].documents[":documentId"].$get({
+					param: { id: projectId, documentId },
+				}),
+			),
 	});
 }

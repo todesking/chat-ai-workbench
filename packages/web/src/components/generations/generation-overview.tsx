@@ -34,6 +34,7 @@ import {
 	TableRow,
 } from "../ui/table.tsx";
 import { CollapsibleJson, JsonView, Status } from "./json-view.tsx";
+import { ProjectContextView } from "./project-context.tsx";
 
 export type GenerationData = Omit<GenerationSnapshot, "settings"> & {
 	settings: GenerationSettings;
@@ -307,6 +308,11 @@ export function GenerationOverview({
 					<JsonView label="Settings JSON" value={settings} />
 				)}
 			</Block>
+			{g.projectContext !== null && (
+				<Block title="Project">
+					<ProjectContextView context={g.projectContext} />
+				</Block>
+			)}
 			{toolOptions !== null && (
 				<Block title="Tool options">
 					<ToolOptions rows={toolOptions} />
