@@ -48,6 +48,11 @@
 						"nullable": true,
 						"description": "Unix time (ms)"
 					},
+					"projectId": {
+						"type": "string",
+						"nullable": true,
+						"description": "The project of the conversation (null: none)"
+					},
 					"running": {
 						"type": "boolean",
 						"description": "Whether a reply generation of the conversation is running"
@@ -69,6 +74,7 @@
 					"createdAt",
 					"updatedAt",
 					"deletedAt",
+					"projectId",
 					"running",
 					"unseenResult"
 				]
@@ -137,6 +143,11 @@
 						"type": "integer",
 						"nullable": true,
 						"description": "Unix time (ms)"
+					},
+					"projectId": {
+						"type": "string",
+						"nullable": true,
+						"description": "The project of the conversation (null: none)"
 					},
 					"running": {
 						"type": "boolean",
@@ -265,6 +276,7 @@
 					"createdAt",
 					"updatedAt",
 					"deletedAt",
+					"projectId",
 					"running",
 					"unseenResult",
 					"activeLeafId",
@@ -379,6 +391,12 @@
 							"model"
 						],
 						"additionalProperties": false
+					},
+					"projectId": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1,
+						"description": "The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference"
 					}
 				},
 				"additionalProperties": false
@@ -405,6 +423,11 @@
 						"type": "integer",
 						"nullable": true,
 						"description": "Unix time (ms)"
+					},
+					"projectId": {
+						"type": "string",
+						"nullable": true,
+						"description": "The project of the conversation (null: none)"
 					},
 					"running": {
 						"type": "boolean",
@@ -539,6 +562,7 @@
 					"createdAt",
 					"updatedAt",
 					"deletedAt",
+					"projectId",
 					"running",
 					"unseenResult",
 					"activeLeafId",
@@ -997,6 +1021,12 @@
 						"type": "string",
 						"nullable": true,
 						"minLength": 1
+					},
+					"projectId": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1,
+						"description": "The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference"
 					}
 				},
 				"additionalProperties": false
@@ -1442,6 +1472,17 @@
 						},
 						"description": "The options each enabled tool ran with: the defaults of the tool and of config.json with the settings' `tools` applied (null for generations without tools, title generations, generations that failed before resolving them and older generations)"
 					},
+					"projectContext": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/ProjectContext"
+							},
+							{
+								"nullable": true
+							}
+						],
+						"description": "What the reply generation was given of its conversation's project (null outside projects and for title generations)"
+					},
 					"steps": {
 						"type": "array",
 						"items": {
@@ -1567,8 +1608,68 @@
 					"previousGenerationId",
 					"output",
 					"toolOptions",
+					"projectContext",
 					"steps"
 				]
+			},
+			"ProjectContext": {
+				"type": "object",
+				"properties": {
+					"projectId": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"instructions": {
+						"type": "string",
+						"nullable": true
+					},
+					"documents": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"mediaType": {
+									"type": "string"
+								},
+								"chars": {
+									"type": "integer",
+									"minimum": 0
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"mediaType",
+								"chars"
+							],
+							"additionalProperties": false
+						},
+						"description": "The list of documents added to the system prompt"
+					},
+					"tools": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The names of the document tools that were enabled"
+					}
+				},
+				"required": [
+					"projectId",
+					"name",
+					"instructions",
+					"documents",
+					"tools"
+				],
+				"additionalProperties": false
 			},
 			"PostMessagesBody": {
 				"type": "object",

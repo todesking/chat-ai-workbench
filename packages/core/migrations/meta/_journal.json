@@ -141,6 +141,34 @@
       "when": 1797435938345,
       "tag": "0019_generation-tool-options",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797510617880,
+      "tag": "0020_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797510618218,
+      "tag": "0021_conversation-project-key",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797510622608,
+      "tag": "0022_conversation-search-triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797510622862,
+      "tag": "0023_project-document-fts",
+      "breakpoints": true
     }
   ]
 }

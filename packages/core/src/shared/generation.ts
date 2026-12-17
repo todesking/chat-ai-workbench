@@ -1,7 +1,8 @@
 import * as z from "zod";
 import { MessageContentSchema } from "./content.ts";
 import { JsonObjectSchema, JsonValueSchema } from "./json-value.ts";
-import { TimestampSchema } from "./schema-helpers.ts";
+import { ProjectContextSchema } from "./projects.ts";
+import { orNull, TimestampSchema } from "./schema-helpers.ts";
 import { GenerationSettingsSchema } from "./settings.ts";
 
 export const GenerationPurposeSchema = z.enum(["reply", "title"]);
@@ -126,6 +127,10 @@ export const GenerationSchema = z
 		toolOptions: ToolOptionsSchema.nullable().meta({
 			description:
 				"The options each enabled tool ran with: the defaults of the tool and of config.json with the settings' `tools` applied (null for generations without tools, title generations, generations that failed before resolving them and older generations)",
+		}),
+		projectContext: orNull(ProjectContextSchema).meta({
+			description:
+				"What the reply generation was given of its conversation's project (null outside projects and for title generations)",
 		}),
 		steps: z.array(GenerationStepSchema).meta({
 			description:

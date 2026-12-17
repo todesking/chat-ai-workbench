@@ -15,6 +15,7 @@ function conversation(
 		createdAt: 1,
 		updatedAt: 2,
 		deletedAt,
+		projectId: null,
 		running: false,
 		unseenResult: null,
 	};

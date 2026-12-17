@@ -194,6 +194,7 @@ describe("conversations recorded when messages had their own status", () => {
 			createdAt: 1,
 			updatedAt: 9,
 			deletedAt: null,
+			projectId: null,
 			running: true,
 			unseenResult: null,
 			activeLeafId: "m2",

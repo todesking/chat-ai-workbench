@@ -19,7 +19,18 @@ import type {
 	ToolOptions,
 } from "../shared/generation.ts";
 import type { JsonValue } from "../shared/json-value.ts";
+import type { ProjectContext } from "../shared/projects.ts";
 import type { GenerationSettings } from "../shared/settings.ts";
+
+export const projects = sqliteTable("projects", {
+	id: text("id").primaryKey(),
+	name: text("name").notNull(),
+	// The preset of new chats in the project (null: the default preset).
+	presetId: text("preset_id"),
+	instructions: text("instructions"),
+	createdAt: integer("created_at").notNull(),
+	updatedAt: integer("updated_at").notNull(),
+});
 
 export const conversations = sqliteTable(
 	"conversations",
@@ -38,8 +49,17 @@ export const conversations = sqliteTable(
 		defaultSettings: text("default_settings", {
 			mode: "json",
 		}).$type<GenerationSettings>(),
+		projectId: text("project_id").references(() => projects.id, {
+			onDelete: "set null",
+		}),
 	},
-	(t) => [index("conversations_updated_at_idx").on(t.updatedAt)],
+	(t) => [
+		index("conversations_updated_at_idx").on(t.updatedAt),
+		index("conversations_project_id_updated_at_idx").on(
+			t.projectId,
+			t.updatedAt,
+		),
+	],
 );
 
 export const messages = sqliteTable(
@@ -106,6 +126,11 @@ export const generations = sqliteTable(
 		// at the start. Null without tools, for title generations, generations
 		// that failed before and older generations.
 		toolOptions: text("tool_options", { mode: "json" }).$type<ToolOptions>(),
+		// What a reply generation was given of its conversation's project. Null
+		// outside projects, for title generations and older generations.
+		projectContext: text("project_context", {
+			mode: "json",
+		}).$type<ProjectContext>(),
 	},
 	(t) => [
 		index("generations_started_at_idx").on(t.startedAt),
@@ -266,6 +291,55 @@ export const searchDocuments = sqliteTable(
 	],
 );
 
+export const projectDocuments = sqliteTable(
+	"project_documents",
+	{
+		id: text("id").primaryKey(),
+		projectId: text("project_id")
+			.notNull()
+			.references(() => projects.id, { onDelete: "cascade" }),
+		name: text("name").notNull(),
+		// The media type of the original file.
+		mediaType: text("media_type").notNull(),
+		// The blob of the original file.
+		fileHash: text("file_hash").notNull(),
+		// The blob of the extracted text (file_hash for text documents).
+		textHash: text("text_hash").notNull(),
+		// The length of the extracted text in code points.
+		textChars: integer("text_chars").notNull(),
+		createdAt: integer("created_at").notNull(),
+		updatedAt: integer("updated_at").notNull(),
+	},
+	(t) => [index("project_documents_project_id_idx").on(t.projectId)],
+);
+
+// The extracted text of the documents in pieces, searched through
+// project_document_fts, which triggers written in a custom migration
+// (project-document-fts) keep in sync. Rewritten by the application whenever
+// a document's text is saved.
+export const projectDocumentChunks = sqliteTable(
+	"project_document_chunks",
+	{
+		// Explicit INTEGER PRIMARY KEY so that VACUUM keeps the FTS rowids.
+		id: integer("id").primaryKey(),
+		documentId: text("document_id")
+			.notNull()
+			.references(() => projectDocuments.id, { onDelete: "cascade" }),
+		// Where the chunk starts in the extracted text, in code points.
+		offset: integer("offset").notNull(),
+		body: text("body").notNull(),
+	},
+	(t) => [
+		uniqueIndex("project_document_chunks_document_id_offset_idx").on(
+			t.documentId,
+			t.offset,
+		),
+	],
+);
+
+export type Project = typeof projects.$inferSelect;
+export type ProjectDocument = typeof projectDocuments.$inferSelect;
+export type ProjectDocumentChunk = typeof projectDocumentChunks.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Generation = typeof generations.$inferSelect;

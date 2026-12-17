@@ -38,6 +38,7 @@ function item(
 			createdAt: 1000,
 			updatedAt: 2000,
 			deletedAt: null,
+			projectId: null,
 			running: false,
 			unseenResult: null,
 		},

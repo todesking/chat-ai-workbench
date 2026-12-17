@@ -72,6 +72,7 @@ const detail: ConversationDetail = {
 	createdAt: 1,
 	updatedAt: 1,
 	deletedAt: null,
+	projectId: null,
 	running: false,
 	unseenResult: null,
 	activeLeafId: "a2",

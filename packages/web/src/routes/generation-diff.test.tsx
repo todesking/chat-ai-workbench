@@ -37,6 +37,7 @@ function snapshot(
 		previousGenerationId: null,
 		output: [],
 		toolOptions: null,
+		projectContext: null,
 		steps: [],
 		...overrides,
 	};

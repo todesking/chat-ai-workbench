@@ -754,6 +754,7 @@ describe("generation step migrations", () => {
 				"finished_at",
 				"output",
 				"tool_options",
+				"project_context",
 			]);
 		} finally {
 			db.$client.close();
@@ -954,7 +955,7 @@ describe("message status migration", () => {
 			`);
 			const triggers = () =>
 				db.$client
-					.prepare(
+					.prepare<[], { name: string; sql: string }>(
 						"SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name",
 					)
 					.all();
@@ -976,7 +977,10 @@ describe("message status migration", () => {
 					.pluck()
 					.all(),
 			).not.toContain("status");
-			expect(triggers()).toEqual(triggersBefore);
+			const names = new Set(triggersBefore.map((t) => t.name));
+			expect(triggers().filter((t) => names.has(t.name))).toEqual(
+				triggersBefore,
+			);
 			expect(match("the question")).toEqual(["m1"]);
 			expect(match("old answer")).toEqual(["m2"]);
 
@@ -1020,6 +1024,87 @@ describe("generation tool options migration", () => {
 				settings: { tools: { web_fetch: {} } },
 				toolOptions: null,
 			});
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("project migrations", () => {
+	it("leave existing conversations out of projects and keep their search index", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(join(dir, "before"), "0020_projects"),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, title, created_at, updated_at, deleted_at)
+				VALUES ('c1', 'old title', 1, 1, NULL), ('c2', NULL, 2, 2, 5);
+				INSERT INTO messages (id, conversation_id, role, content, created_at)
+				VALUES ('m1', 'c1', 'user', '[{"type":"text","text":"the question"}]', 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at)
+				VALUES ('g1', 'c1', 'reply', 'p', 'm', '{"provider":"p","model":"m"}',
+					'{"type":"openai"}', '[]', 'complete', 1);
+			`);
+			const triggers = () =>
+				db.$client
+					.prepare<[], { name: string; sql: string }>(
+						"SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name",
+					)
+					.all();
+			const match = (phrase: string) =>
+				db.$client
+					.prepare(
+						"SELECT coalesce(d.message_id, d.conversation_id) FROM search_fts JOIN search_documents d ON d.id = search_fts.rowid WHERE search_fts MATCH ? ORDER BY d.id",
+					)
+					.pluck()
+					.all(`"${phrase}"`);
+			const triggersBefore = triggers();
+
+			migrateDatabase(db);
+
+			expect(
+				db.$client
+					.prepare("SELECT id, project_id FROM conversations ORDER BY id")
+					.raw()
+					.all(),
+			).toEqual([
+				["c1", null],
+				["c2", null],
+			]);
+			expect(
+				db.$client
+					.prepare(
+						'SELECT "table", "from", on_delete FROM pragma_foreign_key_list(\'conversations\') ORDER BY "from"',
+					)
+					.raw()
+					.all(),
+			).toEqual([
+				["messages", "active_leaf_id", "SET NULL"],
+				["projects", "project_id", "SET NULL"],
+			]);
+			expect(getGeneration(db, "g1")?.projectContext).toBeNull();
+			const names = new Set(triggersBefore.map((t) => t.name));
+			expect(triggers().filter((t) => names.has(t.name))).toEqual(
+				triggersBefore,
+			);
+			expect(match("old title")).toEqual(["c1"]);
+			expect(match("the question")).toEqual(["m1"]);
+
+			db.$client.exec(`
+				UPDATE conversations SET title = 'new title' WHERE id = 'c1';
+				UPDATE conversations SET title = 'second title' WHERE id = 'c2';
+			`);
+			expect(match("old title")).toEqual([]);
+			expect(match("new title")).toEqual(["c1"]);
+			expect(match("second title")).toEqual(["c2"]);
+			db.$client.exec("DELETE FROM conversations WHERE id = 'c2'");
+			expect(match("second title")).toEqual([]);
+			db.$client
+				.prepare(
+					"INSERT INTO search_fts(search_fts, rank) VALUES ('integrity-check', 1)",
+				)
+				.run();
 		} finally {
 			db.$client.close();
 		}
