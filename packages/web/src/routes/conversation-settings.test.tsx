@@ -158,6 +158,7 @@ function routes(): ApiRoute[] {
 				messageId: "a2",
 				output: null,
 				toolOptions: null,
+				projectContext: null,
 				steps: [
 					{
 						startedAt: 1,
