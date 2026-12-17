@@ -599,6 +599,20 @@ describe("POST /api/projects/{id}/documents/upload", () => {
 		expect(document.mediaType).toBe("text/markdown");
 	});
 
+	it("cuts long file names to the length of a document name", async () => {
+		const project = await newProject();
+		const document = await expectJson(
+			upload(
+				project.id,
+				new Blob(["x"], { type: "text/plain" }),
+				`${"a".repeat(254)}😀.txt`,
+			),
+			201,
+			ProjectDocumentSchema,
+		);
+		expect(document.name).toBe("a".repeat(254));
+	});
+
 	it("uploads a PDF, whose text cannot be changed", async () => {
 		const project = await newProject();
 		await events.received();
