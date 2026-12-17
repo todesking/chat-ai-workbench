@@ -11,6 +11,7 @@ export * from "./event-iterator.ts";
 export * from "./generation/index.ts";
 export * from "./llm/index.ts";
 export * from "./logger.ts";
+export * from "./projects/index.ts";
 export * from "./settings-resolution.ts";
 export * from "./shared/index.ts";
 export * from "./tools/index.ts";

@@ -70,13 +70,28 @@ export function parseSearchQuery(query: string): string[] {
 	return terms;
 }
 
-// The search_documents rows (alias d) containing the term. Terms of three or
-// more code points use the trigram index; shorter ones scan the bodies.
+// Whether a term is looked up in a trigram index (FTS5 needs three code
+// points); shorter terms are found by scanning the bodies with LIKE.
+export function usesTrigramIndex(term: string): boolean {
+	return [...term].length >= 3;
+}
+
+// The term as an FTS5 phrase, for MATCH.
+export function ftsPhrase(term: string): string {
+	return `"${term.replaceAll('"', '""')}"`;
+}
+
+// Whether the column contains the term, with LIKE.
+export function likeContains(column: SQL, term: string): SQL {
+	return sql`${column} like ${`%${term.replace(/[\\%_]/g, "\\$&")}%`} escape '\\'`;
+}
+
+// The search_documents rows (alias d) containing the term.
 function termCondition(term: string): SQL {
-	if ([...term].length >= 3) {
-		return sql`d.id in (select rowid from search_fts where search_fts match ${`"${term.replaceAll('"', '""')}"`})`;
+	if (usesTrigramIndex(term)) {
+		return sql`d.id in (select rowid from search_fts where search_fts match ${ftsPhrase(term)})`;
 	}
-	return sql`d.body like ${`%${term.replace(/[\\%_]/g, "\\$&")}%`} escape '\\'`;
+	return likeContains(sql`d.body`, term);
 }
 
 // Conversations (not in the trash) in which every term occurs in the title or
