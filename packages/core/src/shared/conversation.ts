@@ -101,7 +101,7 @@ export const CreateConversationBodySchema = z
 		defaultSettings: GenerationSettingsSchema.nullable().optional(),
 		projectId: z.string().min(1).nullable().optional().meta({
 			description:
-				"The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference",
+				"The project to put the conversation in (null: none). A project that does not exist or is in the trash fails with 400 invalid_reference",
 		}),
 	})
 	.meta({ id: "CreateConversationBody" });
@@ -113,7 +113,7 @@ export const UpdateConversationBodySchema = z
 		activeLeafId: z.string().min(1).nullable().optional(),
 		projectId: z.string().min(1).nullable().optional().meta({
 			description:
-				"The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference",
+				"The project to put the conversation in (null: none). A project that does not exist or is in the trash fails with 400 invalid_reference",
 		}),
 	})
 	.meta({ id: "UpdateConversationBody" });

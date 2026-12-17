@@ -95,6 +95,8 @@ describe("GET /api/openapi.json", () => {
 				"GET /api/projects/{id}",
 				"PATCH /api/projects/{id}",
 				"DELETE /api/projects/{id}",
+				"POST /api/projects/{id}/restore",
+				"POST /api/projects/{id}/purge",
 				"GET /api/projects/{id}/documents",
 				"POST /api/projects/{id}/documents",
 				"POST /api/projects/{id}/documents/upload",
@@ -244,8 +246,16 @@ describe("GET /api/openapi.json", () => {
 			400: ["validation_error", "bad_request", "invalid_document"],
 			403: ["forbidden_host", "forbidden_origin"],
 			404: ["not_found"],
+			409: ["project_deleted"],
 			413: ["document_too_large"],
 			415: ["unsupported_media_type"],
+			500: ["internal_error"],
+		});
+		expect(errorCodes("post", "/api/projects/{id}/purge")).toEqual({
+			400: ["validation_error"],
+			403: ["forbidden_host", "forbidden_origin"],
+			404: ["not_found"],
+			409: ["not_deleted"],
 			500: ["internal_error"],
 		});
 		expect(

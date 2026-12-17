@@ -23,6 +23,7 @@ export const ApiErrorCodeSchema = z.enum([
 	"invalid_reference",
 	"immutable",
 	"not_deleted",
+	"project_deleted",
 	// Project documents.
 	"document_too_large",
 	"invalid_document",

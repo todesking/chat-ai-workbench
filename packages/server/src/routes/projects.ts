@@ -3,7 +3,6 @@ import {
 	CreateProjectDocumentBodySchema,
 	createProject,
 	createTextProjectDocument,
-	deleteProject,
 	deleteProjectDocument,
 	getProject,
 	getProjectDocument,
@@ -18,9 +17,12 @@ import {
 	ProjectDocumentListSchema,
 	ProjectDocumentSchema,
 	ProjectListSchema,
+	ProjectListStateSchema,
 	ProjectSchema,
 	type ProjectWithActivity,
 	renameProjectDocument,
+	restoreProject,
+	trashProject,
 	UpdateProjectBodySchema,
 	UpdateProjectDocumentBodySchema,
 	UploadProjectDocumentBodySchema,
@@ -28,7 +30,7 @@ import {
 	updateProjectDocumentText,
 	uploadProjectDocument,
 } from "@caw/core";
-import { createRoute, type z } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { ApiError, errorResponse, validationError } from "../errors.ts";
 import { IdParamSchema, ProjectDocumentParamSchema } from "../params.ts";
@@ -48,9 +50,12 @@ const listRoute = createRoute({
 	method: "get",
 	path: "/projects",
 	tags,
-	summary: "List every project (newest activity first)",
+	summary: "List the projects out of the trash or in it",
 	description:
-		"Not paged. Projects are ordered by `lastActivityAt` descending, then by id descending.",
+		"Not paged. `state` chooses the projects out of the trash (`active`, ordered by `lastActivityAt` descending) or those in it (`deleted`, ordered by `deletedAt` descending); ties are ordered by id descending.",
+	request: {
+		query: z.object({ state: ProjectListStateSchema.default("active") }),
+	},
 	responses: {
 		200: {
 			description: "The projects",
@@ -86,7 +91,7 @@ const getRoute = createRoute({
 	method: "get",
 	path: "/projects/{id}",
 	tags,
-	summary: "Get a project",
+	summary: "Get a project (also one in the trash)",
 	request: { params: IdParamSchema },
 	responses: {
 		200: {
@@ -103,7 +108,7 @@ const updateRoute = createRoute({
 	tags,
 	summary: "Change a project's name, preset or instructions",
 	description:
-		"`presetId` and `instructions` are unset with null; the name cannot be. The preset is not checked.",
+		"`presetId` and `instructions` are unset with null; the name cannot be. The preset is not checked. Fails with 409 project_deleted for a project in the trash.",
 	request: {
 		params: IdParamSchema,
 		body: {
@@ -116,7 +121,10 @@ const updateRoute = createRoute({
 			description: "The updated project",
 			content: { "application/json": { schema: ProjectSchema } },
 		},
-		...errorResponses(BODY_ERRORS, { 404: ["not_found"] }),
+		...errorResponses(BODY_ERRORS, {
+			404: ["not_found"],
+			409: ["project_deleted"],
+		}),
 	},
 });
 
@@ -124,13 +132,44 @@ const deleteRoute = createRoute({
 	method: "delete",
 	path: "/projects/{id}",
 	tags,
-	summary: "Delete a project with its documents",
+	summary: "Move a project to the trash",
 	description:
-		"The documents are deleted for good. The project's conversations are moved to the trash, out of any project; their running generations go on.",
+		"The project keeps its documents, and its conversations out of the trash go there with it, staying in the project; their running generations go on. Restoring the project brings them back. Does nothing for a project already in the trash.",
+	request: { params: IdParamSchema },
+	responses: {
+		204: { description: "Moved to the trash" },
+		...errorResponses({ 404: ["not_found"] }),
+	},
+});
+
+const restoreRoute = createRoute({
+	method: "post",
+	path: "/projects/{id}/restore",
+	tags,
+	summary: "Restore a project from the trash",
+	description:
+		"Brings back the conversations that went to the trash with the project; those moved there on their own stay in the trash. Does nothing for a project out of the trash.",
+	request: { params: IdParamSchema },
+	responses: {
+		200: {
+			description: "The restored project",
+			content: { "application/json": { schema: ProjectSchema } },
+		},
+		...errorResponses({ 404: ["not_found"] }),
+	},
+});
+
+const purgeRoute = createRoute({
+	method: "post",
+	path: "/projects/{id}/purge",
+	tags,
+	summary: "Delete a project in the trash for good",
+	description:
+		"Deletes the project with its documents and its conversations (with their messages, generations and search entries); it cannot be restored. The running generations of its conversations are aborted first. Blobs nothing else refers to are deleted afterwards, once no generation runs. Fails with 409 not_deleted when the project is not in the trash.",
 	request: { params: IdParamSchema },
 	responses: {
 		204: { description: "Deleted" },
-		...errorResponses({ 404: ["not_found"] }),
+		...errorResponses({ 404: ["not_found"], 409: ["not_deleted"] }),
 	},
 });
 
@@ -155,7 +194,7 @@ const createDocumentRoute = createRoute({
 	tags,
 	summary: "Create a text document",
 	description:
-		"Fails with 415 unsupported_media_type when `mediaType` is not a text type and 413 document_too_large beyond 5 MB of UTF-8.",
+		"Fails with 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 	request: {
 		params: IdParamSchema,
 		body: {
@@ -172,6 +211,7 @@ const createDocumentRoute = createRoute({
 		},
 		...errorResponses(BODY_ERRORS, {
 			404: ["not_found"],
+			409: ["project_deleted"],
 			413: ["document_too_large"],
 		}),
 	},
@@ -183,7 +223,7 @@ const uploadDocumentRoute = createRoute({
 	tags,
 	summary: "Upload a text or PDF file as a document",
 	description:
-		"The text of a PDF is extracted now; a PDF without text (such as a scan) is accepted with no text. Fails with 400 bad_request without a `file` field holding a file, 415 unsupported_media_type for other formats, 413 document_too_large beyond the size limits (the whole request is refused before it is read when it is larger than the largest file accepted), and 400 invalid_document for text that is not UTF-8 or a PDF that cannot be read.",
+		"The text of a PDF is extracted now; a PDF without text (such as a scan) is accepted with no text. Fails with 400 bad_request without a `file` field holding a file, 415 unsupported_media_type for other formats, 413 document_too_large beyond the size limits (the whole request is refused before it is read when it is larger than the largest file accepted), 400 invalid_document for text that is not UTF-8 or a PDF that cannot be read, and 409 project_deleted for a project in the trash.",
 	middleware: [
 		bodyLimit({
 			maxSize: UPLOAD_MAX_BYTES,
@@ -213,6 +253,7 @@ const uploadDocumentRoute = createRoute({
 		...errorResponses(BODY_ERRORS, {
 			400: ["invalid_document"],
 			404: ["not_found"],
+			409: ["project_deleted"],
 			413: ["document_too_large"],
 		}),
 	},
@@ -243,7 +284,7 @@ const updateDocumentRoute = createRoute({
 	tags,
 	summary: "Rename a document or replace the text of a text document",
 	description:
-		"Fails with 409 document_not_editable when `text` is given for a document that is not text (a PDF), changing nothing, and 413 document_too_large beyond 5 MB of UTF-8.",
+		"Fails with 409 document_not_editable when `text` is given for a document that is not text (a PDF), changing nothing, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 	request: {
 		params: ProjectDocumentParamSchema,
 		body: {
@@ -260,7 +301,7 @@ const updateDocumentRoute = createRoute({
 		},
 		...errorResponses(BODY_ERRORS, {
 			404: ["not_found"],
-			409: ["document_not_editable"],
+			409: ["document_not_editable", "project_deleted"],
 			413: ["document_too_large"],
 		}),
 	},
@@ -271,10 +312,11 @@ const deleteDocumentRoute = createRoute({
 	path: "/projects/{id}/documents/{documentId}",
 	tags,
 	summary: "Delete a document",
+	description: "Fails with 409 project_deleted for a project in the trash.",
 	request: { params: ProjectDocumentParamSchema },
 	responses: {
 		204: { description: "Deleted" },
-		...errorResponses({ 404: ["not_found"] }),
+		...errorResponses({ 404: ["not_found"], 409: ["project_deleted"] }),
 	},
 });
 
@@ -286,8 +328,10 @@ function projectView(row: ProjectWithActivity): z.infer<typeof ProjectSchema> {
 		instructions: row.instructions,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
+		deletedAt: row.deletedAt,
 		lastActivityAt: row.lastActivityAt,
 		documentCount: row.documentCount,
+		conversationCount: row.conversationCount,
 	};
 }
 
@@ -324,10 +368,19 @@ export function projectRoutes(deps: AppDeps) {
 	const { db, runner, events } = deps;
 	const publish = (projectId: string) =>
 		events.publish({ type: "project", projectId });
+	const publishConversations = (ids: readonly string[]) => {
+		for (const id of ids) {
+			events.publish({ type: "conversation", id, detail: true });
+		}
+	};
 	return createRouter()
-		.openapi(listRoute, (c) =>
-			c.json({ items: listProjects(db).map(projectView) }, 200),
-		)
+		.openapi(listRoute, (c) => {
+			const { state } = c.req.valid("query");
+			return c.json(
+				{ items: listProjects(db, { state }).map(projectView) },
+				200,
+			);
+		})
 		.openapi(createProjectRoute, (c) => {
 			const project = createProject(db, c.req.valid("json"));
 			publish(project.id);
@@ -345,16 +398,20 @@ export function projectRoutes(deps: AppDeps) {
 		})
 		.openapi(deleteRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const trashed = deleteProject(db, id);
-			for (const conversationId of trashed) {
-				events.publish({
-					type: "conversation",
-					id: conversationId,
-					detail: true,
-				});
-			}
+			publishConversations(trashProject(db, id));
 			publish(id);
-			void runner.deleteUnusedBlobs();
+			return c.body(null, 204);
+		})
+		.openapi(restoreRoute, (c) => {
+			const { id } = c.req.valid("param");
+			const { project, restored } = restoreProject(db, id);
+			publishConversations(restored);
+			publish(id);
+			return c.json(projectView(project), 200);
+		})
+		.openapi(purgeRoute, async (c) => {
+			const { id } = c.req.valid("param");
+			await runner.purgeProject(id);
 			return c.body(null, 204);
 		})
 		.openapi(listDocumentsRoute, (c) => {

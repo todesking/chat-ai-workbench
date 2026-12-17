@@ -8,8 +8,9 @@ import { addMessage } from "./messages.ts";
 import {
 	createProject,
 	createProjectDocument,
-	deleteProject,
 	deleteProjectDocument,
+	purgeProject,
+	trashProject,
 } from "./projects.ts";
 import { putToolCache } from "./tool-cache.ts";
 
@@ -130,7 +131,10 @@ describe("deleteUnreferencedBlobs", () => {
 		expect(deleteUnreferencedBlobs(db)).toBe(1);
 		expect(getBlob(db, text)).toBeUndefined();
 
-		deleteProject(db, other.id);
+		// A project in the trash keeps its documents.
+		trashProject(db, other.id);
+		expect(deleteUnreferencedBlobs(db)).toBe(0);
+		purgeProject(db, other.id);
 		expect(deleteUnreferencedBlobs(db)).toBe(2);
 		expect(getBlob(db, pdf)).toBeUndefined();
 		expect(getBlob(db, extracted)).toBeUndefined();

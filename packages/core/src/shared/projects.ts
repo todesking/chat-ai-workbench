@@ -32,19 +32,30 @@ export const ProjectSchema = z
 		}),
 		createdAt: TimestampSchema,
 		updatedAt: TimestampSchema,
+		deletedAt: TimestampSchema.nullable().meta({
+			description:
+				"When the project was moved to the trash (null: out of the trash)",
+		}),
 		lastActivityAt: TimestampSchema.meta({
 			description:
 				"The newest `updatedAt` of the project's conversations out of the trash, or `createdAt` when there is none",
 		}),
 		documentCount: z.number().int(),
+		conversationCount: z.number().int().meta({
+			description:
+				"The project's conversations out of the trash or moved there with the project (for a project in the trash, those that restoring it brings back)",
+		}),
 	})
 	.meta({ id: "Project" });
+
+export const ProjectListStateSchema = z.enum(["active", "deleted"]);
+export type ProjectListState = z.infer<typeof ProjectListStateSchema>;
 
 export const ProjectListSchema = z
 	.object({
 		items: z.array(ProjectSchema).meta({
 			description:
-				"Every project, newest `lastActivityAt` first (ties: id descending)",
+				"The projects out of the trash, newest `lastActivityAt` first, or those in it, newest `deletedAt` first (ties: id descending)",
 		}),
 	})
 	.meta({ id: "ProjectList" });

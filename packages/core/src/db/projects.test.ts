@@ -1,18 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createConversation, getConversation } from "./conversations.ts";
+import {
+	createConversation,
+	getConversation,
+	listConversations,
+	restoreConversation,
+	softDeleteConversation,
+	updateConversation,
+} from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
+import { createGeneration } from "./generations.ts";
 import { addMessage } from "./messages.ts";
 import {
 	createProject,
 	createProjectDocument,
-	deleteProject,
 	deleteProjectDocument,
 	getProject,
 	getProjectDocument,
 	listDocumentChunks,
 	listProjectDocuments,
 	listProjects,
+	purgeProject,
 	replaceDocumentChunks,
+	restoreProject,
+	trashProject,
 	updateProject,
 	updateProjectDocument,
 } from "./projects.ts";
@@ -31,6 +41,19 @@ const notFound = expect.objectContaining({
 	name: "RepositoryError",
 	code: "not_found",
 });
+
+function repositoryError(code: string) {
+	return expect.objectContaining({ name: "RepositoryError", code });
+}
+
+function count(table: string): number {
+	return (
+		db.$client
+			.prepare<[], number>(`SELECT count(*) FROM ${table}`)
+			.pluck()
+			.get() ?? Number.NaN
+	);
+}
 
 function document(projectId: string, name: string, now = 10) {
 	return createProjectDocument(db, {
@@ -71,8 +94,10 @@ describe("projects", () => {
 		expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
 		expect(getProject(db, created.id)).toEqual({
 			...created,
+			deletedAt: null,
 			lastActivityAt: 100,
 			documentCount: 0,
+			conversationCount: 0,
 		});
 
 		const updated = updateProject(db, created.id, {
@@ -106,7 +131,9 @@ describe("projects", () => {
 		expect(() => getProject(db, "missing")).toThrow(notFound);
 		expect(() => updateProject(db, "missing", { name: "x" })).toThrow(notFound);
 		expect(() => updateProject(db, "missing", {})).toThrow(notFound);
-		expect(() => deleteProject(db, "missing")).toThrow(notFound);
+		expect(() => trashProject(db, "missing")).toThrow(notFound);
+		expect(() => restoreProject(db, "missing")).toThrow(notFound);
+		expect(() => purgeProject(db, "missing")).toThrow(notFound);
 	});
 
 	it("are listed by their latest activity, newest first", () => {
@@ -163,53 +190,295 @@ describe("projects", () => {
 		);
 	});
 
-	it("are deleted with their documents, their conversations moved to the trash", () => {
+	it("count their conversations out of the trash or moved there with them", () => {
 		const project = createProject(db, { name: "p", now: 1 });
 		const other = createProject(db, { name: "other", now: 1 });
+		createConversation(db, { projectId: project.id });
+		createConversation(db, { projectId: project.id });
+		const alone = createConversation(db, { projectId: project.id });
+		softDeleteConversation(db, alone.id);
+		createConversation(db, { projectId: other.id });
+		createConversation(db);
+		expect(getProject(db, project.id).conversationCount).toBe(2);
+
+		trashProject(db, project.id);
+		// Those that restoring the project brings back.
+		expect(getProject(db, project.id).conversationCount).toBe(2);
+		expect(getProject(db, other.id).conversationCount).toBe(1);
+	});
+});
+
+describe("projects in the trash", () => {
+	// A project with a conversation out of the trash, one moved there on its
+	// own and a document with chunks.
+	function seed() {
+		const project = createProject(db, { name: "p", now: 1 });
 		const active = createConversation(db, { projectId: project.id, now: 2 });
-		const trashed = createConversation(db, { projectId: project.id, now: 3 });
-		db.$client
-			.prepare("UPDATE conversations SET deleted_at = 50 WHERE id = ?")
-			.run(trashed.id);
-		const elsewhere = createConversation(db, { projectId: other.id, now: 4 });
-		const outside = createConversation(db, { now: 5 });
+		const alone = createConversation(db, { projectId: project.id, now: 3 });
+		softDeleteConversation(db, alone.id, 50);
 		const doc = document(project.id, "notes");
 		replaceDocumentChunks(db, doc.id, [
 			{ offset: 0, body: "alpha bravo charlie" },
-			{ offset: 19, body: "delta echo foxtrot" },
 		]);
-		const kept = document(other.id, "kept");
-		replaceDocumentChunks(db, kept.id, [{ offset: 0, body: "golf hotel" }]);
+		return { project, active, alone, doc };
+	}
 
-		expect(deleteProject(db, project.id, 1000)).toEqual([active.id]);
+	it("take the conversations out of the trash with them, keeping their documents", () => {
+		const { project, active, alone, doc } = seed();
+		const other = createProject(db, { name: "other", now: 1 });
+		const elsewhere = createConversation(db, { projectId: other.id, now: 4 });
+		const outside = createConversation(db, { now: 5 });
 
+		expect(trashProject(db, project.id, 1000)).toEqual([active.id]);
+
+		expect(getProject(db, project.id)).toMatchObject({
+			deletedAt: 1000,
+			documentCount: 1,
+		});
 		expect(getConversation(db, active.id)).toMatchObject({
 			deletedAt: 1000,
-			projectId: null,
+			deletedWithProject: true,
+			projectId: project.id,
 		});
-		expect(getConversation(db, trashed.id)).toMatchObject({
+		expect(getConversation(db, alone.id)).toMatchObject({
 			deletedAt: 50,
-			projectId: null,
+			deletedWithProject: false,
+			projectId: project.id,
 		});
-		expect(getConversation(db, elsewhere.id)).toMatchObject({
+		for (const id of [elsewhere.id, outside.id]) {
+			expect(getConversation(db, id)).toMatchObject({
+				deletedAt: null,
+				deletedWithProject: false,
+			});
+		}
+		expect(getProjectDocument(db, project.id, doc.id)).toEqual(doc);
+		expect(listDocumentChunks(db, doc.id)).toHaveLength(1);
+		expect(ftsMatches("bravo")).toHaveLength(1);
+		expect(listProjects(db).map((p) => p.id)).toEqual([other.id]);
+		expect(listProjects(db, { state: "deleted" }).map((p) => p.id)).toEqual([
+			project.id,
+		]);
+
+		// Already in the trash: nothing changes.
+		expect(trashProject(db, project.id, 2000)).toEqual([]);
+		expect(getProject(db, project.id).deletedAt).toBe(1000);
+	});
+
+	it("are restored with the conversations moved to the trash with them", () => {
+		const { project, active, alone } = seed();
+		const before = getProject(db, project.id);
+		trashProject(db, project.id, 1000);
+
+		const { project: restored, restored: ids } = restoreProject(db, project.id);
+
+		expect(ids).toEqual([active.id]);
+		expect(restored).toEqual(before);
+		expect(getConversation(db, active.id)).toMatchObject({
 			deletedAt: null,
-			projectId: other.id,
+			deletedWithProject: false,
+			projectId: project.id,
 		});
-		expect(getConversation(db, outside.id)).toMatchObject({
-			deletedAt: null,
-			projectId: null,
+		expect(getConversation(db, alone.id)).toMatchObject({
+			deletedAt: 50,
+			deletedWithProject: false,
+			projectId: project.id,
 		});
+		expect(listConversations(db, { state: "deleted" }).items).toEqual([
+			expect.objectContaining({ id: alone.id }),
+		]);
+
+		// Out of the trash: nothing changes.
+		expect(restoreProject(db, project.id)).toEqual({
+			project: before,
+			restored: [],
+		});
+	});
+
+	it("are listed by the time they were moved there, newest first", () => {
+		const a = createProject(db, { name: "a", now: 1 });
+		const b = createProject(db, { name: "b", now: 2 });
+		const c = createProject(db, { name: "c", now: 3 });
+		const d = createProject(db, { name: "d", now: 4 });
+		trashProject(db, b.id, 100);
+		trashProject(db, a.id, 300);
+		trashProject(db, c.id, 100);
+		const deleted = listProjects(db, { state: "deleted" });
+		expect(deleted.map((p) => p.name)).toEqual([
+			"a",
+			...[b, c].toSorted((x, y) => (x.id < y.id ? 1 : -1)).map((p) => p.name),
+		]);
+		expect(deleted.map((p) => p.deletedAt)).toEqual([300, 100, 100]);
+		expect(listProjects(db).map((p) => p.name)).toEqual(["d"]);
+		expect(listProjects(db, { state: "active" }).map((p) => p.id)).toEqual([
+			d.id,
+		]);
+	});
+
+	it("and their documents cannot be changed, but can be read", () => {
+		const { project, doc } = seed();
+		trashProject(db, project.id);
+		const deleted = repositoryError("project_deleted");
+
+		expect(() => updateProject(db, project.id, { name: "x" })).toThrow(deleted);
+		expect(() => updateProject(db, project.id, {})).toThrow(deleted);
+		expect(() => document(project.id, "new")).toThrow(deleted);
+		expect(() =>
+			updateProjectDocument(db, project.id, doc.id, { name: "x" }),
+		).toThrow(deleted);
+		expect(() => deleteProjectDocument(db, project.id, doc.id)).toThrow(
+			deleted,
+		);
+		expect(() =>
+			replaceDocumentChunks(db, doc.id, [{ offset: 0, body: "x" }]),
+		).toThrow(deleted);
+
+		expect(getProject(db, project.id).name).toBe("p");
+		expect(listProjectDocuments(db, project.id)).toEqual([doc]);
+		expect(getProjectDocument(db, project.id, doc.id)).toEqual(doc);
+		expect(listDocumentChunks(db, doc.id).map((c) => c.body)).toEqual([
+			"alpha bravo charlie",
+		]);
+	});
+
+	it("are not referred to by conversations, nor have them restored alone", () => {
+		const { project, active, alone } = seed();
+		const outside = createConversation(db);
+		trashProject(db, project.id);
+		const invalidReference = repositoryError("invalid_reference");
+
+		expect(() => createConversation(db, { projectId: project.id })).toThrow(
+			invalidReference,
+		);
+		expect(() =>
+			updateConversation(db, outside.id, { projectId: project.id }),
+		).toThrow(invalidReference);
+		expect(getConversation(db, outside.id)?.projectId).toBeNull();
+
+		for (const id of [active.id, alone.id]) {
+			const before = getConversation(db, id);
+			expect(() => restoreConversation(db, id)).toThrow(
+				repositoryError("project_deleted"),
+			);
+			expect(getConversation(db, id)).toEqual(before);
+		}
+	});
+
+	it("leave their conversations out of the lists unless the project is asked for", () => {
+		const { project, active, alone } = seed();
+		const trashed = createConversation(db, { now: 6 });
+		softDeleteConversation(db, trashed.id, 60);
+		const outside = createConversation(db, { now: 7 });
+		trashProject(db, project.id, 100);
+		const ids = (options: Parameters<typeof listConversations>[1]) =>
+			listConversations(db, options).items.map((c) => c.id);
+
+		expect(ids({ state: "deleted" })).toEqual([trashed.id]);
+		expect(ids({ state: "all" })).toEqual([outside.id, trashed.id]);
+		expect(ids({})).toEqual([outside.id]);
+		expect(ids({ state: "deleted", projectId: project.id })).toEqual([
+			active.id,
+			alone.id,
+		]);
+		expect(ids({ state: "all", projectId: project.id })).toEqual([
+			alone.id,
+			active.id,
+		]);
+	});
+
+	it("are deleted for good with their documents and conversations", () => {
+		const { project, active, alone, doc } = seed();
+		const other = createProject(db, { name: "other", now: 1 });
+		const kept = createConversation(db, { projectId: other.id });
+		const keptDoc = document(other.id, "kept");
+		replaceDocumentChunks(db, keptDoc.id, [{ offset: 0, body: "golf hotel" }]);
+		const generationIds = [active, alone, kept].map((conversation) => {
+			const question = addMessage(db, {
+				conversationId: conversation.id,
+				parentId: null,
+				role: "user",
+				content: [{ type: "text", text: "question" }],
+			});
+			return createGeneration(db, {
+				conversationId: conversation.id,
+				purpose: "reply",
+				settings: { provider: "p", model: "m" },
+				providerSnapshot: { type: "openai" },
+				inputMessageIds: [question.id],
+			}).id;
+		});
+
+		expect(() => purgeProject(db, project.id)).toThrow(
+			repositoryError("not_deleted"),
+		);
+		expect(getProject(db, project.id).deletedAt).toBeNull();
+
+		trashProject(db, project.id);
+		const purged = purgeProject(db, project.id);
+
+		expect(purged.conversationIds.toSorted()).toEqual(
+			[active.id, alone.id].toSorted(),
+		);
+		expect(purged.generationIds.toSorted()).toEqual(
+			generationIds.slice(0, 2).toSorted(),
+		);
 		expect(() => getProject(db, project.id)).toThrow(notFound);
+		expect(getConversation(db, active.id)).toBeUndefined();
+		expect(getConversation(db, alone.id)).toBeUndefined();
 		expect(() => getProjectDocument(db, project.id, doc.id)).toThrow(notFound);
 		expect(listDocumentChunks(db, doc.id)).toEqual([]);
 		expect(ftsMatches("bravo")).toEqual([]);
+		expect(count("messages")).toBe(1);
+		expect(count("generations")).toBe(1);
+		expect(getConversation(db, kept.id)?.projectId).toBe(other.id);
 		expect(ftsMatches("hotel")).toHaveLength(1);
-		expect(listProjects(db).map((p) => p.id)).toEqual([other.id]);
+		expect(db.$client.pragma("foreign_key_check")).toEqual([]);
 		db.$client
 			.prepare(
 				"INSERT INTO project_document_fts(project_document_fts, rank) VALUES ('integrity-check', 1)",
 			)
 			.run();
+	});
+
+	it("are deleted for good with a conversation of a chain of 1500 messages", {
+		timeout: 15_000,
+	}, () => {
+		const project = createProject(db, { name: "p" });
+		const { id } = createConversation(db, { projectId: project.id });
+		let parentId: string | null = null;
+		for (let i = 0; i < 1500; i++) {
+			parentId = addMessage(db, {
+				conversationId: id,
+				parentId,
+				role: i % 2 === 0 ? "user" : "assistant",
+				content: [{ type: "text", text: `m${i}` }],
+			}).id;
+		}
+		trashProject(db, project.id);
+
+		expect(purgeProject(db, project.id).conversationIds).toEqual([id]);
+		expect(count("messages")).toBe(0);
+		expect(count("conversations")).toBe(0);
+	});
+});
+
+describe("conversations moved to the trash on their own", () => {
+	it("are not marked as moved there with their project", () => {
+		const project = createProject(db, { name: "p" });
+		const conversation = createConversation(db, { projectId: project.id });
+		expect(
+			softDeleteConversation(db, conversation.id, 10)?.deletedWithProject,
+		).toBe(false);
+	});
+
+	it("lose the mark when moved out of their project", () => {
+		const project = createProject(db, { name: "p" });
+		const conversation = createConversation(db, { projectId: project.id });
+		trashProject(db, project.id);
+		expect(
+			updateConversation(db, conversation.id, { projectId: null }),
+		).toMatchObject({ projectId: null, deletedWithProject: false });
+		expect(restoreProject(db, project.id).restored).toEqual([]);
+		expect(getConversation(db, conversation.id)?.deletedAt).not.toBeNull();
 	});
 });
 

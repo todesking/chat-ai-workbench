@@ -137,7 +137,7 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 	const chats = page.getByRole("list", { name: "Project conversations" });
 	await expect(chats.getByRole("link")).toHaveCount(1);
 
-	// Deleting the project moves its conversation to the trash.
+	// Deleting the project moves it to the trash with its conversation.
 	await page.getByRole("button", { name: "Project actions" }).click();
 	await page.getByRole("menuitem", { name: "Delete project" }).click();
 	const confirm = page.getByRole("dialog", { name: 'Delete "Garden"?' });
@@ -152,14 +152,11 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 	await expect(sidebar(page).getByRole("link")).toHaveCount(1);
 	const deleted = await getConversation(api, conversationId);
 	expect(deleted.deletedAt).not.toBeNull();
-	expect(deleted.projectId).toBeNull();
+	expect(deleted.projectId).toBe(projectId);
 
+	// The conversation goes with its project, not on its own.
 	await page.goto("/settings/trash");
-	await expect(
-		page
-			.getByRole("list", { name: "Deleted conversations" })
-			.getByRole("listitem"),
-	).toHaveCount(1);
+	await expect(page.getByText("The trash is empty.")).toBeVisible();
 });
 
 test("edits and uploads documents that chats in the project read", async ({

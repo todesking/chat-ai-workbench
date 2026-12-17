@@ -294,7 +294,8 @@ export function blobTextQuery(hash: string) {
 // Every project, most recently active first (not paged).
 export const projectListQuery = queryOptions({
 	queryKey: queryKeys.projectList,
-	queryFn: async () => (await apiCall(client.api.projects.$get())).items,
+	queryFn: async () =>
+		(await apiCall(client.api.projects.$get({ query: {} }))).items,
 });
 
 export function projectQuery(id: string) {
