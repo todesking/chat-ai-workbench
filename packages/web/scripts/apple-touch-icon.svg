@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<title>Chat AI Workbench</title>
+	<defs>
+		<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+			<stop offset="0" stop-color="#3270d6"/>
+			<stop offset="1" stop-color="#1957bb"/>
+		</linearGradient>
+	</defs>
+	<!-- Full bleed and opaque: iOS rounds the corners itself and fills transparency with black. -->
+	<rect width="64" height="64" fill="url(#bg)"/>
+	<g transform="translate(32 32) scale(0.78) translate(-32 -32.5)">
+		<path d="M19 12h26a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H26l-9 7v-7.4A9 9 0 0 1 10 37V21a9 9 0 0 1 9-9z" fill="#fff"/>
+		<g fill="none" stroke="#1957bb" stroke-width="3.2" stroke-linecap="round">
+			<path d="M22 29h6c4 0 5-7 9-7h4"/>
+			<path d="M28 29c4 0 5 7 9 7h4"/>
+		</g>
+		<g fill="#1957bb">
+			<circle cx="21" cy="29" r="4"/>
+			<circle cx="42" cy="22" r="4"/>
+			<circle cx="42" cy="36" r="4"/>
+		</g>
+	</g>
+</svg>
