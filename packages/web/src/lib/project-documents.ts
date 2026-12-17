@@ -40,3 +40,10 @@ export function textPreview(text: string): string | null {
 	const head = lines.slice(0, PREVIEW_MAX_LINES).join("\n");
 	return `${[...head].slice(0, PREVIEW_MAX_CHARS).join("").trimEnd()}…`;
 }
+
+export function formatUpdatedAt(updatedAt: number): string {
+	return new Date(updatedAt).toLocaleString(undefined, {
+		dateStyle: "medium",
+		timeStyle: "short",
+	});
+}
