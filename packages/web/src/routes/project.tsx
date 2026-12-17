@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Ellipsis, Settings } from "lucide-react";
+import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
@@ -30,6 +30,7 @@ import {
 import { apiCall, client } from "../lib/api.ts";
 import type { Project } from "../lib/api-types.ts";
 import { projectDraftKey } from "../lib/composer-draft.ts";
+import { countLabel } from "../lib/message-text.ts";
 import { formatUpdatedAt } from "../lib/project-documents.ts";
 import { validateProjectSearch } from "../lib/project-search.ts";
 import {
@@ -114,7 +115,7 @@ function useDeleteProject(project: Project) {
 			void queryClient.invalidateQueries({
 				queryKey: queryKeys.conversations,
 			});
-			toast(`Project "${project.name}" deleted`);
+			toast(`Project "${project.name}" moved to the trash`);
 		},
 	});
 }
@@ -152,8 +153,9 @@ function ProjectActions({ project }: { project: Project }) {
 					title={`Delete "${project.name}"?`}
 					description={
 						<>
-							The project and its documents are deleted for good. Its
-							conversations are moved to the trash, where they can be restored.
+							The project is moved to the trash with its documents and{" "}
+							{countLabel(project.conversationCount, "conversation")}. You can
+							restore it from the trash.
 						</>
 					}
 					confirmLabel="Delete project"
@@ -162,6 +164,60 @@ function ProjectActions({ project }: { project: Project }) {
 				/>
 			)}
 		</div>
+	);
+}
+
+function useRestoreProject(project: Project) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: () =>
+			apiCall(
+				client.api.projects[":id"].restore.$post({
+					param: { id: project.id },
+				}),
+			),
+		onSuccess: (restored) => {
+			queryClient.setQueryData(queryKeys.project(project.id), restored);
+			toast(`Project "${restored.name}" restored`);
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.conversations,
+			});
+		},
+	});
+}
+
+// A project in the trash can only be restored.
+function TrashedProjectView({ project }: { project: Project }) {
+	const restore = useRestoreProject(project);
+	return (
+		<Page title={project.name}>
+			<div className="flex flex-col items-start gap-3 rounded-lg border border-border p-4">
+				<p className="text-sm text-muted-foreground">
+					This project is in the trash with its documents and{" "}
+					{countLabel(project.conversationCount, "conversation")}. Restore it to
+					chat in it and edit its documents again, or delete it permanently from
+					the{" "}
+					<Link
+						to="/settings/trash"
+						className="font-medium text-primary underline-offset-4 hover:underline"
+					>
+						trash
+					</Link>
+					.
+				</p>
+				<Button
+					size="sm"
+					disabled={restore.isPending}
+					onClick={() => restore.mutate()}
+				>
+					<ArchiveRestore />
+					{restore.isPending ? "Restoring..." : "Restore"}
+				</Button>
+			</div>
+		</Page>
 	);
 }
 
@@ -218,6 +274,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 				</Placeholder>
 			</Page>
 		);
+	}
+	if (project.data.deletedAt !== null) {
+		return <TrashedProjectView project={project.data} />;
 	}
 	return <ProjectView project={project.data} />;
 }
