@@ -10,7 +10,13 @@ export type ExtractedPdf = {
 	text: string;
 };
 
-export type PdfExtraction = ExtractedPdf | { error: string };
+export type PdfExtractionError = {
+	error: string;
+	// no_text: the PDF could be read but has no text (it may be scanned).
+	reason: "unreadable" | "no_text";
+};
+
+export type PdfExtraction = ExtractedPdf | PdfExtractionError;
 
 type PdfDocument = Awaited<ReturnType<typeof getDocumentProxy>>;
 
@@ -83,12 +89,12 @@ async function pageText(pdf: PdfDocument, pageNumber: number): Promise<string> {
 	}
 }
 
-function failureMessage(error: unknown): string {
+function failure(error: unknown): PdfExtractionError {
 	const name = error instanceof Error ? error.name : undefined;
 	if (name === "PasswordException") {
-		return "The PDF is password-protected";
+		return { error: "The PDF is password-protected", reason: "unreadable" };
 	}
-	return "The PDF could not be parsed";
+	return { error: "The PDF could not be parsed", reason: "unreadable" };
 }
 
 // Extracts the text of every page of a PDF, with a `--- Page N ---` line
@@ -114,7 +120,7 @@ export async function extractPdf(
 			() => {},
 		);
 		if (signal.aborted) throw signal.reason;
-		return { error: failureMessage(error) };
+		return failure(error);
 	}
 
 	try {
@@ -127,6 +133,7 @@ export async function extractPdf(
 			return {
 				error:
 					"No text could be extracted from the PDF (it may contain only images)",
+				reason: "no_text",
 			};
 		}
 		const { info } = await abortable(pdf.getMetadata(), signal);
@@ -151,7 +158,7 @@ export async function extractPdf(
 		return result;
 	} catch (error) {
 		if (signal.aborted) throw signal.reason;
-		return { error: failureMessage(error) };
+		return failure(error);
 	} finally {
 		await pdf.loadingTask.destroy();
 	}

@@ -35,6 +35,18 @@ describe("extractPdf", () => {
 		});
 	});
 
+	it("tells a PDF without text from one it cannot read", async () => {
+		const signal = new AbortController().signal;
+		expect(await extractPdf(pdfBytes({ pages: [[], []] }), signal)).toEqual({
+			error:
+				"No text could be extracted from the PDF (it may contain only images)",
+			reason: "no_text",
+		});
+		expect(
+			await extractPdf(new TextEncoder().encode("%PDF-1.7\nbroken"), signal),
+		).toEqual({ error: "The PDF could not be parsed", reason: "unreadable" });
+	});
+
 	it("throws the reason when the signal is already aborted", async () => {
 		const controller = new AbortController();
 		controller.abort(new Error("stopped"));
