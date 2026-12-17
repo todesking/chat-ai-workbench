@@ -5,6 +5,12 @@ import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { createGeneration, updateGeneration } from "./generations.ts";
 import { addMessage } from "./messages.ts";
+import {
+	createProject,
+	createProjectDocument,
+	deleteProject,
+	deleteProjectDocument,
+} from "./projects.ts";
 import { putToolCache } from "./tool-cache.ts";
 
 let db: Db;
@@ -88,6 +94,46 @@ describe("deleteUnreferencedBlobs", () => {
 		}
 		expect(getBlob(db, cached)).toBeUndefined();
 		expect(getBlob(db, unused)).toBeUndefined();
+	});
+
+	it("keeps the files and texts of project documents until they are deleted", () => {
+		const text = blob("text document");
+		const pdf = blob("%PDF");
+		const extracted = blob("extracted");
+		const unused = blob("unused");
+		const project = createProject(db, { name: "p" });
+		const other = createProject(db, { name: "other" });
+		const textDocument = createProjectDocument(db, {
+			projectId: project.id,
+			name: "notes.md",
+			mediaType: "text/markdown",
+			fileHash: text,
+			textHash: text,
+			textChars: 13,
+		});
+		createProjectDocument(db, {
+			projectId: other.id,
+			name: "paper.pdf",
+			mediaType: "application/pdf",
+			fileHash: pdf,
+			textHash: extracted,
+			textChars: 9,
+		});
+
+		expect(deleteUnreferencedBlobs(db)).toBe(1);
+		for (const hash of [text, pdf, extracted]) {
+			expect(getBlob(db, hash)).toBeDefined();
+		}
+		expect(getBlob(db, unused)).toBeUndefined();
+
+		deleteProjectDocument(db, project.id, textDocument.id);
+		expect(deleteUnreferencedBlobs(db)).toBe(1);
+		expect(getBlob(db, text)).toBeUndefined();
+
+		deleteProject(db, other.id);
+		expect(deleteUnreferencedBlobs(db)).toBe(2);
+		expect(getBlob(db, pdf)).toBeUndefined();
+		expect(getBlob(db, extracted)).toBeUndefined();
 	});
 
 	it("deletes every blob when nothing refers to them", () => {
