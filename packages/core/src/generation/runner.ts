@@ -30,6 +30,7 @@ import {
 	type Outcome,
 } from "./execution.ts";
 import { prepareMessages } from "./prepare.ts";
+import { withProjectDocumentTools } from "./project-context.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { TitleGenerations } from "./title.ts";
 
@@ -52,7 +53,9 @@ export type GenerationRunnerOptions = {
 	// Defaults to the AI SDK adapter with `adapterOptions`.
 	streamLlm?: StreamLlmFunction;
 	adapterOptions?: LlmAdapterOptions;
-	// The tools generations may enable (defaults to defaultToolRegistry).
+	// The tools generations may enable (defaults to defaultToolRegistry). The
+	// project document tools are added to replies in projects with documents,
+	// so no tool may have their names.
 	tools?: ToolRegistry;
 	// The fetch given to tools (defaults to defaultToolFetch).
 	toolFetch?: ToolFetch;
@@ -138,6 +141,7 @@ export class GenerationRunner {
 				options.streamLlm ??
 				((request) => defaultStreamLlm(request, adapterOptions)),
 			tools: this.#tools,
+			toolsWithProjectDocuments: withProjectDocumentTools(this.#tools),
 			toolFetch: options.toolFetch ?? defaultToolFetch,
 			now: this.#now,
 		};

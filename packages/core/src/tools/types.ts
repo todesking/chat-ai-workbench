@@ -1,4 +1,6 @@
 import type * as z from "zod";
+import type { ProjectDocumentRead } from "../projects/read.ts";
+import type { ProjectDocumentSearchHit } from "../projects/search.ts";
 import type { ToolResultBlob } from "../shared/content.ts";
 import type { JsonValue } from "../shared/json-value.ts";
 import { type SettingsIssue, zodIssues } from "../shared/settings.ts";
@@ -47,6 +49,18 @@ export type ToolCacheStore = {
 	set(tool: string, key: string, value: JsonValue): void;
 };
 
+// The documents of the project a generation runs in, bound to that project.
+export type ProjectDocumentReader = {
+	// Throws RepositoryError invalid_query when the query has no terms (or too
+	// many).
+	search(query: string, limit: number): ProjectDocumentSearchHit[];
+	// Throws RepositoryError not_found for a document outside the project.
+	read(
+		documentId: string,
+		options: { offset: number; maxChars: number },
+	): ProjectDocumentRead;
+};
+
 export type ToolContext = {
 	signal: AbortSignal;
 	// Stores the bytes as a blob and returns its hash.
@@ -62,6 +76,8 @@ export type ToolContext = {
 	apiKey(): Promise<string | undefined>;
 	// Called after the key was rejected, so that it is resolved again.
 	invalidateApiKey(): void;
+	// Given to the project document tools of a reply in a project.
+	projectDocuments?: ProjectDocumentReader;
 };
 
 // What a registry needs to run any of its tools; it gives each tool the part
