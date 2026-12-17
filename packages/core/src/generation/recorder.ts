@@ -18,6 +18,7 @@ import type {
 	ToolOptions,
 } from "../shared/generation.ts";
 import type { GenerationEventData } from "../shared/generation-events.ts";
+import type { ProjectContext } from "../shared/projects.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import type { Outcome } from "./execution.ts";
 import { saveTitle } from "./title.ts";
@@ -79,9 +80,19 @@ export class GenerationRecorder {
 		this.#logger = options.logger;
 	}
 
-	// Saves the options the enabled tools run with, once resolved.
-	toolOptionsResolved(options: ToolOptions): void {
-		updateGeneration(this.#db, this.#generation.id, { toolOptions: options });
+	// Saves what the generation was given at its start: the options the
+	// enabled tools run with and the project context, once resolved.
+	contextResolved(context: {
+		toolOptions?: ToolOptions;
+		projectContext?: ProjectContext;
+	}): void {
+		if (
+			context.toolOptions === undefined &&
+			context.projectContext === undefined
+		) {
+			return;
+		}
+		updateGeneration(this.#db, this.#generation.id, context);
 	}
 
 	contentChanged(): void {

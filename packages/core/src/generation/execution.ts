@@ -13,6 +13,7 @@ import type {
 	LoadBlob,
 	LoadFile,
 } from "../llm/types.ts";
+import { projectDocumentReader } from "../projects/reader.ts";
 import type {
 	ContentPart,
 	ReasoningPart,
@@ -23,10 +24,15 @@ import type {
 import type { GenerationErrorInfo, ToolRun } from "../shared/generation.ts";
 import type { GenerationEventData } from "../shared/generation-events.ts";
 import type { JsonObject } from "../shared/json-value.ts";
+import type { ProjectContext } from "../shared/projects.ts";
 import { formatIssues } from "../shared/settings.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
 import type { GenerationEventBuffer } from "./events.ts";
+import {
+	projectSystemPrompt,
+	resolveProjectContext,
+} from "./project-context.ts";
 import type {
 	GenerationProgress,
 	GenerationRecorder,
@@ -52,9 +58,19 @@ export type ExecutionEnvironment = {
 	config: GenerationConfigSource;
 	providers: GenerationProviderSource;
 	streamLlm: StreamLlmFunction;
+	// The tools the generation settings may enable.
 	tools: ToolRegistry;
+	// `tools` and the project document tools.
+	toolsWithProjectDocuments: ToolRegistry;
 	toolFetch: ToolFetch;
 	now: () => number;
+};
+
+// The tools a generation passes to the model and runs.
+type EnabledTools = {
+	registry: ToolRegistry;
+	options: Record<string, JsonObject>;
+	projectContext: ProjectContext | null;
 };
 
 type StreamedPart = TextPart | ReasoningPart;
@@ -111,6 +127,9 @@ export class GenerationExecution implements GenerationProgress {
 	async run(): Promise<Outcome> {
 		const generation = this.#generation;
 		const signal = this.#signal;
+		// Read once, so that changes to the project do not affect a running
+		// generation.
+		const projectContext = resolveProjectContext(this.#env.db, generation);
 		// Title generations never use tools, whatever their settings. The
 		// options are resolved once, so that changes to config.json do not
 		// affect a running generation.
@@ -118,6 +137,12 @@ export class GenerationExecution implements GenerationProgress {
 			generation.purpose === "title" ? undefined : generation.settings.tools,
 			this.#env.config.getConfig().tools,
 		);
+		this.#recorder.contextResolved({
+			...(resolution.ok && Object.keys(resolution.options).length > 0
+				? { toolOptions: resolution.options }
+				: {}),
+			...(projectContext === null ? {} : { projectContext }),
+		});
 		if (!resolution.ok) {
 			const { issues } = resolution;
 			return {
@@ -134,10 +159,18 @@ export class GenerationExecution implements GenerationProgress {
 				},
 			};
 		}
-		const toolOptions = resolution.options;
-		if (Object.keys(toolOptions).length > 0) {
-			this.#recorder.toolOptionsResolved(toolOptions);
-		}
+		const projectTools = projectContext?.tools ?? [];
+		const enabled: EnabledTools = {
+			registry:
+				projectTools.length === 0
+					? this.#env.tools
+					: this.#env.toolsWithProjectDocuments,
+			options: {
+				...resolution.options,
+				...Object.fromEntries(projectTools.map((name) => [name, {}])),
+			},
+			projectContext,
+		};
 		let provider: LlmRequest["provider"];
 		try {
 			provider = await this.#env.providers.resolve(generation.provider);
@@ -154,15 +187,24 @@ export class GenerationExecution implements GenerationProgress {
 				},
 			};
 		}
-		const tools = this.#env.tools.llmTools(toolOptions);
+		const tools = enabled.registry.llmTools(enabled.options);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
+		// The snapshot of the settings keeps the settings' own system prompt.
+		const system = projectSystemPrompt(
+			generation.settings.system,
+			projectContext,
+		);
+		const settings =
+			projectContext === null || system === generation.settings.system
+				? generation.settings
+				: { ...generation.settings, system };
 		for (let index = 0; ; index++) {
 			if (signal.aborted) return { status: "aborted" };
 			const last = index >= maxSteps - 1;
 			const outcome = await this.#runStep(index, {
 				provider,
-				settings: generation.settings,
+				settings,
 				messages:
 					this.parts.length === 0
 						? input
@@ -191,7 +233,7 @@ export class GenerationExecution implements GenerationProgress {
 				return { status: "complete" };
 			}
 			this.#recorder.closeStep(this, index);
-			const completed = await this.#runTools(index, step, calls, toolOptions);
+			const completed = await this.#runTools(index, step, calls, enabled);
 			if (!completed) return { status: "aborted" };
 			step.record.finishedAt = this.#env.now();
 			this.#recorder.stepChanged(index);
@@ -325,9 +367,10 @@ export class GenerationExecution implements GenerationProgress {
 		index: number,
 		step: Step,
 		calls: ToolCallPart[],
-		toolOptions: Record<string, JsonObject>,
+		enabled: EnabledTools,
 	): Promise<boolean> {
-		const { db, now, tools } = this.#env;
+		const { db, now } = this.#env;
+		const { registry, options, projectContext } = enabled;
 		const signal = this.#signal;
 		const ctx: ToolExecutionContext = {
 			signal,
@@ -347,6 +390,14 @@ export class GenerationExecution implements GenerationProgress {
 			apiKey: (tool) => this.#env.providers.resolveToolApiKey(tool),
 			invalidateApiKey: (tool) =>
 				this.#env.providers.invalidateToolApiKey(tool),
+			...(projectContext === null || projectContext.tools.length === 0
+				? {}
+				: {
+						projectDocuments: projectDocumentReader(
+							db,
+							projectContext.projectId,
+						),
+					}),
 		};
 		const running = Promise.all(
 			calls.map(async (call) => {
@@ -357,9 +408,9 @@ export class GenerationExecution implements GenerationProgress {
 				};
 				step.record.toolRuns.push(run);
 				this.#recorder.stepChanged(index);
-				const result = await tools.execute(
+				const result = await registry.execute(
 					{ toolName: call.toolName, input: call.input },
-					toolOptions,
+					options,
 					ctx,
 				);
 				run.finishedAt = now();
