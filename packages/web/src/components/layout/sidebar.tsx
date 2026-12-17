@@ -19,6 +19,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { apiCall, client } from "../../lib/api.ts";
 import { validateSearchPageSearch } from "../../lib/search-page.ts";
 import { ConversationList } from "../conversations/conversation-list.tsx";
+import { SidebarProjects } from "../projects/sidebar-projects.tsx";
 import { Button } from "../ui/button.tsx";
 import { Input } from "../ui/input.tsx";
 
@@ -108,6 +109,7 @@ export function Sidebar() {
 				</Link>
 			</Button>
 			<SidebarSearch />
+			<SidebarProjects />
 			<section
 				aria-label="Conversations"
 				className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"

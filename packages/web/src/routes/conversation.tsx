@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Activity, Search, X } from "lucide-react";
+import { Activity, ChevronRight, Search, X } from "lucide-react";
 import { type ReactNode, Suspense, useRef, useState } from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
 import { AsidePane } from "../components/chat/aside-pane.tsx";
@@ -23,7 +23,11 @@ import {
 	validateConversationSearch,
 	withoutSearchHit,
 } from "../lib/conversation-search.ts";
-import { appSettingsQuery, DEFAULT_SUBMIT_KEY } from "../lib/queries.ts";
+import {
+	appSettingsQuery,
+	DEFAULT_SUBMIT_KEY,
+	projectQuery,
+} from "../lib/queries.ts";
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from "../lib/use-media-query.ts";
 
 const route = getRouteApi("/c/$conversationId");
@@ -88,6 +92,29 @@ function AsideFrame({
 				{children}
 			</SheetContent>
 		</Sheet>
+	);
+}
+
+// The project a conversation is in, linking to the project's page; nothing
+// until the project is loaded.
+function ProjectCrumb({ projectId }: { projectId: string }) {
+	const project = useQuery(projectQuery(projectId));
+	if (project.data === undefined) return null;
+	return (
+		<>
+			<Link
+				to="/p/$projectId"
+				params={{ projectId }}
+				className="max-w-1/3 shrink-0 truncate text-sm text-muted-foreground hover:text-foreground hover:underline"
+				title={project.data.name}
+			>
+				{project.data.name}
+			</Link>
+			<ChevronRight
+				aria-hidden
+				className="size-4 shrink-0 text-muted-foreground"
+			/>
+		</>
 	);
 }
 
@@ -206,9 +233,14 @@ export function ConversationPage({
 				>
 					<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
 						<header className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3">
-							<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
-								{conversation.data.title ?? UNTITLED}
-							</h1>
+							<div className="flex min-w-0 flex-1 items-center gap-2">
+								{conversation.data.projectId !== null && (
+									<ProjectCrumb projectId={conversation.data.projectId} />
+								)}
+								<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
+									{conversation.data.title ?? UNTITLED}
+								</h1>
+							</div>
 							{searchQuery !== undefined && (
 								<SearchChip query={searchQuery} onClear={clearSearch} />
 							)}

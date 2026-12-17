@@ -33,6 +33,10 @@ const SHOWN = {
 	"p chatgpt": queryKeys.chatgptStatus("p"),
 	"q chatgpt": queryKeys.chatgptStatus("q"),
 	blob: queryKeys.blobText("hash"),
+	projects: queryKeys.projectList,
+	pr1: queryKeys.project("pr1"),
+	pr2: queryKeys.project("pr2"),
+	"pr1 chats": queryKeys.projectConversations("pr1"),
 } satisfies Record<string, QueryKey>;
 
 const EVERYTHING = [
@@ -49,6 +53,10 @@ const EVERYTHING = [
 	"tools",
 	"p chatgpt",
 	"q chatgpt",
+	"projects",
+	"pr1",
+	"pr2",
+	"pr1 chats",
 ];
 
 describe("createAppEventRefresher", () => {
@@ -87,12 +95,17 @@ describe("createAppEventRefresher", () => {
 		[
 			"the lists and the conversation when its content changed",
 			{ type: "conversation", id: "c1", detail: true },
-			["list", "trash", "c1", "c1 settings"],
+			["list", "trash", "pr1 chats", "projects", "c1", "c1 settings"],
 		],
 		[
 			"only the lists when the conversation was seen",
 			{ type: "conversation", id: "c1", detail: false },
-			["list", "trash"],
+			["list", "trash", "pr1 chats", "projects"],
+		],
+		[
+			"the project list and the project",
+			{ type: "project", projectId: "pr1" },
+			["projects", "pr1"],
 		],
 		[
 			"the generation lists and the generation",
@@ -126,6 +139,8 @@ describe("createAppEventRefresher", () => {
 		const expected = [
 			"list",
 			"trash",
+			"pr1 chats",
+			"projects",
 			"c1",
 			"c1 settings",
 			"c2",
@@ -165,7 +180,13 @@ describe("createAppEventRefresher", () => {
 		refresher.onEvent({ type: "conversation", id: "c1", detail: true });
 		refresher.onEvent({ type: "conversation", id: "c2", detail: true });
 		await settle();
-		expect(fetched.toSorted()).toEqual(["c2", "list", "trash"]);
+		expect(fetched.toSorted()).toEqual([
+			"c2",
+			"list",
+			"pr1 chats",
+			"projects",
+			"trash",
+		]);
 		refresher.refreshAll();
 		await settle();
 		expect(fetched).not.toContain("c1");

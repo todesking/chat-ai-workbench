@@ -1,0 +1,111 @@
+import { type JsonObject, presetToSettings } from "@caw/core/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useRef, useState } from "react";
+import { errorMessage } from "../../lib/api.ts";
+import {
+	createConversation,
+	seedConversation,
+	sendUserMessage,
+} from "../../lib/chat-api.ts";
+import {
+	appSettingsQuery,
+	DEFAULT_SUBMIT_KEY,
+	presetsQuery,
+	queryKeys,
+} from "../../lib/queries.ts";
+import { generateRequest } from "../../lib/settings-form.ts";
+import { Composer } from "./composer.tsx";
+import { ComposerSettings } from "./composer-settings.tsx";
+
+type CreatedConversation = Awaited<ReturnType<typeof createConversation>>;
+
+// Starts a conversation with its first message, in a project when
+// `project` is given. The composer's settings start from the project's
+// preset, or else the default preset, as the server's do.
+export function NewChatComposer({
+	project,
+	draftKey,
+}: {
+	project?: { id: string; presetId: string | null };
+	draftKey: string;
+}) {
+	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	const settings = useQuery(appSettingsQuery);
+	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
+	// Reused when the conversation was created but sending the message failed.
+	const created = useRef<CreatedConversation | null>(null);
+	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
+	const projectId = project?.id;
+
+	const presets = useQuery(presetsQuery);
+	const projectPresetId = project?.presetId ?? null;
+	const presetId = projectPresetId ?? settings.data?.defaultPresetId ?? null;
+	const preset = presets.data?.find((p) => p.id === presetId);
+	const base = preset === undefined ? undefined : presetToSettings(preset);
+	const loadError = settings.error ?? presets.error;
+	let settingsError: string | null = null;
+	if (loadError !== null) settingsError = errorMessage(loadError);
+	else if (presetId === null) settingsError = "No default preset is set";
+	else if (presets.data !== undefined && preset === undefined) {
+		settingsError =
+			projectPresetId === null
+				? "The default preset does not exist"
+				: "The project's preset does not exist";
+	}
+
+	const start = useMutation({
+		mutationFn: async (text: string) => {
+			created.current ??= await createConversation(projectId);
+			const conversation = created.current;
+			const result = await sendUserMessage(
+				conversation.id,
+				null,
+				text,
+				generateRequest(settingsPatch),
+			);
+			return { conversation, result };
+		},
+		onSuccess: ({ conversation, result }) => {
+			created.current = null;
+			setSettingsPatch({});
+			seedConversation(queryClient, conversation, result);
+			void navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: conversation.id },
+			});
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.conversationList,
+			});
+			if (projectId !== undefined) {
+				void queryClient.invalidateQueries({
+					queryKey: queryKeys.projectConversations(projectId),
+				});
+				void queryClient.invalidateQueries({
+					queryKey: queryKeys.projectList,
+				});
+			}
+		},
+	});
+
+	return (
+		<Composer
+			submitKey={submitKey}
+			onSubmit={(text) => start.mutateAsync(text)}
+			autoFocus
+			draftKey={draftKey}
+			toolbar={
+				<ComposerSettings
+					base={base}
+					loading={settings.isPending || presets.isPending}
+					error={settingsError}
+					patch={settingsPatch}
+					onPatchChange={setSettingsPatch}
+				/>
+			}
+		/>
+	);
+}

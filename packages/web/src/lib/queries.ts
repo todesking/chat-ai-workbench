@@ -25,6 +25,10 @@ export const queryKeys = {
 	conversationList: ["conversations", "list"] as const,
 	trash: ["conversations", "trash"] as const,
 	conversationDetails: ["conversations", "detail"] as const,
+	// Under the conversations so that changes to them refresh these too.
+	projectConversationLists: ["conversations", "project"] as const,
+	projectConversations: (projectId: string) =>
+		["conversations", "project", projectId] as const,
 	conversation: (id: string) => ["conversations", "detail", id] as const,
 	appSettings: ["config", "app"] as const,
 	configStatus: ["config", "status"] as const,
@@ -45,6 +49,9 @@ export const queryKeys = {
 	presets: ["presets"] as const,
 	tools: ["tools"] as const,
 	blobText: (hash: string) => ["blobs", hash, "text"] as const,
+	projects: ["projects"] as const,
+	projectList: ["projects", "list"] as const,
+	project: (id: string) => ["projects", "detail", id] as const,
 };
 
 export const conversationListQuery = infiniteQueryOptions({
@@ -78,6 +85,24 @@ export const trashQuery = infiniteQueryOptions({
 	initialPageParam: "",
 	getNextPageParam: (page) => page.nextCursor ?? undefined,
 });
+
+export function projectConversationsQuery(projectId: string) {
+	return infiniteQueryOptions({
+		queryKey: queryKeys.projectConversations(projectId),
+		queryFn: ({ pageParam }) =>
+			apiCall(
+				client.api.conversations.$get({
+					query: {
+						limit: String(PAGE_SIZE),
+						projectId,
+						...(pageParam === "" ? {} : { cursor: pageParam }),
+					},
+				}),
+			),
+		initialPageParam: "",
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
+	});
+}
 
 export function conversationQuery(id: string) {
 	return queryOptions({
@@ -258,5 +283,18 @@ export function blobTextQuery(hash: string) {
 			throw new ApiError(response.status, "http_error", response.statusText);
 		},
 		staleTime: Number.POSITIVE_INFINITY,
+	});
+}
+
+// Every project, most recently active first (not paged).
+export const projectListQuery = queryOptions({
+	queryKey: queryKeys.projectList,
+	queryFn: async () => (await apiCall(client.api.projects.$get())).items,
+});
+
+export function projectQuery(id: string) {
+	return queryOptions({
+		queryKey: queryKeys.project(id),
+		queryFn: () => apiCall(client.api.projects[":id"].$get({ param: { id } })),
 	});
 }

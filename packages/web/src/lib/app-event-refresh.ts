@@ -77,6 +77,7 @@ export function createAppEventRefresher(
 	const refreshConversationLists = () => {
 		refetch(queryClient, { queryKey: queryKeys.conversationList });
 		refetch(queryClient, { queryKey: queryKeys.trash });
+		refetch(queryClient, { queryKey: queryKeys.projectConversationLists });
 	};
 
 	const refreshConfig = () => {
@@ -92,6 +93,7 @@ export function createAppEventRefresher(
 		const conversations = new Set<string>();
 		const generations = new Set<string>();
 		const providers = new Set<string>();
+		const projects = new Set<string>();
 		let lists = false;
 		let config = false;
 		for (const event of events) {
@@ -109,10 +111,20 @@ export function createAppEventRefresher(
 				case "chatgpt":
 					providers.add(event.provider);
 					break;
+				case "project":
+					projects.add(event.projectId);
+					break;
 			}
 		}
 		clearEvents();
 		if (lists) refreshConversationLists();
+		// Projects are ordered by their conversations' activity.
+		if (lists || projects.size > 0) {
+			refetch(queryClient, { queryKey: queryKeys.projectList });
+		}
+		for (const id of projects) {
+			refetch(queryClient, { queryKey: queryKeys.project(id) });
+		}
 		for (const id of conversations) refreshConversation(id);
 		if (generations.size > 0) {
 			refetch(queryClient, { queryKey: queryKeys.generationLists });
@@ -146,6 +158,7 @@ export function createAppEventRefresher(
 				if (typeof id === "string") refreshConversation(id);
 			}
 			refetch(queryClient, { queryKey: queryKeys.generationLists });
+			refetch(queryClient, { queryKey: queryKeys.projects });
 			refreshConfig();
 			refetch(queryClient, {
 				queryKey: queryKeys.providers,

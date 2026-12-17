@@ -1,12 +1,13 @@
 import {
 	useInfiniteQuery,
 	useMutation,
+	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Ellipsis, LoaderCircle } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiCall, client } from "../../lib/api.ts";
 import type { ConversationSummary } from "../../lib/api-types.ts";
@@ -15,8 +16,13 @@ import {
 	conversationMark,
 } from "../../lib/conversation-status.ts";
 import { groupByDate } from "../../lib/date-groups.ts";
-import { conversationListQuery, queryKeys } from "../../lib/queries.ts";
+import {
+	conversationListQuery,
+	projectListQuery,
+	queryKeys,
+} from "../../lib/queries.ts";
 import { useLoadMore } from "../../lib/use-load-more.ts";
+import { MoveToProjectDialog } from "../projects/move-to-project-dialog.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,
@@ -64,6 +70,24 @@ function useDeleteConversation() {
 	});
 }
 
+// Moves a conversation into a project, or out of any with null.
+function useMoveConversation() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: ({ id, projectId }: { id: string; projectId: string | null }) =>
+			apiCall(
+				client.api.conversations[":id"].$patch({
+					param: { id },
+					json: { projectId },
+				}),
+			),
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
+			void queryClient.invalidateQueries({ queryKey: queryKeys.projectList });
+		},
+	});
+}
+
 const MARK_LABELS: Record<ConversationMark, string> = {
 	generating: "Generating",
 	complete: "New reply",
@@ -94,15 +118,22 @@ function StatusMark({ mark }: { mark: ConversationMark }) {
 
 function ConversationItem({
 	conversation,
+	projectName,
 	open,
 	regeneratingTitle,
 	onRegenerateTitle,
+	onMove,
+	onRemoveFromProject,
 	onDelete,
 }: {
 	conversation: ConversationSummary;
+	// Undefined outside a project, or while the project is not known.
+	projectName: string | undefined;
 	open: boolean;
 	regeneratingTitle: boolean;
 	onRegenerateTitle: (id: string) => void;
+	onMove: (conversation: ConversationSummary) => void;
+	onRemoveFromProject: (id: string) => void;
 	onDelete: (id: string) => void;
 }) {
 	const title = conversation.title ?? UNTITLED;
@@ -124,6 +155,14 @@ function ConversationItem({
 					</>
 				)}
 				<span className="min-w-0 flex-1 truncate">{title}</span>
+				{projectName !== undefined && (
+					<>
+						{" "}
+						<span className="max-w-1/2 shrink-0 truncate rounded-sm bg-muted px-1 text-xs font-normal text-muted-foreground">
+							<span className="sr-only">in project</span> {projectName}
+						</span>
+					</>
+				)}
 			</Link>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
@@ -143,6 +182,16 @@ function ConversationItem({
 					>
 						Regenerate title
 					</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => onMove(conversation)}>
+						Move to project…
+					</DropdownMenuItem>
+					{conversation.projectId !== null && (
+						<DropdownMenuItem
+							onSelect={() => onRemoveFromProject(conversation.id)}
+						>
+							Remove from project
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuItem onSelect={() => onDelete(conversation.id)}>
 						Delete
 					</DropdownMenuItem>
@@ -156,6 +205,10 @@ export function ConversationList() {
 	const list = useInfiniteQuery(conversationListQuery);
 	const remove = useDeleteConversation();
 	const titles = useTitleRegeneration();
+	const projects = useQuery(projectListQuery);
+	const projectNames = new Map(projects.data?.map((p) => [p.id, p.name]));
+	const move = useMoveConversation();
+	const [moving, setMoving] = useState<ConversationSummary | null>(null);
 	const matchRoute = useMatchRoute();
 	const openMatch = matchRoute({ to: "/c/$conversationId" });
 	const openId = openMatch === false ? undefined : openMatch.conversationId;
@@ -215,9 +268,18 @@ export function ConversationList() {
 							<ConversationItem
 								key={conversation.id}
 								conversation={conversation}
+								projectName={
+									conversation.projectId === null
+										? undefined
+										: projectNames.get(conversation.projectId)
+								}
 								open={conversation.id === openId}
 								regeneratingTitle={titles.running.has(conversation.id)}
 								onRegenerateTitle={titles.start}
+								onMove={setMoving}
+								onRemoveFromProject={(id) =>
+									move.mutate({ id, projectId: null })
+								}
 								onDelete={(id) => remove.mutate(id)}
 							/>
 						))}
@@ -234,6 +296,19 @@ export function ConversationList() {
 				>
 					{loadingMore ? "Loading..." : "Load more"}
 				</Button>
+			)}
+			{moving !== null && (
+				<MoveToProjectDialog
+					title={moving.title ?? UNTITLED}
+					currentProjectId={moving.projectId}
+					onMove={(projectId) => {
+						move.mutate({ id: moving.id, projectId });
+						setMoving(null);
+					}}
+					onOpenChange={(open) => {
+						if (!open) setMoving(null);
+					}}
+				/>
 			)}
 		</div>
 	);
