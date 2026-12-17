@@ -23,8 +23,9 @@ export function getBlob(db: Db, hash: string): StoredBlob | undefined {
 	return db.select().from(blobs).where(eq(blobs.hash, hash)).get();
 }
 
-// Deletes the blobs that neither a message's content nor a generation's output
-// refers to, and returns how many. References from the tool cache do not
+// Deletes the blobs that no message's content, generation's output or
+// project document (its file or extracted text) refers to, and returns how
+// many. References from the tool cache do not
 // count: tools fetch again when a cached blob is gone. Blobs saved by a
 // running tool are not referenced until its result is stored, so this must
 // not run while generations run.
@@ -38,6 +39,10 @@ export function deleteUnreferencedBlobs(db: Db): number {
 			SELECT t.value FROM generations g, json_tree(g.output) t
 			WHERE instr(g.output, '"blobHash"') > 0
 				AND t.key = 'blobHash' AND t.type = 'text'
+			UNION
+			SELECT file_hash FROM project_documents
+			UNION
+			SELECT text_hash FROM project_documents
 		)
 	`).changes;
 }

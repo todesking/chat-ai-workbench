@@ -19,6 +19,10 @@ import {
 	ToolOptionsSchema,
 } from "../shared/generation.ts";
 import {
+	type ProjectContext,
+	ProjectContextSchema,
+} from "../shared/projects.ts";
+import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
 } from "../shared/settings.ts";
@@ -248,6 +252,7 @@ export type UpdateGenerationInput = {
 	finishedAt?: number | null;
 	output?: MessageContent | null;
 	toolOptions?: ToolOptions | null;
+	projectContext?: ProjectContext | null;
 };
 
 export function updateGeneration(
@@ -273,6 +278,12 @@ export function updateGeneration(
 			input.toolOptions === null
 				? null
 				: ToolOptionsSchema.parse(input.toolOptions);
+	}
+	if (input.projectContext !== undefined) {
+		values.projectContext =
+			input.projectContext === null
+				? null
+				: ProjectContextSchema.parse(input.projectContext);
 	}
 	if (Object.keys(values).length === 0) return getGeneration(db, id);
 	return db

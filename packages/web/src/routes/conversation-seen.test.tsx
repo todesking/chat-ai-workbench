@@ -74,6 +74,7 @@ function conversation(
 		createdAt: 1,
 		updatedAt: 1,
 		deletedAt: null,
+		projectId: null,
 		running: status === "running",
 		unseenResult: null,
 		activeLeafId: "a1",

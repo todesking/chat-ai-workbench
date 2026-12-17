@@ -34,6 +34,9 @@ export const ConversationSummarySchema = z
 		createdAt: TimestampSchema,
 		updatedAt: TimestampSchema,
 		deletedAt: TimestampSchema.nullable(),
+		projectId: z.string().nullable().meta({
+			description: "The project of the conversation (null: none)",
+		}),
 		running: z.boolean().meta({
 			description: "Whether a reply generation of the conversation is running",
 		}),
@@ -96,6 +99,10 @@ export const CreateConversationBodySchema = z
 	.strictObject({
 		title: z.string().nullable().optional(),
 		defaultSettings: GenerationSettingsSchema.nullable().optional(),
+		projectId: z.string().min(1).nullable().optional().meta({
+			description:
+				"The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference",
+		}),
 	})
 	.meta({ id: "CreateConversationBody" });
 
@@ -104,6 +111,10 @@ export const UpdateConversationBodySchema = z
 		title: z.string().nullable().optional(),
 		defaultSettings: GenerationSettingsSchema.nullable().optional(),
 		activeLeafId: z.string().min(1).nullable().optional(),
+		projectId: z.string().min(1).nullable().optional().meta({
+			description:
+				"The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference",
+		}),
 	})
 	.meta({ id: "UpdateConversationBody" });
 

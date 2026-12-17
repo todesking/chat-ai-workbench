@@ -38,6 +38,7 @@ function snapshot(
 		previousGenerationId: null,
 		output: [{ type: "text", text: "Second **answer**" }],
 		toolOptions: null,
+		projectContext: null,
 		steps: [
 			{
 				startedAt: 1000,

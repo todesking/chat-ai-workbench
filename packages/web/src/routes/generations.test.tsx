@@ -534,6 +534,7 @@ function snapshot(): GenerationSnapshot {
 		previousGenerationId: null,
 		output: null,
 		toolOptions: null,
+		projectContext: null,
 		steps: [],
 	};
 }

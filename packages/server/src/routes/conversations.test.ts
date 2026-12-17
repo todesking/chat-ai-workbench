@@ -5,6 +5,7 @@ import {
 	ConversationSchema,
 	createConversation,
 	createGeneration,
+	createProject,
 	EffectiveSettingsSchema,
 	GenerationSchema,
 	getConversation,
@@ -57,6 +58,7 @@ describe("GET /api/conversations", () => {
 				createdAt: 3,
 				updatedAt: 3,
 				deletedAt: null,
+				projectId: null,
 				running: false,
 				unseenResult: null,
 			},
@@ -108,6 +110,7 @@ describe("GET /api/conversations", () => {
 				createdAt: 1,
 				updatedAt: 1,
 				deletedAt: 200,
+				projectId: null,
 				running: false,
 				unseenResult: null,
 			},
@@ -270,6 +273,35 @@ describe("POST /api/conversations", () => {
 			ConversationDetailSchema,
 		);
 		expect(fetched.title).toBe("Hello");
+	});
+
+	it("puts the conversation in a project and moves it", async () => {
+		const project = createProject(t.db, { name: "p" });
+		const created = await expectJson(
+			t.json("POST", "/api/conversations", { projectId: project.id }),
+			201,
+			ConversationSchema,
+		);
+		expect(created.projectId).toBe(project.id);
+
+		await expectError(
+			t.json("POST", "/api/conversations", { projectId: "missing" }),
+			400,
+			"invalid_reference",
+		);
+		await expectError(
+			t.json("PATCH", `/api/conversations/${created.id}`, {
+				projectId: "missing",
+			}),
+			400,
+			"invalid_reference",
+		);
+		const moved = await expectJson(
+			t.json("PATCH", `/api/conversations/${created.id}`, { projectId: null }),
+			200,
+			ConversationSchema,
+		);
+		expect(moved.projectId).toBeNull();
 	});
 
 	it("rejects invalid bodies with the unified error format", async () => {

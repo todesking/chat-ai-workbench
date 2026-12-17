@@ -46,6 +46,7 @@ export function conversationSummaryView(
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 		deletedAt: row.deletedAt,
+		projectId: row.projectId,
 		running: row.running,
 		unseenResult: row.unseenResult,
 	};
@@ -115,6 +116,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		previousGenerationId: previous?.generation.id ?? null,
 		output: row.output,
 		toolOptions: row.toolOptions,
+		projectContext: row.projectContext,
 		steps,
 	};
 }

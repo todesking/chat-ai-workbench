@@ -97,6 +97,40 @@ describe("generations", () => {
 		expect(getGeneration(db, generation.id)?.output).toBeNull();
 	});
 
+	it("records the project context and rejects an invalid one", () => {
+		const generation = create();
+		expect(generation.projectContext).toBeNull();
+		const projectContext = {
+			projectId: "p1",
+			name: "Research",
+			instructions: "Be precise",
+			documents: [
+				{ id: "d1", name: "notes.md", mediaType: "text/markdown", chars: 42 },
+			],
+			tools: ["search_project_documents", "read_project_document"],
+		};
+		expect(
+			updateGeneration(db, generation.id, { projectContext })?.projectContext,
+		).toEqual(projectContext);
+		expect(getGeneration(db, generation.id)?.projectContext).toEqual(
+			projectContext,
+		);
+		expect(() =>
+			updateGeneration(db, generation.id, {
+				projectContext: {
+					...projectContext,
+					documents: [
+						{ id: "d1", name: "x", mediaType: "text/plain", chars: -1 },
+					],
+				},
+			}),
+		).toThrow();
+		expect(
+			updateGeneration(db, generation.id, { projectContext: null })
+				?.projectContext,
+		).toBeNull();
+	});
+
 	it("records an error with status and details and rejects an invalid one", () => {
 		const generation = create();
 		const error = {

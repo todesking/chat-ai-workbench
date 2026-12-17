@@ -6,6 +6,7 @@ export * from "./errors.ts";
 export * from "./generation-steps.ts";
 export * from "./generations.ts";
 export * from "./messages.ts";
+export * from "./projects.ts";
 export * from "./schema.ts";
 export * from "./search.ts";
 export * from "./tool-cache.ts";
