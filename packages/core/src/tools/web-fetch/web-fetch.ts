@@ -1,6 +1,7 @@
 import * as z from "zod";
 import type { ToolResultBlob } from "../../shared/content.ts";
 import type { JsonObject } from "../../shared/json-value.ts";
+import { countCodePoints, textRange } from "../../text-range.ts";
 import { discardBody, readBody } from "../response-body.ts";
 import {
 	defineTool,
@@ -166,39 +167,6 @@ function tooLarge(maxBytes: number, status: number): WebFetchFailure {
 		`The response body exceeds ${maxBytes} bytes`,
 		{ status },
 	);
-}
-
-type BodyRange = { text: string; nextOffset: number | null };
-
-// The part of `text` from the code point `offset`, at most `maxChars` code
-// points long. When the rest does not fit, it ends after the last line break
-// in it if that keeps at least half of `maxChars`.
-function bodyRange(text: string, offset: number, maxChars: number): BodyRange {
-	const limit = offset + maxChars;
-	let index = 0;
-	let position = 0;
-	let start = 0;
-	let lineEnd: { index: number; position: number } | undefined;
-	for (const char of text) {
-		if (index === offset) start = position;
-		if (index === limit) {
-			const cut =
-				lineEnd !== undefined && lineEnd.index - offset >= maxChars / 2
-					? lineEnd
-					: { index, position };
-			return { text: text.slice(start, cut.position), nextOffset: cut.index };
-		}
-		index++;
-		position += char.length;
-		if (char === "\n") lineEnd = { index, position };
-	}
-	return { text: text.slice(start), nextOffset: null };
-}
-
-function countCodePoints(text: string): number {
-	let count = 0;
-	for (const _ of text) count++;
-	return count;
 }
 
 type FetchedPage = {
@@ -529,7 +497,7 @@ async function pageResult(
 			{ status, raw, output: { totalChars } },
 		);
 	}
-	const range = bodyRange(markdown, offset, maxChars);
+	const range = textRange(markdown, offset, maxChars);
 	const { nextOffset } = range;
 	let bodyText = range.text;
 	if (offset > 0) {
