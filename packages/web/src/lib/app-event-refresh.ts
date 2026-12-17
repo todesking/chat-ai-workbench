@@ -118,7 +118,9 @@ export function createAppEventRefresher(
 		}
 		clearEvents();
 		if (lists) refreshConversationLists();
-		// Projects are ordered by their conversations' activity.
+		// Projects are ordered by their conversations' activity. Also the
+		// projects in the trash (under the list's key), which show their
+		// conversation counts.
 		if (lists || projects.size > 0) {
 			refetch(queryClient, { queryKey: queryKeys.projectList });
 		}

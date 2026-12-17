@@ -51,6 +51,8 @@ export const queryKeys = {
 	blobText: (hash: string) => ["blobs", hash, "text"] as const,
 	projects: ["projects"] as const,
 	projectList: ["projects", "list"] as const,
+	// Under the project list so that refreshing it refreshes this too.
+	projectTrash: ["projects", "list", "deleted"] as const,
 	project: (id: string) => ["projects", "detail", id] as const,
 	// Under the project so that its event refreshes these too.
 	projectDocuments: (projectId: string) =>
@@ -296,6 +298,14 @@ export const projectListQuery = queryOptions({
 	queryKey: queryKeys.projectList,
 	queryFn: async () =>
 		(await apiCall(client.api.projects.$get({ query: {} }))).items,
+});
+
+// The projects in the trash, most recently deleted first (not paged).
+export const projectTrashQuery = queryOptions({
+	queryKey: queryKeys.projectTrash,
+	queryFn: async () =>
+		(await apiCall(client.api.projects.$get({ query: { state: "deleted" } })))
+			.items,
 });
 
 export function projectQuery(id: string) {
