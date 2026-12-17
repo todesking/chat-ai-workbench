@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConversationSummary } from "../../lib/api-types.ts";
+import type { ConversationSummary, Project } from "../../lib/api-types.ts";
 import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
 
 function conversation(
@@ -18,6 +18,27 @@ function conversation(
 		projectId: null,
 		running: false,
 		unseenResult: null,
+	};
+}
+
+function project(
+	id: string,
+	name: string,
+	deletedAt: number | null,
+	overrides: Partial<Project> = {},
+): Project {
+	return {
+		id,
+		name,
+		presetId: null,
+		instructions: null,
+		createdAt: 1,
+		updatedAt: 1,
+		lastActivityAt: 1,
+		deletedAt,
+		documentCount: 0,
+		conversationCount: 0,
+		...overrides,
 	};
 }
 
@@ -113,8 +134,11 @@ describe("trash page", () => {
 			],
 		]);
 		const loads = () =>
-			api.requests.filter((r) => r.url.searchParams.get("state") === "deleted")
-				.length;
+			api.requests.filter(
+				(r) =>
+					r.path === "/api/conversations" &&
+					r.url.searchParams.get("state") === "deleted",
+			).length;
 		await renderApp("/settings/trash");
 		const list = within(
 			await screen.findByRole("list", { name: "Deleted conversations" }),
@@ -164,7 +188,9 @@ describe("trash page", () => {
 			]);
 			const trashLoads = () =>
 				api.requests.filter(
-					(r) => r.url.searchParams.get("state") === "deleted",
+					(r) =>
+						r.path === "/api/conversations" &&
+						r.url.searchParams.get("state") === "deleted",
 				).length;
 			const purges = () =>
 				api.requests.filter((r) => r.path.endsWith("/purge"));
@@ -274,5 +300,162 @@ describe("trash page", () => {
 		mockApi();
 		await renderApp("/settings/trash");
 		expect(await screen.findByText("The trash is empty.")).toBeInTheDocument();
+		expect(screen.queryByRole("list", { name: "Deleted projects" })).toBeNull();
+		expect(screen.queryByRole("heading", { name: "Projects" })).toBeNull();
+	});
+
+	describe("projects", () => {
+		function setup() {
+			let all = [
+				project("live", "Active project", null),
+				project("garden", "Garden", 1_700_000_000_000, {
+					conversationCount: 2,
+					documentCount: 1,
+				}),
+				project("kitchen", "Kitchen", 1_700_000_000_000),
+			];
+			const api = mockApi([
+				[
+					"GET",
+					/^\/api\/projects$/,
+					({ url }) => ({
+						items: all.filter(
+							(p) =>
+								(p.deletedAt !== null) ===
+								(url.searchParams.get("state") === "deleted"),
+						),
+					}),
+				],
+				[
+					"POST",
+					/^\/api\/projects\/([^/]+)\/restore$/,
+					({ params }) => {
+						all = all.map((p) =>
+							p.id === params[0] ? { ...p, deletedAt: null } : p,
+						);
+						return all.find((p) => p.id === params[0]);
+					},
+				],
+				[
+					"POST",
+					/^\/api\/projects\/([^/]+)\/purge$/,
+					({ params }) => {
+						all = all.filter((p) => p.id !== params[0]);
+						return undefined;
+					},
+				],
+			]);
+			const posts = () =>
+				api.requests.filter((r) => r.method === "POST").map((r) => r.path);
+			const conversationLoads = () =>
+				api.requests.filter(
+					(r) =>
+						r.path === "/api/conversations" &&
+						r.url.searchParams.get("state") === "deleted",
+				).length;
+			return { posts, conversationLoads };
+		}
+
+		async function projectList() {
+			return within(
+				await screen.findByRole("list", { name: "Deleted projects" }),
+			);
+		}
+
+		it("lists the deleted projects above the conversations", async () => {
+			setup();
+			await renderApp("/settings/trash");
+			const list = await projectList();
+			expect(list.getAllByRole("listitem").map((li) => li.ariaLabel)).toEqual([
+				"Garden",
+				"Kitchen",
+			]);
+			expect(list.getByRole("listitem", { name: "Garden" })).toHaveTextContent(
+				/Deleted .+ · 2 conversations · 1 documentRestore/,
+			);
+			expect(list.getByRole("listitem", { name: "Kitchen" })).toHaveTextContent(
+				/0 conversations · 0 documentsRestore/,
+			);
+			expect(
+				screen.getByRole("heading", { name: "Projects" }),
+			).toBeInTheDocument();
+			expect(
+				screen.getByRole("heading", { name: "Conversations" }),
+			).toBeInTheDocument();
+			expect(
+				await screen.findByText("No deleted conversations."),
+			).toBeInTheDocument();
+			expect(screen.queryByText("The trash is empty.")).toBeNull();
+		});
+
+		it("restores a project", async () => {
+			const { posts, conversationLoads } = setup();
+			await renderApp("/settings/trash");
+			const list = await projectList();
+			await screen.findByText("No deleted conversations.");
+			const loadsBefore = conversationLoads();
+			await userEvent.click(
+				within(list.getByRole("listitem", { name: "Garden" })).getByRole(
+					"button",
+					{ name: "Restore" },
+				),
+			);
+			expect(
+				await screen.findByText('Project "Garden" restored'),
+			).toBeInTheDocument();
+			await waitFor(() =>
+				expect(list.queryByRole("listitem", { name: "Garden" })).toBeNull(),
+			);
+			expect(posts()).toEqual(["/api/projects/garden/restore"]);
+			// Its conversations come back to the lists.
+			await waitFor(() =>
+				expect(conversationLoads()).toBeGreaterThan(loadsBefore),
+			);
+			// The sidebar picks the restored project up again.
+			const sidebar = within(screen.getByRole("region", { name: "Projects" }));
+			expect(
+				await sidebar.findByRole("link", { name: "Garden" }),
+			).toBeInTheDocument();
+		});
+
+		it("deletes a project permanently after confirming", async () => {
+			const { posts } = setup();
+			await renderApp("/settings/trash");
+			const list = await projectList();
+			const open = async () => {
+				await userEvent.click(
+					within(list.getByRole("listitem", { name: "Garden" })).getByRole(
+						"button",
+						{ name: "Delete permanently" },
+					),
+				);
+				return within(await screen.findByRole("dialog"));
+			};
+
+			const dialog = await open();
+			expect(dialog.getByText("Garden")).toBeInTheDocument();
+			expect(
+				dialog.getByText(
+					/will be deleted with its 1 document and 2 conversations/,
+				),
+			).toHaveTextContent(/cannot be undone/);
+			await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			expect(posts()).toEqual([]);
+
+			await userEvent.click(
+				(await open()).getByRole("button", { name: "Delete permanently" }),
+			);
+			await waitFor(() =>
+				expect(list.queryByRole("listitem", { name: "Garden" })).toBeNull(),
+			);
+			expect(
+				await screen.findByText("Project deleted permanently"),
+			).toBeInTheDocument();
+			expect(posts()).toEqual(["/api/projects/garden/purge"]);
+			expect(
+				list.getByRole("listitem", { name: "Kitchen" }),
+			).toBeInTheDocument();
+		});
 	});
 });

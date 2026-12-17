@@ -226,7 +226,9 @@ describe("ConversationPage", () => {
 					createdAt: 1,
 					updatedAt: 1,
 					lastActivityAt: 1,
+					deletedAt: null,
 					documentCount: 0,
+					conversationCount: 0,
 				}),
 			],
 		]);

@@ -22,7 +22,9 @@ function project(overrides: Record<string, unknown> = {}) {
 		createdAt: 1,
 		updatedAt: 1,
 		lastActivityAt: 1,
+		deletedAt: null,
 		documentCount: 0,
+		conversationCount: 0,
 		...overrides,
 	};
 }
@@ -263,9 +265,13 @@ describe("ProjectPage", () => {
 		);
 	});
 
-	it("deletes the project after confirming and goes home", async () => {
+	it("moves the project to the trash after confirming and goes home", async () => {
 		const api = mockApi([
-			["GET", /^\/api\/projects\/pr1$/, () => project()],
+			[
+				"GET",
+				/^\/api\/projects\/pr1$/,
+				() => project({ conversationCount: 3 }),
+			],
 			["DELETE", /^\/api\/projects\/pr1$/, () => undefined],
 		]);
 		const { router } = await renderApp("/p/pr1");
@@ -279,9 +285,9 @@ describe("ProjectPage", () => {
 		const dialog = within(
 			await screen.findByRole("dialog", { name: 'Delete "Research"?' }),
 		);
-		expect(
-			dialog.getByText(/documents are deleted for good/),
-		).toHaveTextContent(/conversations are moved to the trash/);
+		expect(dialog.getByText(/moved to the trash/)).toHaveTextContent(
+			"The project is moved to the trash with its documents and 3 conversations. You can restore it from the trash.",
+		);
 		await user.click(dialog.getByRole("button", { name: "Cancel" }));
 		expect(api.requests.some((r) => r.method === "DELETE")).toBe(false);
 
@@ -296,6 +302,9 @@ describe("ProjectPage", () => {
 		);
 		await waitFor(() => expect(router.state.location.pathname).toBe("/"));
 		expect(api.requests.filter((r) => r.method === "DELETE")).toHaveLength(1);
+		expect(
+			await screen.findByText('Project "Research" moved to the trash'),
+		).toBeInTheDocument();
 	});
 
 	it("shows a failed deletion in the dialog", async () => {
@@ -333,6 +342,79 @@ describe("ProjectPage", () => {
 		expect(
 			await screen.findByRole("heading", { name: "Renamed elsewhere" }),
 		).toBeInTheDocument();
+	});
+
+	describe("in the trash", () => {
+		it("shows only that it is in the trash and restores it", async () => {
+			let current = project({ deletedAt: 5, conversationCount: 1 });
+			const api = mockApi([
+				...presetRoutes,
+				["GET", /^\/api\/projects\/pr1$/, () => current],
+				["GET", /^\/api\/projects\/pr1\/documents$/, () => ({ items: [] })],
+				[
+					"POST",
+					/^\/api\/projects\/pr1\/restore$/,
+					() => {
+						current = project({ conversationCount: 1 });
+						return current;
+					},
+				],
+			]);
+			await renderApp("/p/pr1");
+			const user = userEvent.setup();
+			expect(
+				await screen.findByRole("heading", { name: "Research" }),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(/This project is in the trash/),
+			).toHaveTextContent(/with its documents and 1 conversation\./);
+			expect(screen.getByRole("link", { name: "trash" })).toHaveAttribute(
+				"href",
+				"/settings/trash",
+			);
+			expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+			expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+			expect(
+				screen.queryByRole("button", { name: "Project actions" }),
+			).toBeNull();
+			expect(screen.queryByRole("tab")).toBeNull();
+			expect(
+				api.requests.some((r) => r.url.searchParams.has("projectId")),
+			).toBe(false);
+
+			await user.click(screen.getByRole("button", { name: "Restore" }));
+			expect(
+				await screen.findByRole("textbox", { name: "Message" }),
+			).toBeInTheDocument();
+			expect(screen.getByRole("tab", { name: "Chats" })).toBeInTheDocument();
+			expect(
+				screen.getByRole("button", { name: "Project actions" }),
+			).toBeInTheDocument();
+			expect(
+				await screen.findByText('Project "Research" restored'),
+			).toBeInTheDocument();
+			expect(
+				api.requests.filter((r) => r.method === "POST").map((r) => r.path),
+			).toEqual(["/api/projects/pr1/restore"]);
+		});
+
+		it("shows the normal page when restored elsewhere", async () => {
+			let current = project({ deletedAt: 5 });
+			mockApi([
+				...presetRoutes,
+				["GET", /^\/api\/projects\/pr1$/, () => current],
+			]);
+			await renderApp("/p/pr1");
+			expect(
+				await screen.findByRole("button", { name: "Restore" }),
+			).toBeInTheDocument();
+			current = project();
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+			expect(
+				await screen.findByRole("textbox", { name: "Message" }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
+		});
 	});
 
 	it("tells when the project does not exist", async () => {

@@ -225,7 +225,9 @@ describe("generation page", () => {
 					createdAt: 1,
 					updatedAt: 1,
 					lastActivityAt: 1,
+					deletedAt: null,
 					documentCount: 2,
+					conversationCount: 0,
 				})),
 			}),
 		];

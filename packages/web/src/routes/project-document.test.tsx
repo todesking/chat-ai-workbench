@@ -15,7 +15,9 @@ const project = {
 	createdAt: 1,
 	updatedAt: 1,
 	lastActivityAt: 1,
+	deletedAt: null,
 	documentCount: 1,
+	conversationCount: 0,
 };
 
 function detail(overrides: Record<string, unknown> = {}) {
@@ -45,10 +47,13 @@ const pdf = detail({
 	text: "Page text.",
 });
 
-function routes(document: () => unknown): ApiRoute[] {
+function routes(
+	document: () => unknown,
+	shownProject: unknown = project,
+): ApiRoute[] {
 	return [
 		["GET", /^\/api\/presets$/, () => []],
-		["GET", /^\/api\/projects\/pr1$/, () => project],
+		["GET", /^\/api\/projects\/pr1$/, () => shownProject],
 		["GET", /^\/api\/projects\/pr1\/documents$/, () => ({ items: [] })],
 		["GET", /^\/api\/projects\/pr1\/documents\/d1$/, () => document()],
 	];
@@ -258,5 +263,21 @@ describe("project document page", () => {
 		expect(
 			await screen.findByRole("link", { name: "Back to Research" }),
 		).toHaveAttribute("href", "/p/pr1?tab=documents");
+	});
+
+	it("only links to the project when it is in the trash", async () => {
+		const api = mockApi(routes(() => detail(), { ...project, deletedAt: 5 }));
+		await renderApp("/p/pr1/documents/d1");
+		expect(
+			await screen.findByText(/project is in the trash/),
+		).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "Memo" })).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Open Research" })).toHaveAttribute(
+			"href",
+			"/p/pr1",
+		);
+		expect(screen.queryByRole("textbox")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+		expect(api.requests.some((r) => r.method === "PATCH")).toBe(false);
 	});
 });

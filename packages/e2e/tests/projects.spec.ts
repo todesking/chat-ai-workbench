@@ -7,11 +7,14 @@ import {
 	assistantMessages,
 	chooseConversationAction,
 	composer,
+	deleteOpenProject,
 	mainThread,
 	openGenerationDetails,
 	projectsSection,
 	send,
 	sidebar,
+	trashConversations,
+	trashProjects,
 } from "../src/ui.ts";
 
 const PROJECT_MODEL = "garden-model";
@@ -141,8 +144,9 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 	await page.getByRole("button", { name: "Project actions" }).click();
 	await page.getByRole("menuitem", { name: "Delete project" }).click();
 	const confirm = page.getByRole("dialog", { name: 'Delete "Garden"?' });
-	await expect(confirm).toContainText("deleted for good");
-	await expect(confirm).toContainText("moved to the trash");
+	await expect(confirm).toContainText(
+		"moved to the trash with its documents and 1 conversation",
+	);
 	await confirm.getByRole("button", { name: "Delete project" }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await expect(projectLink).toHaveCount(0);
@@ -156,7 +160,95 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 
 	// The conversation goes with its project, not on its own.
 	await page.goto("/settings/trash");
-	await expect(page.getByText("The trash is empty.")).toBeVisible();
+	await expect(
+		trashProjects(page).getByRole("listitem", { name: "Garden" }),
+	).toBeVisible();
+	await expect(page.getByText("No deleted conversations.")).toBeVisible();
+});
+
+test("restores a project from the trash and deletes it permanently", async ({
+	page,
+	api,
+}) => {
+	const project = await parseResponse(
+		api.api.projects.$post({ json: { name: "Garden" } }),
+	);
+	await parseResponse(
+		api.api.projects[":id"].documents.$post({
+			param: { id: project.id },
+			json: { name: "Notes", text: "Water in the morning." },
+		}),
+	);
+	const chat = await createConversation(api, {
+		title: "Rose chat",
+		projectId: project.id,
+	});
+	const loose = await createConversation(api, { title: "Loose chat" });
+	await api.api.conversations[":id"].$delete({ param: { id: loose.id } });
+	const projectLink = projectsSection(page).getByRole("link", {
+		name: "Garden",
+	});
+	const chatLink = sidebar(page).getByRole("link", {
+		name: "Rose chat in project Garden",
+	});
+
+	// Deleting moves the project to the trash with its document and chat.
+	await page.goto(`/p/${project.id}`);
+	await expect(chatLink).toBeVisible();
+	await deleteOpenProject(page);
+	await expect(page).toHaveURL(/\/$/);
+	await expect(projectLink).toHaveCount(0);
+	await expect(chatLink).toHaveCount(0);
+
+	await page.goto("/settings/trash");
+	const trashed = trashProjects(page).getByRole("listitem", {
+		name: "Garden",
+	});
+	await expect(trashed).toContainText("1 conversation · 1 document");
+	const conversations = trashConversations(page);
+	await expect(
+		conversations.getByRole("listitem", { name: "Loose chat" }),
+	).toBeVisible();
+	await expect(
+		conversations.getByRole("listitem", { name: "Rose chat" }),
+	).toHaveCount(0);
+
+	// Restoring brings the project back with its chat.
+	await trashed.getByRole("button", { name: "Restore" }).click();
+	await expect(page.getByText('Project "Garden" restored')).toBeVisible();
+	await expect(trashed).toHaveCount(0);
+	await expect(projectLink).toBeVisible();
+	await expect(chatLink).toBeVisible();
+	const restored = await getConversation(api, chat.id);
+	expect(restored.deletedAt).toBeNull();
+	expect(restored.projectId).toBe(project.id);
+
+	// Deleting it again and then permanently removes the chat too.
+	await projectLink.click();
+	await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
+	await deleteOpenProject(page);
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto("/settings/trash");
+	await trashed.getByRole("button", { name: "Delete permanently" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Garden");
+	await expect(dialog).toContainText("its 1 document and 1 conversation");
+	await expect(dialog).toContainText("cannot be undone");
+	await dialog.getByRole("button", { name: "Delete permanently" }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByText("Project deleted permanently")).toBeVisible();
+	await expect(trashed).toHaveCount(0);
+	await expect(
+		conversations.getByRole("listitem", { name: "Loose chat" }),
+	).toBeVisible();
+	const gone = await api.api.conversations[":id"].$get({
+		param: { id: chat.id },
+	});
+	expect(gone.status).toBe(404);
+	const projectGone = await api.api.projects[":id"].$get({
+		param: { id: project.id },
+	});
+	expect(projectGone.status).toBe(404);
 });
 
 test("edits and uploads documents that chats in the project read", async ({
