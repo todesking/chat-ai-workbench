@@ -256,10 +256,29 @@ export function ProjectDocumentPage({
 	documentId: string;
 }) {
 	const document = useQuery(projectDocumentQuery(projectId, documentId));
-	if (document.isPending) {
+	const project = useQuery(projectQuery(projectId));
+	if (document.isPending || project.isPending) {
 		return (
 			<Page title="Loading...">
 				<Placeholder>Loading the document...</Placeholder>
+			</Page>
+		);
+	}
+	if (project.data !== undefined && project.data.deletedAt !== null) {
+		return (
+			<Page title={document.data?.name ?? "Document"}>
+				<Placeholder>
+					This document&apos;s project is in the trash, so the document cannot
+					be edited.{" "}
+					<Link
+						to="/p/$projectId"
+						params={{ projectId }}
+						className="font-medium text-primary underline-offset-4 hover:underline"
+					>
+						Open {project.data.name}
+					</Link>{" "}
+					to restore it.
+				</Placeholder>
 			</Page>
 		);
 	}
