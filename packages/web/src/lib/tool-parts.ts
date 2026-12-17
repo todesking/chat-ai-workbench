@@ -161,8 +161,10 @@ function formatCount(value: number): string {
 	return value.toLocaleString("en-US");
 }
 
-// The range of the text read, for calls that did not read it whole.
-function webFetchRange(
+// The range of the text read, for calls that did not read it whole (the
+// `offset` input and the `nextOffset` / `totalChars` output of `web_fetch` and
+// `read_project_document`).
+function textRange(
 	call: ToolCallPart,
 	result: ToolResultPart | undefined,
 ): string | null {
@@ -189,7 +191,7 @@ function webFetchSummary(
 	return {
 		title: stringMember(output, "title"),
 		url: stringMember(output, "finalUrl") ?? stringMember(call.input, "url"),
-		detail: webFetchRange(call, result),
+		detail: textRange(call, result),
 	};
 }
 
@@ -223,12 +225,47 @@ function kagiSearchDetail(
 	return `${count} ${count === 1 ? "result" : "results"}`;
 }
 
+function searchProjectDocumentsSummary(
+	call: ToolCallPart,
+	result: ToolResultPart | undefined,
+): SummaryText {
+	const query = stringMember(call.input, "query");
+	const results = member(result?.output, "results");
+	const count =
+		result === undefined || result.isError || !Array.isArray(results)
+			? null
+			: results.length;
+	return {
+		title: query === null ? null : `Search: ${query}`,
+		url: null,
+		detail:
+			count === null ? null : `${count} ${count === 1 ? "result" : "results"}`,
+	};
+}
+
+// The document's name comes with the result; until then (and for a call that
+// failed before reading it) the call's document ID stands for it.
+function readProjectDocumentSummary(
+	call: ToolCallPart,
+	result: ToolResultPart | undefined,
+): SummaryText {
+	return {
+		title:
+			stringMember(result?.output, "name") ??
+			stringMember(call.input, "documentId"),
+		url: null,
+		detail: textRange(call, result),
+	};
+}
+
 const SUMMARIES = new Map<
 	string,
 	(call: ToolCallPart, result: ToolResultPart | undefined) => SummaryText
 >([
 	["web_fetch", webFetchSummary],
 	["kagi_search", kagiSearchSummary],
+	["search_project_documents", searchProjectDocumentsSummary],
+	["read_project_document", readProjectDocumentSummary],
 ]);
 
 // What a collapsed tool call shows next to the tool's name (null for tools
