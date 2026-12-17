@@ -73,6 +73,9 @@ function upload(projectId: string, file: Blob | string, name = "file") {
 
 const ids = (items: { id: string }[]) => items.map((item) => item.id);
 
+const byId = (a: AppEvent, b: AppEvent) =>
+	JSON.stringify(a) < JSON.stringify(b) ? -1 : 1;
+
 describe("projects", () => {
 	it("creates, gets, lists, updates and deletes a project", async () => {
 		const created = await newProject({
@@ -87,8 +90,10 @@ describe("projects", () => {
 			instructions: "Answer in Japanese",
 			createdAt: expect.any(Number),
 			updatedAt: created.createdAt,
+			deletedAt: null,
 			lastActivityAt: created.createdAt,
 			documentCount: 0,
+			conversationCount: 0,
 		});
 		expect(await events.received()).toEqual([projectEvent(created.id)]);
 
@@ -137,14 +142,33 @@ describe("projects", () => {
 		});
 		expect(res.status).toBe(204);
 		expect(await events.received()).toEqual([projectEvent(created.id)]);
-		await expectError(
+		const trashed = await expectJson(
 			t.request(`/api/projects/${created.id}`),
-			404,
-			"not_found",
+			200,
+			ProjectSchema,
 		);
+		expect(trashed).toEqual({ ...cleared, deletedAt: expect.any(Number) });
 		expect(
 			(await expectJson(t.request("/api/projects"), 200, ProjectListSchema))
 				.items,
+		).toEqual([]);
+		expect(
+			(
+				await expectJson(
+					t.request("/api/projects?state=deleted"),
+					200,
+					ProjectListSchema,
+				)
+			).items,
+		).toEqual([trashed]);
+		expect(
+			(
+				await expectJson(
+					t.request("/api/projects?state=active"),
+					200,
+					ProjectListSchema,
+				)
+			).items,
 		).toEqual([]);
 	});
 
@@ -238,6 +262,13 @@ describe("projects", () => {
 			404,
 			"not_found",
 		);
+		for (const action of ["restore", "purge"]) {
+			await expectError(
+				t.request(`/api/projects/missing/${action}`, { method: "POST" }),
+				404,
+				"not_found",
+			);
+		}
 		await expectError(
 			t.request("/api/projects/missing/documents"),
 			404,
@@ -259,7 +290,7 @@ describe("projects", () => {
 		expect(await events.received()).toEqual([]);
 	});
 
-	it("deletes the documents and moves the conversations to the trash", async () => {
+	it("moves the project to the trash with its conversations, keeping its documents", async () => {
 		const project = await newProject();
 		const document = await newDocument(project.id, {
 			name: "notes.md",
@@ -271,6 +302,8 @@ describe("projects", () => {
 		});
 		softDeleteConversation(t.db, alreadyTrashed.id);
 		const outside = createConversation(t.db, {});
+		const trashedOutside = createConversation(t.db, {});
+		softDeleteConversation(t.db, trashedOutside.id);
 		await events.received();
 
 		const res = await t.request(`/api/projects/${project.id}`, {
@@ -288,28 +321,290 @@ describe("projects", () => {
 			ConversationDetailSchema,
 		);
 		expect(moved.deletedAt).toEqual(expect.any(Number));
-		expect(moved.projectId).toBeNull();
+		expect(moved.projectId).toBe(project.id);
+		const list = async (query: string) =>
+			ids(
+				(
+					await expectJson(
+						t.request(`/api/conversations?${query}`),
+						200,
+						ConversationPageSchema,
+					)
+				).items,
+			).sort();
+		expect(await list("state=deleted")).toEqual([trashedOutside.id]);
+		expect(await list("state=all")).toEqual(
+			[outside.id, trashedOutside.id].sort(),
+		);
+		expect(await list("")).toEqual([outside.id]);
+		expect(await list(`state=deleted&projectId=${project.id}`)).toEqual(
+			[inside.id, alreadyTrashed.id].sort(),
+		);
+
+		expect(
+			await expectJson(
+				t.request(`/api/projects/${project.id}/documents/${document.id}`),
+				200,
+				ProjectDocumentDetailSchema,
+			),
+		).toMatchObject({ id: document.id, text: "unique project text" });
+		expect(
+			await expectJson(
+				t.request(`/api/projects/${project.id}`),
+				200,
+				ProjectSchema,
+			),
+		).toMatchObject({ documentCount: 1, conversationCount: 1 });
+		await t.runner.idle();
+		expect(getBlob(t.db, document.fileHash)).toBeDefined();
+
+		// Already in the trash: nothing changes.
+		const again = await t.request(`/api/projects/${project.id}`, {
+			method: "DELETE",
+		});
+		expect(again.status).toBe(204);
+		expect(
+			(
+				await expectJson(
+					t.request(`/api/conversations/${inside.id}`),
+					200,
+					ConversationDetailSchema,
+				)
+			).deletedAt,
+		).toBe(moved.deletedAt);
+		expect(await events.received()).toEqual([projectEvent(project.id)]);
+	});
+
+	it("restores the project with the conversations moved to the trash with it", async () => {
+		const project = await newProject();
+		const inside = createConversation(t.db, { projectId: project.id });
+		const alone = createConversation(t.db, { projectId: project.id });
+		softDeleteConversation(t.db, alone.id);
+		const before = await expectJson(
+			t.request(`/api/projects/${project.id}`),
+			200,
+			ProjectSchema,
+		);
+		await t.request(`/api/projects/${project.id}`, { method: "DELETE" });
+		await events.received();
+
+		const restored = await expectJson(
+			t.request(`/api/projects/${project.id}/restore`, { method: "POST" }),
+			200,
+			ProjectSchema,
+		);
+
+		expect(restored).toEqual(before);
+		expect(await events.received()).toEqual([
+			conversationEvent(inside.id),
+			projectEvent(project.id),
+		]);
+		expect(
+			(
+				await expectJson(
+					t.request(`/api/conversations/${inside.id}`),
+					200,
+					ConversationDetailSchema,
+				)
+			).deletedAt,
+		).toBeNull();
 		const trash = await expectJson(
 			t.request("/api/conversations?state=deleted"),
 			200,
 			ConversationPageSchema,
 		);
-		expect(ids(trash.items).sort()).toEqual(
-			[inside.id, alreadyTrashed.id].sort(),
-		);
-		const active = await expectJson(
-			t.request("/api/conversations"),
-			200,
-			ConversationPageSchema,
-		);
-		expect(ids(active.items)).toEqual([outside.id]);
+		expect(ids(trash.items)).toEqual([alone.id]);
+		expect(
+			await expectJson(
+				t.request(`/api/conversations/${alone.id}/restore`, { method: "POST" }),
+				200,
+				ConversationSchema,
+			),
+		).toMatchObject({ id: alone.id, deletedAt: null });
+
+		// Out of the trash: returned as it is.
+		expect(
+			await expectJson(
+				t.request(`/api/projects/${project.id}/restore`, { method: "POST" }),
+				200,
+				ProjectSchema,
+			),
+		).toMatchObject({ id: project.id, deletedAt: null, conversationCount: 2 });
+	});
+
+	it("deletes a project in the trash for good with its documents and conversations", async () => {
+		const project = await newProject();
+		const document = await newDocument(project.id, {
+			name: "notes.md",
+			text: "unique project text",
+		});
+		const inside = createConversation(t.db, { projectId: project.id });
+		const alone = createConversation(t.db, { projectId: project.id });
+		softDeleteConversation(t.db, alone.id);
+		await events.received();
 
 		await expectError(
-			t.request(`/api/projects/${project.id}/documents/${document.id}`),
+			t.request(`/api/projects/${project.id}/purge`, { method: "POST" }),
+			409,
+			"not_deleted",
+		);
+		expect(await events.received()).toEqual([]);
+
+		await t.request(`/api/projects/${project.id}`, { method: "DELETE" });
+		await events.received();
+		const res = await t.request(`/api/projects/${project.id}/purge`, {
+			method: "POST",
+		});
+		expect(res.status).toBe(204);
+
+		expect((await events.received()).toSorted(byId)).toEqual(
+			[
+				conversationEvent(inside.id),
+				conversationEvent(alone.id),
+				projectEvent(project.id),
+			].toSorted(byId),
+		);
+		await expectError(
+			t.request(`/api/projects/${project.id}`),
 			404,
 			"not_found",
 		);
+		for (const id of [inside.id, alone.id]) {
+			await expectError(
+				t.request(`/api/conversations/${id}`),
+				404,
+				"not_found",
+			);
+		}
+		await t.runner.idle();
 		expect(getBlob(t.db, document.fileHash)).toBeUndefined();
+		expect(
+			(
+				await expectJson(
+					t.request("/api/projects?state=deleted"),
+					200,
+					ProjectListSchema,
+				)
+			).items,
+		).toEqual([]);
+	});
+
+	it("aborts the running replies of its conversations when deleting it for good", async () => {
+		const project = await newProject();
+		const conversation = createConversation(t.db, {
+			title: "Chat",
+			projectId: project.id,
+		});
+		await t.json("POST", `/api/conversations/${conversation.id}/messages`, {
+			parentId: null,
+			message: { role: "user", content: [{ type: "text", text: "hi" }] },
+			generate: {},
+		});
+		const stream = await t.nextStream();
+		await t.request(`/api/projects/${project.id}`, { method: "DELETE" });
+
+		const res = await t.request(`/api/projects/${project.id}/purge`, {
+			method: "POST",
+		});
+
+		expect(res.status).toBe(204);
+		expect(stream.request.signal?.aborted).toBe(true);
+		await expectError(
+			t.request(`/api/conversations/${conversation.id}`),
+			404,
+			"not_found",
+		);
+	});
+
+	it("refuses changes to a project in the trash", async () => {
+		const project = await newProject();
+		const document = await newDocument(project.id);
+		const inside = createConversation(t.db, { projectId: project.id });
+		const outside = createConversation(t.db, {});
+		await t.request(`/api/projects/${project.id}`, { method: "DELETE" });
+		await events.received();
+
+		await expectError(
+			t.json("PATCH", `/api/projects/${project.id}`, { name: "x" }),
+			409,
+			"project_deleted",
+		);
+		await expectError(
+			t.json("POST", `/api/projects/${project.id}/documents`, {
+				name: "a",
+				text: "b",
+			}),
+			409,
+			"project_deleted",
+		);
+		await expectError(
+			upload(project.id, new Blob(["text"], { type: "text/plain" }), "a.txt"),
+			409,
+			"project_deleted",
+		);
+		await expectError(
+			upload(
+				project.id,
+				new Blob([pdfBytes({ pages: [["text"]] })], {
+					type: "application/pdf",
+				}),
+				"a.pdf",
+			),
+			409,
+			"project_deleted",
+		);
+		await expectError(
+			t.json("PATCH", `/api/projects/${project.id}/documents/${document.id}`, {
+				name: "x",
+				text: "y",
+			}),
+			409,
+			"project_deleted",
+		);
+		await expectError(
+			t.request(`/api/projects/${project.id}/documents/${document.id}`, {
+				method: "DELETE",
+			}),
+			409,
+			"project_deleted",
+		);
+		await expectError(
+			t.json("POST", "/api/conversations", { projectId: project.id }),
+			400,
+			"invalid_reference",
+		);
+		await expectError(
+			t.json("PATCH", `/api/conversations/${outside.id}`, {
+				projectId: project.id,
+			}),
+			400,
+			"invalid_reference",
+		);
+		await expectError(
+			t.request(`/api/conversations/${inside.id}/restore`, {
+				method: "POST",
+			}),
+			409,
+			"project_deleted",
+		);
+		expect(await events.received()).toEqual([]);
+
+		expect(
+			(
+				await expectJson(
+					t.request(`/api/projects/${project.id}/documents`),
+					200,
+					ProjectDocumentListSchema,
+				)
+			).items,
+		).toEqual([document]);
+		expect(
+			await expectJson(
+				t.request(`/api/projects/${project.id}/documents/${document.id}`),
+				200,
+				ProjectDocumentDetailSchema,
+			),
+		).toEqual({ ...document, text: "# Notes" });
 	});
 
 	it("leaves the running replies of its conversations alone", async () => {

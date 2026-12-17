@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { orNull, TimestampSchema } from "./schema-helpers.ts";
+import { TimestampSchema } from "./schema-helpers.ts";
 
 export const PROJECT_NAME_MAX_LENGTH = 200;
 export const PROJECT_DOCUMENT_NAME_MAX_LENGTH = 255;
@@ -32,7 +32,7 @@ export const ProjectSchema = z
 		}),
 		createdAt: TimestampSchema,
 		updatedAt: TimestampSchema,
-		deletedAt: orNull(TimestampSchema).meta({
+		deletedAt: TimestampSchema.nullable().meta({
 			description:
 				"When the project was moved to the trash (null: out of the trash)",
 		}),

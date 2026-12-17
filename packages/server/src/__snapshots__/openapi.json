@@ -396,7 +396,7 @@
 						"type": "string",
 						"nullable": true,
 						"minLength": 1,
-						"description": "The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference"
+						"description": "The project to put the conversation in (null: none). A project that does not exist or is in the trash fails with 400 invalid_reference"
 					}
 				},
 				"additionalProperties": false
@@ -1026,7 +1026,7 @@
 						"type": "string",
 						"nullable": true,
 						"minLength": 1,
-						"description": "The project to put the conversation in (null: none). An unknown project fails with 400 invalid_reference"
+						"description": "The project to put the conversation in (null: none). A project that does not exist or is in the trash fails with 400 invalid_reference"
 					}
 				},
 				"additionalProperties": false
@@ -2202,7 +2202,7 @@
 						"items": {
 							"$ref": "#/components/schemas/Project"
 						},
-						"description": "Every project, newest `lastActivityAt` first (ties: id descending)"
+						"description": "The projects out of the trash, newest `lastActivityAt` first, or those in it, newest `deletedAt` first (ties: id descending)"
 					}
 				},
 				"required": [
@@ -2236,12 +2236,21 @@
 						"type": "integer",
 						"description": "Unix time (ms)"
 					},
+					"deletedAt": {
+						"type": "integer",
+						"nullable": true,
+						"description": "When the project was moved to the trash (null: out of the trash)"
+					},
 					"lastActivityAt": {
 						"type": "integer",
 						"description": "The newest `updatedAt` of the project's conversations out of the trash, or `createdAt` when there is none"
 					},
 					"documentCount": {
 						"type": "integer"
+					},
+					"conversationCount": {
+						"type": "integer",
+						"description": "The project's conversations out of the trash or moved there with the project (for a project in the trash, those that restoring it brings back)"
 					}
 				},
 				"required": [
@@ -2251,8 +2260,10 @@
 					"instructions",
 					"createdAt",
 					"updatedAt",
+					"deletedAt",
 					"lastActivityAt",
-					"documentCount"
+					"documentCount",
+					"conversationCount"
 				]
 			},
 			"CreateProjectBody": {
@@ -3605,7 +3616,7 @@
 					"conversations"
 				],
 				"summary": "List conversations (newest activity first)",
-				"description": "Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist). A cursor is valid only with the `state` and `projectId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
+				"description": "Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist); without it, the conversations of projects in the trash are left out. A cursor is valid only with the `state` and `projectId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
 				"parameters": [
 					{
 						"schema": {
@@ -4531,6 +4542,7 @@
 					"conversations"
 				],
 				"summary": "Restore a soft-deleted conversation",
+				"description": "Fails with 409 project_deleted, changing nothing, when the conversation's project is in the trash: restore the project instead.",
 				"parameters": [
 					{
 						"schema": {
@@ -4640,6 +4652,42 @@
 													"type": "string",
 													"enum": [
 														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"project_deleted"
 													]
 												},
 												"message": {
@@ -5862,8 +5910,23 @@
 				"tags": [
 					"projects"
 				],
-				"summary": "List every project (newest activity first)",
-				"description": "Not paged. Projects are ordered by `lastActivityAt` descending, then by id descending.",
+				"summary": "List the projects out of the trash or in it",
+				"description": "Not paged. `state` chooses the projects out of the trash (`active`, ordered by `lastActivityAt` descending) or those in it (`deleted`, ordered by `deletedAt` descending); ties are ordered by id descending.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"enum": [
+								"active",
+								"deleted"
+							],
+							"default": "active"
+						},
+						"required": false,
+						"name": "state",
+						"in": "query"
+					}
+				],
 				"responses": {
 					"200": {
 						"description": "The projects",
@@ -6167,7 +6230,7 @@
 				"tags": [
 					"projects"
 				],
-				"summary": "Get a project",
+				"summary": "Get a project (also one in the trash)",
 				"parameters": [
 					{
 						"schema": {
@@ -6342,7 +6405,7 @@
 					"projects"
 				],
 				"summary": "Change a project's name, preset or instructions",
-				"description": "`presetId` and `instructions` are unset with null; the name cannot be. The preset is not checked.",
+				"description": "`presetId` and `instructions` are unset with null; the name cannot be. The preset is not checked. Fails with 409 project_deleted for a project in the trash.",
 				"parameters": [
 					{
 						"schema": {
@@ -6485,6 +6548,42 @@
 							}
 						}
 					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"project_deleted"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
 					"415": {
 						"description": "The request body is not of a supported media type",
 						"content": {
@@ -6563,8 +6662,355 @@
 				"tags": [
 					"projects"
 				],
-				"summary": "Delete a project with its documents",
-				"description": "The documents are deleted for good. The project's conversations are moved to the trash, out of any project; their running generations go on.",
+				"summary": "Move a project to the trash",
+				"description": "The project keeps its documents, and its conversations out of the trash go there with it, staying in the project; their running generations go on. Restoring the project brings them back. Does nothing for a project already in the trash.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Moved to the trash"
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/projects/{id}/restore": {
+			"post": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Restore a project from the trash",
+				"description": "Brings back the conversations that went to the trash with the project; those moved there on their own stay in the trash. Does nothing for a project out of the trash.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The restored project",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/projects/{id}/purge": {
+			"post": {
+				"tags": [
+					"projects"
+				],
+				"summary": "Delete a project in the trash for good",
+				"description": "Deletes the project with its documents and its conversations (with their messages, generations and search entries); it cannot be restored. The running generations of its conversations are aborted first. Blobs nothing else refers to are deleted afterwards, once no generation runs. Fails with 409 not_deleted when the project is not in the trash.",
 				"parameters": [
 					{
 						"schema": {
@@ -6667,6 +7113,42 @@
 													"type": "string",
 													"enum": [
 														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_deleted"
 													]
 												},
 												"message": {
@@ -6908,7 +7390,7 @@
 					"projects"
 				],
 				"summary": "Create a text document",
-				"description": "Fails with 415 unsupported_media_type when `mediaType` is not a text type and 413 document_too_large beyond 5 MB of UTF-8.",
+				"description": "Fails with 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 				"parameters": [
 					{
 						"schema": {
@@ -7051,6 +7533,42 @@
 							}
 						}
 					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"project_deleted"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
 					"413": {
 						"description": "The request body is too large",
 						"content": {
@@ -7168,7 +7686,7 @@
 					"projects"
 				],
 				"summary": "Upload a text or PDF file as a document",
-				"description": "The text of a PDF is extracted now; a PDF without text (such as a scan) is accepted with no text. Fails with 400 bad_request without a `file` field holding a file, 415 unsupported_media_type for other formats, 413 document_too_large beyond the size limits (the whole request is refused before it is read when it is larger than the largest file accepted), and 400 invalid_document for text that is not UTF-8 or a PDF that cannot be read.",
+				"description": "The text of a PDF is extracted now; a PDF without text (such as a scan) is accepted with no text. Fails with 400 bad_request without a `file` field holding a file, 415 unsupported_media_type for other formats, 413 document_too_large beyond the size limits (the whole request is refused before it is read when it is larger than the largest file accepted), 400 invalid_document for text that is not UTF-8 or a PDF that cannot be read, and 409 project_deleted for a project in the trash.",
 				"parameters": [
 					{
 						"schema": {
@@ -7290,6 +7808,42 @@
 													"type": "string",
 													"enum": [
 														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"project_deleted"
 													]
 												},
 												"message": {
@@ -7613,7 +8167,7 @@
 					"projects"
 				],
 				"summary": "Rename a document or replace the text of a text document",
-				"description": "Fails with 409 document_not_editable when `text` is given for a document that is not text (a PDF), changing nothing, and 413 document_too_large beyond 5 MB of UTF-8.",
+				"description": "Fails with 409 document_not_editable when `text` is given for a document that is not text (a PDF), changing nothing, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 				"parameters": [
 					{
 						"schema": {
@@ -7778,7 +8332,8 @@
 												"code": {
 													"type": "string",
 													"enum": [
-														"document_not_editable"
+														"document_not_editable",
+														"project_deleted"
 													]
 												},
 												"message": {
@@ -7916,6 +8471,7 @@
 					"projects"
 				],
 				"summary": "Delete a document",
+				"description": "Fails with 409 project_deleted for a project in the trash.",
 				"parameters": [
 					{
 						"schema": {
@@ -8027,6 +8583,42 @@
 													"type": "string",
 													"enum": [
 														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"project_deleted"
 													]
 												},
 												"message": {
