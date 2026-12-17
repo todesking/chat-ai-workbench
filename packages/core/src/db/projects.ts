@@ -283,6 +283,8 @@ export type DocumentChunkInput = {
 	body: string;
 };
 
+const CHUNK_INSERT_BATCH = 1000;
+
 // Replaces the chunks of a document. Throws RepositoryError not_found when
 // the document does not exist.
 export function replaceDocumentChunks(
@@ -305,10 +307,11 @@ export function replaceDocumentChunks(
 		db.delete(projectDocumentChunks)
 			.where(eq(projectDocumentChunks.documentId, documentId))
 			.run();
-		if (chunks.length > 0) {
+		// In batches, as a statement takes at most 32766 parameters.
+		for (let i = 0; i < chunks.length; i += CHUNK_INSERT_BATCH) {
 			db.insert(projectDocumentChunks)
 				.values(
-					chunks.map((chunk) => ({
+					chunks.slice(i, i + CHUNK_INSERT_BATCH).map((chunk) => ({
 						documentId,
 						offset: chunk.offset,
 						body: chunk.body,
