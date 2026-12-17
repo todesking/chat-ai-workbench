@@ -47,6 +47,7 @@ const DEFAULT_ROUTES: ApiRoute[] = [
 		() => ({ configPath: "/data/config.json", error: null }),
 	],
 	["GET", /^\/api\/tools$/, () => []],
+	["GET", /^\/api\/projects$/, () => ({ items: [] })],
 ];
 
 const SEEN_PATH = /^\/api\/conversations\/([^/]+)\/seen$/;
