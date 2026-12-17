@@ -2,6 +2,7 @@ import {
 	type ApiErrorCode,
 	ApiKeyError,
 	ConfigStoreError,
+	DocumentError,
 	GenerationRequestError,
 	type JsonValue,
 	type Logger,
@@ -106,6 +107,18 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 				return new ApiError(400, error.code, error.message);
 			case "immutable":
 			case "not_deleted":
+				return new ApiError(409, error.code, error.message);
+		}
+	}
+	if (error instanceof DocumentError) {
+		switch (error.code) {
+			case "unsupported_media_type":
+				return new ApiError(415, error.code, error.message);
+			case "document_too_large":
+				return new ApiError(413, error.code, error.message);
+			case "invalid_document":
+				return new ApiError(400, error.code, error.message);
+			case "document_not_editable":
 				return new ApiError(409, error.code, error.message);
 		}
 	}
