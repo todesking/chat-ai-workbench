@@ -269,6 +269,61 @@ describe("toolSummary", () => {
 		).toBeNull();
 	});
 
+	describe("range of a Kagi search", () => {
+		const callAt = (offset?: number): ToolCallPart => ({
+			type: "tool-call",
+			toolCallId: "s2",
+			toolName: "kagi_search",
+			input: offset === undefined ? { query: "q" } : { query: "q", offset },
+		});
+		const output = (
+			offset: number,
+			results: number,
+			nextOffset: number | null,
+		): ToolResultPart => ({
+			type: "tool-result",
+			toolCallId: "s2",
+			toolName: "kagi_search",
+			isError: false,
+			output: { query: "q", offset, results, nextOffset, cached: false },
+		});
+		const detail = (call: ToolCallPart, result: ToolResultPart | undefined) =>
+			toolSummary(call, result)?.detail;
+
+		it("shows the range of a continued call", () => {
+			expect(detail(callAt(10), output(10, 10, 20))).toBe("results 11–20");
+			expect(detail(callAt(1000), output(1000, 3, null))).toBe(
+				"results 1,001–1,003",
+			);
+		});
+
+		it("shows the range of a first call that left more to read", () => {
+			expect(detail(callAt(), output(0, 10, 10))).toBe("results 1–10");
+			expect(detail(callAt(0), output(0, 1, 1))).toBe("results 1–1");
+		});
+
+		it("shows the count of a first call with nothing more", () => {
+			expect(detail(callAt(), output(0, 7, null))).toBe("7 results");
+			expect(detail(callAt(0), output(0, 0, null))).toBe("0 results");
+		});
+
+		it("says when a continued call found no more results", () => {
+			expect(detail(callAt(20), output(20, 0, null))).toBe("no more results");
+		});
+
+		it("shows nothing for a failed or running call", () => {
+			const failed: ToolResultPart = {
+				type: "tool-result",
+				toolCallId: "s2",
+				toolName: "kagi_search",
+				isError: true,
+				output: { query: "q", error: { code: "timeout", message: "x" } },
+			};
+			expect(detail(callAt(10), failed)).toBeNull();
+			expect(detail(callAt(10), undefined)).toBeNull();
+		});
+	});
+
 	it("has no summary for other tools or unreadable input", () => {
 		expect(
 			toolSummary(
