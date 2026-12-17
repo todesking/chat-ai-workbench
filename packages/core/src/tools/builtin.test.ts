@@ -60,6 +60,13 @@ describe("defaultToolRegistry", () => {
 					type: "object",
 					properties: {
 						query: { type: "string", description: expect.any(String) },
+						offset: {
+							type: "integer",
+							default: 0,
+							minimum: 0,
+							maximum: Number.MAX_SAFE_INTEGER,
+							description: expect.stringContaining("nextOffset"),
+						},
 					},
 					required: ["query"],
 					additionalProperties: false,
