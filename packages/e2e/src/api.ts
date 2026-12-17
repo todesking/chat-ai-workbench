@@ -13,7 +13,7 @@ export type ApiClient = ReturnType<typeof apiClient>;
 
 export async function createConversation(
 	api: ApiClient,
-	body: { title?: string } = {},
+	body: { title?: string; projectId?: string } = {},
 ) {
 	return parseResponse(api.api.conversations.$post({ json: body }));
 }

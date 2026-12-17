@@ -12,6 +12,27 @@ export function projectsSection(page: Page): Locator {
 	return page.getByRole("region", { name: "Projects" });
 }
 
+// Moves the project shown on the project page to the trash, through its
+// menu and the confirmation.
+export async function deleteOpenProject(page: Page): Promise<void> {
+	await page.getByRole("button", { name: "Project actions" }).click();
+	await page.getByRole("menuitem", { name: "Delete project" }).click();
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Delete project" })
+		.click();
+}
+
+// The trash page's lists of projects and of conversations; their items are
+// named after the projects and the conversations' titles.
+export function trashProjects(page: Page): Locator {
+	return page.getByRole("list", { name: "Deleted projects" });
+}
+
+export function trashConversations(page: Page): Locator {
+	return page.getByRole("list", { name: "Deleted conversations" });
+}
+
 // Opens the menu of a conversation in the sidebar's list and picks `item`.
 export async function chooseConversationAction(
 	page: Page,
