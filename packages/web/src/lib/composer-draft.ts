@@ -5,6 +5,10 @@ const PREFIX = "caw:composer-draft:";
 
 export const HOME_DRAFT_KEY = `${PREFIX}home`;
 
+export function projectDraftKey(projectId: string): string {
+	return `${PREFIX}project:${projectId}`;
+}
+
 export function conversationDraftKey(conversationId: string): string {
 	return `${PREFIX}conversation:${conversationId}`;
 }

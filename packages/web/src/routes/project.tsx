@@ -1,0 +1,220 @@
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { Ellipsis, Settings } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
+import { UNTITLED } from "../components/conversations/conversation-list.tsx";
+import { Page, Placeholder } from "../components/layout/page.tsx";
+import { ProjectSettingsDialog } from "../components/projects/project-settings-dialog.tsx";
+import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
+import { Button } from "../components/ui/button.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu.tsx";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "../components/ui/tabs.tsx";
+import { apiCall, client } from "../lib/api.ts";
+import type { Project } from "../lib/api-types.ts";
+import { projectDraftKey } from "../lib/composer-draft.ts";
+import {
+	projectConversationsQuery,
+	projectQuery,
+	queryKeys,
+} from "../lib/queries.ts";
+import { useLoadMore } from "../lib/use-load-more.ts";
+
+const route = getRouteApi("/p/$projectId");
+
+export function ProjectRoute() {
+	const { projectId } = route.useParams();
+	return <ProjectPage key={projectId} projectId={projectId} />;
+}
+
+function formatUpdatedAt(updatedAt: number): string {
+	return new Date(updatedAt).toLocaleString(undefined, {
+		dateStyle: "medium",
+		timeStyle: "short",
+	});
+}
+
+function ProjectConversations({ projectId }: { projectId: string }) {
+	const list = useInfiniteQuery(projectConversationsQuery(projectId));
+	const more = useLoadMore(queryKeys.projectConversations(projectId), list);
+	if (list.isPending) return <Placeholder>Loading...</Placeholder>;
+	if (list.isError) {
+		return (
+			<p className="text-sm text-destructive">
+				Could not load the conversations: {list.error.message}
+			</p>
+		);
+	}
+	const items = list.data.pages.flatMap((page) => page.items);
+	if (items.length === 0 && !list.hasNextPage) {
+		return <Placeholder>No conversations in this project yet.</Placeholder>;
+	}
+	return (
+		<div className="flex flex-col gap-2">
+			<ul aria-label="Project conversations" className="flex flex-col gap-1">
+				{items.map((conversation) => {
+					const title = conversation.title ?? UNTITLED;
+					return (
+						<li key={conversation.id}>
+							<Link
+								to="/c/$conversationId"
+								params={{ conversationId: conversation.id }}
+								className="flex items-center justify-between gap-4 rounded-md px-3 py-2 hover:bg-muted"
+							>
+								<span className="min-w-0 truncate font-medium">{title}</span>
+								<span className="shrink-0 text-xs text-muted-foreground">
+									{formatUpdatedAt(conversation.updatedAt)}
+								</span>
+							</Link>
+						</li>
+					);
+				})}
+			</ul>
+			{list.hasNextPage && (
+				<Button
+					variant="ghost"
+					size="sm"
+					className="self-center"
+					disabled={more.loading}
+					onClick={() => void more.loadMore()}
+				>
+					{more.loading ? "Loading..." : "Load more"}
+				</Button>
+			)}
+		</div>
+	);
+}
+
+function useDeleteProject(project: Project) {
+	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	return useMutation({
+		mutationFn: () =>
+			apiCall(
+				client.api.projects[":id"].$delete({ param: { id: project.id } }),
+			),
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+		onSuccess: async () => {
+			await navigate({ to: "/" });
+			queryClient.removeQueries({ queryKey: queryKeys.project(project.id) });
+			void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.conversations,
+			});
+			toast(`Project "${project.name}" deleted`);
+		},
+	});
+}
+
+function ProjectActions({ project }: { project: Project }) {
+	const [editing, setEditing] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	const remove = useDeleteProject(project);
+	return (
+		<div className="flex shrink-0 items-center gap-1">
+			<Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+				<Settings />
+				Settings
+			</Button>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button variant="ghost" size="icon-sm" aria-label="Project actions">
+						<Ellipsis />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuItem
+						variant="destructive"
+						onSelect={() => setDeleting(true)}
+					>
+						Delete project
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			{editing && (
+				<ProjectSettingsDialog project={project} onOpenChange={setEditing} />
+			)}
+			{deleting && (
+				<ConfirmDialog
+					title={`Delete "${project.name}"?`}
+					description={
+						<>
+							The project and its documents are deleted for good. Its
+							conversations are moved to the trash, where they can be restored.
+						</>
+					}
+					confirmLabel="Delete project"
+					onConfirm={() => remove.mutateAsync()}
+					onOpenChange={setDeleting}
+				/>
+			)}
+		</div>
+	);
+}
+
+function ProjectView({ project }: { project: Project }) {
+	return (
+		<Page title={project.name} actions={<ProjectActions project={project} />}>
+			<NewChatComposer
+				project={{ id: project.id, presetId: project.presetId }}
+				draftKey={projectDraftKey(project.id)}
+			/>
+			<Tabs defaultValue="chats" className="pt-2">
+				<TabsList>
+					<TabsTrigger value="chats">Chats</TabsTrigger>
+					<TabsTrigger value="documents">Documents</TabsTrigger>
+				</TabsList>
+				<TabsContent value="chats">
+					<ProjectConversations projectId={project.id} />
+				</TabsContent>
+				<TabsContent value="documents">
+					<Placeholder>
+						{project.documentCount === 0
+							? "No documents yet."
+							: `${project.documentCount} document${project.documentCount === 1 ? "" : "s"}.`}
+					</Placeholder>
+				</TabsContent>
+			</Tabs>
+		</Page>
+	);
+}
+
+export function ProjectPage({ projectId }: { projectId: string }) {
+	const project = useQuery(projectQuery(projectId));
+	if (project.isPending) {
+		return (
+			<Page title="Loading...">
+				<Placeholder>Loading the project...</Placeholder>
+			</Page>
+		);
+	}
+	if (project.isError) {
+		return (
+			<Page title="Project">
+				<Placeholder>
+					{project.error.status === 404
+						? "This project does not exist."
+						: `Failed to load the project: ${project.error.message}`}
+				</Placeholder>
+			</Page>
+		);
+	}
+	return <ProjectView project={project.data} />;
+}

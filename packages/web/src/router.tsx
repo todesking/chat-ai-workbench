@@ -41,6 +41,15 @@ const conversationRoute = createRoute({
 	),
 });
 
+const projectRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/p/$projectId",
+	component: lazyRouteComponent(
+		() => import("./routes/project.tsx"),
+		"ProjectRoute",
+	),
+});
+
 const generationListRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/generations",
@@ -132,6 +141,7 @@ const trashRoute = createRoute({
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	conversationRoute,
+	projectRoute,
 	searchRoute,
 	generationListRoute,
 	generationRoute,

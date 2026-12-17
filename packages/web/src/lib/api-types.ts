@@ -79,3 +79,7 @@ export type ToolRun = GenerationStep["toolRuns"][number];
 export type SearchPage = InferResponseType<typeof client.api.search.$get, 200>;
 export type SearchItem = SearchPage["items"][number];
 export type SearchHit = SearchItem["hits"][number];
+export type Project = InferResponseType<
+	(typeof client.api.projects)[":id"]["$get"],
+	200
+>;

@@ -119,8 +119,12 @@ export function setActiveLeaf(conversationId: string, activeLeafId: string) {
 	);
 }
 
-export function createConversation() {
-	return apiCall(client.api.conversations.$post({ json: {} }));
+export function createConversation(projectId?: string) {
+	return apiCall(
+		client.api.conversations.$post({
+			json: projectId === undefined ? {} : { projectId },
+		}),
+	);
 }
 
 export function abortGeneration(generationId: string) {

@@ -3,6 +3,7 @@ import {
 	asideDraftKey,
 	conversationDraftKey,
 	HOME_DRAFT_KEY,
+	projectDraftKey,
 	readDraft,
 	writeDraft,
 } from "./composer-draft.ts";
@@ -16,6 +17,8 @@ describe("composer drafts", () => {
 	it("gives each composer its own key", () => {
 		const keys = [
 			HOME_DRAFT_KEY,
+			projectDraftKey("c1"),
+			projectDraftKey("c2"),
 			conversationDraftKey("c1"),
 			conversationDraftKey("c2"),
 			asideDraftKey("c1", "m1"),
