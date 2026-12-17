@@ -12,6 +12,7 @@ import { conversationRoutes } from "./routes/conversations.ts";
 import { eventRoutes } from "./routes/events.ts";
 import { generationRoutes } from "./routes/generations.ts";
 import { presetRoutes } from "./routes/presets.ts";
+import { projectRoutes } from "./routes/projects.ts";
 import { providerRoutes } from "./routes/providers.ts";
 import { searchRoutes } from "./routes/search.ts";
 import { toolRoutes } from "./routes/tools.ts";
@@ -24,6 +25,7 @@ export function createApiApp(deps: AppDeps) {
 	return createRouter()
 		.basePath("/api")
 		.route("/", conversationRoutes(deps))
+		.route("/", projectRoutes(deps))
 		.route("/", generationRoutes(deps))
 		.route("/", providerRoutes(deps))
 		.route("/", chatgptRoutes(deps))

@@ -18,6 +18,13 @@ export const IdParamSchema = z.object({
 		.openapi({ param: { name: "id", in: "path" } }),
 });
 
+export const ProjectDocumentParamSchema = IdParamSchema.extend({
+	documentId: z
+		.string()
+		.min(1)
+		.openapi({ param: { name: "documentId", in: "path" } }),
+});
+
 export const GenerationStepParamSchema = IdParamSchema.extend({
 	step: z.coerce
 		.number()
