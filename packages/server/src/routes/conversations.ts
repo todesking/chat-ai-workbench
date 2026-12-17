@@ -80,7 +80,7 @@ const createConversationRoute = createRoute({
 			description: "The created conversation",
 			content: { "application/json": { schema: ConversationSchema } },
 		},
-		...errorResponses(BODY_ERRORS),
+		...errorResponses(BODY_ERRORS, { 400: ["invalid_reference"] }),
 	},
 });
 
@@ -105,7 +105,7 @@ const updateRoute = createRoute({
 	method: "patch",
 	path: "/conversations/{id}",
 	tags,
-	summary: "Update the title, default settings or active leaf",
+	summary: "Update the title, default settings, active leaf or project",
 	description:
 		"The active leaf must be a message of the conversation outside its asides (400 invalid_aside for an aside root or a message below one).",
 	request: {
@@ -307,6 +307,7 @@ export function conversationRoutes(deps: AppDeps) {
 			const conversation = createConversation(db, {
 				title: body.title,
 				defaultSettings: body.defaultSettings,
+				projectId: body.projectId,
 			});
 			publish(conversation.id);
 			return c.json(view(conversation), 201);

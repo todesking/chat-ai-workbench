@@ -24,6 +24,7 @@ import {
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { hasAsideAncestor } from "./messages.ts";
+import { projectExists } from "./projects.ts";
 import {
 	type Conversation,
 	conversations,
@@ -34,28 +35,44 @@ import {
 export type CreateConversationInput = {
 	title?: string | null;
 	defaultSettings?: GenerationSettings | null;
+	projectId?: string | null;
 	now?: number;
 };
 
+// Throws RepositoryError invalid_reference for an unknown project.
 export function createConversation(
 	db: Db,
 	input: CreateConversationInput = {},
 ): Conversation {
 	const now = input.now ?? Date.now();
-	return db
-		.insert(conversations)
-		.values({
-			id: uuidv7(now),
-			title: input.title ?? null,
-			createdAt: now,
-			updatedAt: now,
-			defaultSettings:
-				input.defaultSettings == null
-					? null
-					: GenerationSettingsSchema.parse(input.defaultSettings),
-		})
-		.returning()
-		.get();
+	const defaultSettings =
+		input.defaultSettings == null
+			? null
+			: GenerationSettingsSchema.parse(input.defaultSettings);
+	return db.transaction(() => {
+		if (input.projectId != null) checkProject(db, input.projectId);
+		return db
+			.insert(conversations)
+			.values({
+				id: uuidv7(now),
+				title: input.title ?? null,
+				createdAt: now,
+				updatedAt: now,
+				defaultSettings,
+				projectId: input.projectId ?? null,
+			})
+			.returning()
+			.get();
+	});
+}
+
+function checkProject(db: Db, projectId: string): void {
+	if (!projectExists(db, projectId)) {
+		throw new RepositoryError(
+			"invalid_reference",
+			`project ${projectId} not found`,
+		);
+	}
 }
 
 export function getConversation(db: Db, id: string): Conversation | undefined {
@@ -141,6 +158,8 @@ export type ListConversationsOptions = {
 	// Whether to list the conversations out of the trash (default), those in it
 	// or both.
 	state?: ConversationListState;
+	// Lists only the conversations of the project.
+	projectId?: string;
 };
 
 export type ConversationPage = {
@@ -159,7 +178,8 @@ export function listConversations(
 	const limit = options.limit ?? DEFAULT_CONVERSATION_PAGE_SIZE;
 	const state = options.state ?? "active";
 	checkPageSize(limit);
-	const conditions: CursorConditions = ["conversations", state];
+	const projectId = options.projectId ?? null;
+	const conditions: CursorConditions = ["conversations", state, projectId];
 	const after =
 		options.cursor === undefined
 			? undefined
@@ -172,6 +192,7 @@ export function listConversations(
 		.where(
 			and(
 				stateCondition(state),
+				projectId === null ? undefined : eq(conversations.projectId, projectId),
 				after === undefined
 					? undefined
 					: or(
@@ -217,9 +238,14 @@ export type UpdateConversationInput = {
 	title?: string | null;
 	defaultSettings?: GenerationSettings | null;
 	activeLeafId?: string | null;
+	// null: out of any project.
+	projectId?: string | null;
 };
 
-// updated_at tracks message activity, so metadata edits leave it untouched.
+// updated_at tracks message activity, so metadata edits (moving the
+// conversation between projects included) leave it untouched. Throws
+// RepositoryError invalid_reference for an unknown project or a message of
+// another conversation, invalid_aside for an active leaf inside an aside.
 export function updateConversation(
 	db: Db,
 	id: string,
@@ -256,6 +282,7 @@ export function updateConversation(
 				);
 			}
 		}
+		if (input.projectId != null) checkProject(db, input.projectId);
 		const values: Partial<typeof conversations.$inferInsert> = {};
 		if (input.title !== undefined) values.title = input.title;
 		if (input.defaultSettings !== undefined) {
@@ -267,6 +294,7 @@ export function updateConversation(
 		if (input.activeLeafId !== undefined) {
 			values.activeLeafId = input.activeLeafId;
 		}
+		if (input.projectId !== undefined) values.projectId = input.projectId;
 		if (Object.keys(values).length === 0) return current;
 		return tx
 			.update(conversations)

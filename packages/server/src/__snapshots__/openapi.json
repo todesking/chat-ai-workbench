@@ -3516,7 +3516,8 @@
 													"type": "string",
 													"enum": [
 														"validation_error",
-														"bad_request"
+														"bad_request",
+														"invalid_reference"
 													]
 												},
 												"message": {
@@ -3831,7 +3832,7 @@
 				"tags": [
 					"conversations"
 				],
-				"summary": "Update the title, default settings or active leaf",
+				"summary": "Update the title, default settings, active leaf or project",
 				"description": "The active leaf must be a message of the conversation outside its asides (400 invalid_aside for an aside root or a message below one).",
 				"parameters": [
 					{

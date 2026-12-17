@@ -18,6 +18,7 @@ import { type Db, openMemoryDatabase } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { createGeneration, updateGeneration } from "./generations.ts";
 import { addMessage } from "./messages.ts";
+import { createProject } from "./projects.ts";
 
 let db: Db;
 
@@ -113,6 +114,95 @@ describe("listConversations", () => {
 			RepositoryError,
 		);
 		expect(() => listConversations(db, { limit: 0 })).toThrow(RangeError);
+	});
+});
+
+describe("conversations in projects", () => {
+	const invalidReference = expect.objectContaining({
+		code: "invalid_reference",
+	});
+
+	it("are created in a project and moved in and out of projects", () => {
+		const a = createProject(db, { name: "a" });
+		const b = createProject(db, { name: "b" });
+		const created = createConversation(db, { projectId: a.id, now: 100 });
+		expect(created.projectId).toBe(a.id);
+		expect(getConversation(db, created.id)?.projectId).toBe(a.id);
+		expect(createConversation(db).projectId).toBeNull();
+
+		expect(
+			updateConversation(db, created.id, { projectId: b.id }),
+		).toMatchObject({ projectId: b.id, updatedAt: 100 });
+		expect(
+			updateConversation(db, created.id, { title: "kept" })?.projectId,
+		).toBe(b.id);
+		expect(
+			updateConversation(db, created.id, { projectId: null }),
+		).toMatchObject({ projectId: null, title: "kept", updatedAt: 100 });
+		expect(getConversationWithStatus(db, created.id)?.projectId).toBeNull();
+	});
+
+	it("reject unknown projects", () => {
+		const project = createProject(db, { name: "p" });
+		const conversation = createConversation(db, { projectId: project.id });
+
+		expect(() => createConversation(db, { projectId: "missing" })).toThrow(
+			invalidReference,
+		);
+		expect(() =>
+			updateConversation(db, conversation.id, { projectId: "missing" }),
+		).toThrow(invalidReference);
+		expect(getConversation(db, conversation.id)?.projectId).toBe(project.id);
+		expect(listConversations(db, { state: "all" }).items).toHaveLength(1);
+	});
+
+	it("are listed by project, with cursors bound to it", () => {
+		const a = createProject(db, { name: "a" });
+		const b = createProject(db, { name: "b" });
+		const inA = [1, 2, 3].map(
+			(t) => createConversation(db, { projectId: a.id, now: t * 100 }).id,
+		);
+		const inB = createConversation(db, { projectId: b.id, now: 150 }).id;
+		const outside = createConversation(db, { now: 250 }).id;
+		const deleted = createConversation(db, { projectId: a.id, now: 400 }).id;
+		softDeleteConversation(db, deleted, 500);
+
+		const page1 = listConversations(db, { projectId: a.id, limit: 2 });
+		expect(page1.items.map((c) => c.id)).toEqual([inA[2], inA[1]]);
+		const page2 = listConversations(db, {
+			projectId: a.id,
+			limit: 2,
+			cursor: page1.nextCursor,
+		});
+		expect(page2.items.map((c) => c.id)).toEqual([inA[0]]);
+		expect(page2.nextCursor).toBeUndefined();
+		expect(
+			listConversations(db, { projectId: b.id }).items.map((c) => c.id),
+		).toEqual([inB]);
+		expect(
+			listConversations(db, { projectId: a.id, state: "deleted" }).items.map(
+				(c) => c.id,
+			),
+		).toEqual([deleted]);
+		expect(listConversations(db).items.map((c) => c.id)).toEqual([
+			inA[2],
+			outside,
+			inA[1],
+			inB,
+			inA[0],
+		]);
+
+		const invalidCursor = expect.objectContaining({ code: "invalid_cursor" });
+		expect(() =>
+			listConversations(db, { projectId: b.id, cursor: page1.nextCursor }),
+		).toThrow(invalidCursor);
+		expect(() => listConversations(db, { cursor: page1.nextCursor })).toThrow(
+			invalidCursor,
+		);
+		const unfiltered = listConversations(db, { limit: 1 }).nextCursor;
+		expect(() =>
+			listConversations(db, { projectId: a.id, cursor: unfiltered }),
+		).toThrow(invalidCursor);
 	});
 });
 
