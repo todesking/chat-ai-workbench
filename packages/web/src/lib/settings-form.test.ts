@@ -12,7 +12,9 @@ import {
 	fieldOf,
 	formFromSettings,
 	generateRequest,
+	isToolLocked,
 	type SettingsForm,
+	setPrefetch,
 	setToolOptions,
 	settingsFromForm,
 	settingsPatch,
@@ -389,6 +391,115 @@ describe("tools and maxSteps", () => {
 				},
 			);
 		});
+	});
+});
+
+describe("prefetchUrls", () => {
+	const prefetch: GenerationSettings = {
+		...base,
+		tools: { web_fetch: {} },
+		prefetchUrls: { onError: "fail", maxUrls: 2 },
+	};
+
+	it("round-trips through an untouched form", () => {
+		const form = formFromSettings(prefetch);
+		expect(form.prefetch).toBe("fail");
+		expect(form.prefetchMaxUrls).toBe("2");
+		expect(settingsFromForm(form)).toEqual({ ok: true, settings: prefetch });
+		expect(settingsFromForm(formFromSettings(base))).toEqual({
+			ok: true,
+			settings: base,
+		});
+	});
+
+	it("keeps it when other fields are edited", () => {
+		const result = edit(prefetch, (form) => ({ ...form, system: "Hi" }));
+		expect(result).toEqual({
+			ok: true,
+			settings: { ...prefetch, system: "Hi" },
+		});
+	});
+
+	it("sets it, enabling web_fetch", () => {
+		expect(patchOf((form) => setPrefetch(form, "continue"))).toEqual({
+			ok: true,
+			patch: {
+				prefetchUrls: { onError: "continue" },
+				tools: { web_fetch: {} },
+			},
+		});
+		expect(
+			patchOf((form) => ({
+				...setPrefetch(form, "fail"),
+				prefetchMaxUrls: " 5 ",
+			})),
+		).toEqual({
+			ok: true,
+			patch: {
+				prefetchUrls: { onError: "fail", maxUrls: 5 },
+				tools: { web_fetch: {} },
+			},
+		});
+	});
+
+	it("changes and clears it, leaving web_fetch enabled", () => {
+		const change = (change: (form: SettingsForm) => SettingsForm) => {
+			const result = edit(prefetch, change);
+			if (!result.ok) throw new Error(JSON.stringify(result.errors));
+			return settingsPatch(prefetch, result.settings);
+		};
+		expect(change((form) => setPrefetch(form, "continue"))).toEqual({
+			ok: true,
+			patch: { prefetchUrls: { onError: "continue" } },
+		});
+		expect(change((form) => ({ ...form, prefetchMaxUrls: "" }))).toEqual({
+			ok: true,
+			patch: { prefetchUrls: { maxUrls: null } },
+		});
+		expect(change((form) => setPrefetch(form, "off"))).toEqual({
+			ok: true,
+			patch: { prefetchUrls: null },
+		});
+	});
+
+	it("rejects an invalid maxUrls", () => {
+		for (const text of ["0", "-1", "1.5", "x"]) {
+			const result = edit(base, (form) => ({
+				...setPrefetch(form, "fail"),
+				prefetchMaxUrls: text,
+			}));
+			expect(result).toEqual({
+				ok: false,
+				errors: { prefetchMaxUrls: "Enter a positive whole number" },
+			});
+		}
+	});
+
+	it("shows web_fetch as enabled when the settings do not list it", () => {
+		const settings: GenerationSettings = {
+			...base,
+			prefetchUrls: { onError: "continue" },
+		};
+		const form = formFromSettings(settings);
+		expect(form.tools).toEqual([
+			{ name: "web_fetch", options: optionsDraft() },
+		]);
+		expect(settingsFromForm(form)).toEqual({
+			ok: true,
+			settings: { ...settings, tools: { web_fetch: {} } },
+		});
+	});
+
+	it("does not turn off the tool the prefetch uses", () => {
+		const form = formFromSettings(prefetch);
+		expect(disableTool(form, "web_fetch")).toBe(form);
+		expect(isToolLocked(form, "web_fetch")).toBe(true);
+		expect(isToolLocked(setPrefetch(form, "off"), "web_fetch")).toBe(false);
+	});
+
+	it("binds the maxUrls path to its field", () => {
+		expect(fieldOf(["prefetchUrls", "maxUrls"])).toBe("prefetchMaxUrls");
+		expect(fieldOf(["prefetchUrls"])).toBe("prefetchUrls");
 	});
 });
 

@@ -40,6 +40,24 @@ describe("ToolCall", () => {
 		);
 	});
 
+	it("marks a call the app made", () => {
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<ToolCall
+					call={{ ...call, origin: "app" }}
+					result={result({})}
+					generating={false}
+				/>
+			</QueryClientProvider>,
+		);
+		expect(screen.getByText("Auto-fetched")).toBeInTheDocument();
+	});
+
+	it("does not mark a call the model made", () => {
+		renderCall(result({}));
+		expect(screen.queryByText("Auto-fetched")).toBeNull();
+	});
+
 	it("does not show Cached for a fresh result", () => {
 		renderCall(result({ cached: false }));
 		expect(screen.queryByText("Cached")).toBeNull();

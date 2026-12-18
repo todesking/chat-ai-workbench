@@ -5,6 +5,8 @@ import {
 	displayedSettings,
 	formatDuration,
 	formatElapsed,
+	llmStepIndexes,
+	prefetchFailures,
 	presetLabel,
 	prettyJson,
 	RUNNING_REFETCH_MS,
@@ -180,6 +182,7 @@ describe("stepRows", () => {
 		).toEqual([
 			{
 				number: 1,
+				kind: "llm",
 				started: "+0 ms",
 				duration: "500 ms",
 				finishReason: "tool-calls",
@@ -192,6 +195,7 @@ describe("stepRows", () => {
 			},
 			{
 				number: 2,
+				kind: "llm",
 				started: "+1.8 s",
 				duration: "running",
 				finishReason: "-",
@@ -202,6 +206,62 @@ describe("stepRows", () => {
 				],
 			},
 		]);
+	});
+});
+
+describe("prefetch steps", () => {
+	const prefetch: GenerationStep = {
+		kind: "prefetch",
+		startedAt: 1000,
+		finishedAt: 1200,
+		attempts: [],
+		toolRuns: [
+			{
+				toolCallId: "p1",
+				toolName: "web_fetch",
+				startedAt: 1000,
+				finishedAt: 1200,
+			},
+		],
+	};
+	const llm: GenerationStep = {
+		kind: "llm",
+		startedAt: 1300,
+		finishedAt: 1500,
+		attempts: [{ startedAt: 1300, finishedAt: 1500, status: 200 }],
+		toolRuns: [],
+	};
+
+	it("tabulates a prefetch step with the one LLM call", () => {
+		const rows = stepRows([prefetch, llm], 1000);
+		expect(rows?.map((row) => row.kind)).toEqual(["prefetch", "llm"]);
+		expect(rows?.[0]?.tools).toEqual([
+			{ key: "p1", name: "web_fetch", isError: false, duration: "200 ms" },
+		]);
+	});
+
+	it("lists the indexes of the LLM steps", () => {
+		expect(llmStepIndexes([prefetch, llm, llm])).toEqual([1, 2]);
+		expect(llmStepIndexes([prefetch])).toEqual([]);
+	});
+});
+
+describe("prefetchFailures", () => {
+	it("reads the failures of a prefetch_failed error", () => {
+		const failures = [
+			{ url: "https://a.test/", code: "http_error", message: "m" },
+		];
+		expect(
+			prefetchFailures({ code: "prefetch_failed", details: { failures } }),
+		).toEqual(failures);
+	});
+
+	it("is null for other errors and missing details", () => {
+		expect(prefetchFailures(null)).toBeNull();
+		expect(prefetchFailures({ code: "prefetch_failed" })).toBeNull();
+		expect(
+			prefetchFailures({ code: "other", details: { failures: [] } }),
+		).toBeNull();
 	});
 });
 

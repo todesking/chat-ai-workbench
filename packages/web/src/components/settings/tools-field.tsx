@@ -6,6 +6,7 @@ import {
 	disableTool,
 	enableTool,
 	type FieldErrors,
+	isToolLocked,
 	type SettingsForm,
 	setToolOptions,
 	type ToolRow,
@@ -24,6 +25,7 @@ import { ToolOptionsEditor } from "./tool-options-editor.tsx";
 function ToolItem({
 	row,
 	listed,
+	locked,
 	errors,
 	onToggle,
 	onOptionsChange,
@@ -31,6 +33,8 @@ function ToolItem({
 	row: ToolRow;
 	// Whether the list of available tools was loaded.
 	listed: boolean;
+	// Used by the URL prefetch, so it cannot be turned off.
+	locked: boolean;
 	errors: ToolOptionErrors;
 	onToggle: (enabled: boolean) => void;
 	onOptionsChange: (options: ToolOptionsDraft) => void;
@@ -47,12 +51,18 @@ function ToolItem({
 					id={switchId}
 					className="mt-0.5"
 					checked={row.enabled}
+					disabled={locked}
 					onCheckedChange={onToggle}
 				/>
 				<div className="flex min-w-0 flex-col gap-0.5">
 					<label htmlFor={switchId} className="font-mono text-xs font-medium">
 						{row.name}
 					</label>
+					{locked && (
+						<p className="text-xs text-muted-foreground">
+							In use by the URL prefetch
+						</p>
+					)}
 					{description !== undefined && (
 						<p
 							className={
@@ -129,6 +139,7 @@ export function ToolsField({
 					key={row.name}
 					row={row}
 					listed={tools.isSuccess}
+					locked={isToolLocked(form, row.name)}
 					errors={toolOptionErrors(errors, row.name)}
 					onToggle={(enabled) =>
 						onChange(

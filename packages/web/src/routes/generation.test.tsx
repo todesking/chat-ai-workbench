@@ -908,6 +908,39 @@ describe("generation page", () => {
 		]);
 	});
 
+	it("leaves prefetch steps out of the raw data tab", async () => {
+		const step = (
+			kind: "llm" | "prefetch",
+			startedAt: number,
+		): GenerationSnapshot["steps"][number] => ({
+			kind,
+			startedAt,
+			finishedAt: startedAt + 500,
+			attempts: [],
+			toolRuns: [],
+		});
+		const api = mockApi([
+			...routes(() =>
+				snapshot({ steps: [step("prefetch", 1000), step("llm", 2000)] }),
+			),
+			[
+				"GET",
+				/^\/api\/generations\/g1\/steps\/(\d+)\/raw$/,
+				({ params: [n] }) => ({
+					generationId: "g1",
+					requestBody: JSON.stringify({ step: Number(n) }),
+					responseChunks: [],
+				}),
+			],
+		]);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		await screen.findByRole("region", { name: "Request body" });
+		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/1/raw"]);
+	});
+
 	it("has no step choice in the raw data tab for a single step", async () => {
 		const api = mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
