@@ -261,6 +261,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -384,6 +405,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -541,6 +583,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -697,6 +760,12 @@
 													"$ref": "#/components/schemas/JsonValue"
 												}
 											}
+										},
+										"origin": {
+											"type": "string",
+											"enum": [
+												"app"
+											]
 										}
 									},
 									"required": [
@@ -1009,6 +1078,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -1177,6 +1267,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -1379,6 +1490,12 @@
 													"$ref": "#/components/schemas/JsonValue"
 												}
 											}
+										},
+										"origin": {
+											"type": "string",
+											"enum": [
+												"app"
+											]
 										}
 									},
 									"required": [
@@ -1797,6 +1914,12 @@
 															"$ref": "#/components/schemas/JsonValue"
 														}
 													}
+												},
+												"origin": {
+													"type": "string",
+													"enum": [
+														"app"
+													]
 												}
 											},
 											"required": [
@@ -2122,6 +2245,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -3062,6 +3206,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -3174,6 +3339,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -3285,6 +3471,27 @@
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
+							},
+							"prefetchUrls": {
+								"type": "object",
+								"properties": {
+									"onError": {
+										"type": "string",
+										"enum": [
+											"fail",
+											"continue"
+										]
+									},
+									"maxUrls": {
+										"type": "integer",
+										"minimum": 0,
+										"exclusiveMinimum": true
+									}
+								},
+								"required": [
+									"onError"
+								],
+								"additionalProperties": false
 							}
 						},
 						"required": [

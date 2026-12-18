@@ -107,6 +107,17 @@ describe("toModelMessages", () => {
 		]);
 	});
 
+	it("sends calls made by the application like the model's", async () => {
+		const messages = await toModelMessages([
+			user,
+			assistant({ ...call("a"), origin: "app" }, result("a")),
+		]);
+		expect(messages.slice(1)).toEqual([
+			{ role: "assistant", content: [modelCall("a")] },
+			{ role: "tool", content: [modelResult("a")] },
+		]);
+	});
+
 	it("drops calls without a result and results without a call", async () => {
 		const messages = await toModelMessages([
 			user,
