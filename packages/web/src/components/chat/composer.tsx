@@ -16,6 +16,7 @@ import {
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { IconTooltip } from "./icon-tooltip.tsx";
+import { useUrlCleaningPaste } from "./use-url-cleaning-paste.ts";
 
 export function Composer({
 	submitKey,
@@ -67,6 +68,11 @@ export function Composer({
 		element.focus();
 		element.setSelectionRange(element.value.length, element.value.length);
 	}, [autoFocus]);
+	const changeText = (value: string) => {
+		setText(value);
+		if (draftKey !== undefined) writeDraft(draftKey, value);
+	};
+	const onPaste = useUrlCleaningPaste(changeText);
 	const canSubmit =
 		text.trim() !== "" && !submitting && !generating && !disabled;
 
@@ -135,10 +141,8 @@ export function Composer({
 				placeholder="Send a message"
 				className="max-h-64 resize-none border-0 shadow-none focus-visible:ring-0"
 				value={text}
-				onChange={(event) => {
-					setText(event.target.value);
-					if (draftKey !== undefined) writeDraft(draftKey, event.target.value);
-				}}
+				onChange={(event) => changeText(event.target.value)}
+				onPaste={onPaste}
 				onKeyDown={onKeyDown}
 				disabled={disabled}
 				readOnly={submitting}

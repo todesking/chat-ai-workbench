@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 import type { SubmitKey } from "../../lib/api-types.ts";
+import { Toaster } from "../ui/sonner.tsx";
 import { Composer } from "./composer.tsx";
 
 function setup(submitKey: SubmitKey, onSubmit = vi.fn(async () => {})) {
@@ -315,6 +316,33 @@ describe("Composer", () => {
 			} finally {
 				for (const spy of spies) spy.mockRestore();
 			}
+		});
+	});
+
+	describe("pasting URLs", () => {
+		const tracked = "https://example.com/a?utm_source=x&b=1";
+		const clean = "https://example.com/a?b=1";
+
+		function paste(textbox: HTMLElement, text: string) {
+			return fireEvent.paste(textbox, {
+				clipboardData: { getData: () => text },
+			});
+		}
+
+		it("removes tracking parameters and can undo from the toast", async () => {
+			const { textbox, user } = setup("mod+enter");
+			render(<Toaster />);
+			await user.type(textbox, "see ");
+			paste(textbox, tracked);
+			await waitFor(() => expect(textbox).toHaveValue(`see ${clean}`));
+			await user.click(await screen.findByRole("button", { name: "Undo" }));
+			expect(textbox).toHaveValue(`see ${tracked}`);
+		});
+
+		it("leaves a paste without tracking parameters to the browser", () => {
+			const { textbox } = setup("mod+enter");
+			expect(paste(textbox, "https://example.com/a?b=1")).toBe(true);
+			expect(paste(textbox, "plain")).toBe(true);
 		});
 	});
 });
