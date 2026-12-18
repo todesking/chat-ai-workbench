@@ -95,7 +95,9 @@ export function cleanUrl(url: string): string {
 	return `${base}${kept.length > 0 ? `?${kept.join("&")}` : ""}${hash}`;
 }
 
-const URL_PATTERN = /https?:\/\/[^\s<>"」』。、）】]+/g;
+// `](` ends a Markdown link's text, which may itself be a URL, and starts its
+// target; stopping there keeps the replaced ranges in the original text.
+const URL_PATTERN = /https?:\/\/(?:(?!\]\()[^\s<>"」』。、）】])+/g;
 const TRAILING = /[.,;:!?'\]}」』。、!?)）】]$/;
 
 function trimTrailing(url: string): string {

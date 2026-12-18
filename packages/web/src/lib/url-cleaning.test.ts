@@ -122,6 +122,29 @@ describe("cleanUrlsInText", () => {
 		);
 	});
 
+	it("cleans both the text and the target of a Markdown link", () => {
+		for (const [input, output] of [
+			[
+				"[https://x.com/a/status/1?s=1](https://x.com/a/status/1?s=1)",
+				"[https://x.com/a/status/1](https://x.com/a/status/1)",
+			],
+			[
+				"[https://example.com/?utm_source=a](https://example.com/?utm_source=a)",
+				"[https://example.com/](https://example.com/)",
+			],
+			[
+				"[参考 https://a.example/?utm_source=x](https://b.example/p?utm_medium=y&k=1)",
+				"[参考 https://a.example/](https://b.example/p?k=1)",
+			],
+			[
+				"https://en.wikipedia.org/wiki/Foo_(bar)?utm_source=x",
+				"https://en.wikipedia.org/wiki/Foo_(bar)",
+			],
+		] as const) {
+			expect(cleanUrlsInText(input).text).toBe(output);
+		}
+	});
+
 	it("reports no change when nothing is removed", () => {
 		expect(cleanUrlsInText("plain text")).toEqual({
 			text: "plain text",
