@@ -3,6 +3,7 @@ import type { GenerationStep } from "../shared/generation.ts";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import {
+	getGenerationStepKind,
 	getGenerationSteps,
 	saveGenerationStep,
 	stepTotals,
@@ -57,6 +58,7 @@ const providerUsage = {
 
 const steps: GenerationStep[] = [
 	{
+		kind: "llm",
 		startedAt: 100,
 		finishedAt: 150,
 		attempts: [
@@ -91,7 +93,7 @@ const steps: GenerationStep[] = [
 			},
 		],
 	},
-	{ startedAt: 151, attempts: [{ startedAt: 152 }], toolRuns: [] },
+	{ kind: "llm", startedAt: 151, attempts: [{ startedAt: 152 }], toolRuns: [] },
 ];
 
 describe("sumUsage", () => {
@@ -123,6 +125,7 @@ describe("generation steps", () => {
 	it("read the provider's usage back as providerUsage, apart from the token counts", () => {
 		const id = create();
 		const step: GenerationStep = {
+			kind: "llm",
 			startedAt: 1,
 			attempts: [],
 			usage: { inputTokens: 3 },
@@ -147,6 +150,7 @@ describe("generation steps", () => {
 		).toEqual({
 			generation_id: id,
 			step: 0,
+			kind: "llm",
 			started_at: 100,
 			finished_at: 150,
 			finish_reason: "tool-calls",
@@ -166,6 +170,7 @@ describe("generation steps", () => {
 		save(id, steps);
 		save(other, steps);
 		const updated: GenerationStep = {
+			kind: "llm",
 			startedAt: 151,
 			finishedAt: 160,
 			attempts: [{ startedAt: 152, finishedAt: 159, status: 200 }],
@@ -174,17 +179,48 @@ describe("generation steps", () => {
 		};
 		saveGenerationStep(db, id, 1, updated);
 		expect(getGenerationSteps(db, id)).toEqual([steps[0], updated]);
-		saveGenerationStep(db, id, 0, { startedAt: 1, attempts: [], toolRuns: [] });
+		saveGenerationStep(db, id, 0, {
+			kind: "llm",
+			startedAt: 1,
+			attempts: [],
+			toolRuns: [],
+		});
 		expect(getGenerationSteps(db, id)).toEqual([
-			{ startedAt: 1, attempts: [], toolRuns: [] },
+			{ kind: "llm", startedAt: 1, attempts: [], toolRuns: [] },
 			updated,
 		]);
 		expect(getGenerationSteps(db, other)).toEqual(steps);
 	});
 
+	it("keep the kind of each step", () => {
+		const id = create();
+		const prefetch: GenerationStep = {
+			kind: "prefetch",
+			startedAt: 90,
+			finishedAt: 99,
+			attempts: [],
+			toolRuns: [
+				{
+					toolCallId: "app_1",
+					toolName: "web_fetch",
+					startedAt: 91,
+					finishedAt: 98,
+					isError: false,
+				},
+			],
+		};
+		save(id, [prefetch, ...steps]);
+		expect(getGenerationSteps(db, id)).toEqual([prefetch, ...steps]);
+		expect(getGenerationStepKind(db, id, 0)).toBe("prefetch");
+		expect(getGenerationStepKind(db, id, 1)).toBe("llm");
+		expect(getGenerationStepKind(db, id, 3)).toBeUndefined();
+		expect(getGenerationStepKind(db, "missing", 0)).toBeUndefined();
+	});
+
 	it("keep the order of more than ten attempts and tool runs", () => {
 		const id = create();
 		const step: GenerationStep = {
+			kind: "llm",
 			startedAt: 0,
 			attempts: Array.from({ length: 12 }, (_, i) => ({ startedAt: i })),
 			toolRuns: Array.from({ length: 12 }, (_, i) => ({
@@ -207,6 +243,7 @@ describe("generation steps", () => {
 		for (const index of [-1, 0.5]) {
 			expect(() =>
 				saveGenerationStep(db, id, index, {
+					kind: "llm",
 					startedAt: 1,
 					attempts: [],
 					toolRuns: [],
@@ -215,6 +252,7 @@ describe("generation steps", () => {
 		}
 		expect(() =>
 			saveGenerationStep(db, "missing", 0, {
+				kind: "llm",
 				startedAt: 1,
 				attempts: [],
 				toolRuns: [],
@@ -251,7 +289,13 @@ describe("withStepTotals", () => {
 			),
 		);
 		save(unreported, [
-			{ startedAt: 1, attempts: [], finishReason: "stop", toolRuns: [] },
+			{
+				kind: "llm",
+				startedAt: 1,
+				attempts: [],
+				finishReason: "stop",
+				toolRuns: [],
+			},
 		]);
 		const first = {
 			inputTokens: 100,
@@ -289,6 +333,7 @@ describe("withStepTotals", () => {
 		providerUsage?: GenerationStep["providerUsage"],
 	): GenerationStep {
 		return {
+			kind: "llm",
 			startedAt: 1,
 			attempts: [],
 			usage,
@@ -297,6 +342,25 @@ describe("withStepTotals", () => {
 			toolRuns: [],
 		};
 	}
+
+	it("gives no finish reason for a generation that ended with its prefetch step", () => {
+		const id = create();
+		const prefetch: GenerationStep = {
+			kind: "prefetch",
+			startedAt: 1,
+			finishedAt: 2,
+			attempts: [],
+			toolRuns: [],
+		};
+		save(id, [prefetch]);
+		expect(withStepTotals(db, [{ id }])).toEqual([
+			{ id, usage: null, finishReason: null },
+		]);
+		expect(stepTotals(getGenerationSteps(db, id))).toEqual({
+			usage: null,
+			finishReason: null,
+		});
+	});
 
 	it("gives no usage nor finish reason for a generation without steps", () => {
 		const id = create();

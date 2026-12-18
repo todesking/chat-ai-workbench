@@ -1,0 +1,566 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
+import { createConversation } from "../db/conversations.ts";
+import { type Db, openMemoryDatabase } from "../db/database.ts";
+import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
+import {
+	getGeneration,
+	getGenerationRaw,
+	listGenerations,
+} from "../db/generations.ts";
+import { getMessage } from "../db/messages.ts";
+import { toModelMessages } from "../llm/messages.ts";
+import type { Config } from "../shared/config.ts";
+import type { ToolCallPart, ToolResultPart } from "../shared/content.ts";
+import type { GenerationEvent } from "../shared/generation-events.ts";
+import type { JsonObject } from "../shared/json-value.ts";
+import { createToolRegistry } from "../tools/registry.ts";
+import { defineTool, type ToolResult } from "../tools/types.ts";
+import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
+import { GenerationRunner } from "./runner.ts";
+import { type MockLlm, mockLlm, testProviders } from "./test-helpers.ts";
+
+const config: Config = {
+	providers: {
+		mock: { type: "openai-compatible", baseURL: "http://llm.test/v1" },
+	},
+	presets: [
+		{
+			id: "preset-1",
+			name: "Default",
+			settings: { provider: "mock", model: "model-1" },
+		},
+		{
+			id: "title-preset",
+			name: "Titles",
+			settings: {
+				provider: "mock",
+				model: "small",
+				prefetchUrls: { onError: "fail" },
+			},
+		},
+	],
+	defaultPresetId: "preset-1",
+	titleGeneration: { presetId: "title-preset" },
+};
+
+// Answers the pages of `pages`, fails with http_error for the others and
+// never answers "https://hang.example/".
+let pages: Record<string, string>;
+let fetched: string[];
+const webFetchTool = defineTool({
+	name: "web_fetch",
+	description: "Fetches a page.",
+	inputSchema: z.strictObject({
+		url: z.string(),
+		offset: z.number().int().optional(),
+	}),
+	optionsSchema: z.strictObject({ maxChars: z.number().int().default(100) }),
+	execute(input, options): Promise<ToolResult> {
+		fetched.push(input.url);
+		if (input.url === "https://hang.example/") return new Promise(() => {});
+		const page = pages[input.url];
+		if (page === undefined) {
+			return Promise.resolve({
+				output: { url: input.url, error: "http_error", message: "HTTP 404" },
+				isError: true,
+			});
+		}
+		return Promise.resolve({
+			output: { url: input.url, text: page.slice(0, options.maxChars) },
+		});
+	},
+});
+
+const echoTool = defineTool({
+	name: "echo",
+	description: "Echoes the text.",
+	inputSchema: z.strictObject({ text: z.string() }),
+	optionsSchema: z.strictObject({}),
+	async execute(input) {
+		return { output: { echo: input.text } };
+	},
+});
+
+let db: Db;
+let llm: MockLlm;
+let runner: GenerationRunner;
+let clock: number;
+let conversationId: string;
+
+function text(value: string) {
+	return [{ type: "text" as const, text: value }];
+}
+
+function post(message: string, settings: JsonObject, parentId?: string) {
+	const result = runner.postMessages({
+		conversationId,
+		parentId: parentId ?? null,
+		message: { role: "user", content: text(message) },
+		generate: { patch: settings },
+	});
+	if (result.generation === undefined) throw new Error("no generation");
+	return result.generation;
+}
+
+async function collect(
+	iterator: AsyncIterable<GenerationEvent>,
+): Promise<GenerationEvent[]> {
+	const events: GenerationEvent[] = [];
+	for await (const event of iterator) events.push(event);
+	return events;
+}
+
+function appCall(url: string): ToolCallPart {
+	return {
+		type: "tool-call",
+		toolCallId: expect.stringMatching(/^app_[0-9a-f]{32}$/),
+		toolName: "web_fetch",
+		input: { url },
+		origin: "app",
+	};
+}
+
+function pageResult(url: string, page: string): ToolResultPart {
+	return {
+		type: "tool-result",
+		toolCallId: expect.stringMatching(/^app_/),
+		toolName: "web_fetch",
+		isError: false,
+		output: { url, text: page },
+	};
+}
+
+function notFoundResult(url: string): ToolResultPart {
+	return {
+		type: "tool-result",
+		toolCallId: expect.stringMatching(/^app_/),
+		toolName: "web_fetch",
+		isError: true,
+		output: { url, error: "http_error", message: "HTTP 404" },
+	};
+}
+
+beforeEach(() => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	db = openMemoryDatabase();
+	llm = mockLlm();
+	pages = {
+		"https://a.example/": "Page A",
+		"https://b.example/": "Page B",
+	};
+	fetched = [];
+	clock = 1000;
+	runner = new GenerationRunner({
+		db,
+		config: { getConfig: () => structuredClone(config) },
+		providers: testProviders(() => config),
+		streamLlm: llm.streamLlm,
+		tools: createToolRegistry([webFetchTool, echoTool]),
+		now: () => ++clock,
+		logger: { warn: () => {} },
+	});
+	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
+});
+
+afterEach(async () => {
+	await runner.close();
+	db.$client.close();
+	vi.useRealTimers();
+});
+
+describe("URL prefetch", () => {
+	it("fetches the URLs of the user message before the first LLM call", async () => {
+		const { id, assistantMessageId } = post(
+			"Summarize https://a.example/ and [B](https://b.example/).",
+			{ prefetchUrls: { onError: "fail" } },
+		);
+		const events = collect(runner.events(id));
+		const stream = await llm.next();
+		expect(fetched).toEqual(["https://a.example/", "https://b.example/"]);
+
+		const prefetched = [
+			appCall("https://a.example/"),
+			appCall("https://b.example/"),
+			pageResult("https://a.example/", "Page A"),
+			pageResult("https://b.example/", "Page B"),
+		];
+		expect(stream.request.messages).toEqual([
+			{
+				role: "user",
+				content: text(
+					"Summarize https://a.example/ and [B](https://b.example/).",
+				),
+			},
+			{ role: "assistant", content: prefetched },
+		]);
+		const [callA, callB, resultA, resultB] =
+			stream.request.messages[1]?.content ?? [];
+		expect(callA?.type === "tool-call" && callA.toolCallId).toBe(
+			resultA?.type === "tool-result" && resultA.toolCallId,
+		);
+		expect(callB?.type === "tool-call" && callB.toolCallId).toBe(
+			resultB?.type === "tool-result" && resultB.toolCallId,
+		);
+		// Sent to the provider like calls the model made.
+		const sent = await toModelMessages(stream.request.messages);
+		expect(sent[1]).toEqual({
+			role: "assistant",
+			content: [
+				{
+					type: "tool-call",
+					toolCallId: expect.any(String),
+					toolName: "web_fetch",
+					input: { url: "https://a.example/" },
+				},
+				{
+					type: "tool-call",
+					toolCallId: expect.any(String),
+					toolName: "web_fetch",
+					input: { url: "https://b.example/" },
+				},
+			],
+		});
+		expect(sent[2]?.role).toBe("tool");
+		// The model gets web_fetch, although the settings do not enable it.
+		expect(stream.request.tools?.map((tool) => tool.name)).toEqual([
+			"web_fetch",
+		]);
+		expect(stream.request.toolChoice).toBe("auto");
+
+		stream.text("Summary");
+		stream.finish();
+		await runner.wait(id);
+
+		const content = [...prefetched, { type: "text", text: "Summary" }];
+		expect(getMessage(db, assistantMessageId)?.content).toEqual(content);
+		const generation = getGeneration(db, id);
+		expect(generation).toMatchObject({
+			status: "complete",
+			output: content,
+			toolOptions: { web_fetch: { maxChars: 100 } },
+		});
+		const steps = getGenerationSteps(db, id);
+		expect(steps).toEqual([
+			{
+				kind: "prefetch",
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				attempts: [],
+				toolRuns: [
+					{
+						toolCallId: expect.stringMatching(/^app_/),
+						toolName: "web_fetch",
+						startedAt: expect.any(Number),
+						finishedAt: expect.any(Number),
+						isError: false,
+					},
+					{
+						toolCallId: expect.stringMatching(/^app_/),
+						toolName: "web_fetch",
+						startedAt: expect.any(Number),
+						finishedAt: expect.any(Number),
+						isError: false,
+					},
+				],
+			},
+			{
+				kind: "llm",
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+				usage: { inputTokens: 1, outputTokens: 2 },
+				finishReason: "stop",
+				toolRuns: [],
+			},
+		]);
+		expect(steps[0]?.finishedAt).toBeLessThan(steps[1]?.startedAt ?? 0);
+		expect(stepTotals(steps)).toEqual({
+			usage: { inputTokens: 1, outputTokens: 2 },
+			finishReason: "stop",
+		});
+		expect(getGenerationRaw(db, id, 0)).toBeUndefined();
+		expect(getGenerationRaw(db, id, 1)?.requestBody).toBe('{"mock":true}');
+
+		const all = (await events).map(({ seq: _, ...event }) => event);
+		expect(all.map((event) => event.type)).toEqual([
+			"started",
+			"step-start",
+			"part",
+			"part",
+			"part",
+			"part",
+			"step-start",
+			"part-start",
+			"delta",
+			"part-end",
+			"usage",
+			"finished",
+		]);
+		expect(all[1]).toEqual({ type: "step-start", step: 0 });
+		expect(all[2]).toEqual({
+			type: "part",
+			index: 0,
+			part: appCall("https://a.example/"),
+		});
+		expect(all[6]).toEqual({ type: "step-start", step: 1 });
+		expect(all[7]).toMatchObject({ type: "part-start", index: 4 });
+	});
+
+	it("keeps the tools and options of the settings", async () => {
+		const { id } = post("https://a.example/", {
+			tools: { echo: {}, web_fetch: { maxChars: 3 } },
+			prefetchUrls: { onError: "fail" },
+		});
+		const stream = await llm.next();
+		expect(stream.request.tools?.map((tool) => tool.name)).toEqual([
+			"echo",
+			"web_fetch",
+		]);
+		expect(stream.request.messages[1]?.content[1]).toEqual(
+			pageResult("https://a.example/", "Pag"),
+		);
+		stream.finish();
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.toolOptions).toEqual({
+			echo: {},
+			web_fetch: { maxChars: 3 },
+		});
+	});
+
+	it("fetches at most maxUrls URLs", async () => {
+		const { id } = post(
+			"https://a.example/ https://a.example/ https://b.example/ https://c.example/",
+			{ prefetchUrls: { onError: "continue", maxUrls: 2 } },
+		);
+		const stream = await llm.next();
+		expect(fetched).toEqual(["https://a.example/", "https://b.example/"]);
+		stream.finish();
+		await runner.wait(id);
+	});
+
+	it("ends with prefetch_failed without calling the LLM when a fetch fails", async () => {
+		const { id, assistantMessageId } = post(
+			"Compare https://a.example/ with https://missing.example/x",
+			{ prefetchUrls: { onError: "fail" } },
+		);
+		const events = collect(runner.events(id));
+		await runner.wait(id);
+		expect(llm.streams).toHaveLength(0);
+
+		const content = [
+			appCall("https://a.example/"),
+			appCall("https://missing.example/x"),
+			pageResult("https://a.example/", "Page A"),
+			notFoundResult("https://missing.example/x"),
+		];
+		const error = {
+			code: PREFETCH_FAILED_ERROR_CODE,
+			message: "Failed to fetch https://missing.example/x (http_error)",
+			details: {
+				failures: [
+					{
+						url: "https://missing.example/x",
+						code: "http_error",
+						message: "HTTP 404",
+					},
+				],
+			},
+		};
+		expect(getMessage(db, assistantMessageId)?.content).toEqual(content);
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "error",
+			output: content,
+			error,
+		});
+		const steps = getGenerationSteps(db, id);
+		expect(steps.map((step) => step.kind)).toEqual(["prefetch"]);
+		expect(steps[0]?.toolRuns.map((run) => run.isError)).toEqual([false, true]);
+		expect(stepTotals(steps)).toEqual({ usage: null, finishReason: null });
+		expect(
+			listGenerations(db, { conversationId }).items.map((g) => [
+				g.attemptCount,
+				g.usage,
+				g.finishReason,
+			]),
+		).toEqual([[0, null, null]]);
+		expect(getGenerationRaw(db, id, 0)).toBeUndefined();
+		expect((await events).at(-1)).toMatchObject({
+			type: "error",
+			error,
+			content,
+		});
+	});
+
+	it("gives the model the failures with onError continue", async () => {
+		const { id } = post("https://missing.example/", {
+			prefetchUrls: { onError: "continue" },
+		});
+		const stream = await llm.next();
+		expect(stream.request.messages[1]).toEqual({
+			role: "assistant",
+			content: [
+				appCall("https://missing.example/"),
+				notFoundResult("https://missing.example/"),
+			],
+		});
+		stream.text("Could not read it");
+		stream.finish();
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.status).toBe("complete");
+		expect(getGenerationSteps(db, id).map((step) => step.kind)).toEqual([
+			"prefetch",
+			"llm",
+		]);
+	});
+
+	it("has no prefetch step without URLs, and none without prefetchUrls", async () => {
+		const first = post("No links, `https://code.example/`", {
+			prefetchUrls: { onError: "fail" },
+		});
+		const stream = await llm.next();
+		expect(stream.request.messages).toHaveLength(1);
+		// web_fetch is still given to the model.
+		expect(stream.request.tools?.map((tool) => tool.name)).toEqual([
+			"web_fetch",
+		]);
+		stream.text("Answer");
+		stream.finish();
+		await runner.wait(first.id);
+		expect(getGenerationSteps(db, first.id).map((step) => step.kind)).toEqual([
+			"llm",
+		]);
+
+		// URLs of earlier messages are not fetched again.
+		const second = post(
+			"Go on",
+			{ prefetchUrls: { onError: "fail" } },
+			first.assistantMessageId,
+		);
+		const secondStream = await llm.next();
+		secondStream.finish();
+		await runner.wait(second.id);
+		expect(getGenerationSteps(db, second.id).map((step) => step.kind)).toEqual([
+			"llm",
+		]);
+
+		const plain = post("Read https://a.example/", {});
+		const plainStream = await llm.next();
+		expect(plainStream.request.tools).toBeUndefined();
+		expect(plainStream.request.messages).toHaveLength(1);
+		plainStream.finish();
+		await runner.wait(plain.id);
+		expect(getGenerationSteps(db, plain.id).map((step) => step.kind)).toEqual([
+			"llm",
+		]);
+		expect(getGeneration(db, plain.id)?.toolOptions).toBeNull();
+		expect(fetched).toEqual([]);
+	});
+
+	it("does not prefetch in title generations", async () => {
+		const untitled = createConversation(db, { now: 2 }).id;
+		runner.postMessages({
+			conversationId: untitled,
+			parentId: null,
+			message: { role: "user", content: text("Read https://a.example/") },
+		});
+		const generation = runner.regenerateTitle(untitled);
+		const title = await llm.next();
+		expect(title.request.settings.prefetchUrls).toEqual({ onError: "fail" });
+		expect(title.request.tools).toBeUndefined();
+		expect(title.request.messages.at(-2)).toEqual({
+			role: "user",
+			content: text("Read https://a.example/"),
+		});
+		title.text("Title");
+		title.finish();
+		await runner.wait(generation.id);
+		expect(fetched).toEqual([]);
+		expect(getGeneration(db, generation.id)).toMatchObject({
+			status: "complete",
+			toolOptions: null,
+		});
+		expect(
+			getGenerationSteps(db, generation.id).map((step) => step.kind),
+		).toEqual(["llm"]);
+	});
+
+	it("aborts during the prefetch and keeps the parts so far", async () => {
+		const { id, assistantMessageId } = post(
+			"https://a.example/ https://hang.example/",
+			{ prefetchUrls: { onError: "fail" } },
+		);
+		const events = collect(runner.events(id));
+		await vi.waitFor(() => expect(fetched).toHaveLength(2));
+
+		// Progress is saved while the tools run.
+		vi.advanceTimersByTime(1000);
+		const calls = [
+			appCall("https://a.example/"),
+			appCall("https://hang.example/"),
+		];
+		expect(getMessage(db, assistantMessageId)?.content).toEqual(calls);
+		expect(getGenerationSteps(db, id)).toEqual([
+			expect.objectContaining({ kind: "prefetch", attempts: [] }),
+		]);
+
+		expect(runner.abort(id)).toBe(true);
+		await runner.wait(id);
+		expect(llm.streams).toHaveLength(0);
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "aborted",
+			output: calls,
+		});
+		const [step] = getGenerationSteps(db, id);
+		expect(step?.finishedAt).toEqual(expect.any(Number));
+		expect(step?.toolRuns.map((run) => run.finishedAt)).toEqual([
+			expect.any(Number),
+			undefined,
+		]);
+		expect(getGenerationRaw(db, id, 0)).toBeUndefined();
+		expect((await events).at(-1)).toMatchObject({
+			type: "aborted",
+			content: calls,
+		});
+	});
+
+	it("counts only the LLM steps for maxSteps", async () => {
+		const { id } = post("https://a.example/", {
+			tools: { echo: {} },
+			maxSteps: 1,
+			prefetchUrls: { onError: "fail" },
+		});
+		const stream = await llm.next();
+		expect(stream.request.toolChoice).toBe("none");
+		stream.toolCall("call_1", "echo", { text: "x" });
+		stream.finish("tool-calls");
+		await runner.wait(id);
+		expect(llm.streams).toHaveLength(1);
+		expect(getGeneration(db, id)?.status).toBe("complete");
+		expect(getGenerationSteps(db, id).map((step) => step.kind)).toEqual([
+			"prefetch",
+			"llm",
+		]);
+
+		const two = post("https://a.example/", {
+			tools: { echo: {} },
+			maxSteps: 2,
+			prefetchUrls: { onError: "fail" },
+		});
+		const first = await llm.next();
+		expect(first.request.toolChoice).toBe("auto");
+		first.toolCall("call_1", "echo", { text: "x" });
+		first.finish("tool-calls");
+		const second = await llm.next();
+		expect(second.request.toolChoice).toBe("none");
+		second.finish();
+		await runner.wait(two.id);
+		expect(getGenerationSteps(db, two.id).map((step) => step.kind)).toEqual([
+			"prefetch",
+			"llm",
+			"llm",
+		]);
+	});
+});

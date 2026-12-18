@@ -1,0 +1,1 @@
+ALTER TABLE `generation_steps` ADD `kind` text DEFAULT 'llm' NOT NULL;

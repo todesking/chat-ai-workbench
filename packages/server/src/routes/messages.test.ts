@@ -1,6 +1,7 @@
 import {
 	ConversationDetailSchema,
 	createConversation,
+	EffectiveSettingsSchema,
 	getConversation,
 	getGeneration,
 	listMessages,
@@ -245,6 +246,43 @@ describe("POST /api/conversations/:id/messages", () => {
 				presetId: "preset-1",
 				maxSteps: 2,
 			});
+		});
+
+		it("takes prefetchUrls and carries it on like the other settings", async () => {
+			const prefetchUrls = { onError: "fail", maxUrls: 2 };
+			const first = await generated({ patch: { prefetchUrls } });
+			expect(first.settings).toEqual({ ...effective, prefetchUrls });
+			const effectiveAtReply = await expectJson(
+				t.request(
+					`/api/conversations/${conversationId}/effective-settings?parentId=${first.replyId}`,
+				),
+				200,
+				EffectiveSettingsSchema,
+			);
+			expect(effectiveAtReply.settings.prefetchUrls).toEqual(prefetchUrls);
+			const next = await generated(
+				{ patch: { prefetchUrls: { onError: "continue", maxUrls: null } } },
+				first.replyId,
+			);
+			expect(next.settings?.prefetchUrls).toEqual({ onError: "continue" });
+
+			const message = { role: "user", content: text("hi") };
+			for (const invalid of [
+				{ maxUrls: 3 },
+				{ onError: "fail", maxUrls: 0 },
+				{ onError: "stop" },
+			]) {
+				const error = await expectError(
+					post({
+						parentId: null,
+						message,
+						generate: { patch: { prefetchUrls: invalid } },
+					}),
+					400,
+					"invalid_settings",
+				);
+				expect(error.details?.issues?.[0]?.path?.[0]).toBe("prefetchUrls");
+			}
 		});
 
 		it("starts from a generation of another conversation", async () => {

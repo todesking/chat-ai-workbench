@@ -22,7 +22,11 @@ import {
 	openDatabase,
 	openMemoryDatabase,
 } from "./database.ts";
-import { getGenerationSteps, saveGenerationStep } from "./generation-steps.ts";
+import {
+	getGenerationStepKind,
+	getGenerationSteps,
+	saveGenerationStep,
+} from "./generation-steps.ts";
 import {
 	getGeneration,
 	getGenerationRaw,
@@ -443,6 +447,7 @@ describe("tool steps migration", () => {
 			});
 			expect(getGeneration(db, "g1")?.status).toBe("complete");
 			saveGenerationStep(db, "g1", 1, {
+				kind: "llm",
 				startedAt: 2,
 				attempts: [],
 				toolRuns: [],
@@ -605,6 +610,7 @@ describe("generation step migrations", () => {
 	];
 	const steps: GenerationStep[] = [
 		{
+			kind: "llm",
 			startedAt: 10,
 			finishedAt: 20,
 			attempts: retried,
@@ -630,13 +636,14 @@ describe("generation step migrations", () => {
 			],
 		},
 		{
+			kind: "llm",
 			startedAt: 21,
 			attempts: [{ startedAt: 22 }],
 			usage: { inputTokens: 4, outputTokens: 5 },
 			finishReason: "stop",
 			toolRuns: [],
 		},
-		{ startedAt: 23, attempts: [], toolRuns: [] },
+		{ kind: "llm", startedAt: 23, attempts: [], toolRuns: [] },
 	];
 	const oldSteps = steps.map(({ providerUsage, ...step }) =>
 		providerUsage === undefined
@@ -781,6 +788,7 @@ describe("generation step migrations", () => {
 		try {
 			expect(getGenerationSteps(db, "retried")).toEqual([
 				{
+					kind: "llm",
 					startedAt: 100,
 					finishedAt: 200,
 					attempts: retried,
@@ -792,6 +800,7 @@ describe("generation step migrations", () => {
 			]);
 			expect(getGenerationSteps(db, "failed")).toEqual([
 				{
+					kind: "llm",
 					startedAt: 100,
 					finishedAt: 200,
 					attempts: retried.slice(0, 1),
@@ -916,6 +925,7 @@ describe("raw data step migrations", () => {
 			]);
 			expect(getGenerationSteps(db, "g1")).toEqual([
 				{
+					kind: "llm",
 					startedAt: 110,
 					finishedAt: 150,
 					finishReason: "tool-calls",
@@ -923,11 +933,23 @@ describe("raw data step migrations", () => {
 					attempts: [{ startedAt: 111, finishedAt: 149, status: 200 }],
 					toolRuns: [],
 				},
-				{ startedAt: 100, finishedAt: 200, attempts: [], toolRuns: [] },
-				{ startedAt: 100, finishedAt: 200, attempts: [], toolRuns: [] },
+				{
+					kind: "llm",
+					startedAt: 100,
+					finishedAt: 200,
+					attempts: [],
+					toolRuns: [],
+				},
+				{
+					kind: "llm",
+					startedAt: 100,
+					finishedAt: 200,
+					attempts: [],
+					toolRuns: [],
+				},
 			]);
 			expect(getGenerationSteps(db, "g2")).toEqual([
-				{ startedAt: 300, attempts: [], toolRuns: [] },
+				{ kind: "llm", startedAt: 300, attempts: [], toolRuns: [] },
 			]);
 		} finally {
 			db.$client.close();
@@ -1146,6 +1168,43 @@ describe("project trash migration", () => {
 				deletedAt: null,
 				conversationCount: 1,
 			});
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("generation step kind migration", () => {
+	it("makes the existing steps LLM steps", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0025_generation-step-kind",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at)
+				VALUES ('g1', 'c1', 'reply', 'p', 'm', '{"provider":"p","model":"m"}',
+					'{"type":"openai"}', '[]', 'complete', 1);
+				INSERT INTO generation_steps (generation_id, step, started_at, finish_reason)
+				VALUES ('g1', 0, 1, 'tool-calls'), ('g1', 1, 2, 'stop');
+			`);
+
+			migrateDatabase(db);
+
+			expect(
+				getGenerationSteps(db, "g1").map((step) => [
+					step.kind,
+					step.finishReason,
+				]),
+			).toEqual([
+				["llm", "tool-calls"],
+				["llm", "stop"],
+			]);
+			expect(getGenerationStepKind(db, "g1", 1)).toBe("llm");
 		} finally {
 			db.$client.close();
 		}

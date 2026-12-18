@@ -216,6 +216,7 @@ describe("postMessages", () => {
 		});
 		expect(getGenerationSteps(db, result.generation?.id ?? "")).toEqual([
 			{
+				kind: "llm",
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
@@ -1110,6 +1111,7 @@ describe("execution", () => {
 			// The step stays as the last flush saved it.
 			expect(getGenerationSteps(db, id)).toEqual([
 				{
+					kind: "llm",
 					startedAt: expect.any(Number),
 					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 					toolRuns: [],

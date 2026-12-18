@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
 	type GenerationStep,
+	type GenerationStepKind,
 	GenerationStepSchema,
 	type GenerationUsage,
 	StepIndexSchema,
@@ -120,13 +121,14 @@ function sumOf(column: SQLiteColumn) {
 	return sql<number | null>`sum(${column})`;
 }
 
-export function hasGenerationStep(
+// The kind of the step, undefined when it does not exist.
+export function getGenerationStepKind(
 	db: Db,
 	generationId: string,
 	step: number,
-): boolean {
+): GenerationStepKind | undefined {
 	const row = db
-		.select({ step: generationSteps.step })
+		.select({ kind: generationSteps.kind })
 		.from(generationSteps)
 		.where(
 			and(
@@ -135,7 +137,7 @@ export function hasGenerationStep(
 			),
 		)
 		.get();
-	return row !== undefined;
+	return row?.kind;
 }
 
 // The steps in order, each with its attempts and tool runs.
@@ -162,6 +164,7 @@ export function getGenerationSteps(
 		.orderBy(asc(generationSteps.step))
 		.all()
 		.map((row) => ({
+			kind: row.kind,
 			startedAt: row.startedAt,
 			finishedAt: row.finishedAt ?? undefined,
 			attempts: attempts
@@ -200,6 +203,7 @@ export function saveGenerationStep(
 	const { attempts, toolRuns, ...rest } = GenerationStepSchema.parse(record);
 	const usage = rest.usage ?? {};
 	const values = {
+		kind: rest.kind,
 		startedAt: rest.startedAt,
 		finishedAt: rest.finishedAt ?? null,
 		finishReason: rest.finishReason ?? null,

@@ -41,6 +41,7 @@ function snapshot(
 		projectContext: null,
 		steps: [
 			{
+				kind: "llm",
 				startedAt: 1000,
 				finishedAt: 2500,
 				attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
@@ -356,6 +357,7 @@ describe("generation page", () => {
 					},
 					steps: [
 						{
+							kind: "llm",
 							startedAt: 1000,
 							finishedAt: 2400,
 							attempts: [
@@ -429,6 +431,7 @@ describe("generation page", () => {
 					finishedAt: 4000,
 					steps: [
 						{
+							kind: "llm",
 							startedAt: 1000,
 							finishedAt: 1500,
 							attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
@@ -451,6 +454,7 @@ describe("generation page", () => {
 							],
 						},
 						{
+							kind: "llm",
 							startedAt: 2800,
 							finishedAt: 4000,
 							attempts: [
@@ -536,6 +540,7 @@ describe("generation page", () => {
 				snapshot({
 					steps: [
 						{
+							kind: "llm",
 							startedAt: 1000,
 							finishedAt: 2500,
 							attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
@@ -766,7 +771,12 @@ describe("generation page", () => {
 			finishReason: null,
 			finishedAt: null,
 			steps: [
-				{ startedAt: 1000, attempts: [{ startedAt: 1000 }], toolRuns: [] },
+				{
+					kind: "llm",
+					startedAt: 1000,
+					attempts: [{ startedAt: 1000 }],
+					toolRuns: [],
+				},
 			],
 		});
 		const api = mockApi(routes(() => current));
@@ -800,7 +810,11 @@ describe("generation page", () => {
 
 	it("adds steps to the table as a running generation is fetched again", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
-		const step = (startedAt: number, finished: boolean) => ({
+		const step = (
+			startedAt: number,
+			finished: boolean,
+		): GenerationSnapshot["steps"][number] => ({
+			kind: "llm",
 			startedAt,
 			...(finished ? { finishedAt: startedAt + 500 } : {}),
 			attempts: [{ startedAt }],
@@ -845,7 +859,8 @@ describe("generation page", () => {
 	});
 
 	it("fetches the raw data of the step chosen in the raw data tab", async () => {
-		const step = (startedAt: number) => ({
+		const step = (startedAt: number): GenerationSnapshot["steps"][number] => ({
+			kind: "llm",
 			startedAt,
 			finishedAt: startedAt + 500,
 			attempts: [{ startedAt, finishedAt: startedAt + 500, status: 200 }],
@@ -947,7 +962,12 @@ describe("generation page", () => {
 		expect(rawPaths(api)).toEqual([]);
 
 		current = running([
-			{ startedAt: 1000, attempts: [{ startedAt: 1000 }], toolRuns: [] },
+			{
+				kind: "llm",
+				startedAt: 1000,
+				attempts: [{ startedAt: 1000 }],
+				toolRuns: [],
+			},
 		]);
 		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
 		expect(

@@ -28,3 +28,7 @@ export class GenerationRequestError extends Error {
 
 // The result of a generation could not be saved; only its status was.
 export const SAVE_FAILED_ERROR_CODE = "save_failed";
+
+// A URL of the user message could not be fetched before the first LLM call
+// (prefetchUrls with onError "fail").
+export const PREFETCH_FAILED_ERROR_CODE = "prefetch_failed";

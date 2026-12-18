@@ -23,6 +23,7 @@ import {
 	findBlockedAddressError,
 } from "./guarded-fetch.ts";
 
+export const WEB_FETCH_TOOL_NAME = "web_fetch";
 export const WEB_FETCH_DEFAULT_MAX_CHARS = 100_000;
 export const WEB_FETCH_DEFAULT_CACHE_MAX_AGE = 86_400;
 
@@ -559,7 +560,7 @@ export function createWebFetchTool(
 	limits: WebFetchLimits = DEFAULT_WEB_FETCH_LIMITS,
 ): Tool {
 	return defineTool({
-		name: "web_fetch",
+		name: WEB_FETCH_TOOL_NAME,
 		description:
 			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML, plain text, JSON (returned as is) and PDF (as the text of each page). Long text is truncated; the result then gives a nextOffset, and calling again with the same url and that offset returns the text that follows.",
 		inputSchema,

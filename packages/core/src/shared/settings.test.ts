@@ -112,6 +112,56 @@ describe("GenerationSettingsSchema tools and maxSteps", () => {
 	});
 });
 
+describe("GenerationSettingsSchema prefetchUrls", () => {
+	const parse = (prefetchUrls: unknown) =>
+		GenerationSettingsSchema.safeParse({
+			provider: "p",
+			model: "m",
+			prefetchUrls,
+		});
+
+	it.each([
+		{ onError: "fail" },
+		{ onError: "continue" },
+		{ onError: "fail", maxUrls: 1 },
+		{ onError: "continue", maxUrls: 10 },
+	])("accepts %j", (prefetchUrls) => {
+		expect(parse(prefetchUrls).success).toBe(true);
+	});
+
+	it.each([
+		{},
+		{ maxUrls: 3 },
+		{ onError: "stop" },
+		{ onError: "fail", maxUrls: 0 },
+		{ onError: "fail", maxUrls: 1.5 },
+		{ onError: "fail", other: 1 },
+		null,
+		true,
+	])("rejects %j", (prefetchUrls) => {
+		expect(parse(prefetchUrls).success).toBe(false);
+	});
+
+	it("is part of the preset settings and changed by merge patches", () => {
+		const preset = PresetSettingsSchema.parse({
+			provider: "p",
+			model: "m",
+			prefetchUrls: { onError: "fail" },
+		});
+		expect(preset.prefetchUrls).toEqual({ onError: "fail" });
+		const changed = applySettingsChanges(preset, {
+			prefetchUrls: { onError: "continue", maxUrls: 2 },
+		});
+		expect(changed.prefetchUrls).toEqual({ onError: "continue", maxUrls: 2 });
+		expect(
+			applySettingsChanges(changed, { prefetchUrls: null }).prefetchUrls,
+		).toBeUndefined();
+		expect(() =>
+			applySettingsChanges(changed, { prefetchUrls: { onError: null } }),
+		).toThrow(SettingsError);
+	});
+});
+
 describe("GenerationParamsSchema reasoning", () => {
 	it.each([
 		"provider-default",

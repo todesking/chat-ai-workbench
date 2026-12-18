@@ -34,6 +34,18 @@ export const GenerationParamsSchema = z.strictObject({
 });
 export type GenerationParams = z.infer<typeof GenerationParamsSchema>;
 
+export const DEFAULT_PREFETCH_MAX_URLS = 3;
+
+// Fetching the URLs of the user message with web_fetch before the first LLM
+// call of a reply.
+export const PrefetchUrlsSchema = z.strictObject({
+	// "fail": end the generation with `prefetch_failed` when a fetch fails;
+	// "continue": give the model the error results.
+	onError: z.enum(["fail", "continue"]),
+	maxUrls: z.number().int().positive().optional(),
+});
+export type PrefetchUrls = z.infer<typeof PrefetchUrlsSchema>;
+
 export const GenerationSettingsSchema = z.strictObject({
 	provider: z.string().min(1),
 	model: z.string().min(1),
@@ -46,7 +58,9 @@ export const GenerationSettingsSchema = z.strictObject({
 	extraBody: JsonObjectSchema.optional(),
 	// Keyed by tool name; the value holds the tool's options.
 	tools: z.record(z.string().min(1), JsonObjectSchema).optional(),
+	// The number of LLM calls of a reply.
 	maxSteps: z.number().int().positive().optional(),
+	prefetchUrls: PrefetchUrlsSchema.optional(),
 });
 export type GenerationSettings = z.infer<typeof GenerationSettingsSchema>;
 

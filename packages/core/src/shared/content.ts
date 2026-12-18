@@ -33,6 +33,9 @@ export const ToolCallPartSchema = z.strictObject({
 	toolName: z.string().min(1),
 	input: JsonValueSchema,
 	providerMetadata: ProviderMetadataSchema.optional(),
+	// "app": called by the application (e.g. prefetching URLs) rather than
+	// by the model. Never sent to the model.
+	origin: z.literal("app").optional(),
 });
 
 export const ToolResultBlobSchema = z.strictObject({

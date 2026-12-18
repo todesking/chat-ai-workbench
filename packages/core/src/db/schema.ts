@@ -156,6 +156,9 @@ export const generationSteps = sqliteTable(
 			.notNull()
 			.references(() => generations.id, { onDelete: "cascade" }),
 		step: integer("step").notNull(),
+		kind: text("kind", { enum: ["llm", "prefetch"] })
+			.notNull()
+			.default("llm"),
 		startedAt: integer("started_at").notNull(),
 		finishedAt: integer("finished_at"),
 		finishReason: text("finish_reason"),

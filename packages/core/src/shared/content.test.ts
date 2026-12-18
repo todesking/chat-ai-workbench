@@ -23,6 +23,8 @@ describe("ToolCallPartSchema", () => {
 			providerMetadata: { openai: { itemId: "fc_1" } },
 		};
 		expect(ContentPartSchema.parse(withMetadata)).toEqual(withMetadata);
+		const byApp = { ...valid, origin: "app" };
+		expect(ContentPartSchema.parse(byApp)).toEqual(byApp);
 	});
 
 	it.each(["toolCallId", "toolName", "input"])("requires %s", (key) => {
@@ -35,6 +37,7 @@ describe("ToolCallPartSchema", () => {
 		{ toolName: "" },
 		{ input: () => 1 },
 		{ extra: 1 },
+		{ origin: "model" },
 	])("rejects %j", (change) => {
 		expect(ContentPartSchema.safeParse({ ...valid, ...change }).success).toBe(
 			false,

@@ -50,7 +50,7 @@ function startStep(): MockLlmStream {
 		messages: [],
 	});
 	progress.steps.push({
-		record: { startedAt: 0, attempts: [], toolRuns: [] },
+		record: { kind: "llm", startedAt: 0, attempts: [], toolRuns: [] },
 		stream,
 	});
 	return stream;
@@ -121,6 +121,7 @@ describe("flush", () => {
 		]);
 		expect(getGenerationSteps(db, generationId)).toEqual([
 			{
+				kind: "llm",
 				startedAt: 0,
 				attempts: stream.rawData.attempts,
 				toolRuns: [],
@@ -138,7 +139,12 @@ describe("closeStep", () => {
 		recorder.closeStep(progress, 0);
 		expect(warnings).toEqual([]);
 		expect(getGenerationSteps(db, generationId)).toEqual([
-			{ startedAt: 0, attempts: stream.rawData.attempts, toolRuns: [] },
+			{
+				kind: "llm",
+				startedAt: 0,
+				attempts: stream.rawData.attempts,
+				toolRuns: [],
+			},
 		]);
 		expectStored(0, stream);
 	});
@@ -168,7 +174,7 @@ describe("steps", () => {
 		recorder.stepChanged(0);
 		recorder.flush(progress);
 		expect(getGenerationSteps(db, generationId)).toEqual([
-			{ startedAt: 0, attempts: [{ startedAt: 1 }], toolRuns: [] },
+			{ kind: "llm", startedAt: 0, attempts: [{ startedAt: 1 }], toolRuns: [] },
 		]);
 
 		// Attempts are noticed without stepChanged, also when only one ended.
@@ -225,6 +231,7 @@ describe("steps", () => {
 		});
 		expect(getGenerationSteps(db, generationId)).toEqual([
 			{
+				kind: "llm",
 				startedAt: 0,
 				finishedAt: 10,
 				attempts: [failed, { startedAt: 4, finishedAt: 6, status: 200 }],
@@ -249,6 +256,7 @@ describe("steps", () => {
 				],
 			},
 			{
+				kind: "llm",
 				startedAt: 0,
 				finishedAt: 1000,
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
