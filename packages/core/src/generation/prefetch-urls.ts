@@ -41,7 +41,10 @@ const CLOSING_BRACKETS: Record<string, string> = {
 
 function urlsIn(text: string): string[] {
 	const urls: string[] = [];
-	for (const match of text.matchAll(URL_PATTERN)) {
+	// `](` ends a Markdown link's text, which may itself be a URL, and starts
+	// its target.
+	const separated = text.replaceAll("](", "] (");
+	for (const match of separated.matchAll(URL_PATTERN)) {
 		const url = trimTrailing(match[0]);
 		if (isHttpUrl(url)) urls.push(url);
 	}

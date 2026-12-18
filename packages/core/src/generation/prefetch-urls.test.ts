@@ -66,6 +66,21 @@ describe("prefetchUrlsOf", () => {
 		]);
 	});
 
+	it("separates the text of a Markdown link from its target", () => {
+		expect(
+			urls(
+				"[https://example.com/article](https://example.com/article) を要約して",
+			),
+		).toEqual(["https://example.com/article"]);
+		expect(urls("[参考 https://a.example/](https://b.example/p)")).toEqual([
+			"https://a.example/",
+			"https://b.example/p",
+		]);
+		expect(urls("[https://a.example/x_(y)](https://a.example/x_(y))")).toEqual([
+			"https://a.example/x_(y)",
+		]);
+	});
+
 	it("drops trailing punctuation and unmatched closing brackets", () => {
 		expect(
 			urls(
