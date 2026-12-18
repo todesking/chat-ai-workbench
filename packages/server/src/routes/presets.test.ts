@@ -80,6 +80,36 @@ describe("presets", () => {
 		expect(configFile().presets).toEqual(t.config.presets);
 	});
 
+	it("keeps prefetchUrls in the preset's settings and validates it", async () => {
+		const withPrefetch = {
+			...settings,
+			prefetchUrls: { onError: "fail", maxUrls: 2 },
+		};
+		const created = await expectJson(
+			t.json("POST", "/api/presets", {
+				name: "Summarize",
+				settings: withPrefetch,
+			}),
+			201,
+			PresetViewSchema,
+		);
+		expect(created.settings).toEqual(withPrefetch);
+		expect(configFile().presets.at(-1)?.settings).toEqual(withPrefetch);
+		for (const prefetchUrls of [
+			{ maxUrls: 2 },
+			{ onError: "fail", maxUrls: 0 },
+		]) {
+			await expectError(
+				t.json("PATCH", `/api/presets/${created.id}`, {
+					settings: { ...settings, prefetchUrls },
+				}),
+				400,
+				"validation_error",
+			);
+		}
+		expect(configFile().presets.at(-1)?.settings).toEqual(withPrefetch);
+	});
+
 	it("allows deleting a preset that is still referenced", async () => {
 		const res = await t.request("/api/presets/preset-1", { method: "DELETE" });
 		expect(res.status).toBe(204);
