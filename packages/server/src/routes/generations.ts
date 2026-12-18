@@ -7,8 +7,8 @@ import {
 	GenerationStatusSchema,
 	getGeneration,
 	getGenerationRaw,
+	getGenerationStepKind,
 	getMessages,
-	hasGenerationStep,
 	listGenerations,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -76,7 +76,7 @@ const rawRoute = createRoute({
 	tags,
 	summary: "Get the request body and raw response chunks of a step",
 	description:
-		"Each step (LLM call) of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call.",
+		"Each LLM step of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call, as does a prefetch step, which makes no LLM call.",
 	request: { params: GenerationStepParamSchema },
 	responses: {
 		200: {
@@ -171,8 +171,14 @@ export function generationRoutes(deps: AppDeps) {
 		.openapi(rawRoute, (c) => {
 			const { id, step } = c.req.valid("param");
 			requireGeneration(id);
-			if (!hasGenerationStep(db, id, step)) {
+			const kind = getGenerationStepKind(db, id, step);
+			if (kind === undefined) {
 				throw notFound(`step ${step} of generation ${id} not found`);
+			}
+			if (kind !== "llm") {
+				throw notFound(
+					`step ${step} of generation ${id} has no raw data (${kind} step)`,
+				);
 			}
 			const raw = getGenerationRaw(db, id, step);
 			return c.json(

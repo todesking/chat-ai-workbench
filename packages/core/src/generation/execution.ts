@@ -256,7 +256,12 @@ export class GenerationExecution implements GenerationProgress {
 		const parts = this.parts;
 		const recorder = this.#recorder;
 		const step: Step = {
-			record: { startedAt: this.#env.now(), attempts: [], toolRuns: [] },
+			record: {
+				kind: "llm",
+				startedAt: this.#env.now(),
+				attempts: [],
+				toolRuns: [],
+			},
 			stream: undefined,
 			firstPart: parts.length,
 		};

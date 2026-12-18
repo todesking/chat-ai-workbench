@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { GenerationStep } from "./api-types.ts";
 import {
 	conversationLink,
 	displayedSettings,
@@ -125,7 +126,8 @@ describe("stepTokens", () => {
 });
 
 describe("stepRows", () => {
-	const step = {
+	const step: GenerationStep = {
+		kind: "llm",
 		startedAt: 1000,
 		finishedAt: 1500,
 		attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
@@ -162,6 +164,7 @@ describe("stepRows", () => {
 						],
 					},
 					{
+						kind: "llm",
 						startedAt: 2800,
 						attempts: [
 							{ startedAt: 2800, finishedAt: 2900, status: 503 },

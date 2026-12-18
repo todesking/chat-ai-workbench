@@ -1605,6 +1605,13 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"kind": {
+									"type": "string",
+									"enum": [
+										"llm",
+										"prefetch"
+									]
+								},
 								"startedAt": {
 									"type": "integer"
 								},
@@ -1696,13 +1703,14 @@
 								}
 							},
 							"required": [
+								"kind",
 								"startedAt",
 								"attempts",
 								"toolRuns"
 							],
 							"additionalProperties": false
 						},
-						"description": "One entry per LLM call (empty when the generation ended before the first one)"
+						"description": "The steps in order: one per LLM call, after the URL prefetch when there was one (empty when the generation ended before the first step)"
 					}
 				},
 				"required": [
@@ -9286,7 +9294,7 @@
 					"generations"
 				],
 				"summary": "Get the request body and raw response chunks of a step",
-				"description": "Each step (LLM call) of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call.",
+				"description": "Each LLM step of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call, as does a prefetch step, which makes no LLM call.",
 				"parameters": [
 					{
 						"schema": {

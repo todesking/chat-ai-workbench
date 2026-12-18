@@ -8,12 +8,14 @@ import {
 describe("GenerationStepSchema", () => {
 	it("accepts a running and a finished step", () => {
 		const running = {
+			kind: "llm",
 			startedAt: 1,
 			attempts: [{ startedAt: 1 }],
 			toolRuns: [],
 		};
 		expect(GenerationStepSchema.parse(running)).toEqual(running);
 		const finished = {
+			kind: "llm",
 			startedAt: 1,
 			finishedAt: 5,
 			attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
@@ -36,12 +38,25 @@ describe("GenerationStepSchema", () => {
 
 	it.each([
 		{ attempts: [], toolRuns: [] },
+		{ startedAt: 1, attempts: [], toolRuns: [] },
+		{ kind: "tool", startedAt: 1, attempts: [], toolRuns: [] },
 		{ startedAt: 1, toolRuns: [] },
-		{ startedAt: 1, attempts: [] },
-		{ startedAt: 1.5, attempts: [], toolRuns: [] },
-		{ startedAt: 1, attempts: [], toolRuns: [{ toolCallId: "c" }] },
-		{ startedAt: 1, attempts: [], toolRuns: [], extra: 1 },
-		{ startedAt: 1, attempts: [], toolRuns: [], usage: { raw: {} } },
+		{ kind: "llm", startedAt: 1, attempts: [] },
+		{ kind: "llm", startedAt: 1.5, attempts: [], toolRuns: [] },
+		{
+			kind: "llm",
+			startedAt: 1,
+			attempts: [],
+			toolRuns: [{ toolCallId: "c" }],
+		},
+		{ kind: "llm", startedAt: 1, attempts: [], toolRuns: [], extra: 1 },
+		{
+			kind: "llm",
+			startedAt: 1,
+			attempts: [],
+			toolRuns: [],
+			usage: { raw: {} },
+		},
 	])("rejects %j", (step) => {
 		expect(GenerationStepSchema.safeParse(step).success).toBe(false);
 	});

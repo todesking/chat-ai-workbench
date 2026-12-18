@@ -75,6 +75,7 @@ function seedConversation(word: string): string {
 		});
 		for (const step of [0, 1]) {
 			saveGenerationStep(db, generation.id, step, {
+				kind: "llm",
 				startedAt: step,
 				finishedAt: step + 1,
 				attempts: [{ startedAt: step, finishedAt: step + 1, status: 200 }],

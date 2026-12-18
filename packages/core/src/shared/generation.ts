@@ -57,8 +57,15 @@ export const ToolRunSchema = z.strictObject({
 });
 export type ToolRun = z.infer<typeof ToolRunSchema>;
 
-// One LLM call of a generation and the tools run after it.
+// "llm": one LLM call and the tools run after it. "prefetch": the tools the
+// application runs before the first LLM call (no attempts, usage, finish
+// reason or raw data).
+export const GENERATION_STEP_KINDS = ["llm", "prefetch"] as const;
+export const GenerationStepKindSchema = z.enum(GENERATION_STEP_KINDS);
+export type GenerationStepKind = z.infer<typeof GenerationStepKindSchema>;
+
 export const GenerationStepSchema = z.strictObject({
+	kind: GenerationStepKindSchema,
 	startedAt: z.number().int(),
 	finishedAt: z.number().int().optional(),
 	attempts: z.array(GenerationAttemptSchema),
@@ -134,7 +141,7 @@ export const GenerationSchema = z
 		}),
 		steps: z.array(GenerationStepSchema).meta({
 			description:
-				"One entry per LLM call (empty when the generation ended before the first one)",
+				"The steps in order: one per LLM call, after the URL prefetch when there was one (empty when the generation ended before the first step)",
 		}),
 	})
 	.meta({ id: "Generation" });

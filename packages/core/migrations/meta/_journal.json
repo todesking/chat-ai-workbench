@@ -176,6 +176,13 @@
       "when": 1797522060327,
       "tag": "0024_project-trash",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797605149345,
+      "tag": "0025_generation-step-kind",
+      "breakpoints": true
     }
   ]
 }

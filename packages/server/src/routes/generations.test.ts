@@ -11,6 +11,8 @@ import {
 	GenerationPageSchema,
 	GenerationRawSchema,
 	GenerationSchema,
+	type GenerationStep,
+	type GenerationStepKind,
 	getMessage,
 	getMessageByGenerationId,
 	type MessageContent,
@@ -616,8 +618,24 @@ describe("GET /api/generations/:id", () => {
 		);
 		expect(generation.steps).toEqual([]);
 
-		const steps = [
+		const steps: GenerationStep[] = [
 			{
+				kind: "prefetch",
+				startedAt: 0,
+				finishedAt: 1,
+				attempts: [],
+				toolRuns: [
+					{
+						toolCallId: "app_1",
+						toolName: "web_fetch",
+						startedAt: 0,
+						finishedAt: 1,
+						isError: false,
+					},
+				],
+			},
+			{
+				kind: "llm",
 				startedAt: 1,
 				finishedAt: 5,
 				attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
@@ -633,7 +651,7 @@ describe("GET /api/generations/:id", () => {
 					},
 				],
 			},
-			{ startedAt: 5, attempts: [{ startedAt: 5 }], toolRuns: [] },
+			{ kind: "llm", startedAt: 5, attempts: [{ startedAt: 5 }], toolRuns: [] },
 		];
 		steps.forEach((step, index) => {
 			saveGenerationStep(t.db, generationId, index, step);
@@ -747,8 +765,13 @@ describe("GET /api/generations/:id/steps/:step/raw", () => {
 		return t.request(`/api/generations/${id}/steps/${step}/raw`);
 	}
 
-	function saveStep(id: string, step: number) {
+	function saveStep(
+		id: string,
+		step: number,
+		kind: GenerationStepKind = "llm",
+	) {
 		saveGenerationStep(t.db, id, step, {
+			kind,
 			startedAt: step,
 			attempts: [],
 			toolRuns: [],
@@ -811,6 +834,15 @@ describe("GET /api/generations/:id/steps/:step/raw", () => {
 		for (const step of [0, 1]) {
 			await expectError(getRaw(withoutSteps, step), 404, "not_found");
 		}
+	});
+
+	it("returns 404 for a prefetch step, which has no raw data", async () => {
+		const id = addGeneration({ status: "complete" });
+		saveStep(id, 0, "prefetch");
+		saveRaw(id, 1, "first", [{ t: 0, data: "x" }]);
+		await expectError(getRaw(id, 0), 404, "not_found");
+		const raw = await expectJson(getRaw(id, 1), 200, GenerationRawSchema);
+		expect(raw.requestBody).toBe("first");
 	});
 
 	it("returns empty raw data for a started step not recorded yet", async () => {

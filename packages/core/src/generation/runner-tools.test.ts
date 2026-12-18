@@ -275,6 +275,7 @@ describe("tool steps", () => {
 		});
 		expect(steps).toEqual([
 			{
+				kind: "llm",
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
@@ -292,6 +293,7 @@ describe("tool steps", () => {
 				],
 			},
 			{
+				kind: "llm",
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 10, finishedAt: 11, status: 200 }],
@@ -623,6 +625,7 @@ describe("tool steps", () => {
 		expect(getGeneration(db, id)?.toolOptions).toBeNull();
 		expect(getGenerationSteps(db, id)).toEqual([
 			{
+				kind: "llm",
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],

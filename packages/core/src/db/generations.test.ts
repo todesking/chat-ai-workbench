@@ -170,6 +170,7 @@ describe("generations", () => {
 			output: [{ type: "text", text: "long output" }],
 		});
 		saveGenerationStep(db, a.id, 0, {
+			kind: "llm",
 			startedAt: 100,
 			attempts: [{ startedAt: 100 }],
 			usage: { inputTokens: 1 },
@@ -327,6 +328,7 @@ describe("listGenerations", () => {
 			output: [{ type: "text", text: "hi" }],
 		});
 		saveGenerationStep(db, reply.id, 0, {
+			kind: "llm",
 			startedAt: 10,
 			finishedAt: 13,
 			attempts: [
@@ -339,6 +341,7 @@ describe("listGenerations", () => {
 			toolRuns: [{ toolCallId: "call_1", toolName: "t", startedAt: 13 }],
 		});
 		saveGenerationStep(db, reply.id, 1, {
+			kind: "llm",
 			startedAt: 14,
 			finishedAt: 20,
 			attempts: [{ startedAt: 14, finishedAt: 20, status: 200 }],
@@ -419,6 +422,7 @@ describe("raw data", () => {
 		const generation = create();
 		for (let step = 0; step < steps; step++) {
 			saveGenerationStep(db, generation.id, step, {
+				kind: "llm",
 				startedAt: step,
 				attempts: [],
 				toolRuns: [],
