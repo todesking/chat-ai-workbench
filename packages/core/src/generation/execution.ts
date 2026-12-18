@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
@@ -23,12 +24,20 @@ import type {
 } from "../shared/content.ts";
 import type { GenerationErrorInfo, ToolRun } from "../shared/generation.ts";
 import type { GenerationEventData } from "../shared/generation-events.ts";
-import type { JsonObject } from "../shared/json-value.ts";
+import type { JsonObject, JsonValue } from "../shared/json-value.ts";
 import type { ProjectContext } from "../shared/projects.ts";
-import { formatIssues } from "../shared/settings.ts";
+import {
+	DEFAULT_PREFETCH_MAX_URLS,
+	formatIssues,
+	type GenerationSettings,
+	type PrefetchUrls,
+} from "../shared/settings.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
+import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/web-fetch.ts";
+import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
 import type { GenerationEventBuffer } from "./events.ts";
+import { prefetchUrlsOf } from "./prefetch-urls.ts";
 import {
 	projectSystemPrompt,
 	resolveProjectContext,
@@ -87,8 +96,32 @@ function abortPromise(signal: AbortSignal): Promise<void> {
 	});
 }
 
-// Runs one generation: the steps (one LLM call each, then the tool calls it
-// made), sending events to `buffer` and changes to `recorder`.
+type PrefetchFailure = { url: string; code: string; message: string };
+
+function stringField(output: JsonValue, key: string): string | undefined {
+	if (typeof output !== "object" || output === null || Array.isArray(output)) {
+		return undefined;
+	}
+	const value = output[key];
+	return typeof value === "string" ? value : undefined;
+}
+
+function withPrefetchTool(
+	tools: GenerationSettings["tools"],
+	prefetch: PrefetchUrls | undefined,
+): GenerationSettings["tools"] {
+	if (
+		prefetch === undefined ||
+		(tools !== undefined && Object.hasOwn(tools, WEB_FETCH_TOOL_NAME))
+	) {
+		return tools;
+	}
+	return { ...tools, [WEB_FETCH_TOOL_NAME]: {} };
+}
+
+// Runs one generation: the URL prefetch when the settings ask for it, then
+// the LLM steps (one LLM call each, then the tool calls it made), sending
+// events to `buffer` and changes to `recorder`.
 export class GenerationExecution implements GenerationProgress {
 	readonly parts: ContentPart[] = [];
 	readonly steps: Step[] = [];
@@ -130,11 +163,17 @@ export class GenerationExecution implements GenerationProgress {
 		// Read once, so that changes to the project do not affect a running
 		// generation.
 		const projectContext = resolveProjectContext(this.#env.db, generation);
+		const isTitle = generation.purpose === "title";
+		const prefetch = isTitle ? undefined : generation.settings.prefetchUrls;
 		// Title generations never use tools, whatever their settings. The
+		// prefetch needs web_fetch, which the model gets too, as some providers
+		// refuse a history with calls of tools they were not given. The
 		// options are resolved once, so that changes to config.json do not
 		// affect a running generation.
 		const resolution = this.#env.tools.resolveOptions(
-			generation.purpose === "title" ? undefined : generation.settings.tools,
+			isTitle
+				? undefined
+				: withPrefetchTool(generation.settings.tools, prefetch),
 			this.#env.config.getConfig().tools,
 		);
 		this.#recorder.contextResolved({
@@ -187,6 +226,10 @@ export class GenerationExecution implements GenerationProgress {
 				},
 			};
 		}
+		if (prefetch !== undefined) {
+			const outcome = await this.#prefetch(prefetch, enabled);
+			if (outcome !== undefined) return outcome;
+		}
 		const tools = enabled.registry.llmTools(enabled.options);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
@@ -199,9 +242,11 @@ export class GenerationExecution implements GenerationProgress {
 			projectContext === null || system === generation.settings.system
 				? generation.settings
 				: { ...generation.settings, system };
-		for (let index = 0; ; index++) {
+		// maxSteps counts the LLM steps only.
+		for (let llmStep = 0; ; llmStep++) {
 			if (signal.aborted) return { status: "aborted" };
-			const last = index >= maxSteps - 1;
+			const index = this.steps.length;
+			const last = llmStep >= maxSteps - 1;
 			const outcome = await this.#runStep(index, {
 				provider,
 				settings,
@@ -233,11 +278,87 @@ export class GenerationExecution implements GenerationProgress {
 				return { status: "complete" };
 			}
 			this.#recorder.closeStep(this, index);
-			const completed = await this.#runTools(index, step, calls, enabled);
-			if (!completed) return { status: "aborted" };
+			const results = await this.#runTools(index, step, calls, enabled);
+			if (results === undefined) return { status: "aborted" };
 			step.record.finishedAt = this.#env.now();
 			this.#recorder.stepChanged(index);
 		}
+	}
+
+	// Fetches the URLs of the user message with web_fetch in a step of its
+	// own, before the first LLM call. Returns the outcome when the generation
+	// ends here, undefined when it goes on to the LLM.
+	async #prefetch(
+		prefetch: PrefetchUrls,
+		enabled: EnabledTools,
+	): Promise<Outcome | undefined> {
+		const urls = prefetchUrlsOf(
+			this.#lastUserTexts(),
+			prefetch.maxUrls ?? DEFAULT_PREFETCH_MAX_URLS,
+		);
+		if (urls.length === 0) return undefined;
+		if (this.#signal.aborted) return { status: "aborted" };
+		const index = this.steps.length;
+		const step: Step = {
+			record: {
+				kind: "prefetch",
+				startedAt: this.#env.now(),
+				attempts: [],
+				toolRuns: [],
+			},
+			stream: undefined,
+			firstPart: this.parts.length,
+		};
+		this.steps.push(step);
+		this.#recorder.stepChanged(index);
+		this.#buffer.push({ type: "step-start", step: index });
+		const calls = urls.map((url): ToolCallPart => {
+			const call: ToolCallPart = {
+				type: "tool-call",
+				toolCallId: `app_${randomUUID().replaceAll("-", "")}`,
+				toolName: WEB_FETCH_TOOL_NAME,
+				input: { url },
+				origin: "app",
+			};
+			this.#addPart(call);
+			return call;
+		});
+		const results = await this.#runTools(index, step, calls, enabled);
+		if (results === undefined) return { status: "aborted" };
+		step.record.finishedAt = this.#env.now();
+		this.#recorder.stepChanged(index);
+		if (prefetch.onError === "continue") return undefined;
+		const urlOf = new Map(
+			calls.map((call, i) => [call.toolCallId, urls[i] ?? ""]),
+		);
+		const failures: PrefetchFailure[] = results
+			.filter((result) => result.isError)
+			.map((result) => ({
+				url: urlOf.get(result.toolCallId) ?? "",
+				code: stringField(result.output, "error") ?? "tool_failed",
+				message: stringField(result.output, "message") ?? "",
+			}));
+		if (failures.length === 0) return undefined;
+		return {
+			status: "error",
+			error: {
+				code: PREFETCH_FAILED_ERROR_CODE,
+				message: `Failed to fetch ${failures
+					.map((failure) => `${failure.url} (${failure.code})`)
+					.join(", ")}`,
+				details: { failures },
+			},
+		};
+	}
+
+	// The text parts of the last input message when it is a user message.
+	#lastUserTexts(): string[] {
+		const id = this.#generation.inputMessageIds.at(-1);
+		const message = id === undefined ? undefined : getMessage(this.#env.db, id);
+		if (message?.role !== "user") return [];
+		return message.content.flatMap((part) =>
+			part.type === "text" ? [part.text] : [],
+		);
 	}
 
 	#addPart(part: ToolCallPart | ToolResultPart): void {
@@ -366,14 +487,14 @@ export class GenerationExecution implements GenerationProgress {
 	}
 
 	// Runs the calls of a step in parallel and adds their results to the
-	// reply in the order of the calls. Returns false when the generation was
-	// aborted meanwhile.
+	// reply in the order of the calls. Returns the results, or undefined when
+	// the generation was aborted meanwhile.
 	async #runTools(
 		index: number,
 		step: Step,
 		calls: ToolCallPart[],
 		enabled: EnabledTools,
-	): Promise<boolean> {
+	): Promise<ToolResultPart[] | undefined> {
 		const { db, now } = this.#env;
 		const { registry, options, projectContext } = enabled;
 		const signal = this.#signal;
@@ -433,14 +554,15 @@ export class GenerationExecution implements GenerationProgress {
 				abortPromise(signal).then(() => undefined),
 			]);
 		} catch (error) {
-			if (signal.aborted) return false;
+			if (signal.aborted) return undefined;
 			throw error;
 		}
-		if (signal.aborted || results === undefined) return false;
+		if (signal.aborted || results === undefined) return undefined;
+		const parts: ToolResultPart[] = [];
 		calls.forEach((call, i) => {
 			const result = results[i];
 			if (result === undefined) return;
-			this.#addPart({
+			const part: ToolResultPart = {
 				type: "tool-result",
 				toolCallId: call.toolCallId,
 				toolName: call.toolName,
@@ -448,9 +570,11 @@ export class GenerationExecution implements GenerationProgress {
 				output: result.output,
 				...(result.body === undefined ? {} : { body: result.body }),
 				...(result.raw === undefined ? {} : { raw: result.raw }),
-			});
+			};
+			this.#addPart(part);
+			parts.push(part);
 		});
-		return true;
+		return parts;
 	}
 
 	#inputMessages(): LlmMessage[] {
