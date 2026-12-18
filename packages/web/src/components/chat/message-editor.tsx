@@ -3,6 +3,7 @@ import type { SubmitKey } from "../../lib/api-types.ts";
 import { isSubmitKey } from "../../lib/submit-key.ts";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { useUrlCleaningPaste } from "./use-url-cleaning-paste.ts";
 
 export function MessageEditor({
 	initialText,
@@ -20,6 +21,7 @@ export function MessageEditor({
 }) {
 	const [text, setText] = useState(initialText);
 	const [submitting, setSubmitting] = useState(false);
+	const onPaste = useUrlCleaningPaste(setText);
 	const canSubmit = text.trim() !== "" && !submitting && !disabled;
 
 	const submit = async () => {
@@ -77,6 +79,7 @@ export function MessageEditor({
 				className="max-h-96 resize-none border-0 shadow-none focus-visible:ring-0"
 				value={text}
 				onChange={(event) => setText(event.target.value)}
+				onPaste={onPaste}
 				onKeyDown={onKeyDown}
 				readOnly={submitting}
 				autoFocus
