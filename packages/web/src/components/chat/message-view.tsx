@@ -12,6 +12,7 @@ import type {
 import { asideMarks } from "../../lib/aside-marks.ts";
 import { generationErrorLinks } from "../../lib/chatgpt.ts";
 import { runningGeneration } from "../../lib/conversation-status.ts";
+import { prefetchFailures } from "../../lib/generation-details.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageText } from "../../lib/message-text.ts";
 import { providersQuery } from "../../lib/queries.ts";
@@ -192,13 +193,23 @@ function ErrorBox({
 	error: GenerationError | null;
 	providerId: string | undefined;
 }) {
+	const failures = prefetchFailures(error);
 	return (
 		<div className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm break-words text-destructive">
 			<p>{error?.message ?? "The generation failed"}</p>
 			{error !== null && LINKED_ERROR_CODES.has(error.code) && (
 				<ErrorLinks error={error} providerId={providerId} />
 			)}
-			{error?.details !== undefined && (
+			{failures !== null && (
+				<ul aria-label="Failed URLs" className="flex flex-col gap-1 text-xs">
+					{failures.map((failure) => (
+						<li key={failure.url}>
+							<span className="font-mono">{failure.url}</span> {failure.code}
+						</li>
+					))}
+				</ul>
+			)}
+			{error?.details !== undefined && failures === null && (
 				<details>
 					<summary className="cursor-pointer text-xs select-none">
 						Provider response

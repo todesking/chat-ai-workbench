@@ -161,6 +161,7 @@ function routes(): ApiRoute[] {
 				projectContext: null,
 				steps: [
 					{
+						kind: "llm",
 						startedAt: 1,
 						finishedAt: 2,
 						attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],

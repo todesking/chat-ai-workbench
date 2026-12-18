@@ -13,9 +13,11 @@ import {
 	type FieldErrors,
 	formFromSettings,
 	NUMBER_PARAMS,
+	PREFETCH_OPTIONS,
 	REASONING_OPTIONS,
 	type SettingsForm,
 	type SettingsResult,
+	setPrefetch,
 	settingsFromForm,
 } from "../../lib/settings-form.ts";
 import { Input } from "../ui/input.tsx";
@@ -228,6 +230,72 @@ function ReasoningField({
 	);
 }
 
+function PrefetchField({
+	form,
+	errors,
+	onChange,
+}: {
+	form: SettingsForm;
+	errors: FieldErrors;
+	onChange: (form: SettingsForm) => void;
+}) {
+	const modeId = useId();
+	const maxId = useId();
+	return (
+		<fieldset className="flex flex-col gap-3">
+			<legend className="mb-1 text-xs font-medium">URL prefetch</legend>
+			<p className="text-xs text-muted-foreground">
+				Fetch the URLs in the message with web_fetch before the model is called.
+				Turning it on enables web_fetch.
+			</p>
+			<div className="grid gap-3 sm:grid-cols-2">
+				<Field id={modeId} label="Prefetch" error={errors.prefetchUrls}>
+					<Select
+						value={form.prefetch}
+						onValueChange={(value) => {
+							const option = PREFETCH_OPTIONS.find((o) => o.value === value);
+							if (option !== undefined) {
+								onChange(setPrefetch(form, option.value));
+							}
+						}}
+					>
+						<SelectTrigger id={modeId} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{PREFETCH_OPTIONS.map(({ value, label }) => (
+								<SelectItem key={value} value={value}>
+									{label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</Field>
+				{form.prefetch !== "off" && (
+					<Field
+						id={maxId}
+						label="Max URLs"
+						error={errors.prefetchMaxUrls}
+						hint="Leave empty for the default (3)"
+					>
+						<Input
+							id={maxId}
+							inputMode="numeric"
+							placeholder="3"
+							autoComplete="off"
+							value={form.prefetchMaxUrls}
+							onChange={(event) =>
+								onChange({ ...form, prefetchMaxUrls: event.target.value })
+							}
+							{...invalidProps(maxId, errors.prefetchMaxUrls)}
+						/>
+					</Field>
+				)}
+			</div>
+		</fieldset>
+	);
+}
+
 function JsonField({
 	label,
 	hint,
@@ -346,6 +414,7 @@ export function GenerationSettingsEditor({
 					/>
 				</Field>
 			</fieldset>
+			<PrefetchField form={form} errors={errors} onChange={onChange} />
 			<ToolsField form={form} errors={errors} onChange={onChange} />
 			<JsonField
 				label="Provider options"

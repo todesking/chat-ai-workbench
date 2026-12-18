@@ -151,6 +151,14 @@ export function ToolCall({
 						</span>
 					)}
 					<span className="ml-auto" />
+					{call.origin === "app" && (
+						<span
+							className="shrink-0 text-xs text-muted-foreground"
+							title="Fetched by the app before the model was called"
+						>
+							Auto-fetched
+						</span>
+					)}
 					{summary?.cached && (
 						<span
 							className="shrink-0 text-xs text-muted-foreground"

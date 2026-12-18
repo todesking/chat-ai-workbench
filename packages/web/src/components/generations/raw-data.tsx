@@ -14,11 +14,12 @@ import { JsonView, Status } from "./json-view.tsx";
 
 function StepSelect({
 	step,
-	stepCount,
+	steps,
 	onChange,
 }: {
 	step: number;
-	stepCount: number;
+	// The indexes of the steps that can be chosen.
+	steps: readonly number[];
 	onChange: (step: number) => void;
 }) {
 	const id = useId();
@@ -35,11 +36,9 @@ function StepSelect({
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
-					{Array.from({ length: stepCount }, (_, index) => (
-						// Steps are only appended.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above
+					{steps.map((index, position) => (
 						<SelectItem key={index} value={String(index)}>
-							{`Step ${index + 1} of ${stepCount}`}
+							{`Step ${position + 1} of ${steps.length}`}
 						</SelectItem>
 					))}
 				</SelectContent>
@@ -48,21 +47,24 @@ function StepSelect({
 	);
 }
 
-// The raw data of one step (LLM call); a step can be chosen when the
-// generation has more than one. Nothing is fetched until there is a step.
+// The raw data of one LLM call; `steps` are the indexes of the steps that
+// made one. A call can be chosen when there is more than one. Nothing is
+// fetched until there is one.
 export function RawData({
 	generationId,
-	stepCount,
+	steps,
 }: {
 	generationId: string;
-	stepCount: number;
+	steps: readonly number[];
 }) {
-	const [step, setStep] = useState(0);
-	if (stepCount === 0) return <Status>No LLM calls recorded.</Status>;
+	const [chosen, setStep] = useState<number | null>(null);
+	const first = steps[0];
+	if (first === undefined) return <Status>No LLM calls recorded.</Status>;
+	const step = chosen !== null && steps.includes(chosen) ? chosen : first;
 	return (
 		<div className="flex flex-col gap-4">
-			{stepCount >= 2 && (
-				<StepSelect step={step} stepCount={stepCount} onChange={setStep} />
+			{steps.length >= 2 && (
+				<StepSelect step={step} steps={steps} onChange={setStep} />
 			)}
 			<StepRawData generationId={generationId} step={step} />
 		</div>

@@ -106,6 +106,7 @@ export type StepToolRun = {
 
 export type StepRow = {
 	number: number;
+	kind: GenerationStep["kind"];
 	started: string;
 	duration: string;
 	finishReason: string;
@@ -124,8 +125,13 @@ export function stepTokens(usage: GenerationStep["usage"]): string {
 	return `${formatCount(usage.inputTokens)} / ${formatCount(usage.outputTokens)}`;
 }
 
+// The indexes of the steps with an LLM call (the ones with raw data).
+export function llmStepIndexes(steps: readonly GenerationStep[]): number[] {
+	return steps.flatMap((step, index) => (step.kind === "llm" ? [index] : []));
+}
+
 // The rows of the step table, or null when there is nothing to tabulate: the
-// generation made at most one LLM call.
+// generation made at most one step.
 export function stepRows(
 	steps: readonly GenerationStep[],
 	generationStartedAt: number,
@@ -133,6 +139,7 @@ export function stepRows(
 	if (steps.length < 2) return null;
 	return steps.map((step, index) => ({
 		number: index + 1,
+		kind: step.kind,
 		started: `+${formatDuration(step.startedAt - generationStartedAt)}`,
 		duration: formatElapsed(step.startedAt, step.finishedAt),
 		finishReason: step.finishReason ?? "-",
@@ -168,4 +175,36 @@ export function toolOptionsRows(
 			value: JSON.stringify(value),
 		})),
 	}));
+}
+
+export type PrefetchFailure = { url: string; code: string; message: string };
+
+// The failed URLs of a `prefetch_failed` error, when its details have them.
+export function prefetchFailures(
+	error: { code: string; details?: unknown } | null,
+): PrefetchFailure[] | null {
+	if (error?.code !== "prefetch_failed") return null;
+	const details: unknown = error.details;
+	if (typeof details !== "object" || details === null) return null;
+	if (!("failures" in details) || !Array.isArray(details.failures)) return null;
+	const failures = details.failures.flatMap((item: unknown) =>
+		typeof item === "object" &&
+		item !== null &&
+		"url" in item &&
+		typeof item.url === "string" &&
+		"code" in item &&
+		typeof item.code === "string"
+			? [
+					{
+						url: item.url,
+						code: item.code,
+						message:
+							"message" in item && typeof item.message === "string"
+								? item.message
+								: "",
+					},
+				]
+			: [],
+	);
+	return failures.length === 0 ? null : failures;
 }

@@ -7,6 +7,7 @@ import {
 	type JsonObject,
 	type JsonValue,
 	MergePatchError,
+	type PrefetchUrls,
 	type ReasoningLevel,
 } from "@caw/core/shared";
 import type { GenerateRequest } from "./chat-api.ts";
@@ -43,6 +44,16 @@ export const REASONING_OPTIONS = [
 	{ value: "max", label: "Max" },
 ] as const satisfies readonly { value: ReasoningLevel; label: string }[];
 
+export const PREFETCH_TOOL = "web_fetch";
+
+export type PrefetchMode = "off" | PrefetchUrls["onError"];
+
+export const PREFETCH_OPTIONS = [
+	{ value: "off", label: "Off" },
+	{ value: "fail", label: "Fetch, stop if a fetch fails" },
+	{ value: "continue", label: "Fetch, continue if a fetch fails" },
+] as const satisfies readonly { value: PrefetchMode; label: string }[];
+
 // An enabled tool with its options.
 export type ToolForm = { name: string; options: ToolOptionsDraft };
 
@@ -62,6 +73,9 @@ export type SettingsForm = {
 	// The enabled tools, in the order of the settings.
 	tools: ToolForm[];
 	maxSteps: string;
+	prefetch: PrefetchMode;
+	// Empty means the default; only used while `prefetch` is not "off".
+	prefetchMaxUrls: string;
 	// The settings the texts were made from (replaced when a preset is chosen).
 	source: GenerationSettings;
 };
@@ -78,7 +92,9 @@ export type SettingsField =
 	| "extraBody"
 	| "tools"
 	| ToolField
-	| "maxSteps";
+	| "maxSteps"
+	| "prefetchUrls"
+	| "prefetchMaxUrls";
 
 // The options of one tool (`tools.<name>`), or one of its options
 // (`tools.<name>.<key>`).
@@ -125,13 +141,42 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 				: JSON.stringify(params.stopSequences),
 		providerOptions: jsonText(settings.providerOptions),
 		extraBody: jsonText(settings.extraBody),
-		tools: Object.entries(settings.tools ?? {}).map(([name, options]) => ({
-			name,
-			options: optionsDraft(options),
-		})),
+		tools: toolForms(settings),
 		maxSteps: numberText(settings.maxSteps),
+		prefetch: settings.prefetchUrls?.onError ?? "off",
+		prefetchMaxUrls: numberText(settings.prefetchUrls?.maxUrls),
 		source: settings,
 	};
+}
+
+// The prefetch uses web_fetch, so it is shown as enabled even when the
+// settings do not list it.
+function toolForms(settings: GenerationSettings): ToolForm[] {
+	const tools = Object.entries(settings.tools ?? {}).map(([name, options]) => ({
+		name,
+		options: optionsDraft(options),
+	}));
+	if (
+		settings.prefetchUrls !== undefined &&
+		!tools.some((tool) => tool.name === PREFETCH_TOOL)
+	) {
+		tools.push({ name: PREFETCH_TOOL, options: optionsDraft() });
+	}
+	return tools;
+}
+
+// Turning the prefetch on enables web_fetch; turning it off leaves it enabled.
+export function setPrefetch(
+	form: SettingsForm,
+	prefetch: PrefetchMode,
+): SettingsForm {
+	const next = { ...form, prefetch };
+	return prefetch === "off" ? next : enableTool(next, PREFETCH_TOOL);
+}
+
+// Whether the tool cannot be turned off because the prefetch uses it.
+export function isToolLocked(form: SettingsForm, name: string): boolean {
+	return form.prefetch !== "off" && name === PREFETCH_TOOL;
 }
 
 const FIELDS = new Set<string>([
@@ -146,6 +191,8 @@ const FIELDS = new Set<string>([
 	"extraBody",
 	"tools",
 	"maxSteps",
+	"prefetchUrls",
+	"prefetchMaxUrls",
 ]);
 
 function isField(value: unknown): value is SettingsField {
@@ -159,6 +206,9 @@ export function fieldOf(path: readonly PropertyKey[]): SettingsField | null {
 		return typeof third === "string"
 			? toolOptionField(second, third)
 			: toolField(second);
+	}
+	if (first === "prefetchUrls" && second === "maxUrls") {
+		return "prefetchMaxUrls";
 	}
 	const field = first === "params" ? second : first;
 	return isField(field) ? field : null;
@@ -260,6 +310,7 @@ export function enableTool(form: SettingsForm, name: string): SettingsForm {
 }
 
 export function disableTool(form: SettingsForm, name: string): SettingsForm {
+	if (isToolLocked(form, name)) return form;
 	return { ...form, tools: form.tools.filter((tool) => tool.name !== name) };
 }
 
@@ -384,6 +435,24 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 		form.reasoning !== before.reasoning ||
 		NUMBER_PARAMS.some(({ key }) => form.params[key] !== before.params[key]);
 
+	function readPrefetch(): PrefetchUrls | undefined {
+		if (
+			form.prefetch === before.prefetch &&
+			form.prefetchMaxUrls === before.prefetchMaxUrls
+		) {
+			return original.prefetchUrls;
+		}
+		if (form.prefetch === "off") return undefined;
+		const text = form.prefetchMaxUrls.trim();
+		if (text === "") return { onError: form.prefetch };
+		const value = Number(text);
+		if (!Number.isInteger(value) || value <= 0) {
+			errors.prefetchMaxUrls = "Enter a positive whole number";
+			return undefined;
+		}
+		return { onError: form.prefetch, maxUrls: value };
+	}
+
 	// Members left undefined count as not set.
 	const candidate = {
 		provider: form.provider,
@@ -422,6 +491,7 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			original.maxSteps,
 			parseNumber,
 		),
+		prefetchUrls: readPrefetch(),
 	};
 
 	const result = GenerationSettingsSchema.safeParse(candidate);

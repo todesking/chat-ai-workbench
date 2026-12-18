@@ -15,6 +15,7 @@ import {
 	displayedSettings,
 	formatElapsed,
 	formatTimestamp,
+	prefetchFailures,
 	presetLabel,
 	type StepRow,
 	stepRows,
@@ -114,12 +115,19 @@ function Steps({ rows }: { rows: StepRow[] }) {
 			<TableBody>
 				{rows.map((row) => (
 					<TableRow key={row.number}>
-						<TableCell>{row.number}</TableCell>
+						<TableCell>
+							{row.number}
+							{row.kind === "prefetch" && (
+								<span className="ml-2 text-xs text-muted-foreground">
+									URL prefetch
+								</span>
+							)}
+						</TableCell>
 						<TableCell>{row.started}</TableCell>
 						<TableCell>{row.duration}</TableCell>
-						<TableCell>{row.finishReason}</TableCell>
-						<TableCell>{row.tokens}</TableCell>
-						<TableCell>{row.attempts}</TableCell>
+						<TableCell>{row.kind === "llm" ? row.finishReason : ""}</TableCell>
+						<TableCell>{row.kind === "llm" ? row.tokens : ""}</TableCell>
+						<TableCell>{row.kind === "llm" ? row.attempts : ""}</TableCell>
 						<TableCell>
 							{row.tools.length === 0 ? (
 								"-"
@@ -226,6 +234,7 @@ export function GenerationOverview({
 	const settings = displayedSettings(g.settings);
 	const steps = stepRows(g.steps, g.startedAt);
 	const toolOptions = toolOptionsRows(g.toolOptions);
+	const failures = prefetchFailures(g.error);
 	const attempts = g.steps.flatMap((step) => step.attempts);
 	const errorFields: Field[] =
 		g.error === null
@@ -286,6 +295,16 @@ export function GenerationOverview({
 			{g.error !== null && (
 				<Block title="Error">
 					<Fields items={errorFields} />
+					{failures !== null && (
+						<ul aria-label="Failed URLs" className="flex flex-col gap-1">
+							{failures.map((failure) => (
+								<li key={failure.url} className="text-sm break-words">
+									<span className="font-mono text-xs">{failure.url}</span>{" "}
+									<span className="text-destructive">{failure.code}</span>
+								</li>
+							))}
+						</ul>
+					)}
 					{g.error.details !== undefined && (
 						<CollapsibleJson label="Error details" value={g.error.details} />
 					)}

@@ -664,6 +664,74 @@ describe("GenerationSettingsEditor", () => {
 			});
 		});
 
+		it("locks web_fetch while the URL prefetch is on", async () => {
+			routes();
+			const original: GenerationSettings = { provider: "p", model: "m" };
+			const latest = renderEditor(original);
+			const patch = patchOf(original, latest);
+			const webFetch = await screen.findByRole("switch", { name: "web_fetch" });
+			expect(webFetch).toBeEnabled();
+
+			const mode = screen.getByRole("combobox", { name: "Prefetch" });
+			await userEvent.click(mode);
+			await userEvent.click(
+				await screen.findByRole("option", { name: /stop if a fetch fails/ }),
+			);
+			await waitFor(() =>
+				expect(webFetch).toHaveAttribute("aria-checked", "true"),
+			);
+			expect(webFetch).toBeDisabled();
+			expect(
+				screen.getByText("In use by the URL prefetch"),
+			).toBeInTheDocument();
+			expect(patch()).toEqual({
+				ok: true,
+				patch: { prefetchUrls: { onError: "fail" }, tools: { web_fetch: {} } },
+			});
+
+			const maxChars = within(optionsGroup("web_fetch")).getByLabelText(
+				"maxChars",
+			);
+			await userEvent.type(maxChars, "500");
+			await userEvent.type(screen.getByLabelText("Max URLs"), "0");
+			expect(screen.getByLabelText("Max URLs")).toHaveAttribute(
+				"aria-invalid",
+				"true",
+			);
+			await userEvent.clear(screen.getByLabelText("Max URLs"));
+			await userEvent.type(screen.getByLabelText("Max URLs"), "2");
+			await waitFor(() =>
+				expect(patch()).toEqual({
+					ok: true,
+					patch: {
+						prefetchUrls: { onError: "fail", maxUrls: 2 },
+						tools: { web_fetch: { maxChars: 500 } },
+					},
+				}),
+			);
+
+			await userEvent.click(mode);
+			await userEvent.click(await screen.findByRole("option", { name: "Off" }));
+			await waitFor(() => expect(webFetch).toBeEnabled());
+			expect(webFetch).toHaveAttribute("aria-checked", "true");
+			expect(patch()).toEqual({
+				ok: true,
+				patch: { tools: { web_fetch: { maxChars: 500 } } },
+			});
+		});
+
+		it("shows web_fetch as enabled for settings with the prefetch only", async () => {
+			routes();
+			renderEditor({
+				provider: "p",
+				model: "m",
+				prefetchUrls: { onError: "continue" },
+			});
+			const webFetch = await screen.findByRole("switch", { name: "web_fetch" });
+			expect(webFetch).toHaveAttribute("aria-checked", "true");
+			expect(webFetch).toBeDisabled();
+		});
+
 		it("edits the step limit", async () => {
 			routes();
 			const latest = renderEditor({ provider: "p", model: "m" });
