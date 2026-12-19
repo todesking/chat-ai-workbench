@@ -36,6 +36,7 @@ function snapshot(
 		finishedAt: 2500,
 		messageId: "a2",
 		previousGenerationId: null,
+		previousVersionGenerationId: null,
 		output: [{ type: "text", text: "Second **answer**" }],
 		toolOptions: null,
 		projectContext: null,

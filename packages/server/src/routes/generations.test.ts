@@ -802,6 +802,75 @@ describe("GET /api/generations/:id", () => {
 		expect(await previousOf(title.id)).toBeNull();
 	});
 
+	it("returns the generation of the previous version of the reply", async () => {
+		async function generateUnder(
+			parentId: string | null,
+			message?: { role: "user"; content: MessageContent },
+		): Promise<string> {
+			const result = await expectJson(
+				t.json("POST", `/api/conversations/${conversationId}/messages`, {
+					parentId,
+					message,
+					generate: {},
+				}),
+				201,
+				PostMessagesResultSchema,
+			);
+			const stream = await t.nextStream();
+			stream.text("answer");
+			stream.finish();
+			await t.runner.idle();
+			if (!result.generation) throw new Error("no reply");
+			return result.generation.id;
+		}
+		async function previousVersionOf(generationId: string) {
+			const generation = await expectJson(
+				t.request(`/api/generations/${generationId}`),
+				200,
+				GenerationSchema,
+			);
+			return generation.previousVersionGenerationId;
+		}
+
+		const first = await send();
+		first.stream.finish();
+		await t.runner.idle();
+		const second = await generateUnder(first.user.id);
+		const third = await generateUnder(first.user.id);
+		addMessage(t.db, {
+			conversationId,
+			parentId: first.user.id,
+			role: "assistant",
+			content: text("manual answer"),
+		});
+		const fourth = await generateUnder(first.user.id);
+		const edited = await generateUnder(null, {
+			role: "user",
+			content: text("edited"),
+		});
+		const editedAgain = await generateUnder(
+			getMessageByGenerationId(t.db, edited)?.parentId ?? "",
+		);
+
+		expect(await previousVersionOf(first.generationId)).toBeNull();
+		expect(await previousVersionOf(second)).toBe(first.generationId);
+		expect(await previousVersionOf(third)).toBe(second);
+		expect(await previousVersionOf(fourth)).toBe(third);
+		expect(await previousVersionOf(edited)).toBeNull();
+		expect(await previousVersionOf(editedAgain)).toBe(edited);
+
+		const title = await expectJson(
+			t.request(`/api/conversations/${conversationId}/title-generations`, {
+				method: "POST",
+			}),
+			202,
+			GenerationSchema,
+		);
+		expect(title.previousVersionGenerationId).toBeNull();
+		await t.runner.idle();
+		expect(await previousVersionOf(title.id)).toBeNull();
+	});
+
 	it("returns 404 for unknown generations", async () => {
 		await expectError(t.request("/api/generations/missing"), 404, "not_found");
 		await expectError(

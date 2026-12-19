@@ -7,6 +7,7 @@ import { createGeneration, updateGeneration } from "./generations.ts";
 import {
 	addMessage,
 	findLatestLeaf,
+	findPreviousVersionGenerationId,
 	getMessage,
 	getMessageByGenerationId,
 	getMessageStatus,
@@ -354,6 +355,44 @@ describe("tree operations", () => {
 		});
 		expect(listSiblings(db, t.root.id)).toHaveLength(2);
 		expect(listSiblings(db, "missing")).toEqual([]);
+	});
+
+	it("finds the generation of the previous version of a message", () => {
+		const root = add(null, 10);
+		function reply(now: number, withGeneration = true, parentId = root.id) {
+			return addMessage(db, {
+				conversationId,
+				parentId,
+				role: "assistant",
+				content: [],
+				generationId: withGeneration ? addGeneration(now).id : null,
+				now,
+			});
+		}
+		const first = reply(20);
+		const second = reply(30);
+		const manual = reply(40, false);
+		const sameTime = reply(40);
+		const fourth = reply(50);
+		add(root.id, 45);
+		const otherBranch = reply(60, true, add(null, 55).id);
+
+		expect(findPreviousVersionGenerationId(db, first)).toBeUndefined();
+		expect(findPreviousVersionGenerationId(db, second)).toBe(
+			first.generationId,
+		);
+		expect(findPreviousVersionGenerationId(db, manual)).toBe(
+			second.generationId,
+		);
+		const [earlier, later] =
+			manual.id < sameTime.id ? [manual, sameTime] : [sameTime, manual];
+		expect(findPreviousVersionGenerationId(db, later)).toBe(
+			earlier.generationId ?? second.generationId,
+		);
+		expect(findPreviousVersionGenerationId(db, fourth)).toBe(
+			sameTime.generationId,
+		);
+		expect(findPreviousVersionGenerationId(db, otherBranch)).toBeUndefined();
 	});
 
 	it("finds the newest leaf under a node", () => {

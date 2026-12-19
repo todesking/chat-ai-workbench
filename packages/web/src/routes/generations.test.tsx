@@ -532,6 +532,7 @@ function snapshot(): GenerationSnapshot {
 		finishedAt: 2500,
 		messageId: "a1",
 		previousGenerationId: null,
+		previousVersionGenerationId: null,
 		output: null,
 		toolOptions: null,
 		projectContext: null,

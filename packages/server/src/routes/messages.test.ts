@@ -98,6 +98,7 @@ describe("POST /api/conversations/:id/messages", () => {
 			inputMessageIds: [user?.id],
 			messageId: assistant?.id,
 			previousGenerationId: null,
+			previousVersionGenerationId: null,
 			output: null,
 		});
 		expect(activeLeaf()).toBe(assistant?.id);
