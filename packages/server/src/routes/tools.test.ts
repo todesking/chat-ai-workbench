@@ -372,7 +372,7 @@ describe("GET /api/generations/{id} toolOptions", () => {
 			web_fetch: { cacheMaxAge: 0 },
 		});
 		expect(generation.toolOptions).toEqual({
-			web_fetch: { maxChars: 1000, cacheMaxAge: 0 },
+			web_fetch: { maxChars: 1000, cacheMaxAge: 0, kagiExtractFallback: false },
 		});
 	});
 

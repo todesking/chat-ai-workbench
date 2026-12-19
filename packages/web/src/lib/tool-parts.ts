@@ -136,6 +136,10 @@ export type ToolSummary = {
 	// Whether the result came from the tool's cache (`output.cached`).
 	cached: boolean;
 	fetchedAt: string | null;
+	// For a page `web_fetch` got through Kagi Extract after the direct fetch
+	// failed (`output.source`), what happened, e.g. "Direct fetch failed
+	// (http_error, 403); fetched through Kagi Extract".
+	kagiExtract: string | null;
 };
 
 function member(value: unknown, key: string): unknown {
@@ -155,7 +159,8 @@ function numberMember(value: unknown, key: string): number | null {
 	return typeof found === "number" && Number.isFinite(found) ? found : null;
 }
 
-type SummaryText = Pick<ToolSummary, "title" | "url" | "detail">;
+type SummaryText = Pick<ToolSummary, "title" | "url" | "detail"> &
+	Partial<Pick<ToolSummary, "kagiExtract">>;
 
 function formatCount(value: number): string {
 	return value.toLocaleString("en-US");
@@ -192,7 +197,18 @@ function webFetchSummary(
 		title: stringMember(output, "title"),
 		url: stringMember(output, "finalUrl") ?? stringMember(call.input, "url"),
 		detail: textRange(call, result),
+		kagiExtract: kagiExtractNote(output),
 	};
+}
+
+function kagiExtractNote(output: unknown): string | null {
+	if (member(output, "source") !== "kagi_extract") return null;
+	const from = member(output, "fallbackFrom");
+	const error = stringMember(from, "error");
+	if (error === null) return "Fetched through Kagi Extract";
+	const status = numberMember(from, "status");
+	const reason = status === null ? error : `${error}, ${status}`;
+	return `Direct fetch failed (${reason}); fetched through Kagi Extract`;
 }
 
 function kagiSearchSummary(
@@ -283,6 +299,7 @@ export function toolSummary(
 		...text,
 		cached: member(output, "cached") === true,
 		fetchedAt: stringMember(output, "fetchedAt"),
+		kagiExtract: text.kagiExtract ?? null,
 	};
 }
 

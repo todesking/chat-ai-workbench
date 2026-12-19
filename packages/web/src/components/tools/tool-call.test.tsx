@@ -63,6 +63,32 @@ describe("ToolCall", () => {
 		expect(screen.queryByText("Cached")).toBeNull();
 	});
 
+	it("marks a page fetched through Kagi Extract with the direct failure", () => {
+		renderCall(
+			result({
+				finalUrl: "https://example.com/a",
+				title: null,
+				status: null,
+				source: "kagi_extract",
+				fallbackFrom: {
+					error: "http_error",
+					message: "HTTP status 403",
+					status: 403,
+				},
+				cached: false,
+			}),
+		);
+		expect(screen.getByText("Kagi Extract")).toHaveAttribute(
+			"title",
+			"Direct fetch failed (http_error, 403); fetched through Kagi Extract",
+		);
+	});
+
+	it("does not mark a page fetched directly", () => {
+		renderCall(result({ source: "direct" }));
+		expect(screen.queryByText("Kagi Extract")).toBeNull();
+	});
+
 	it("shows the query, result count and Cached of a Kagi search", () => {
 		render(
 			<QueryClientProvider client={new QueryClient()}>

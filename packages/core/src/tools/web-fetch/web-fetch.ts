@@ -22,6 +22,15 @@ import {
 	BlockedAddressError,
 	findBlockedAddressError,
 } from "./guarded-fetch.ts";
+import {
+	type CachedKagiExtract,
+	cachedKagiExtract,
+	cacheKagiExtract,
+	failureDetail,
+	fetchKagiExtract,
+	KagiExtractFailure,
+	type KagiExtractPage,
+} from "./kagi-extract.ts";
 
 export const WEB_FETCH_TOOL_NAME = "web_fetch";
 export const WEB_FETCH_DEFAULT_MAX_CHARS = 100_000;
@@ -33,6 +42,8 @@ export type WebFetchLimits = {
 	maxBytes: number;
 	maxPdfBytes: number;
 	maxRedirects: number;
+	// For the Kagi Extract fallback, timed apart from the direct fetch.
+	kagiTimeoutMs: number;
 };
 
 export const DEFAULT_WEB_FETCH_LIMITS: WebFetchLimits = {
@@ -40,6 +51,7 @@ export const DEFAULT_WEB_FETCH_LIMITS: WebFetchLimits = {
 	maxBytes: 5 * 1024 * 1024,
 	maxPdfBytes: 20 * 1024 * 1024,
 	maxRedirects: 5,
+	kagiTimeoutMs: 20_000,
 };
 
 const REQUEST_HEADERS = {
@@ -68,6 +80,8 @@ class WebFetchFailure extends Error {
 	readonly status: number | undefined;
 	readonly raw: ToolResult["raw"];
 	readonly output: JsonObject | undefined;
+	// The URL whose response failed, after redirects.
+	readonly url: string | undefined;
 
 	constructor(
 		code: WebFetchErrorCode,
@@ -76,6 +90,7 @@ class WebFetchFailure extends Error {
 			status?: number;
 			raw?: ToolResult["raw"];
 			output?: JsonObject;
+			url?: string;
 		} = {},
 	) {
 		super(message);
@@ -83,6 +98,7 @@ class WebFetchFailure extends Error {
 		this.status = extra.status;
 		this.raw = extra.raw;
 		this.output = extra.output;
+		this.url = extra.url;
 	}
 }
 
@@ -129,6 +145,10 @@ const optionsSchema = z.strictObject({
 			description:
 				"How long a fetched page is reused for the same URL, in seconds; 0 neither reads nor writes the cache",
 		}),
+	kagiExtractFallback: z.boolean().default(false).meta({
+		description:
+			"When fetching a page directly fails (HTTP 401, 403, 429, 451 or 5xx, or no content could be extracted), send its https URL to the Kagi Extract API and fetch it again through Kagi. Needs tools.web_fetch.apiKey; Kagi charges for each page",
+	}),
 });
 
 const CachedResponseSchema = z.object({
@@ -322,6 +342,7 @@ async function fetchPage(
 		await discardBody(response);
 		throw new WebFetchFailure("http_error", `HTTP status ${status}`, {
 			status,
+			url: finalUrl,
 		});
 	}
 	const contentTypeHeader = response.headers.get("content-type");
@@ -389,17 +410,16 @@ function cachedPage(
 	};
 }
 
+// Fetches the page and caches the response when it was not in the cache.
 async function loadPage(
 	url: string,
+	cached: PageResponse | undefined,
 	maxAge: number,
 	limits: WebFetchLimits,
 	ctx: ToolContext,
 	signal: AbortSignal,
 ): Promise<PageResponse> {
-	if (maxAge > 0) {
-		const cached = cachedPage(url, maxAge, ctx);
-		if (cached !== undefined) return cached;
-	}
+	if (cached !== undefined) return cached;
 	const page = await fetchPage(url, limits, ctx, signal);
 	if (maxAge > 0) {
 		const value: CachedResponse = {
@@ -429,6 +449,7 @@ async function extractBody(
 			throw new WebFetchFailure("extraction_failed", pdf.error, {
 				status,
 				raw,
+				url: finalUrl,
 			});
 		}
 		output.title = pdf.title;
@@ -462,7 +483,7 @@ async function extractBody(
 		throw new WebFetchFailure(
 			"extraction_failed",
 			"No article content could be extracted from the page",
-			{ status, raw },
+			{ status, raw, url: finalUrl },
 		);
 	}
 	output.title = article.title;
@@ -474,31 +495,40 @@ async function extractBody(
 	return { text: article.markdown, mediaType: markdownType };
 }
 
-async function pageResult(
-	url: string,
+type TextSource = {
+	// The HTTP status of a directly fetched page.
+	status?: number;
+	raw: ToolResultBlob;
+	fetchedAt: string;
+	cached: boolean;
+};
+
+// Cuts the text at `offset` and `maxChars`, with notes on where it continues,
+// and completes `output`. `failureOutput` goes into an invalid offset error.
+async function textResult(
+	output: JsonObject,
+	body: ExtractedBody,
+	source: TextSource,
 	offset: number,
-	page: PageResponse,
 	maxChars: number,
 	ctx: ToolContext,
-	signal: AbortSignal,
+	failureOutput: JsonObject = {},
 ): Promise<ToolResult> {
-	const { finalUrl, status, raw } = page;
-	const output: JsonObject = { url, finalUrl, status, title: null };
-	const { text: markdown, mediaType: bodyMediaType } = await extractBody(
-		page,
-		output,
-		signal,
-	);
-
-	const totalChars = countCodePoints(markdown);
+	const { text, mediaType } = body;
+	const { raw, status } = source;
+	const totalChars = countCodePoints(text);
 	if (offset > 0 && offset >= totalChars) {
 		throw new WebFetchFailure(
 			"invalid_offset",
 			`Offset ${offset} is not before the end of the text, which has ${totalChars} characters`,
-			{ status, raw, output: { totalChars } },
+			{
+				status,
+				raw,
+				output: { totalChars, ...failureOutput },
+			},
 		);
 	}
-	const range = textRange(markdown, offset, maxChars);
+	const range = textRange(text, offset, maxChars);
 	const { nextOffset } = range;
 	let bodyText = range.text;
 	if (offset > 0) {
@@ -507,39 +537,99 @@ async function pageResult(
 	if (nextOffset !== null) {
 		bodyText = `${bodyText}\n\n[Truncated at character ${nextOffset} of ${totalChars}. To read the rest, call web_fetch again with the same url and offset: ${nextOffset}.]`;
 	}
-	const body = {
-		blobHash: await ctx.saveBlob(
-			new TextEncoder().encode(bodyText),
-			bodyMediaType,
-		),
-		mediaType: bodyMediaType,
+	const blob = {
+		blobHash: await ctx.saveBlob(new TextEncoder().encode(bodyText), mediaType),
+		mediaType,
 	};
 	Object.assign(output, {
-		fetchedAt: page.fetchedAt,
+		fetchedAt: source.fetchedAt,
 		totalChars,
 		offset,
 		nextOffset,
 		truncated: nextOffset !== null,
-		cached: page.cached,
+		cached: source.cached,
 	});
-	return { output, body, raw };
+	return { output, body: blob, raw };
 }
 
-function failureResult(url: string, error: unknown): ToolResult {
+async function pageResult(
+	url: string,
+	offset: number,
+	page: PageResponse,
+	maxChars: number,
+	ctx: ToolContext,
+	signal: AbortSignal,
+): Promise<ToolResult> {
+	const { finalUrl, status } = page;
+	const output: JsonObject = {
+		url,
+		finalUrl,
+		status,
+		title: null,
+		source: "direct",
+	};
+	const body = await extractBody(page, output, signal);
+	return textResult(output, body, page, offset, maxChars, ctx);
+}
+
+async function kagiExtractResult(
+	url: string,
+	offset: number,
+	page: KagiExtractPage,
+	fallbackFrom: JsonObject,
+	maxChars: number,
+	ctx: ToolContext,
+): Promise<ToolResult> {
+	const output: JsonObject = {
+		url,
+		finalUrl: page.url,
+		status: null,
+		title: null,
+		source: "kagi_extract",
+		fallbackFrom,
+	};
+	try {
+		return await textResult(
+			output,
+			{ text: page.markdown, mediaType: "text/markdown; charset=utf-8" },
+			page,
+			offset,
+			maxChars,
+			ctx,
+			{ source: "kagi_extract", fallbackFrom },
+		);
+	} catch (error) {
+		if (error instanceof WebFetchFailure) return failureResult(url, error);
+		throw error;
+	}
+}
+
+function causeMessage(error: Error): string | undefined {
+	return error.cause instanceof Error ? error.cause.message : undefined;
+}
+
+function networkErrorMessage(error: unknown): string {
+	return error instanceof Error
+		? [error.message, causeMessage(error)]
+				.filter((m) => m !== undefined)
+				.join(": ")
+		: String(error);
+}
+
+function toFailure(error: unknown): WebFetchFailure {
+	if (error instanceof WebFetchFailure) return error;
 	const blocked = findBlockedAddressError(error);
-	const failure =
-		error instanceof WebFetchFailure
-			? error
-			: blocked !== undefined
-				? new WebFetchFailure("blocked_address", blocked.message)
-				: new WebFetchFailure(
-						"network_error",
-						error instanceof Error
-							? [error.message, causeMessage(error)]
-									.filter((m) => m !== undefined)
-									.join(": ")
-							: String(error),
-					);
+	if (blocked !== undefined) {
+		return new WebFetchFailure("blocked_address", blocked.message);
+	}
+	return new WebFetchFailure("network_error", networkErrorMessage(error));
+}
+
+function failureResult(
+	url: string,
+	failure: WebFetchFailure,
+	extra: JsonObject = {},
+): ToolResult {
 	const output: JsonObject = {
 		url,
 		error: failure.code,
@@ -547,13 +637,135 @@ function failureResult(url: string, error: unknown): ToolResult {
 	};
 	if (failure.status !== undefined) output.status = failure.status;
 	if (failure.output !== undefined) Object.assign(output, failure.output);
+	Object.assign(output, extra);
 	const result: ToolResult = { output, isError: true };
 	if (failure.raw !== undefined) result.raw = failure.raw;
 	return result;
 }
 
-function causeMessage(error: Error): string | undefined {
-	return error.cause instanceof Error ? error.cause.message : undefined;
+class TimeoutError extends Error {}
+
+// Runs `run` with a signal aborted by the call's signal or after `timeoutMs`,
+// throwing a TimeoutError for the latter and the call's reason for the former.
+async function withTimeout<T>(
+	ctx: ToolContext,
+	timeoutMs: number,
+	run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+	const timeout = new AbortController();
+	const timer = setTimeout(() => {
+		timeout.abort(new Error("web_fetch timed out"));
+	}, timeoutMs);
+	const signal = AbortSignal.any([ctx.signal, timeout.signal]);
+	try {
+		return await run(signal);
+	} catch (error) {
+		if (ctx.signal.aborted) throw ctx.signal.reason;
+		if (timeout.signal.aborted) throw new TimeoutError();
+		throw error;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+function timeoutMessage(timeoutMs: number): string {
+	return `No complete response within ${timeoutMs / 1000} seconds`;
+}
+
+const FALLBACK_STATUSES = new Set([401, 403, 429, 451]);
+
+// The URL for Kagi to fetch what the direct fetch failed on, without its
+// fragment, or undefined when Kagi may not: it takes https URLs only, and the
+// URL of a refused address must not leave the machine.
+function fallbackUrl(failure: WebFetchFailure): string | undefined {
+	const { code, status, url } = failure;
+	const eligible =
+		code === "extraction_failed" ||
+		(code === "http_error" &&
+			status !== undefined &&
+			(FALLBACK_STATUSES.has(status) || (status >= 500 && status < 600)));
+	if (!eligible || url === undefined) return undefined;
+	return new URL(url).protocol === "https:" ? cacheKey(url) : undefined;
+}
+
+function toKagiFailure(error: unknown, limits: WebFetchLimits) {
+	if (error instanceof KagiExtractFailure) return error;
+	if (error instanceof TimeoutError) {
+		return new KagiExtractFailure(
+			"timeout",
+			timeoutMessage(limits.kagiTimeoutMs),
+		);
+	}
+	return new KagiExtractFailure("network_error", networkErrorMessage(error));
+}
+
+type Options = { maxChars: number; cacheMaxAge: number };
+
+async function kagiFallback(
+	url: string,
+	offset: number,
+	target: string,
+	failure: WebFetchFailure,
+	options: Options,
+	limits: WebFetchLimits,
+	ctx: ToolContext,
+): Promise<ToolResult> {
+	const { cacheMaxAge: maxAge, maxChars } = options;
+	const key = cacheKey(url);
+	if (maxAge > 0) {
+		const cached = cachedKagiExtract(key, maxAge, ctx);
+		if (cached !== undefined) {
+			return cachedKagiExtractResult(url, offset, cached, maxChars, ctx);
+		}
+	}
+	const fallbackFrom = failureDetail(
+		failure.code,
+		failure.message,
+		failure.status,
+	);
+	let page: KagiExtractPage;
+	try {
+		page = await withTimeout(ctx, limits.kagiTimeoutMs, (signal) =>
+			fetchKagiExtract(
+				target,
+				WEB_FETCH_TOOL_NAME,
+				limits.maxBytes,
+				ctx,
+				signal,
+			),
+		);
+	} catch (error) {
+		if (ctx.signal.aborted) throw ctx.signal.reason;
+		const kagiFailure = toKagiFailure(error, limits);
+		const result = failureResult(url, failure, {
+			fallback: failureDetail(
+				kagiFailure.code,
+				kagiFailure.message,
+				kagiFailure.status,
+			),
+		});
+		if (kagiFailure.raw !== undefined) result.raw = kagiFailure.raw;
+		return result;
+	}
+	if (maxAge > 0) cacheKagiExtract(key, page, fallbackFrom, ctx);
+	return kagiExtractResult(url, offset, page, fallbackFrom, maxChars, ctx);
+}
+
+function cachedKagiExtractResult(
+	url: string,
+	offset: number,
+	cached: CachedKagiExtract,
+	maxChars: number,
+	ctx: ToolContext,
+): Promise<ToolResult> {
+	return kagiExtractResult(
+		url,
+		offset,
+		cached,
+		cached.fallbackFrom,
+		maxChars,
+		ctx,
+	);
 }
 
 export function createWebFetchTool(
@@ -567,46 +779,35 @@ export function createWebFetchTool(
 		optionsSchema,
 		async execute(input, options, ctx) {
 			ctx.signal.throwIfAborted();
-			const controller = new AbortController();
-			let timedOut = false;
-			const timer = setTimeout(() => {
-				timedOut = true;
-				controller.abort(new Error("web_fetch timed out"));
-			}, limits.timeoutMs);
-			const onAbort = () => controller.abort(ctx.signal.reason);
-			ctx.signal.addEventListener("abort", onAbort);
+			const { url, offset } = input;
+			const { cacheMaxAge: maxAge, maxChars } = options;
+			const cached = maxAge > 0 ? cachedPage(url, maxAge, ctx) : undefined;
+			// A page Kagi fetched before is read again from the cache, so that
+			// reading on from an offset fetches nothing and is not charged again.
+			if (cached === undefined && options.kagiExtractFallback && maxAge > 0) {
+				const extracted = cachedKagiExtract(cacheKey(url), maxAge, ctx);
+				if (extracted !== undefined) {
+					return cachedKagiExtractResult(url, offset, extracted, maxChars, ctx);
+				}
+			}
+			let failure: WebFetchFailure;
 			try {
-				const page = await loadPage(
-					input.url,
-					options.cacheMaxAge,
-					limits,
-					ctx,
-					controller.signal,
-				);
-				return await pageResult(
-					input.url,
-					input.offset,
-					page,
-					options.maxChars,
-					ctx,
-					controller.signal,
-				);
+				return await withTimeout(ctx, limits.timeoutMs, async (signal) => {
+					const page = await loadPage(url, cached, maxAge, limits, ctx, signal);
+					return await pageResult(url, offset, page, maxChars, ctx, signal);
+				});
 			} catch (error) {
 				if (ctx.signal.aborted) throw ctx.signal.reason;
-				if (timedOut) {
-					return failureResult(
-						input.url,
-						new WebFetchFailure(
-							"timeout",
-							`No complete response within ${limits.timeoutMs / 1000} seconds`,
-						),
-					);
-				}
-				return failureResult(input.url, error);
-			} finally {
-				clearTimeout(timer);
-				ctx.signal.removeEventListener("abort", onAbort);
+				failure =
+					error instanceof TimeoutError
+						? new WebFetchFailure("timeout", timeoutMessage(limits.timeoutMs))
+						: toFailure(error);
 			}
+			const target = options.kagiExtractFallback
+				? fallbackUrl(failure)
+				: undefined;
+			if (target === undefined) return failureResult(url, failure);
+			return kagiFallback(url, offset, target, failure, options, limits, ctx);
 		},
 	});
 }

@@ -1,7 +1,17 @@
 import * as z from "zod";
-import { errorMessage } from "../../error-message.ts";
 import type { ToolResultBlob } from "../../shared/content.ts";
 import type { JsonObject, JsonValue } from "../../shared/json-value.ts";
+import {
+	isKagiAuthenticationStatus,
+	KagiApiKeyError,
+	type KagiErrorDetail,
+	kagiApiKey,
+	kagiErrorDetails,
+	kagiErrorSuffix,
+	kagiRequestHeaders,
+	parseJsonBytes,
+	readErrorBody,
+} from "../kagi.ts";
 import { discardBody, readBody } from "../response-body.ts";
 import {
 	defineTool,
@@ -42,8 +52,6 @@ export type KagiSearchErrorCode =
 	| "timeout"
 	| "network_error"
 	| "blocked_address";
-
-type KagiErrorDetail = { code?: string; message?: string };
 
 class KagiSearchFailure extends Error {
 	readonly code: KagiSearchErrorCode;
@@ -143,15 +151,6 @@ const ResponseSchema = z.object({
 	}),
 });
 
-const ErrorBodySchema = z.object({
-	error: z.array(
-		z.object({
-			code: z.unknown().optional(),
-			message: z.unknown().optional(),
-		}),
-	),
-});
-
 type SearchResponse = {
 	results: SearchResult[];
 	relatedSearches: string[];
@@ -192,13 +191,7 @@ function results(items: readonly unknown[] | null | undefined) {
 
 // Undefined when the bytes are not a Kagi search response.
 function parseResponse(bytes: Uint8Array): SearchResponse | undefined {
-	let json: unknown;
-	try {
-		json = JSON.parse(new TextDecoder().decode(bytes));
-	} catch {
-		return undefined;
-	}
-	const parsed = ResponseSchema.safeParse(json);
+	const parsed = ResponseSchema.safeParse(parseJsonBytes(bytes));
 	if (!parsed.success) return undefined;
 	const { data } = parsed.data;
 	return {
@@ -209,33 +202,12 @@ function parseResponse(bytes: Uint8Array): SearchResponse | undefined {
 	};
 }
 
-function errorDetails(bytes: Uint8Array): KagiErrorDetail[] | undefined {
-	let json: unknown;
-	try {
-		json = JSON.parse(new TextDecoder().decode(bytes));
-	} catch {
-		return undefined;
-	}
-	const parsed = ErrorBodySchema.safeParse(json);
-	if (!parsed.success) return undefined;
-	const details = parsed.data.error.map((entry) => {
-		const detail: KagiErrorDetail = {};
-		if (typeof entry.code === "string") detail.code = entry.code;
-		if (typeof entry.message === "string") detail.message = entry.message;
-		return detail;
-	});
-	return details.length === 0 ? undefined : details;
-}
-
 function statusFailure(
 	status: number,
 	details: KagiErrorDetail[] | undefined,
 ): KagiSearchFailure {
-	const messages = (details ?? []).flatMap((detail) =>
-		detail.message === undefined ? [] : [detail.message],
-	);
-	const suffix = messages.length === 0 ? "" : `: ${messages.join("; ")}`;
-	if (status === 401 || status === 403) {
+	const suffix = kagiErrorSuffix(details);
+	if (isKagiAuthenticationStatus(status)) {
 		return new KagiSearchFailure(
 			"authentication_failed",
 			`Kagi rejected the API key (HTTP status ${status})${suffix}`,
@@ -255,38 +227,22 @@ async function errorStatusFailure(
 	limits: KagiSearchLimits,
 	signal: AbortSignal,
 ): Promise<KagiSearchFailure> {
-	let details: KagiErrorDetail[] | undefined;
-	try {
-		const bytes = await readBody(
-			response,
-			limits.maxBytes,
-			signal,
-			() => new Error("Too large"),
-		);
-		details = errorDetails(bytes);
-	} catch (error) {
-		if (signal.aborted) throw error;
-	}
-	return statusFailure(response.status, details);
+	const bytes = await readErrorBody(response, limits.maxBytes, signal);
+	return statusFailure(
+		response.status,
+		bytes === undefined ? undefined : kagiErrorDetails(bytes),
+	);
 }
 
 async function apiKeyOf(ctx: ToolContext): Promise<string> {
-	let key: string | undefined;
 	try {
-		key = await ctx.apiKey();
+		return await kagiApiKey(ctx, "kagi_search");
 	} catch (error) {
-		throw new KagiSearchFailure(
-			"api_key_error",
-			`Could not resolve the API key of kagi_search: ${errorMessage(error)}`,
-		);
+		if (error instanceof KagiApiKeyError) {
+			throw new KagiSearchFailure(error.code, error.message);
+		}
+		throw error;
 	}
-	if (key === undefined || key === "") {
-		throw new KagiSearchFailure(
-			"missing_api_key",
-			'No API key is configured for kagi_search. Set tools.kagi_search.apiKey in config.json to { "secret": "<name in secrets.json>" }, { "env": "<environment variable>" } or { "command": ["<argv>", "..."] }.',
-		);
-	}
-	return key;
 }
 
 async function fetchResponse(
@@ -300,11 +256,7 @@ async function fetchResponse(
 	const fetchedAt = ctx.now().toISOString();
 	const response = await ctx.fetch(KAGI_SEARCH_URL, {
 		method: "POST",
-		headers: {
-			authorization: `Bearer ${key}`,
-			"content-type": "application/json",
-			accept: "application/json",
-		},
+		headers: kagiRequestHeaders(key),
 		body: requestBody,
 		redirect: "manual",
 		signal,
@@ -317,7 +269,7 @@ async function fetchResponse(
 			{ status },
 		);
 	if (status < 200 || status >= 300) {
-		if (status === 401 || status === 403) ctx.invalidateApiKey();
+		if (isKagiAuthenticationStatus(status)) ctx.invalidateApiKey();
 		throw await errorStatusFailure(response, limits, signal);
 	}
 	const contentLength = Number(response.headers.get("content-length"));

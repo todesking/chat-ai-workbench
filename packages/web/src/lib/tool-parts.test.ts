@@ -43,6 +43,7 @@ describe("toolSummary", () => {
 			detail: null,
 			cached: false,
 			fetchedAt: null,
+			kagiExtract: null,
 		});
 	});
 
@@ -53,6 +54,7 @@ describe("toolSummary", () => {
 			detail: null,
 			cached: false,
 			fetchedAt: null,
+			kagiExtract: null,
 		});
 	});
 
@@ -74,6 +76,7 @@ describe("toolSummary", () => {
 			detail: null,
 			cached: false,
 			fetchedAt: null,
+			kagiExtract: null,
 		});
 	});
 
@@ -89,6 +92,7 @@ describe("toolSummary", () => {
 			detail: null,
 			cached: false,
 			fetchedAt: null,
+			kagiExtract: null,
 		});
 	});
 
@@ -111,6 +115,57 @@ describe("toolSummary", () => {
 			toolSummary(fetchCall, withOutput({ cached: "true" })),
 		).toMatchObject({ cached: false });
 		expect(toolSummary(fetchCall, undefined)).toMatchObject({ cached: false });
+	});
+
+	it("notes a page fetched through Kagi Extract with the direct failure", () => {
+		const withOutput = (extra: Record<string, unknown>): ToolResultPart => ({
+			...fetchResult,
+			output: {
+				url: "https://example.com/a",
+				finalUrl: "https://example.com/a",
+				status: null,
+				title: null,
+				...extra,
+			},
+		});
+		expect(
+			toolSummary(
+				fetchCall,
+				withOutput({
+					source: "kagi_extract",
+					fallbackFrom: {
+						error: "http_error",
+						message: "HTTP status 403",
+						status: 403,
+					},
+				}),
+			),
+		).toMatchObject({
+			url: "https://example.com/a",
+			kagiExtract:
+				"Direct fetch failed (http_error, 403); fetched through Kagi Extract",
+		});
+		expect(
+			toolSummary(
+				fetchCall,
+				withOutput({
+					source: "kagi_extract",
+					fallbackFrom: { error: "extraction_failed", message: "x" },
+				}),
+			),
+		).toMatchObject({
+			kagiExtract:
+				"Direct fetch failed (extraction_failed); fetched through Kagi Extract",
+		});
+		expect(
+			toolSummary(fetchCall, withOutput({ source: "kagi_extract" })),
+		).toMatchObject({ kagiExtract: "Fetched through Kagi Extract" });
+		expect(
+			toolSummary(fetchCall, withOutput({ source: "direct", title: "T" })),
+		).toMatchObject({ kagiExtract: null });
+		expect(toolSummary(fetchCall, undefined)).toMatchObject({
+			kagiExtract: null,
+		});
 	});
 
 	describe("the range a fetch read", () => {
@@ -230,6 +285,7 @@ describe("toolSummary", () => {
 			detail: null,
 			cached: false,
 			fetchedAt: null,
+			kagiExtract: null,
 		});
 		const fetchedAt = "2026-11-29T00:00:00.000Z";
 		expect(
@@ -248,6 +304,7 @@ describe("toolSummary", () => {
 			detail: "10 results",
 			cached: true,
 			fetchedAt,
+			kagiExtract: null,
 		});
 		expect(
 			toolSummary(searchCall, searchResult({ results: 1, cached: false })),
@@ -351,6 +408,7 @@ describe("toolSummary", () => {
 				detail: null,
 				cached: false,
 				fetchedAt: null,
+				kagiExtract: null,
 			});
 			expect(
 				toolSummary(
@@ -402,6 +460,7 @@ describe("toolSummary", () => {
 				detail: null,
 				cached: false,
 				fetchedAt: null,
+				kagiExtract: null,
 			});
 			expect(
 				toolSummary(
