@@ -35,6 +35,7 @@ function snapshot(
 		finishedAt: 2000,
 		messageId: `m-${id}`,
 		previousGenerationId: null,
+		previousVersionGenerationId: null,
 		output: [],
 		toolOptions: null,
 		projectContext: null,

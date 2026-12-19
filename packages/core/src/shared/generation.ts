@@ -127,6 +127,10 @@ export const GenerationSchema = z
 			description:
 				"The generation of the nearest ancestor assistant message of the reply, the one its settings were resolved from (null for the first reply and for title generations)",
 		}),
+		previousVersionGenerationId: z.string().nullable().meta({
+			description:
+				"The generation of the nearest earlier version of the reply: among the replies with the same parent, the closest one listed before it that has a generation (null for the first version of a reply and for title generations)",
+		}),
 		// Null while running, when the generation was cut off or its result could
 		// not be saved, and for old title generations. Title generations hold the
 		// output before normalization.

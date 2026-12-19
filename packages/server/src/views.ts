@@ -6,6 +6,7 @@ import {
 	type ConversationWithStatus,
 	type Db,
 	findAncestorGeneration,
+	findPreviousVersionGenerationId,
 	type Generation,
 	type GenerationListItem,
 	type GenerationSchema,
@@ -97,6 +98,10 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		row.purpose === "reply" && message?.parentId != null
 			? findAncestorGeneration(db, message.parentId)
 			: undefined;
+	const previousVersion =
+		row.purpose === "reply" && message !== undefined
+			? findPreviousVersionGenerationId(db, message)
+			: undefined;
 	return {
 		id: row.id,
 		conversationId: row.conversationId,
@@ -114,6 +119,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		finishedAt: row.finishedAt,
 		messageId: message?.id ?? null,
 		previousGenerationId: previous?.generation.id ?? null,
+		previousVersionGenerationId: previousVersion ?? null,
 		output: row.output,
 		toolOptions: row.toolOptions,
 		projectContext: row.projectContext,
