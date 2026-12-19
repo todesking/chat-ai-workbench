@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { subscribeAppEvents } from "./lib/app-event-stream.ts";
+import { SIDEBAR_INLINE_QUERY } from "./lib/use-media-query.ts";
 
 // jsdom has no EventSource. Tests reach the handlers with `appEvents` from
 // test-utils.tsx.
@@ -28,10 +29,11 @@ if (typeof window !== "undefined") {
 	Element.prototype.setPointerCapture = () => {};
 	Element.prototype.releasePointerCapture = () => {};
 	Element.prototype.hasPointerCapture = () => false;
+	// Wide enough for the inline sidebar, narrower than the wide layout.
 	window.matchMedia = (query: string): MediaQueryList => {
 		const list = new EventTarget();
 		return Object.assign(list, {
-			matches: false,
+			matches: query === SIDEBAR_INLINE_QUERY,
 			media: query,
 			onchange: null,
 			addListener: () => {},
