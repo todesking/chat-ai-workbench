@@ -344,5 +344,11 @@ describe("Composer", () => {
 			expect(paste(textbox, "https://example.com/a?b=1")).toBe(true);
 			expect(paste(textbox, "plain")).toBe(true);
 		});
+
+		it("leaves URLs inside pasted text alone", () => {
+			const { textbox } = setup("mod+enter");
+			expect(paste(textbox, `see ${tracked}`)).toBe(true);
+			expect(paste(textbox, `[link](${tracked})`)).toBe(true);
+		});
 	});
 });
