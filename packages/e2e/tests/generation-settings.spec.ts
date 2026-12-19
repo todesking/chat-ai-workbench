@@ -593,8 +593,9 @@ async function expectNarrowComposerFits(page: Page) {
 }
 
 test.describe("in a narrow composer", () => {
-	// The sidebar (256 px) and the page's padding leave the composer 360 px.
-	test.use({ viewport: { width: 665, height: 800 } });
+	// The page's padding leaves the composer 360 px (the sidebar is in a sheet
+	// on a screen this narrow).
+	test.use({ viewport: { width: 409, height: 800 } });
 
 	test.describe("with a long model name", () => {
 		useServerConfig(composerConfig("Short"));
