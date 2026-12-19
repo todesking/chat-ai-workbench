@@ -171,6 +171,14 @@ export function ToolCall({
 							Cached
 						</span>
 					)}
+					{summary?.kagiExtract != null && (
+						<span
+							className="shrink-0 text-xs text-muted-foreground"
+							title={summary.kagiExtract}
+						>
+							Kagi Extract
+						</span>
+					)}
 					<ToolStatusLabel status={status} />
 				</Button>
 			</CollapsibleTrigger>
