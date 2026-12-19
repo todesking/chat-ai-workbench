@@ -165,7 +165,7 @@ describe("SidebarProjects", () => {
 			name: "Projects",
 		});
 		expect(toggle).toHaveAttribute("aria-expanded", "true");
-		expect(toggle).toHaveClass("aria-expanded:bg-transparent");
+		expect(toggle).toHaveClass("aria-expanded:not-hover:bg-transparent");
 	});
 
 	it("marks the open project, also while one of its conversations is open", async () => {
