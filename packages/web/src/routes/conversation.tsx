@@ -260,7 +260,7 @@ export function ConversationPage({
 						</header>
 						<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
 							<ThreadMessages thread={main} {...shared} />
-							<div ref={end} />
+							<div ref={end.ref} />
 						</div>
 						<div
 							ref={composer}
