@@ -66,14 +66,20 @@ function headingItems(messageId: string, headings: readonly TocHeading[]) {
 		const depth = open.length + 1;
 		const parent = open.at(-1)?.item;
 		// An entry left out leaves out the headings under it too.
-		const shown = depth <= TOC_HEADING_DEPTH && parent !== null;
+		if (depth > TOC_HEADING_DEPTH || parent === null) {
+			open.push({ level: heading.level, item: null });
+			return;
+		}
 		const target = { messageId, heading: index };
 		const text = heading.text.trim();
-		const item: TocItem | null = shown
-			? { key: tocKey(target), target, label: text, title: text, children: [] }
-			: null;
-		if (item !== null)
-			(parent === undefined ? roots : parent.children).push(item);
+		const item: TocItem = {
+			key: tocKey(target),
+			target,
+			label: text,
+			title: text,
+			children: [],
+		};
+		(parent === undefined ? roots : parent.children).push(item);
 		open.push({ level: heading.level, item });
 	});
 	return roots;
