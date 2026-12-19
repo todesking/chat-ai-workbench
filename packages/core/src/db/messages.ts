@@ -1,4 +1,15 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	or,
+	sql,
+} from "drizzle-orm";
 import {
 	type MessageContent,
 	MessageContentSchema,
@@ -257,6 +268,43 @@ export function listSiblings(db: Db, messageId: string): Message[] {
 		)
 		.orderBy(asc(messages.createdAt), asc(messages.id))
 		.all();
+}
+
+// The generation of the nearest earlier version of a message: among its
+// siblings of the same role outside asides, in the order of `listSiblings`,
+// the closest one before it that has a generation.
+export function findPreviousVersionGenerationId(
+	db: Db,
+	message: Pick<
+		Message,
+		"id" | "conversationId" | "parentId" | "role" | "createdAt"
+	>,
+): string | undefined {
+	const row = db
+		.select({ generationId: messages.generationId })
+		.from(messages)
+		.where(
+			and(
+				eq(messages.conversationId, message.conversationId),
+				message.parentId === null
+					? isNull(messages.parentId)
+					: eq(messages.parentId, message.parentId),
+				eq(messages.role, message.role),
+				isNull(messages.aside),
+				isNotNull(messages.generationId),
+				or(
+					lt(messages.createdAt, message.createdAt),
+					and(
+						eq(messages.createdAt, message.createdAt),
+						lt(messages.id, message.id),
+					),
+				),
+			),
+		)
+		.orderBy(desc(messages.createdAt), desc(messages.id))
+		.limit(1)
+		.get();
+	return row?.generationId ?? undefined;
 }
 
 // The most recently created leaf in the subtree rooted at `messageId`
