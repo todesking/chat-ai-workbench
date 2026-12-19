@@ -21,7 +21,8 @@ const END_SLACK_PX = 2;
 
 function distanceFromEnd(scroller: Locator): Promise<number> {
 	return scroller.evaluate(
-		(element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+		(element) =>
+			element.scrollHeight - element.scrollTop - element.clientHeight,
 	);
 }
 
