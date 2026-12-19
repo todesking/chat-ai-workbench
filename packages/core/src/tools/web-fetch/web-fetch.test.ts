@@ -1576,6 +1576,25 @@ describe("web_fetch Kagi Extract fallback", () => {
 		},
 	);
 
+	it("fetches a PDF without text through Kagi", async () => {
+		const { fetch, ctx } = kagiContext({
+			"https://example.com/scan.pdf": html(
+				pdfBytes({ pages: [[]] }),
+				"application/pdf",
+			),
+			[EXTRACT_URL]: json(extracted()),
+		});
+		const result = await run(ctx, "https://example.com/scan.pdf", enabled);
+		expect(result.output).toMatchObject({
+			source: "kagi_extract",
+			fallbackFrom: { error: "extraction_failed", status: 200 },
+		});
+		expect(bodyText(ctx, result)).toBe(markdown);
+		expect(JSON.parse(extractCalls(fetch)[0]?.[1].body ?? "")).toEqual({
+			pages: [{ url: "https://example.com/scan.pdf" }],
+		});
+	});
+
 	it("sends the URL that failed after redirects", async () => {
 		const { fetch, ctx } = kagiContext({
 			"https://example.com/old": redirect("https://www.example.com/new"),
