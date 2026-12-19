@@ -91,6 +91,11 @@ describe("web_fetch options", () => {
 					minimum: 0,
 					maximum: expect.any(Number),
 				},
+				kagiExtractFallback: {
+					type: "boolean",
+					default: false,
+					description: expect.stringContaining("tools.web_fetch.apiKey"),
+				},
 			},
 			additionalProperties: false,
 		});
@@ -111,6 +116,7 @@ describe("web_fetch", { timeout: 15_000 }, () => {
 			url: "https://example.com/posts/a",
 			finalUrl: "https://example.com/posts/a",
 			status: 200,
+			source: "direct",
 			title: "Example Article",
 			byline: "By Jane Writer",
 			publishedTime: "2026-01-01T00:00:00Z",
@@ -1174,6 +1180,7 @@ describe("web_fetch PDF", () => {
 			url,
 			finalUrl: url,
 			status: 200,
+			source: "direct",
 			title: "A Study of Things",
 			byline: "Jane Writer",
 			publishedTime: "2026-01-01T18:04:05.000Z",
