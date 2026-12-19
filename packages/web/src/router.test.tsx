@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockApi, renderApp } from "./test-utils.tsx";
 
@@ -27,11 +27,38 @@ describe("router", () => {
 		expect(
 			screen.getByRole("region", { name: "Conversations" }),
 		).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Providers" })).toHaveAttribute(
-			"href",
-			"/settings/providers",
-		);
+		const pages = within(screen.getByRole("navigation", { name: "Pages" }));
+		expect(
+			pages
+				.getAllByRole("link")
+				.map((link) => [link.textContent, link.getAttribute("href")]),
+		).toEqual([
+			["Generations", "/generations"],
+			["Settings", "/settings"],
+			["Trash", "/trash"],
+		]);
 		expect(await screen.findByText("Server connected")).toBeInTheDocument();
+	});
+
+	it("marks Settings as the current place on every settings page", async () => {
+		await renderAt("/settings/tools");
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Tools" }),
+		).toBeInTheDocument();
+		const pages = within(screen.getByRole("navigation", { name: "Pages" }));
+		expect(pages.getByRole("link", { name: "Settings" })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		expect(pages.getByRole("link", { name: "Settings" })).toHaveClass(
+			"bg-sidebar-accent",
+		);
+		expect(
+			pages.getByRole("link", { name: "Generations" }),
+		).not.toHaveAttribute("aria-current");
+		expect(pages.getByRole("link", { name: "Trash" })).not.toHaveAttribute(
+			"aria-current",
+		);
 	});
 
 	it("loads the conversation route", async () => {
@@ -62,7 +89,7 @@ describe("router", () => {
 	it.each([
 		["/settings/providers", "Providers"],
 		["/settings/presets", "Presets"],
-		["/settings/trash", "Trash"],
+		["/trash", "Trash"],
 	])("renders %s", async (path, title) => {
 		await renderAt(path);
 		expect(
@@ -76,6 +103,14 @@ describe("router", () => {
 			await screen.findByRole("heading", { name: "Providers" }),
 		).toBeInTheDocument();
 		expect(router.state.location.pathname).toBe("/settings/providers");
+	});
+
+	it("redirects the old trash path to /trash", async () => {
+		const router = await renderAt("/settings/trash");
+		expect(
+			await screen.findByRole("heading", { name: "Trash" }),
+		).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/trash");
 	});
 
 	it("shows a not found page", async () => {

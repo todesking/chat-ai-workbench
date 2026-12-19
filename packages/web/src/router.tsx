@@ -7,6 +7,7 @@ import {
 	redirect,
 } from "@tanstack/react-router";
 import { AppLayout } from "./components/layout/app-layout.tsx";
+import { SettingsLayout } from "./components/layout/settings-layout.tsx";
 import { MAIN_ID } from "./components/layout/use-main-scroll-restoration.ts";
 import { validateConversationSearch } from "./lib/conversation-search.ts";
 import {
@@ -94,6 +95,7 @@ const generationRoute = createRoute({
 const settingsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/settings",
+	component: SettingsLayout,
 });
 
 const settingsIndexRoute = createRoute({
@@ -140,11 +142,20 @@ const generalRoute = createRoute({
 	),
 });
 
-const trashRoute = createRoute({
+// The trash page used to be a settings page.
+const settingsTrashRoute = createRoute({
 	getParentRoute: () => settingsRoute,
 	path: "/trash",
+	beforeLoad: () => {
+		throw redirect({ to: "/trash" });
+	},
+});
+
+const trashRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/trash",
 	component: lazyRouteComponent(
-		() => import("./routes/settings/trash.tsx"),
+		() => import("./routes/trash.tsx"),
 		"TrashPage",
 	),
 });
@@ -157,13 +168,14 @@ const routeTree = rootRoute.addChildren([
 	searchRoute,
 	generationListRoute,
 	generationRoute,
+	trashRoute,
 	settingsRoute.addChildren([
 		settingsIndexRoute,
 		providersRoute,
 		presetsRoute,
 		toolsRoute,
 		generalRoute,
-		trashRoute,
+		settingsTrashRoute,
 	]),
 ]);
 

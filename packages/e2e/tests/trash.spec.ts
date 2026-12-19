@@ -28,7 +28,7 @@ test("deletes a conversation in the trash permanently", async ({
 	await api.api.conversations[":id"].$delete({
 		param: { id: conversation.id },
 	});
-	await page.goto("/settings/trash");
+	await page.goto("/trash");
 	const trash = page.getByRole("list", { name: "Deleted conversations" });
 	const item = trash.getByRole("listitem", { name: "Zanzibar trip" });
 	await item.getByRole("button", { name: "Delete permanently" }).click();

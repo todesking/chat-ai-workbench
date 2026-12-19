@@ -463,7 +463,7 @@ test("starts a new visit to the list at the top", async ({
 
 	// A new visit to the list, though it is as long as the scrolled one.
 	await page
-		.getByRole("navigation", { name: "Logs" })
+		.getByRole("navigation", { name: "Pages" })
 		.getByRole("link", { name: "Generations" })
 		.click();
 	await expect(page).toHaveURL(/\/generations$/);
