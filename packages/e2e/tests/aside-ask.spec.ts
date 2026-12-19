@@ -142,13 +142,40 @@ test("shows Ask next to a dragged selection once the mouse is released", async (
 	const selection = await selectionBox(page);
 	if (selection === null) throw new Error("No selection");
 	const button = await boxOf(askButton(page));
-	// Below the end of the forward selection.
-	expect(button.y).toBeGreaterThanOrEqual(selection.y + selection.height - 2);
-	expect(button.y).toBeLessThan(selection.y + selection.height + 40);
+	// Above the start of the selection, though it was extended downwards.
+	expect(button.y + button.height).toBeLessThanOrEqual(selection.y + 2);
+	expect(button.y).toBeGreaterThan(selection.y - 80);
 	expect(button.x + button.width).toBeGreaterThan(selection.x);
 	expect(button.x).toBeLessThan(selection.x + selection.width + 40);
 
 	await askAndExpectQuote(page, "Closing paragraph with several");
+});
+
+test("shows Ask above the first line of a backward selection", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+
+	const start = await textPoint(message, "Plain paragraph", "start", {
+		center: true,
+	});
+	const end = await textPoint(message, "several", "end", {
+		after: "Plain paragraph",
+	});
+	await page.mouse.move(end.x, end.y);
+	await page.mouse.down();
+	await page.mouse.move(start.x, start.y, { steps: 8 });
+	await page.mouse.up();
+	await expect(askButton(page)).toBeVisible();
+	await animationsFinished(askPopover(page));
+
+	const selection = await selectionBox(page);
+	if (selection === null) throw new Error("No selection");
+	const button = await boxOf(askButton(page));
+	expect(button.y + button.height).toBeLessThanOrEqual(selection.y + 2);
+	expect(button.y).toBeGreaterThan(selection.y - 80);
 });
 
 test("shows Ask after a double or triple click", async ({ page, api, llm }) => {

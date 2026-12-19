@@ -16,8 +16,6 @@ type Target = {
 	messageId: string;
 	quote: string;
 	anchor: Anchor;
-	// Where the selection was extended to (the end of a forward selection).
-	side: "top" | "bottom";
 };
 
 // A selection that can be asked about: within the text of one reply rendered
@@ -33,15 +31,11 @@ function selectionTarget(selection: Selection | null): Target | null {
 		?.getAttribute("data-message-id");
 	if (messageId == null) return null;
 
-	const backward =
-		selection.focusNode === range.startContainer &&
-		selection.focusOffset === range.startOffset;
 	const live = range.cloneRange();
 	const root = found.root;
 	return {
 		messageId,
 		quote: found.quote,
-		side: backward ? "top" : "bottom",
 		anchor: {
 			contextElement: root,
 			getBoundingClientRect: () => {
@@ -50,7 +44,9 @@ function selectionTarget(selection: Selection | null): Target | null {
 					return root.getBoundingClientRect();
 				}
 				const rects = live.getClientRects();
-				const rect = rects.item(backward ? 0 : rects.length - 1);
+				// The first line, so that the button sits above the selection
+				// whichever way it was extended (the OS menu may be below it).
+				const rect = rects.item(0);
 				return rect ?? live.getBoundingClientRect();
 			},
 		},
@@ -137,7 +133,7 @@ export function SelectionAsk() {
 			{target !== null && (
 				<PopoverContent
 					ref={contentRef}
-					side={target.side}
+					side="top"
 					aria-label="Ask about the selection"
 					className="w-auto max-w-xs flex-row items-center gap-2 p-1"
 					// Keeps the selection and the focus where they are.
