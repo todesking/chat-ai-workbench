@@ -1,18 +1,24 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
-
-// How far from the very end the thread may be and still count as at its end
-// (sub-pixel layout, a nudge of the wheel).
-const END_SLACK_PX = 4;
+import {
+	isAtEnd,
+	placeMessage,
+	type ThreadPosition,
+} from "./thread-position.ts";
 
 // Input in the thread that ends following its size changes when nothing is
 // being generated, so that what the user opens or types does not move the
 // thread.
 const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
+type Anchor = { messageId: string; offset: number };
+
 type Follow = {
 	scroller: HTMLElement | null;
 	// Whether to keep the thread at its end as its content grows.
 	pinned: boolean;
+	// A restored position to keep as the content changes size, until the
+	// user's next input in the thread.
+	anchor: Anchor | null;
 	// The scroll position last seen, to tell a move up from content growing.
 	lastTop: number;
 	generating: boolean;
@@ -35,7 +41,7 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
 // leaves the position as it is, so it changes nothing.
 function track(follow: Follow, scroller: HTMLElement): void {
 	const top = scroller.scrollTop;
-	if (scroller.scrollHeight - top - scroller.clientHeight <= END_SLACK_PX) {
+	if (isAtEnd(scroller)) {
 		follow.pinned = true;
 	} else if (top < follow.lastTop - 1) {
 		follow.pinned = false;
@@ -46,6 +52,18 @@ function track(follow: Follow, scroller: HTMLElement): void {
 function scrollToEnd(follow: Follow, scroller: HTMLElement): void {
 	scroller.scrollTop = scroller.scrollHeight;
 	follow.pinned = true;
+	follow.anchor = null;
+	follow.lastTop = scroller.scrollTop;
+}
+
+// Puts the anchored message back in place, or goes to the end when it is
+// no longer shown (another branch).
+function holdAnchor(follow: Follow, scroller: HTMLElement, anchor: Anchor) {
+	if (!placeMessage(scroller, anchor.messageId, anchor.offset)) {
+		scrollToEnd(follow, scroller);
+		return;
+	}
+	follow.pinned = isAtEnd(scroller);
 	follow.lastTop = scroller.scrollTop;
 }
 
@@ -56,20 +74,28 @@ function scrollToEnd(follow: Follow, scroller: HTMLElement): void {
 // opening a collapsed part or typing in the composer leaves the thread where
 // it is). The returned ref goes on an element at the end of the thread's
 // messages.
+//
+// A `restore` position (coming back to a history entry) is applied instead
+// of the first scroll to the end once the thread is rendered, and again
+// whenever another one is given; a message position is then kept as the
+// content changes size, until the user's next input or new messages.
 export function useScrollToEnd(
 	messageCount: number,
 	contentVersion: unknown,
 	generating: boolean,
+	restore?: ThreadPosition,
 ) {
 	const end = useRef<HTMLDivElement | null>(null);
 	const follow = useRef<Follow>({
 		scroller: null,
 		pinned: true,
+		anchor: null,
 		lastTop: 0,
 		generating,
 		settling: true,
 	});
 	const lastCount = useRef(0);
+	const restored = useRef<ThreadPosition | undefined>(undefined);
 
 	const endRef = useCallback((element: HTMLDivElement | null) => {
 		end.current = element;
@@ -82,6 +108,7 @@ export function useScrollToEnd(
 		const onScroll = () => track(state, scroller);
 		const onInput = () => {
 			state.settling = false;
+			state.anchor = null;
 		};
 		scroller.addEventListener("scroll", onScroll, { passive: true });
 		for (const type of INPUT_EVENTS) {
@@ -95,7 +122,9 @@ export function useScrollToEnd(
 				? undefined
 				: new ResizeObserver(() => {
 						track(state, scroller);
-						if (state.pinned && (state.generating || state.settling)) {
+						if (state.anchor !== null) {
+							holdAnchor(state, scroller, state.anchor);
+						} else if (state.pinned && (state.generating || state.settling)) {
 							scrollToEnd(state, scroller);
 						}
 					});
@@ -119,15 +148,31 @@ export function useScrollToEnd(
 		const state = follow.current;
 		state.generating = generating;
 		state.settling = true;
+		if (restore === undefined) restored.current = undefined;
 		const scroller = state.scroller;
 		if (scroller === null) {
 			// Nothing scrolls (no layout): let the browser bring the end in.
 			if (added || state.pinned) end.current?.scrollIntoView({ block: "end" });
 			return;
 		}
+		if (restore !== undefined && restore !== restored.current) {
+			restored.current = restore;
+			if (restore.atEnd) {
+				scrollToEnd(state, scroller);
+			} else {
+				state.anchor = {
+					messageId: restore.messageId,
+					offset: restore.offset,
+				};
+				holdAnchor(state, scroller, state.anchor);
+			}
+			return;
+		}
 		track(state, scroller);
-		if (added || state.pinned) scrollToEnd(state, scroller);
-	}, [messageCount, contentVersion, generating]);
+		if (added) scrollToEnd(state, scroller);
+		else if (state.anchor !== null) holdAnchor(state, scroller, state.anchor);
+		else if (state.pinned) scrollToEnd(state, scroller);
+	}, [messageCount, contentVersion, generating, restore]);
 
 	return endRef;
 }
