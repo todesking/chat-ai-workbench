@@ -259,7 +259,10 @@ test("sends the first message of a new conversation with changed settings", asyn
 	llm,
 }) => {
 	await page.goto("/");
-	const preset = composer(page).getByRole("button", { name: "Preset" });
+	const preset = composer(page).getByRole("button", {
+		name: "Preset",
+		exact: true,
+	});
 	await expect(preset).toHaveText("Fake");
 	const dialog = await openComposerSettings(page);
 	await dialog.getByLabel("System prompt").fill("New conversation prompt");
@@ -279,6 +282,39 @@ test("sends the first message of a new conversation with changed settings", asyn
 	expect(systemPrompt(request)).toBe("New conversation prompt");
 	expect(request?.body.temperature).toBe(0.7);
 	expect(request?.body.model).toBe(MODEL);
+});
+
+test("shows the composer settings' differences from the preset", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const diffButton = composer(page).getByRole("button", {
+		name: "View diff from the preset",
+	});
+	await expect(
+		composer(page).getByRole("button", { name: "Preset", exact: true }),
+	).toHaveText("Fake");
+	await expect(diffButton).toBeHidden();
+	const settings = await openComposerSettings(page);
+	await settings.getByLabel("System prompt").fill("Changed prompt");
+	await settings.getByLabel("Temperature").fill("0.7");
+	await settings.getByRole("button", { name: "Apply" }).click();
+	await expect(settings).toBeHidden();
+
+	await diffButton.click();
+	const dialog = page.getByRole("dialog", {
+		name: 'Changes from preset "Fake"',
+	});
+	const table = dialog.getByRole("table", { name: "Settings differences" });
+	await expect(table.getByRole("row")).toHaveText([
+		/Setting.*Change.*Preset.*Next message/,
+		/params\.temperature.*Added.*Unset.*0\.7/,
+	]);
+	await expect(
+		dialog.getByRole("region", { name: "System prompt differences" }),
+	).toContainText("Changed prompt");
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
 });
 
 test.describe("the model field", () => {
@@ -569,7 +605,9 @@ async function expectNarrowComposerFits(page: Page) {
 	await page.goto("/");
 	const form = composer(page);
 	const model = form.getByText(LONG_MODEL, { exact: true });
-	await expect(form.getByRole("button", { name: "Preset" })).toBeVisible();
+	await expect(
+		form.getByRole("button", { name: "Preset", exact: true }),
+	).toBeVisible();
 	expect(await form.evaluate((e) => e.clientWidth)).toBeLessThanOrEqual(370);
 
 	expect(await overflows(form)).toBe(false);
@@ -578,7 +616,7 @@ async function expectNarrowComposerFits(page: Page) {
 	const formBox = await form.boundingBox();
 	if (formBox === null) throw new Error("No composer box");
 	for (const button of [
-		form.getByRole("button", { name: "Preset" }),
+		form.getByRole("button", { name: "Preset", exact: true }),
 		form.getByRole("button", { name: "Generation settings" }),
 		form.getByRole("button", { name: "Send" }),
 	]) {
@@ -605,7 +643,7 @@ test.describe("in a narrow composer", () => {
 		}) => {
 			await expectNarrowComposerFits(page);
 			const name = composer(page)
-				.getByRole("button", { name: "Preset" })
+				.getByRole("button", { name: "Preset", exact: true })
 				.getByText("Short", { exact: true });
 			await expect(name).toBeVisible();
 			expect(await overflows(name)).toBe(false);
@@ -620,7 +658,7 @@ test.describe("in a narrow composer", () => {
 		}) => {
 			await expectNarrowComposerFits(page);
 			const name = composer(page)
-				.getByRole("button", { name: "Preset" })
+				.getByRole("button", { name: "Preset", exact: true })
 				.getByText(LONG_PRESET);
 			await expect(name).toBeVisible();
 			expect(await overflows(name)).toBe(true);
@@ -636,7 +674,7 @@ test.describe("in a wide composer with a long preset name", () => {
 		await page.goto("/");
 		const form = composer(page);
 		const name = form
-			.getByRole("button", { name: "Preset" })
+			.getByRole("button", { name: "Preset", exact: true })
 			.getByText(LONG_PRESET);
 		const model = form.getByText("fake-model", { exact: true });
 		await expect(name).toBeVisible();

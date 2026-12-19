@@ -2,11 +2,12 @@ import {
 	type GenerationSettings,
 	getPresetStatus,
 	type JsonObject,
+	type Preset,
 	type PresetStatus,
 	presetToSettings,
 } from "@caw/core/shared";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, SlidersHorizontal, Undo2 } from "lucide-react";
+import { ChevronDown, FileDiff, SlidersHorizontal, Undo2 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { presetsQuery, providersQuery } from "../../lib/queries.ts";
@@ -15,7 +16,10 @@ import {
 	isEmptyPatch,
 	settingsPatch,
 } from "../../lib/settings-form.ts";
-import { LazyGenerationSettingsDialog } from "../settings/lazy.ts";
+import {
+	LazyGenerationSettingsDialog,
+	LazyPresetDiffDialog,
+} from "../settings/lazy.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,
@@ -52,6 +56,11 @@ export function ComposerSettings({
 	onPatchChange: (patch: JsonObject) => void;
 }) {
 	const [editing, setEditing] = useState(false);
+	// Taken when opened: the settings cannot change while the dialog is open.
+	const [diff, setDiff] = useState<{
+		preset: Preset;
+		settings: GenerationSettings;
+	} | null>(null);
 	const presets = useQuery(presetsQuery);
 	const providers = useQuery(providersQuery);
 
@@ -115,6 +124,19 @@ export function ComposerSettings({
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{status.kind === "modified" && (
+				<IconTooltip label="View diff from the preset">
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label="View diff from the preset"
+						onClick={() => setDiff({ preset: status.preset, settings })}
+					>
+						<FileDiff />
+					</Button>
+				</IconTooltip>
+			)}
 			{/* Keeps up to 4rem of the model name while the preset name shrinks. */}
 			<span
 				className="max-w-fit shrink-0 grow basis-16 truncate text-xs text-muted-foreground"
@@ -156,6 +178,17 @@ export function ComposerSettings({
 						presets={presets.data}
 						onSubmit={onPatchChange}
 						onOpenChange={setEditing}
+					/>
+				</Suspense>
+			)}
+			{diff !== null && (
+				<Suspense fallback={null}>
+					<LazyPresetDiffDialog
+						preset={diff.preset}
+						settings={diff.settings}
+						onOpenChange={(open) => {
+							if (!open) setDiff(null);
+						}}
 					/>
 				</Suspense>
 			)}

@@ -1,9 +1,16 @@
 import { lazy } from "react";
 
-// The editor and the details panel are only needed once opened.
+// The editor, the preset diff and the details panel are only needed once
+// opened.
 export const LazyGenerationSettingsDialog = lazy(() =>
 	import("./generation-settings-dialog.tsx").then((module) => ({
 		default: module.GenerationSettingsDialog,
+	})),
+);
+
+export const LazyPresetDiffDialog = lazy(() =>
+	import("../chat/preset-diff-dialog.tsx").then((module) => ({
+		default: module.PresetDiffDialog,
 	})),
 );
 
