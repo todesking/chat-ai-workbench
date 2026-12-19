@@ -265,6 +265,101 @@ describe("settings diff tab", () => {
 		expect(within(prompt).getByText("No differences.")).toBeInTheDocument();
 	});
 
+	it("compares with the previous version of the reply", async () => {
+		const api = mockApi(
+			routes([
+				snapshot(
+					"g3",
+					{
+						...presetSettings,
+						presetId: "p1",
+						model: "model-2",
+						system: "You are helpful.\nAnswer in detail.",
+					},
+					{ previousGenerationId: "g1", previousVersionGenerationId: "g2" },
+				),
+				snapshot("g2", { ...presetSettings, presetId: "p1" }),
+				snapshot("g1", { ...presetSettings, presetId: "p1", maxSteps: 2 }),
+			]),
+		);
+		await renderApp("/generations/g3");
+		const panel = await openDiff();
+		await panel.findByText(/Compared with the current values/);
+
+		await userEvent.click(compareWith());
+		const options = await screen.findAllByRole("option");
+		expect(options.map((option) => option.textContent)).toEqual([
+			"Preset",
+			"Previous reply",
+			"Previous version",
+		]);
+		await userEvent.click(
+			screen.getByRole("option", { name: "Previous version" }),
+		);
+		const table = await panel.findByRole("table", {
+			name: "Settings differences",
+		});
+		expect(
+			within(table)
+				.getAllByRole("columnheader")
+				.map((cell) => cell.textContent),
+		).toEqual(["Setting", "Change", "Previous version", "This generation"]);
+		expect(tableRows(table)).toEqual([
+			["model", "Changed", '"model-1"', '"model-2"'],
+		]);
+		expect(
+			panel.getByText(/Compared with the settings of the reply's/),
+		).toHaveTextContent(
+			"Compared with the settings of the reply's previous version.",
+		);
+		expect(
+			panel.getByRole("link", { name: "previous version" }),
+		).toHaveAttribute("href", "/generations/g2");
+		const prompt = panel.getByRole("region", {
+			name: "System prompt differences",
+		});
+		expect(prompt).toHaveTextContent("Answer briefly.");
+		expect(prompt).toHaveTextContent("Answer in detail.");
+		expect(api.requests.some((r) => r.path === "/api/generations/g1")).toBe(
+			false,
+		);
+	});
+
+	it("tells when there is no previous version", async () => {
+		mockApi(routes([snapshot("g1", presetSettings)], []));
+		await renderApp("/generations/g1");
+		await openDiff();
+		await screen.findByText("There is no previous reply in this branch.");
+		await userEvent.click(compareWith());
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Previous version" }),
+		);
+		expect(
+			await screen.findByText("There is no previous version of this reply."),
+		).toBeInTheDocument();
+	});
+
+	it("tells when the previous version's generation is gone", async () => {
+		mockApi(
+			routes(
+				[snapshot("g2", presetSettings, { previousVersionGenerationId: "g1" })],
+				[],
+			),
+		);
+		await renderApp("/generations/g2");
+		await openDiff();
+		await screen.findByText("There is no previous reply in this branch.");
+		await userEvent.click(compareWith());
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Previous version" }),
+		);
+		expect(
+			await screen.findByText(
+				"The previous version's generation does not exist.",
+			),
+		).toBeInTheDocument();
+	});
+
 	it("shows only that the settings are the same", async () => {
 		mockApi(routes([snapshot("g1", { ...presetSettings, presetId: "p1" })]));
 		await renderApp("/generations/g1");
