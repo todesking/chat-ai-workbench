@@ -158,6 +158,16 @@ describe("SidebarProjects", () => {
 		).toHaveAttribute("aria-expanded", "true");
 	});
 
+	it("does not highlight the heading while the section is open", async () => {
+		mockApi([["GET", /^\/api\/projects$/, () => ({ items: [] })]]);
+		await renderApp("/settings/general");
+		const toggle = within(projectsSection()).getByRole("button", {
+			name: "Projects",
+		});
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		expect(toggle).toHaveClass("aria-expanded:bg-transparent");
+	});
+
 	it("marks the open project, also while one of its conversations is open", async () => {
 		mockApi([
 			[

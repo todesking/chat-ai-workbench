@@ -94,7 +94,7 @@ export function SidebarProjects() {
 				<Button
 					variant="ghost"
 					size="xs"
-					className="text-muted-foreground"
+					className="text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground"
 					aria-expanded={!collapsed}
 					onClick={toggle}
 				>
