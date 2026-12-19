@@ -1,23 +1,113 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 
-// Scrolls to the end when messages are added, and while content streams in
-// as long as the end is in view.
-export function useScrollToEnd(messageCount: number, contentVersion: unknown) {
+// How far from the very end the thread may be and still count as at its end
+// (sub-pixel layout, a nudge of the wheel).
+const END_SLACK_PX = 4;
+
+// Input in the thread that ends following its size changes when nothing is
+// being generated, so that what the user opens or types does not move the
+// thread.
+const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+
+type Follow = {
+	scroller: HTMLElement | null;
+	// Whether to keep the thread at its end as its content grows.
+	pinned: boolean;
+	// The scroll position last seen, to tell a move up from content growing.
+	lastTop: number;
+	generating: boolean;
+	// Whether size changes still come from the last change of the messages
+	// (rendering that finishes later: Markdown, code highlighting, images)
+	// rather than from the user's input.
+	settling: boolean;
+};
+
+function scrollParent(element: HTMLElement): HTMLElement | null {
+	for (let node = element.parentElement; node; node = node.parentElement) {
+		const { overflowY } = getComputedStyle(node);
+		if (overflowY === "auto" || overflowY === "scroll") return node;
+	}
+	return null;
+}
+
+// Being at the end pins the thread; moving up away from it (the user
+// scrolling, or a scroll to a message) unpins it. Content growing below
+// leaves the position as it is, so it changes nothing.
+function track(follow: Follow, scroller: HTMLElement): void {
+	const top = scroller.scrollTop;
+	if (scroller.scrollHeight - top - scroller.clientHeight <= END_SLACK_PX) {
+		follow.pinned = true;
+	} else if (top < follow.lastTop - 1) {
+		follow.pinned = false;
+	}
+	follow.lastTop = top;
+}
+
+function scrollToEnd(follow: Follow, scroller: HTMLElement): void {
+	scroller.scrollTop = scroller.scrollHeight;
+	follow.pinned = true;
+	follow.lastTop = scroller.scrollTop;
+}
+
+// Scrolls the thread's scrolling ancestor to its very end when messages are
+// added, and keeps it there while it is at its end: as content streams in,
+// and as the content changes size while a reply is being generated or after
+// the messages changed, until the user's next input in the thread (so that
+// opening a collapsed part or typing in the composer leaves the thread where
+// it is). The returned ref goes on an element at the end of the thread's
+// messages.
+export function useScrollToEnd(
+	messageCount: number,
+	contentVersion: unknown,
+	generating: boolean,
+) {
 	const end = useRef<HTMLDivElement | null>(null);
-	const atEnd = useRef(true);
+	const follow = useRef<Follow>({
+		scroller: null,
+		pinned: true,
+		lastTop: 0,
+		generating,
+		settling: true,
+	});
 	const lastCount = useRef(0);
 
 	const endRef = useCallback((element: HTMLDivElement | null) => {
 		end.current = element;
-		if (element === null || typeof IntersectionObserver === "undefined") {
-			return;
+		const scroller = element === null ? null : scrollParent(element);
+		if (scroller === null) return;
+		const state = follow.current;
+		state.scroller = scroller;
+		state.lastTop = scroller.scrollTop;
+		state.settling = true;
+		const onScroll = () => track(state, scroller);
+		const onInput = () => {
+			state.settling = false;
+		};
+		scroller.addEventListener("scroll", onScroll, { passive: true });
+		for (const type of INPUT_EVENTS) {
+			scroller.addEventListener(type, onInput, {
+				capture: true,
+				passive: true,
+			});
 		}
-		const observer = new IntersectionObserver((entries) => {
-			atEnd.current = entries.some((entry) => entry.isIntersecting);
-		});
-		observer.observe(element);
+		const observer =
+			typeof ResizeObserver === "undefined"
+				? undefined
+				: new ResizeObserver(() => {
+						track(state, scroller);
+						if (state.pinned && (state.generating || state.settling)) {
+							scrollToEnd(state, scroller);
+						}
+					});
+		observer?.observe(scroller);
+		for (const child of scroller.children) observer?.observe(child);
 		return () => {
-			observer.disconnect();
+			scroller.removeEventListener("scroll", onScroll);
+			for (const type of INPUT_EVENTS) {
+				scroller.removeEventListener(type, onInput, { capture: true });
+			}
+			observer?.disconnect();
+			if (state.scroller === scroller) state.scroller = null;
 			end.current = null;
 		};
 	}, []);
@@ -26,8 +116,18 @@ export function useScrollToEnd(messageCount: number, contentVersion: unknown) {
 	useLayoutEffect(() => {
 		const added = messageCount !== lastCount.current;
 		lastCount.current = messageCount;
-		if (added || atEnd.current) end.current?.scrollIntoView({ block: "end" });
-	}, [messageCount, contentVersion]);
+		const state = follow.current;
+		state.generating = generating;
+		state.settling = true;
+		const scroller = state.scroller;
+		if (scroller === null) {
+			// Nothing scrolls (no layout): let the browser bring the end in.
+			if (added || state.pinned) end.current?.scrollIntoView({ block: "end" });
+			return;
+		}
+		track(state, scroller);
+		if (added || state.pinned) scrollToEnd(state, scroller);
+	}, [messageCount, contentVersion, generating]);
 
 	return endRef;
 }

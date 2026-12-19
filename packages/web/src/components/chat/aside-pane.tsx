@@ -39,7 +39,11 @@ export function AsidePane({
 	onClose: () => void;
 }) {
 	const { thread, outerId } = pane;
-	const end = useScrollToEnd(thread.path.length, thread.leafLive?.content);
+	const end = useScrollToEnd(
+		thread.path.length,
+		thread.leafLive?.content,
+		thread.generatingId !== null,
+	);
 	// Written on this pane's box, so the replies in it stick above its own
 	// composer.
 	const composer = useComposerHeight();
