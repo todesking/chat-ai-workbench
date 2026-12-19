@@ -1,0 +1,221 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+	createConversation,
+	postedMessage,
+	sendAside,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
+import { expect, test } from "../src/fixtures.ts";
+import {
+	asideAssistantMessages,
+	asidePane,
+	assistantMessages,
+	mainThread,
+	send,
+} from "../src/ui.ts";
+
+// How far from the very end a thread may be and still count as at its end
+// (sub-pixel layout).
+const END_SLACK_PX = 2;
+
+function distanceFromEnd(scroller: Locator): Promise<number> {
+	return scroller.evaluate(
+		(element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+	);
+}
+
+async function expectAtEnd(scroller: Locator): Promise<void> {
+	await expect
+		.poll(() => distanceFromEnd(scroller))
+		.toBeLessThanOrEqual(END_SLACK_PX);
+}
+
+// The scroll position once it has stopped moving for a few frames (wheel
+// scrolling may be animated).
+async function settledScrollTop(scroller: Locator): Promise<number> {
+	return scroller.evaluate(
+		(element) =>
+			new Promise<number>((resolve) => {
+				let last = element.scrollTop;
+				let still = 0;
+				const step = () => {
+					if (element.scrollTop === last) still++;
+					else still = 0;
+					last = element.scrollTop;
+					if (still >= 5) resolve(last);
+					else requestAnimationFrame(step);
+				};
+				requestAnimationFrame(step);
+			}),
+	);
+}
+
+async function wheel(page: Page, scroller: Locator, deltaY: number) {
+	const box = await scroller.boundingBox();
+	if (box === null) throw new Error("Not visible");
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+	await page.mouse.wheel(0, deltaY);
+}
+
+function paragraph(n: number): string {
+	return `Paragraph ${n} ${"goes on with more words to wrap over several lines of the thread, ".repeat(6)}`;
+}
+
+function codeLines(n: number, count: number): string {
+	let code = "";
+	for (let i = 1; i <= count; i++) {
+		code += `const value_${n}_${i} = compute(${i}, "section ${n}");\n`;
+	}
+	return code;
+}
+
+// A long Markdown reply in pieces, each with a token that shows it arrived;
+// pieces end inside headings, paragraphs and code blocks.
+function markdownPieces(sections: number): { text: string; token: string }[] {
+	const pieces: { text: string; token: string }[] = [];
+	for (let n = 1; n <= sections; n++) {
+		pieces.push({ text: `## Section ${n}\n\n`, token: `Section ${n}` });
+		pieces.push({ text: `${paragraph(n)}\n\n`, token: `Paragraph ${n}` });
+		pieces.push({
+			text: `\`\`\`ts\n${codeLines(n, 4)}`,
+			token: `value_${n}_4`,
+		});
+		pieces.push({
+			text: `${codeLines(n + 100, 4)}\`\`\`\n\n`,
+			token: `value_${n + 100}_4`,
+		});
+		pieces.push({
+			text: `- item ${n}a\n- item ${n}b\n\n`,
+			token: `item ${n}b`,
+		});
+	}
+	return pieces;
+}
+
+test("stays at the end of a streaming Markdown reply", async ({
+	page,
+	llm,
+}) => {
+	const reply = llm.replyStream();
+	await page.goto("/");
+	await send(page, "Write a long answer");
+	const main = mainThread(page);
+	const message = assistantMessages(page);
+
+	for (const piece of markdownPieces(6)) {
+		await reply.send(piece.text);
+		await expect(message).toContainText(piece.token);
+		await expectAtEnd(main);
+	}
+	// Code highlighting is loaded after the text first shows.
+	await expect(message.locator("pre.shiki span[style]").first()).toBeVisible();
+	await expectAtEnd(main);
+	await reply.finish();
+	await expect(message).toHaveAttribute("aria-busy", "false");
+	await expectAtEnd(main);
+});
+
+test("follows content that grows after it is rendered", async ({
+	page,
+	llm,
+	site,
+}) => {
+	site.page(
+		"/tall.svg",
+		'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="600"><rect width="200" height="600" fill="gray"/></svg>',
+		"image/svg+xml",
+	);
+	const release = site.hold("/tall.svg");
+	const reply = llm.replyStream();
+	await page.goto("/");
+	await send(page, "Show a picture");
+	const main = mainThread(page);
+	const message = assistantMessages(page);
+
+	await reply.send(`${paragraph(1)}\n\n${paragraph(2)}\n\n${paragraph(3)}\n\n`);
+	await reply.send(
+		`![tall](${site.directUrl("/tall.svg")})\n\n${paragraph(4)}\n\n`,
+	);
+	await expect(message).toContainText("Paragraph 4");
+	await expect.poll(() => site.requestsTo("/tall.svg")).toBe(1);
+	await expectAtEnd(main);
+
+	// The image's height arrives with no new text.
+	release();
+	const image = message.getByRole("img", { name: "tall" });
+	await expect
+		.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalHeight))
+		.toBeGreaterThan(0);
+	await expectAtEnd(main);
+	await reply.send(paragraph(5));
+	await expect(message).toContainText("Paragraph 5");
+	await expectAtEnd(main);
+	await reply.finish();
+});
+
+test("stops following when scrolled up and follows again at the end", async ({
+	page,
+	llm,
+}) => {
+	const reply = llm.replyStream();
+	await page.goto("/");
+	await send(page, "Write a long answer");
+	const main = mainThread(page);
+	const message = assistantMessages(page);
+
+	for (let n = 1; n <= 6; n++) await reply.send(`${paragraph(n)}\n\n`);
+	await expect(message).toContainText("Paragraph 6");
+	await expectAtEnd(main);
+
+	const bottom = await settledScrollTop(main);
+	await wheel(page, main, -400);
+	await expect.poll(() => settledScrollTop(main)).toBeLessThan(bottom - 100);
+	const top = await settledScrollTop(main);
+
+	await reply.send(`${paragraph(7)}\n\n${paragraph(8)}\n\n`);
+	await expect(message).toContainText("Paragraph 8");
+	expect(await settledScrollTop(main)).toBe(top);
+	expect(await distanceFromEnd(main)).toBeGreaterThan(100);
+
+	await wheel(page, main, 5000);
+	await expectAtEnd(main);
+	await reply.send(`${paragraph(9)}\n\n${paragraph(10)}\n\n`);
+	await expect(message).toContainText("Paragraph 10");
+	await expectAtEnd(main);
+	await reply.finish();
+});
+
+test("stays at the end of a reply streaming in the aside pane", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Asides" });
+	llm.reply("Main answer with a quoted part.");
+	const posted = await sendMessage(api, conversation.id, null, "Question");
+	const replyId = postedMessage(posted, "assistant").id;
+	await waitForConversation(api, conversation.id);
+	const reply = llm.replyStream();
+	const aside = await sendAside(
+		api,
+		conversation.id,
+		replyId,
+		"quoted part",
+		"Tell me more",
+	);
+	const asideReplyId = postedMessage(aside, "assistant").id;
+	await page.goto(`/c/${conversation.id}?aside=${asideReplyId}`);
+	const pane = asidePane(page);
+	const message = asideAssistantMessages(page);
+	await expect(message).toBeVisible();
+
+	for (const piece of markdownPieces(4)) {
+		await reply.send(piece.text);
+		await expect(message).toContainText(piece.token);
+		await expectAtEnd(pane);
+	}
+	await reply.finish();
+	await expect(message).toHaveAttribute("aria-busy", "false");
+	await expectAtEnd(pane);
+});
