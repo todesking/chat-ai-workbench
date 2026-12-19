@@ -724,5 +724,60 @@ describe("ConversationList", () => {
 				"/api/conversations/a",
 			);
 		});
+
+		describe("rename", () => {
+			async function openRename(title: string) {
+				const user = await openMenu(title);
+				await user.click(screen.getByRole("menuitem", { name: "Rename…" }));
+				const dialog = await screen.findByRole("dialog", {
+					name: "Rename conversation",
+				});
+				return { user, dialog: within(dialog) };
+			}
+
+			it("opens with the current title", async () => {
+				mockApi(routes(Date.now()));
+				await renderApp("/settings/providers");
+				const { dialog } = await openRename("Inside");
+				expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+					"Inside",
+				);
+			});
+
+			it("saves the trimmed title and closes", async () => {
+				const api = mockApi(routes(Date.now()));
+				await renderApp("/settings/providers");
+				const { user, dialog } = await openRename("Inside");
+				const input = dialog.getByRole("textbox", { name: "Title" });
+				await user.clear(input);
+				await user.type(input, "  New name  {Enter}");
+				await waitFor(() =>
+					expect(api.requests.find((r) => r.method === "PATCH")?.body).toEqual({
+						title: "New name",
+					}),
+				);
+				expect(api.requests.find((r) => r.method === "PATCH")?.path).toBe(
+					"/api/conversations/a",
+				);
+				expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+			});
+
+			it("disables Save for blank or unchanged titles", async () => {
+				mockApi(routes(Date.now()));
+				await renderApp("/settings/providers");
+				const { user, dialog } = await openRename("Inside");
+				const save = dialog.getByRole("button", { name: "Save" });
+				expect(save).toBeDisabled();
+				const input = dialog.getByRole("textbox", { name: "Title" });
+				await user.clear(input);
+				await user.type(input, "   ");
+				expect(save).toBeDisabled();
+				await user.clear(input);
+				await user.type(input, " Inside ");
+				expect(save).toBeDisabled();
+				await user.type(input, "x");
+				expect(save).toBeEnabled();
+			});
+		});
 	});
 });
