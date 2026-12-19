@@ -325,9 +325,12 @@ export function ConversationList() {
 			{renaming !== null && (
 				<RenameConversationDialog
 					currentTitle={renaming.title ?? ""}
+					saving={rename.isPending}
 					onSave={(title) => {
-						rename.mutate({ id: renaming.id, title });
-						setRenaming(null);
+						rename.mutate(
+							{ id: renaming.id, title },
+							{ onSuccess: () => setRenaming(null) },
+						);
 					}}
 					onOpenChange={(open) => {
 						if (!open) setRenaming(null);

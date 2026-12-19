@@ -762,6 +762,33 @@ describe("ConversationList", () => {
 				expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 			});
 
+			it("keeps the dialog open with the typed title when saving fails", async () => {
+				const api = mockApi([
+					[
+						"PATCH",
+						/^\/api\/conversations\/([^/]+)$/,
+						() =>
+							new Reply(500, {
+								error: { code: "internal_error", message: "boom" },
+							}),
+					],
+					...routes(Date.now()).filter((r) => r[0] !== "PATCH"),
+				]);
+				await renderApp("/settings/providers");
+				const { user, dialog } = await openRename("Inside");
+				const input = dialog.getByRole("textbox", { name: "Title" });
+				await user.clear(input);
+				await user.type(input, "Kept{Enter}");
+				await waitFor(() =>
+					expect(api.requests.some((r) => r.method === "PATCH")).toBe(true),
+				);
+				await waitFor(() =>
+					expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled(),
+				);
+				expect(screen.getByRole("dialog")).toBeInTheDocument();
+				expect(input).toHaveValue("Kept");
+			});
+
 			it("disables Save for blank or unchanged titles", async () => {
 				mockApi(routes(Date.now()));
 				await renderApp("/settings/providers");

@@ -15,11 +15,13 @@ import { Input } from "../ui/input.tsx";
 // should be shown. `onSave` gets the trimmed title.
 export function RenameConversationDialog({
 	currentTitle,
+	saving,
 	onSave,
 	onOpenChange,
 }: {
 	// Empty for a conversation without a title.
 	currentTitle: string;
+	saving: boolean;
 	onSave: (title: string) => void;
 	onOpenChange: (open: boolean) => void;
 }) {
@@ -41,7 +43,7 @@ export function RenameConversationDialog({
 					className="flex flex-col gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (canSave) onSave(trimmed);
+						if (canSave && !saving) onSave(trimmed);
 					}}
 				>
 					<Field id={inputId} label="Title" error={undefined}>
@@ -62,7 +64,7 @@ export function RenameConversationDialog({
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={!canSave}>
+						<Button type="submit" disabled={!canSave || saving}>
 							Save
 						</Button>
 					</DialogFooter>
