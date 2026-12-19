@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConversationSummary, Project } from "../../lib/api-types.ts";
-import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import type { ConversationSummary, Project } from "../lib/api-types.ts";
+import { appEvents, mockApi, Reply, renderApp } from "../test-utils.tsx";
 
 function conversation(
 	id: string,
@@ -77,7 +77,7 @@ describe("trash page", () => {
 				},
 			],
 		]);
-		await renderApp("/settings/trash");
+		await renderApp("/trash");
 		const list = within(
 			await screen.findByRole("list", { name: "Deleted conversations" }),
 		);
@@ -139,7 +139,7 @@ describe("trash page", () => {
 					r.path === "/api/conversations" &&
 					r.url.searchParams.get("state") === "deleted",
 			).length;
-		await renderApp("/settings/trash");
+		await renderApp("/trash");
 		const list = within(
 			await screen.findByRole("list", { name: "Deleted conversations" }),
 		);
@@ -211,7 +211,7 @@ describe("trash page", () => {
 
 		it("sends nothing when the confirmation is cancelled", async () => {
 			const { purges } = setup(() => undefined);
-			await renderApp("/settings/trash");
+			await renderApp("/trash");
 			const { list, dialog } = await openConfirmation();
 			expect(dialog.getByText("Deleted chat")).toBeInTheDocument();
 			expect(dialog.getByText(/cannot be undone/)).toBeInTheDocument();
@@ -234,7 +234,7 @@ describe("trash page", () => {
 				await held;
 				return undefined;
 			});
-			await renderApp("/settings/trash");
+			await renderApp("/trash");
 			const { list, item, dialog } = await openConfirmation();
 			const loadsBefore = trashLoads();
 
@@ -277,7 +277,7 @@ describe("trash page", () => {
 						},
 					}),
 			);
-			await renderApp("/settings/trash");
+			await renderApp("/trash");
 			const { list, item, dialog } = await openConfirmation();
 
 			await userEvent.click(
@@ -298,7 +298,7 @@ describe("trash page", () => {
 
 	it("tells when the trash is empty", async () => {
 		mockApi();
-		await renderApp("/settings/trash");
+		await renderApp("/trash");
 		expect(await screen.findByText("The trash is empty.")).toBeInTheDocument();
 		expect(screen.queryByRole("list", { name: "Deleted projects" })).toBeNull();
 		expect(screen.queryByRole("heading", { name: "Projects" })).toBeNull();
@@ -364,7 +364,7 @@ describe("trash page", () => {
 
 		it("lists the deleted projects above the conversations", async () => {
 			setup();
-			await renderApp("/settings/trash");
+			await renderApp("/trash");
 			const list = await projectList();
 			expect(list.getAllByRole("listitem").map((li) => li.ariaLabel)).toEqual([
 				"Garden",
@@ -390,7 +390,7 @@ describe("trash page", () => {
 
 		it("restores a project", async () => {
 			const { posts, conversationLoads } = setup();
-			await renderApp("/settings/trash");
+			await renderApp("/trash");
 			const list = await projectList();
 			await screen.findByText("No deleted conversations.");
 			const loadsBefore = conversationLoads();
@@ -420,7 +420,7 @@ describe("trash page", () => {
 
 		it("deletes a project permanently after confirming", async () => {
 			const { posts } = setup();
-			await renderApp("/settings/trash");
+			await renderApp("/trash");
 			const list = await projectList();
 			const open = async () => {
 				await userEvent.click(

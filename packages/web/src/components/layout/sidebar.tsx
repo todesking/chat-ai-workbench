@@ -139,7 +139,7 @@ export function Sidebar() {
 					<Settings className="size-4" />
 					General
 				</NavLink>
-				<NavLink to="/settings/trash">
+				<NavLink to="/trash">
 					<Trash2 className="size-4" />
 					Trash
 				</NavLink>

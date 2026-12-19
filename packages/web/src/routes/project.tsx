@@ -201,7 +201,7 @@ function TrashedProjectView({ project }: { project: Project }) {
 					chat in it and edit its documents again, or delete it permanently from
 					the{" "}
 					<Link
-						to="/settings/trash"
+						to="/trash"
 						className="font-medium text-primary underline-offset-4 hover:underline"
 					>
 						trash

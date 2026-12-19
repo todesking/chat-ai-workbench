@@ -159,7 +159,7 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 	expect(deleted.projectId).toBe(projectId);
 
 	// The conversation goes with its project, not on its own.
-	await page.goto("/settings/trash");
+	await page.goto("/trash");
 	await expect(
 		trashProjects(page).getByRole("listitem", { name: "Garden" }),
 	).toBeVisible();
@@ -200,7 +200,7 @@ test("restores a project from the trash and deletes it permanently", async ({
 	await expect(projectLink).toHaveCount(0);
 	await expect(chatLink).toHaveCount(0);
 
-	await page.goto("/settings/trash");
+	await page.goto("/trash");
 	const trashed = trashProjects(page).getByRole("listitem", {
 		name: "Garden",
 	});
@@ -228,7 +228,7 @@ test("restores a project from the trash and deletes it permanently", async ({
 	await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
 	await deleteOpenProject(page);
 	await expect(page).toHaveURL(/\/$/);
-	await page.goto("/settings/trash");
+	await page.goto("/trash");
 	await trashed.getByRole("button", { name: "Delete permanently" }).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Garden");

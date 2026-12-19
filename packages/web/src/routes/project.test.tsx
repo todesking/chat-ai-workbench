@@ -370,7 +370,7 @@ describe("ProjectPage", () => {
 			).toHaveTextContent(/with its documents and 1 conversation\./);
 			expect(screen.getByRole("link", { name: "trash" })).toHaveAttribute(
 				"href",
-				"/settings/trash",
+				"/trash",
 			);
 			expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
 			expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();

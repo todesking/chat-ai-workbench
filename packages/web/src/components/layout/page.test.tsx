@@ -19,7 +19,7 @@ describe("Page", () => {
 		).toBeInTheDocument();
 		expect(document.title).toBe("General - Chat AI Workbench");
 
-		await act(() => router.navigate({ to: "/settings/trash" }));
+		await act(() => router.navigate({ to: "/trash" }));
 		expect(
 			await screen.findByRole("heading", { name: "Trash" }),
 		).toBeInTheDocument();

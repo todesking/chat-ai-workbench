@@ -62,7 +62,7 @@ describe("router", () => {
 	it.each([
 		["/settings/providers", "Providers"],
 		["/settings/presets", "Presets"],
-		["/settings/trash", "Trash"],
+		["/trash", "Trash"],
 	])("renders %s", async (path, title) => {
 		await renderAt(path);
 		expect(
@@ -76,6 +76,14 @@ describe("router", () => {
 			await screen.findByRole("heading", { name: "Providers" }),
 		).toBeInTheDocument();
 		expect(router.state.location.pathname).toBe("/settings/providers");
+	});
+
+	it("redirects the old trash path to /trash", async () => {
+		const router = await renderAt("/settings/trash");
+		expect(
+			await screen.findByRole("heading", { name: "Trash" }),
+		).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/trash");
 	});
 
 	it("shows a not found page", async () => {

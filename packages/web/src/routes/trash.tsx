@@ -7,15 +7,15 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
-import { UNTITLED } from "../../components/conversations/conversation-list.tsx";
-import { Page, Placeholder } from "../../components/layout/page.tsx";
-import { ConfirmDialog } from "../../components/settings/confirm-dialog.tsx";
-import { Button } from "../../components/ui/button.tsx";
-import { apiCall, client } from "../../lib/api.ts";
-import type { ConversationSummary, Project } from "../../lib/api-types.ts";
-import { countLabel } from "../../lib/message-text.ts";
-import { projectTrashQuery, queryKeys, trashQuery } from "../../lib/queries.ts";
-import { useLoadMore } from "../../lib/use-load-more.ts";
+import { UNTITLED } from "../components/conversations/conversation-list.tsx";
+import { Page, Placeholder } from "../components/layout/page.tsx";
+import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
+import { Button } from "../components/ui/button.tsx";
+import { apiCall, client } from "../lib/api.ts";
+import type { ConversationSummary, Project } from "../lib/api-types.ts";
+import { countLabel } from "../lib/message-text.ts";
+import { projectTrashQuery, queryKeys, trashQuery } from "../lib/queries.ts";
+import { useLoadMore } from "../lib/use-load-more.ts";
 
 function formatDeletedAt(deletedAt: number): string {
 	return new Date(deletedAt).toLocaleString(undefined, {
