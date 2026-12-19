@@ -30,6 +30,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
+import { RenameConversationDialog } from "./rename-conversation-dialog.tsx";
 import { useTitleRegeneration } from "./use-title-regeneration.ts";
 
 export const UNTITLED = "New conversation";
@@ -88,6 +89,22 @@ function useMoveConversation() {
 	});
 }
 
+function useRenameConversation() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: ({ id, title }: { id: string; title: string }) =>
+			apiCall(
+				client.api.conversations[":id"].$patch({
+					param: { id },
+					json: { title },
+				}),
+			),
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
+		},
+	});
+}
+
 const MARK_LABELS: Record<ConversationMark, string> = {
 	generating: "Generating",
 	complete: "New reply",
@@ -122,6 +139,7 @@ function ConversationItem({
 	open,
 	regeneratingTitle,
 	onRegenerateTitle,
+	onRename,
 	onMove,
 	onRemoveFromProject,
 	onDelete,
@@ -132,6 +150,7 @@ function ConversationItem({
 	open: boolean;
 	regeneratingTitle: boolean;
 	onRegenerateTitle: (id: string) => void;
+	onRename: (conversation: ConversationSummary) => void;
 	onMove: (conversation: ConversationSummary) => void;
 	onRemoveFromProject: (id: string) => void;
 	onDelete: (id: string) => void;
@@ -176,6 +195,9 @@ function ConversationItem({
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
+					<DropdownMenuItem onSelect={() => onRename(conversation)}>
+						Rename…
+					</DropdownMenuItem>
 					<DropdownMenuItem
 						disabled={regeneratingTitle}
 						onSelect={() => onRegenerateTitle(conversation.id)}
@@ -208,6 +230,8 @@ export function ConversationList() {
 	const projects = useQuery(projectListQuery);
 	const projectNames = new Map(projects.data?.map((p) => [p.id, p.name]));
 	const move = useMoveConversation();
+	const rename = useRenameConversation();
+	const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
 	const [moving, setMoving] = useState<ConversationSummary | null>(null);
 	const matchRoute = useMatchRoute();
 	const openMatch = matchRoute({ to: "/c/$conversationId" });
@@ -276,6 +300,7 @@ export function ConversationList() {
 								open={conversation.id === openId}
 								regeneratingTitle={titles.running.has(conversation.id)}
 								onRegenerateTitle={titles.start}
+								onRename={setRenaming}
 								onMove={setMoving}
 								onRemoveFromProject={(id) =>
 									move.mutate({ id, projectId: null })
@@ -296,6 +321,21 @@ export function ConversationList() {
 				>
 					{loadingMore ? "Loading..." : "Load more"}
 				</Button>
+			)}
+			{renaming !== null && (
+				<RenameConversationDialog
+					currentTitle={renaming.title ?? ""}
+					saving={rename.isPending}
+					onSave={(title) => {
+						rename.mutate(
+							{ id: renaming.id, title },
+							{ onSuccess: () => setRenaming(null) },
+						);
+					}}
+					onOpenChange={(open) => {
+						if (!open) setRenaming(null);
+					}}
+				/>
 			)}
 			{moving !== null && (
 				<MoveToProjectDialog
