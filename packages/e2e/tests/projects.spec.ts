@@ -90,7 +90,7 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 	await settings.getByRole("button", { name: "Save" }).click();
 	await expect(settings).toBeHidden();
 	await expect(
-		composer(page).getByRole("button", { name: "Preset" }),
+		composer(page).getByRole("button", { name: "Preset", exact: true }),
 	).toHaveText(/Garden preset/);
 
 	// A chat started on the project page is in the project and gets its
