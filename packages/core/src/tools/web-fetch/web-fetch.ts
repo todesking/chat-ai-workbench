@@ -496,6 +496,8 @@ async function extractBody(
 }
 
 type TextSource = {
+	// The HTTP status of a directly fetched page.
+	status?: number;
 	raw: ToolResultBlob;
 	fetchedAt: string;
 	cached: boolean;
@@ -513,15 +515,14 @@ async function textResult(
 	failureOutput: JsonObject = {},
 ): Promise<ToolResult> {
 	const { text, mediaType } = body;
-	const { raw } = source;
+	const { raw, status } = source;
 	const totalChars = countCodePoints(text);
 	if (offset > 0 && offset >= totalChars) {
-		const status = output.status;
 		throw new WebFetchFailure(
 			"invalid_offset",
 			`Offset ${offset} is not before the end of the text, which has ${totalChars} characters`,
 			{
-				...(typeof status === "number" ? { status } : {}),
+				status,
 				raw,
 				output: { totalChars, ...failureOutput },
 			},
@@ -673,8 +674,9 @@ function timeoutMessage(timeoutMs: number): string {
 
 const FALLBACK_STATUSES = new Set([401, 403, 429, 451]);
 
-// Whether Kagi may fetch what the direct fetch failed on: Kagi takes https
-// URLs only, and the URL of a refused address must not leave the machine.
+// The URL for Kagi to fetch what the direct fetch failed on, without its
+// fragment, or undefined when Kagi may not: it takes https URLs only, and the
+// URL of a refused address must not leave the machine.
 function fallbackUrl(failure: WebFetchFailure): string | undefined {
 	const { code, status, url } = failure;
 	const eligible =
@@ -683,7 +685,7 @@ function fallbackUrl(failure: WebFetchFailure): string | undefined {
 			status !== undefined &&
 			(FALLBACK_STATUSES.has(status) || (status >= 500 && status < 600)));
 	if (!eligible || url === undefined) return undefined;
-	return new URL(url).protocol === "https:" ? url : undefined;
+	return new URL(url).protocol === "https:" ? cacheKey(url) : undefined;
 }
 
 function toKagiFailure(error: unknown, limits: WebFetchLimits) {
