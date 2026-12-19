@@ -7,13 +7,10 @@ import {
 } from "@tanstack/react-router";
 import {
 	Activity,
-	KeyRound,
-	Layers,
 	MessageSquarePlus,
 	Search,
 	Settings,
 	Trash2,
-	Wrench,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { apiCall, client } from "../../lib/api.ts";
@@ -116,28 +113,14 @@ export function Sidebar() {
 			>
 				<ConversationList />
 			</section>
-			<nav aria-label="Logs" className="flex flex-col gap-1">
+			<nav aria-label="Pages" className="flex flex-col gap-1">
 				<NavLink to="/generations">
 					<Activity className="size-4" />
 					Generations
 				</NavLink>
-			</nav>
-			<nav aria-label="Settings" className="flex flex-col gap-1">
-				<NavLink to="/settings/providers">
-					<KeyRound className="size-4" />
-					Providers
-				</NavLink>
-				<NavLink to="/settings/presets">
-					<Layers className="size-4" />
-					Presets
-				</NavLink>
-				<NavLink to="/settings/tools">
-					<Wrench className="size-4" />
-					Tools
-				</NavLink>
-				<NavLink to="/settings/general">
+				<NavLink to="/settings">
 					<Settings className="size-4" />
-					General
+					Settings
 				</NavLink>
 				<NavLink to="/trash">
 					<Trash2 className="size-4" />

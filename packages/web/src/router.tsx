@@ -7,6 +7,7 @@ import {
 	redirect,
 } from "@tanstack/react-router";
 import { AppLayout } from "./components/layout/app-layout.tsx";
+import { SettingsLayout } from "./components/layout/settings-layout.tsx";
 import { MAIN_ID } from "./components/layout/use-main-scroll-restoration.ts";
 import { validateConversationSearch } from "./lib/conversation-search.ts";
 import {
@@ -94,6 +95,7 @@ const generationRoute = createRoute({
 const settingsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/settings",
+	component: SettingsLayout,
 });
 
 const settingsIndexRoute = createRoute({
