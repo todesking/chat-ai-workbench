@@ -12,6 +12,7 @@ import { useConversationChat } from "../components/chat/use-conversation-chat.ts
 import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { useScrollToHit } from "../components/chat/use-scroll-to-hit.ts";
 import { useSearchHighlight } from "../components/chat/use-search-highlight.ts";
+import { useThreadScrollRestoration } from "../components/chat/use-thread-scroll-restoration.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { useDocumentTitle } from "../components/layout/use-document-title.ts";
@@ -165,17 +166,19 @@ export function ConversationPage({
 	const { conversation, main, pane } = chat;
 	const settings = useQuery(appSettingsQuery);
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
+	const mainColumn = useRef<HTMLElement>(null);
+	const restore = useThreadScrollRestoration(conversationId, mainColumn);
 	const end = useScrollToEnd(
 		main.path.length,
 		main.leafLive?.content,
 		main.generatingId !== null,
+		restore,
 	);
 	useScrollToHit(hitId, conversation.isSuccess);
 	useSearchHighlight(searchQuery);
 	const navigate = useNavigate();
 	const composer = useComposerHeight();
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-	const mainColumn = useRef<HTMLElement>(null);
 	// While loading or failed, the `Page` shown instead sets the title.
 	useDocumentTitle(
 		conversation.isSuccess ? (conversation.data.title ?? UNTITLED) : undefined,
