@@ -4,12 +4,22 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 // (sub-pixel layout, a nudge of the wheel).
 const END_SLACK_PX = 4;
 
+// Input in the thread that ends following its size changes when nothing is
+// being generated, so that what the user opens or types does not move the
+// thread.
+const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+
 type Follow = {
 	scroller: HTMLElement | null;
 	// Whether to keep the thread at its end as its content grows.
 	pinned: boolean;
 	// The scroll position last seen, to tell a move up from content growing.
 	lastTop: number;
+	generating: boolean;
+	// Whether size changes still come from the last change of the messages
+	// (rendering that finishes later: Markdown, code highlighting, images)
+	// rather than from the user's input.
+	settling: boolean;
 };
 
 function scrollParent(element: HTMLElement): HTMLElement | null {
@@ -40,13 +50,25 @@ function scrollToEnd(follow: Follow, scroller: HTMLElement): void {
 }
 
 // Scrolls the thread's scrolling ancestor to its very end when messages are
-// added, and keeps it there while it is at its end: as content streams in
-// and whenever the content changes size afterwards (code highlighting,
-// images, the composer). The returned ref goes on an element at the end of
-// the thread's messages.
-export function useScrollToEnd(messageCount: number, contentVersion: unknown) {
+// added, and keeps it there while it is at its end: as content streams in,
+// and as the content changes size while a reply is being generated or after
+// the messages changed, until the user's next input in the thread (so that
+// opening a collapsed part or typing in the composer leaves the thread where
+// it is). The returned ref goes on an element at the end of the thread's
+// messages.
+export function useScrollToEnd(
+	messageCount: number,
+	contentVersion: unknown,
+	generating: boolean,
+) {
 	const end = useRef<HTMLDivElement | null>(null);
-	const follow = useRef<Follow>({ scroller: null, pinned: true, lastTop: 0 });
+	const follow = useRef<Follow>({
+		scroller: null,
+		pinned: true,
+		lastTop: 0,
+		generating,
+		settling: true,
+	});
 	const lastCount = useRef(0);
 
 	const endRef = useCallback((element: HTMLDivElement | null) => {
@@ -56,19 +78,34 @@ export function useScrollToEnd(messageCount: number, contentVersion: unknown) {
 		const state = follow.current;
 		state.scroller = scroller;
 		state.lastTop = scroller.scrollTop;
+		state.settling = true;
 		const onScroll = () => track(state, scroller);
+		const onInput = () => {
+			state.settling = false;
+		};
 		scroller.addEventListener("scroll", onScroll, { passive: true });
+		for (const type of INPUT_EVENTS) {
+			scroller.addEventListener(type, onInput, {
+				capture: true,
+				passive: true,
+			});
+		}
 		const observer =
 			typeof ResizeObserver === "undefined"
 				? undefined
 				: new ResizeObserver(() => {
 						track(state, scroller);
-						if (state.pinned) scrollToEnd(state, scroller);
+						if (state.pinned && (state.generating || state.settling)) {
+							scrollToEnd(state, scroller);
+						}
 					});
 		observer?.observe(scroller);
 		for (const child of scroller.children) observer?.observe(child);
 		return () => {
 			scroller.removeEventListener("scroll", onScroll);
+			for (const type of INPUT_EVENTS) {
+				scroller.removeEventListener(type, onInput, { capture: true });
+			}
 			observer?.disconnect();
 			if (state.scroller === scroller) state.scroller = null;
 			end.current = null;
@@ -80,6 +117,8 @@ export function useScrollToEnd(messageCount: number, contentVersion: unknown) {
 		const added = messageCount !== lastCount.current;
 		lastCount.current = messageCount;
 		const state = follow.current;
+		state.generating = generating;
+		state.settling = true;
 		const scroller = state.scroller;
 		if (scroller === null) {
 			// Nothing scrolls (no layout): let the browser bring the end in.
@@ -88,7 +127,7 @@ export function useScrollToEnd(messageCount: number, contentVersion: unknown) {
 		}
 		track(state, scroller);
 		if (added || state.pinned) scrollToEnd(state, scroller);
-	}, [messageCount, contentVersion]);
+	}, [messageCount, contentVersion, generating]);
 
 	return endRef;
 }

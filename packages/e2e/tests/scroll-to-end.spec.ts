@@ -187,6 +187,48 @@ test("stops following when scrolled up and follows again at the end", async ({
 	await reply.finish();
 });
 
+test("leaves a part opened by hand where it is at the end of the thread", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Long" });
+	llm.reply(Array.from({ length: 8 }, (_, i) => paragraph(i + 1)).join("\n\n"));
+	await sendMessage(api, conversation.id, null, "Write a long answer");
+	await waitForConversation(api, conversation.id);
+	await page.goto(`/c/${conversation.id}`);
+	const main = mainThread(page);
+	await expect(assistantMessages(page)).toContainText("Paragraph 8");
+
+	const reply = llm.replyStream();
+	await send(page, "Think it over");
+	const message = assistantMessages(page).last();
+	await reply.reasoning(
+		Array.from({ length: 20 }, (_, i) => `Thought ${i + 1}.`).join("\n\n"),
+	);
+	await reply.send("Short answer.");
+	await expect(message).toContainText("Short answer.");
+	await reply.finish();
+	await expect(message).toHaveAttribute("aria-busy", "false");
+	const trigger = message.getByRole("button", { name: /^Reasoning/ });
+	await expect(trigger).toHaveAttribute("aria-expanded", "false");
+	await expectAtEnd(main);
+	await expect(trigger).toBeInViewport();
+
+	const topOf = async () => {
+		const box = await trigger.boundingBox();
+		if (box === null) throw new Error("Not visible");
+		return box.y;
+	};
+	const before = await topOf();
+	await trigger.click();
+	await expect(trigger).toHaveAttribute("aria-expanded", "true");
+	await expect(message.getByText("Thought 1.", { exact: true })).toBeVisible();
+	await settledScrollTop(main);
+	expect(Math.abs((await topOf()) - before)).toBeLessThanOrEqual(2);
+	expect(await distanceFromEnd(main)).toBeGreaterThan(100);
+});
+
 test("stays at the end of a reply streaming in the aside pane", async ({
 	page,
 	api,

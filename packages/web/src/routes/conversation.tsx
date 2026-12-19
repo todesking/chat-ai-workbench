@@ -165,7 +165,11 @@ export function ConversationPage({
 	const { conversation, main, pane } = chat;
 	const settings = useQuery(appSettingsQuery);
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
-	const end = useScrollToEnd(main.path.length, main.leafLive?.content);
+	const end = useScrollToEnd(
+		main.path.length,
+		main.leafLive?.content,
+		main.generatingId !== null,
+	);
 	useScrollToHit(hitId, conversation.isSuccess);
 	useSearchHighlight(searchQuery);
 	const navigate = useNavigate();
