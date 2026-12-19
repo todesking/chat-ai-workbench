@@ -97,7 +97,7 @@ export function AsidePane({
 					onShowAside={onShowAside}
 					onShowDetails={onShowDetails}
 				/>
-				<div ref={end} />
+				<div ref={end.ref} />
 			</div>
 			<div
 				ref={composer}

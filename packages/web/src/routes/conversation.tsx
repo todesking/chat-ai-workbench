@@ -1,14 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Activity, ChevronRight, Search, X } from "lucide-react";
+import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
 import { type ReactNode, Suspense, useRef, useState } from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
 import { AsidePane } from "../components/chat/aside-pane.tsx";
+import { ConversationToc } from "../components/chat/conversation-toc.tsx";
+import { IconTooltip } from "../components/chat/icon-tooltip.tsx";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
 import { ThreadComposer } from "../components/chat/thread-composer.tsx";
 import { ThreadMessages } from "../components/chat/thread-messages.tsx";
 import { useComposerHeight } from "../components/chat/use-composer-height.ts";
 import { useConversationChat } from "../components/chat/use-conversation-chat.ts";
+import { useConversationToc } from "../components/chat/use-conversation-toc.ts";
 import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { useScrollToHit } from "../components/chat/use-scroll-to-hit.ts";
 import { useSearchHighlight } from "../components/chat/use-search-highlight.ts";
@@ -29,6 +32,7 @@ import {
 	DEFAULT_SUBMIT_KEY,
 	projectQuery,
 } from "../lib/queries.ts";
+import { readTocShown, writeTocShown } from "../lib/toc-state.ts";
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from "../lib/use-media-query.ts";
 
 const route = getRouteApi("/c/$conversationId");
@@ -167,6 +171,7 @@ export function ConversationPage({
 	const settings = useQuery(appSettingsQuery);
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
 	const mainColumn = useRef<HTMLElement>(null);
+	const mainHeader = useRef<HTMLElement>(null);
 	const restore = useThreadScrollRestoration(conversationId, mainColumn);
 	const end = useScrollToEnd(
 		main.path.length,
@@ -179,6 +184,19 @@ export function ConversationPage({
 	const navigate = useNavigate();
 	const composer = useComposerHeight();
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
+	// Beside the main thread on wide screens (kept across pages, hidden while
+	// an aside is shown), in a sheet otherwise.
+	const [tocShown, setTocShown] = useState(readTocShown);
+	const [tocSheetOpen, setTocSheetOpen] = useState(false);
+	const tocInline = wide && tocShown && pane === null;
+	const tocSheet = !wide && tocSheetOpen;
+	const toc = useConversationToc({
+		thread: mainColumn,
+		header: mainHeader,
+		messages: main.path,
+		enabled: conversation.isSuccess && (tocInline || tocSheet),
+		release: end.release,
+	});
 	// While loading or failed, the `Page` shown instead sets the title.
 	useDocumentTitle(
 		conversation.isSuccess ? (conversation.data.title ?? UNTITLED) : undefined,
@@ -213,6 +231,15 @@ export function ConversationPage({
 		article?.scrollIntoView({ block: "start", behavior: "smooth" });
 	};
 
+	const toggleToc = () => {
+		if (wide) {
+			setTocShown(!tocShown);
+			writeTocShown(!tocShown);
+		} else {
+			setTocSheetOpen(!tocSheetOpen);
+		}
+	};
+
 	const clearSearch = () =>
 		void navigate({
 			to: "/c/$conversationId",
@@ -239,7 +266,10 @@ export function ConversationPage({
 					className="min-w-0 flex-1 overflow-y-auto"
 				>
 					<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
-						<header className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3">
+						<header
+							ref={mainHeader}
+							className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3"
+						>
 							<div className="flex min-w-0 flex-1 items-center gap-2">
 								{conversation.data.projectId !== null && (
 									<ProjectCrumb projectId={conversation.data.projectId} />
@@ -251,6 +281,17 @@ export function ConversationPage({
 							{searchQuery !== undefined && (
 								<SearchChip query={searchQuery} onClear={clearSearch} />
 							)}
+							<IconTooltip label="Table of contents">
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label="Table of contents"
+									aria-pressed={wide ? tocShown : tocSheetOpen}
+									onClick={toggleToc}
+								>
+									<ListTree />
+								</Button>
+							</IconTooltip>
 							<Button asChild variant="ghost" size="sm" className="shrink-0">
 								<Link to="/generations" search={{ conversationId }}>
 									<Activity />
@@ -260,7 +301,7 @@ export function ConversationPage({
 						</header>
 						<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
 							<ThreadMessages thread={main} {...shared} />
-							<div ref={end} />
+							<div ref={end.ref} />
 						</div>
 						<div
 							ref={composer}
@@ -275,6 +316,32 @@ export function ConversationPage({
 						</div>
 					</div>
 				</section>
+				{tocInline && (
+					<ConversationToc
+						items={toc.items}
+						activeKey={toc.activeKey}
+						onSelect={toc.jump}
+						className="w-64 shrink-0 border-l"
+					/>
+				)}
+				{!wide && (
+					<Sheet open={tocSheetOpen} onOpenChange={setTocSheetOpen}>
+						<SheetContent aria-describedby={undefined} className="gap-0 p-0">
+							<SheetTitle className="py-4 pr-12 pl-4">
+								Table of contents
+							</SheetTitle>
+							<ConversationToc
+								items={toc.items}
+								activeKey={toc.activeKey}
+								onSelect={(target) => {
+									toc.jump(target);
+									setTocSheetOpen(false);
+								}}
+								className="min-h-0 flex-1"
+							/>
+						</SheetContent>
+					</Sheet>
+				)}
 				{pane !== null && (
 					<AsideFrame wide={wide} onClose={chat.closeAside}>
 						<AsidePane

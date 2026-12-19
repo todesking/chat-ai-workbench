@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import {
 	isAtEnd,
 	placeMessage,
@@ -74,6 +74,10 @@ function holdAnchor(follow: Follow, scroller: HTMLElement, anchor: Anchor) {
 // opening a collapsed part or typing in the composer leaves the thread where
 // it is). The returned ref goes on an element at the end of the thread's
 // messages.
+//
+// `release` stops following and drops a restored position, for a scroll
+// the page makes to show something in the thread (such as a table of
+// contents entry): the thread follows again once it reaches its end.
 //
 // A `restore` position (coming back to a history entry) is applied instead
 // of the first scroll to the end once the thread is rendered, and again
@@ -174,5 +178,12 @@ export function useScrollToEnd(
 		else if (state.pinned) scrollToEnd(state, scroller);
 	}, [messageCount, contentVersion, generating, restore]);
 
-	return endRef;
+	const release = useCallback(() => {
+		const state = follow.current;
+		state.pinned = false;
+		state.anchor = null;
+		state.settling = false;
+	}, []);
+
+	return useMemo(() => ({ ref: endRef, release }), [endRef, release]);
 }
