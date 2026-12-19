@@ -65,6 +65,7 @@ export function ActivityGroup({
 							key={item.index}
 							source={item.part.text}
 							className="text-sm text-muted-foreground"
+							streaming={generating}
 						/>
 					) : (
 						<ToolCall

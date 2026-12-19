@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import type { Element, Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import { CheckIcon, CopyIcon, MessagesSquare } from "lucide-react";
@@ -64,6 +65,34 @@ function renderHighlighted(root: Root): ReactNode {
 	);
 }
 
+export type BlockMark = { id: string; label: string };
+
+// The element around a code block that carries its source range and, when
+// the block is in a mark, opens the mark when clicked.
+export function CodeBlockFrame({
+	mark,
+	attributes,
+	children,
+}: {
+	mark: BlockMark | undefined;
+	attributes: Record<`data-source-${string}`, string>;
+	children: ReactNode;
+}) {
+	return (
+		<div
+			className={cn(
+				"my-3",
+				mark !== undefined &&
+					"cursor-pointer rounded-md ring-2 ring-highlight hover:ring-highlight-strong",
+			)}
+			{...attributes}
+			{...(mark === undefined ? {} : { [MARK_ID_ATTRIBUTE]: mark.id })}
+		>
+			{children}
+		</div>
+	);
+}
+
 const COPIED_FEEDBACK_MS = 2000;
 
 function CopyButton({ text }: { text: string }) {
@@ -102,12 +131,21 @@ export const CodeBlock = memo(function CodeBlock({
 	language,
 	markId,
 	markLabel,
+	actions,
+	notice,
+	body,
 }: {
 	code: string;
 	language: string | undefined;
 	// A mark the block is in (see `rehypeSourceMarks`): a button opens it.
 	markId?: string;
 	markLabel?: string;
+	// Controls shown in the header before the mark and copy buttons.
+	actions?: ReactNode;
+	// Shown between the header and the code.
+	notice?: ReactNode;
+	// Shown instead of the code (a drawn diagram).
+	body?: ReactNode;
 }) {
 	const lang = resolveLanguage(language);
 	const instance = useHighlighter(lang);
@@ -125,6 +163,7 @@ export const CodeBlock = memo(function CodeBlock({
 			<div className="flex items-center justify-between border-b py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
 				<span>{language ?? "text"}</span>
 				<div className="flex items-center">
+					{actions}
 					{markId !== undefined && (
 						<Button
 							variant="ghost"
@@ -139,9 +178,12 @@ export const CodeBlock = memo(function CodeBlock({
 					<CopyButton text={code} />
 				</div>
 			</div>
-			<pre className="shiki overflow-x-auto p-3 font-mono text-sm leading-relaxed">
-				<code data-language={lang}>{highlighted ?? code}</code>
-			</pre>
+			{notice}
+			{body ?? (
+				<pre className="shiki overflow-x-auto p-3 font-mono text-sm leading-relaxed">
+					<code data-language={lang}>{highlighted ?? code}</code>
+				</pre>
+			)}
 		</div>
 	);
 });

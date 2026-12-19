@@ -1,7 +1,15 @@
 import "katex/dist/katex.min.css";
 import { cn } from "cn";
 import type { Element, ElementContent } from "hast";
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import {
+	createContext,
+	memo,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+} from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -10,7 +18,8 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { CodeBlock } from "./code-block.tsx";
+import { CodeBlock, CodeBlockFrame } from "./code-block.tsx";
+import { rehypeCodeFences } from "./code-fences.ts";
 import { remarkHtmlTags } from "./html-tags.ts";
 import { rehypeImagesAsLinks } from "./image-links.ts";
 import {
@@ -19,10 +28,10 @@ import {
 	type MathDelimiterEdit,
 	mathDelimiterEdits,
 } from "./math-delimiters.ts";
+import { MermaidBlock } from "./mermaid-block.tsx";
 import { listenToTripleClicks } from "./paragraph-selection.ts";
 import {
 	listenToMarks,
-	MARK_ID_ATTRIBUTE,
 	rehypeSourceMarks,
 	type SourceMark,
 } from "./source-marks.ts";
@@ -81,6 +90,44 @@ function codeOf(pre: Element | undefined): { code: string; language?: string } {
 		code: textContent(code).replace(/\n$/, ""),
 		language: languageClass?.slice("language-".length),
 	};
+}
+
+// What the code blocks of a `Markdown` need to know about it.
+const MarkdownContext = createContext({ streaming: false, images: true });
+
+function PreBlock({ node }: { node: Element | undefined }) {
+	const { streaming, images } = useContext(MarkdownContext);
+	const { code, language } = codeOf(node);
+	// Set by `rehypeSourceMarks` on code blocks in a mark.
+	const markId = stringProperty(node, "dataMarkId");
+	const markLabel = stringProperty(node, "dataMarkLabel");
+	const mark =
+		markId === undefined || markLabel === undefined
+			? undefined
+			: { id: markId, label: markLabel };
+	const attributes = sourceAttributes(node);
+	// Diagrams are not drawn from untrusted Markdown, which shows no images.
+	if (images && language === "mermaid") {
+		return (
+			<MermaidBlock
+				code={code}
+				// Set by `rehypeCodeFences`.
+				pending={streaming && node?.properties.dataFenceOpen === true}
+				mark={mark}
+				attributes={attributes}
+			/>
+		);
+	}
+	return (
+		<CodeBlockFrame mark={mark} attributes={attributes}>
+			<CodeBlock
+				code={code}
+				language={language}
+				markId={mark?.id}
+				markLabel={mark?.label}
+			/>
+		</CodeBlockFrame>
+	);
 }
 
 const COMPONENTS: Components = {
@@ -187,34 +234,7 @@ const COMPONENTS: Components = {
 			{...props}
 		/>
 	),
-	pre: ({ node }) => {
-		const { code, language } = codeOf(node);
-		// Set by `rehypeSourceMarks` on code blocks in a mark.
-		const markId = stringProperty(node, "dataMarkId");
-		const markLabel = stringProperty(node, "dataMarkLabel");
-		const mark =
-			markId === undefined || markLabel === undefined
-				? undefined
-				: { id: markId, label: markLabel };
-		return (
-			<div
-				className={cn(
-					"my-3",
-					mark !== undefined &&
-						"cursor-pointer rounded-md ring-2 ring-highlight hover:ring-highlight-strong",
-				)}
-				{...sourceAttributes(node)}
-				{...(mark === undefined ? {} : { [MARK_ID_ATTRIBUTE]: mark.id })}
-			>
-				<CodeBlock
-					code={code}
-					language={language}
-					markId={mark?.id}
-					markLabel={mark?.label}
-				/>
-			</div>
-		);
-	},
+	pre: ({ node }) => <PreBlock node={node} />,
 };
 
 type MarkdownBlockProps = {
@@ -277,8 +297,9 @@ const MarkdownBlock = memo(
 		const rehypePlugins = useMemo((): Options["rehypePlugins"] => {
 			const plugins: NonNullable<Options["rehypePlugins"]> =
 				offset === undefined
-					? [...REHYPE_PLUGINS]
+					? [[rehypeCodeFences, { source }], ...REHYPE_PLUGINS]
 					: [
+							[rehypeCodeFences, { source }],
 							[rehypeSourcePositions, { source, offset, edits }],
 							[rehypeSourceMarks, { marks, offset }],
 							...REHYPE_PLUGINS,
@@ -349,6 +370,7 @@ export function Markdown({
 	marks = NO_MARKS,
 	onOpenMark,
 	images = true,
+	streaming = false,
 }: {
 	source: string;
 	className?: string;
@@ -362,8 +384,12 @@ export function Markdown({
 	marks?: readonly SourceMark[];
 	onOpenMark?: (id: string) => void;
 	// When false, images are shown as links labelled with their alt text
-	// instead of being loaded (for Markdown from untrusted sources).
+	// instead of being loaded (for Markdown from untrusted sources), and
+	// Mermaid code blocks are not drawn.
 	images?: boolean;
+	// While the source is being generated, Mermaid code blocks are drawn only
+	// once their closing fence has arrived.
+	streaming?: boolean;
 }) {
 	const blocks = useMemo(() => splitBlockRanges(source), [source]);
 	const openMark = useRef(onOpenMark);
@@ -383,24 +409,27 @@ export function Markdown({
 		},
 		[source],
 	);
+	const context = useMemo(() => ({ streaming, images }), [streaming, images]);
 	return (
-		<div
-			ref={sourcePositions ? register : undefined}
-			className={cn("min-w-0 break-words", className)}
-			{...(sourcePositions ? { [SOURCE_ROOT_ATTRIBUTE]: "" } : {})}
-		>
-			{blocks.map((block, index) => (
-				// Blocks only change at the end while streaming, so the index is stable.
-				<MarkdownBlock
-					// biome-ignore lint/suspicious/noArrayIndexKey: see above
-					key={index}
-					source={block.source}
-					offset={sourcePositions ? block.offset : undefined}
-					edits={block.edits}
-					marks={marks}
-					images={images}
-				/>
-			))}
-		</div>
+		<MarkdownContext value={context}>
+			<div
+				ref={sourcePositions ? register : undefined}
+				className={cn("min-w-0 break-words", className)}
+				{...(sourcePositions ? { [SOURCE_ROOT_ATTRIBUTE]: "" } : {})}
+			>
+				{blocks.map((block, index) => (
+					// Blocks only change at the end while streaming, so the index is stable.
+					<MarkdownBlock
+						// biome-ignore lint/suspicious/noArrayIndexKey: see above
+						key={index}
+						source={block.source}
+						offset={sourcePositions ? block.offset : undefined}
+						edits={block.edits}
+						marks={marks}
+						images={images}
+					/>
+				))}
+			</div>
+		</MarkdownContext>
 	);
 }

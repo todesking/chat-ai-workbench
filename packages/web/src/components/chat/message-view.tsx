@@ -130,6 +130,7 @@ function Part({
 						source={part.text}
 						className="text-sm"
 						sourcePositions={settled}
+						streaming={!settled}
 						marks={marks}
 						onOpenMark={onOpenMark}
 					/>
