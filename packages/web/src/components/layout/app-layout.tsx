@@ -1,5 +1,13 @@
-import { Outlet } from "@tanstack/react-router";
-import { useRef } from "react";
+import { Outlet, useRouterState } from "@tanstack/react-router";
+import { Menu } from "lucide-react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { APP_NAME } from "../../lib/document-title.ts";
+import {
+	SIDEBAR_INLINE_QUERY,
+	useMediaQuery,
+} from "../../lib/use-media-query.ts";
+import { Button } from "../ui/button.tsx";
+import { Sheet, SheetContent, SheetTitle } from "../ui/sheet.tsx";
 import { Toaster } from "../ui/sonner.tsx";
 import { TooltipProvider } from "../ui/tooltip.tsx";
 import { ConfigBanner } from "./config-banner.tsx";
@@ -14,12 +22,14 @@ export function AppLayout() {
 	const main = useRef<HTMLElement | null>(null);
 	useMainScrollRestoration(main);
 	useAppEvents();
+	const inline = useMediaQuery(SIDEBAR_INLINE_QUERY);
 	return (
 		<TooltipProvider>
 			<div className="flex h-dvh flex-col overflow-hidden">
 				<ConfigBanner />
+				{!inline && <NarrowHeader />}
 				<div className="flex min-h-0 flex-1">
-					<Sidebar />
+					{inline && <Sidebar />}
 					<main
 						ref={main}
 						id={MAIN_ID}
@@ -31,5 +41,55 @@ export function AppLayout() {
 			</div>
 			<Toaster />
 		</TooltipProvider>
+	);
+}
+
+// The strip above the page on narrow screens, opening the sidebar in a sheet.
+// Unmounted (so closed) once the screen is wide enough for the inline sidebar.
+function NarrowHeader() {
+	const [open, setOpen] = useState(false);
+	const location = useRouterState({ select: (state) => state.location.href });
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: closes on navigation
+	useEffect(() => {
+		setOpen(false);
+	}, [location]);
+
+	// A link to the page already shown changes no location.
+	const closeOnLink = (event: MouseEvent) => {
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+			return;
+		}
+		if (event.target instanceof Element && event.target.closest("a[href]")) {
+			setOpen(false);
+		}
+	};
+
+	return (
+		<header className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1">
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				aria-label="Open sidebar"
+				onClick={() => setOpen(true)}
+			>
+				<Menu />
+			</Button>
+			<span className="truncate text-sm font-medium">{APP_NAME}</span>
+			<Sheet open={open} onOpenChange={setOpen}>
+				<SheetContent
+					side="left"
+					aria-describedby={undefined}
+					className="w-72 gap-0 bg-sidebar p-0"
+					onClick={closeOnLink}
+				>
+					<SheetTitle className="sr-only">Sidebar</SheetTitle>
+					<p className="flex h-12 shrink-0 items-center px-3 text-sm font-medium text-sidebar-foreground">
+						{APP_NAME}
+					</p>
+					<Sidebar className="min-h-0 w-full flex-1 border-r-0 pt-0" />
+				</SheetContent>
+			</Sheet>
+		</header>
 	);
 }

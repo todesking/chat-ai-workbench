@@ -5,6 +5,7 @@ import {
 	useMatch,
 	useNavigate,
 } from "@tanstack/react-router";
+import { cn } from "cn";
 import {
 	Activity,
 	MessageSquarePlus,
@@ -96,9 +97,14 @@ function SidebarSearch() {
 	);
 }
 
-export function Sidebar() {
+export function Sidebar({ className }: { className?: string }) {
 	return (
-		<aside className="flex w-64 shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground">
+		<aside
+			className={cn(
+				"flex w-64 shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground",
+				className,
+			)}
+		>
 			<Button asChild>
 				<Link to="/">
 					<MessageSquarePlus />
