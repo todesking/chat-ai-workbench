@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanUrl, cleanUrlsInText } from "./url-cleaning.ts";
+import { cleanPastedUrl, cleanUrl } from "./url-cleaning.ts";
 
 describe("cleanUrl", () => {
 	it("drops every parameter of an X post URL", () => {
@@ -88,68 +88,37 @@ describe("cleanUrl", () => {
 	});
 });
 
-describe("cleanUrlsInText", () => {
-	it("cleans URLs inside text", () => {
-		expect(
-			cleanUrlsInText("see https://example.com/a?utm_source=x and more"),
-		).toEqual({ text: "see https://example.com/a and more", changed: true });
-	});
-
-	it("handles Markdown links and parentheses", () => {
-		expect(
-			cleanUrlsInText("[t](https://example.com/a?utm_source=x) done").text,
-		).toBe("[t](https://example.com/a) done");
-		expect(cleanUrlsInText("(https://example.com/a?utm_source=x)").text).toBe(
-			"(https://example.com/a)",
+describe("cleanPastedUrl", () => {
+	it("cleans a paste that is one URL", () => {
+		expect(cleanPastedUrl("https://x.com/user/status/123?s=46&t=abc")).toBe(
+			"https://x.com/user/status/123",
 		);
 		expect(
-			cleanUrlsInText("https://en.wikipedia.org/wiki/A_(b)?utm_source=x").text,
-		).toBe("https://en.wikipedia.org/wiki/A_(b)");
-		expect(cleanUrlsInText("https://en.wikipedia.org/wiki/A_(b)").changed).toBe(
-			false,
+			cleanPastedUrl("https://en.wikipedia.org/wiki/Foo_(bar)?utm_source=x"),
+		).toBe("https://en.wikipedia.org/wiki/Foo_(bar)");
+	});
+
+	it("keeps the whitespace around the URL", () => {
+		expect(cleanPastedUrl("  https://example.com/a?utm_source=x\n")).toBe(
+			"  https://example.com/a\n",
 		);
 	});
 
-	it("keeps trailing punctuation outside the URL", () => {
-		expect(
-			cleanUrlsInText("https://example.com/a?utm_source=x. Next").text,
-		).toBe("https://example.com/a. Next");
-		expect(
-			cleanUrlsInText("「https://example.com/a?utm_source=x」、次").text,
-		).toBe("「https://example.com/a」、次");
-		expect(cleanUrlsInText("https://example.com/a?utm_source=x,").text).toBe(
-			"https://example.com/a,",
-		);
-	});
-
-	it("cleans both the text and the target of a Markdown link", () => {
-		for (const [input, output] of [
-			[
-				"[https://x.com/a/status/1?s=1](https://x.com/a/status/1?s=1)",
-				"[https://x.com/a/status/1](https://x.com/a/status/1)",
-			],
-			[
-				"[https://example.com/?utm_source=a](https://example.com/?utm_source=a)",
-				"[https://example.com/](https://example.com/)",
-			],
-			[
-				"[参考 https://a.example/?utm_source=x](https://b.example/p?utm_medium=y&k=1)",
-				"[参考 https://a.example/](https://b.example/p?k=1)",
-			],
-			[
-				"https://en.wikipedia.org/wiki/Foo_(bar)?utm_source=x",
-				"https://en.wikipedia.org/wiki/Foo_(bar)",
-			],
-		] as const) {
-			expect(cleanUrlsInText(input).text).toBe(output);
+	it("leaves URLs inside text and Markdown alone", () => {
+		for (const text of [
+			"see https://example.com/a?utm_source=x and more",
+			"[t](https://example.com/a?utm_source=x)",
+			"<https://example.com/a?utm_source=x>",
+			"https://example.com/a?utm_source=x https://example.com/b?utm_source=y",
+			"https://example.com/a?utm_source=x\nhttps://example.com/b?utm_source=y",
+		]) {
+			expect(cleanPastedUrl(text)).toBeUndefined();
 		}
 	});
 
-	it("reports no change when nothing is removed", () => {
-		expect(cleanUrlsInText("plain text")).toEqual({
-			text: "plain text",
-			changed: false,
-		});
-		expect(cleanUrlsInText("https://example.com/a?b=1").changed).toBe(false);
+	it("returns undefined when nothing is removed", () => {
+		expect(cleanPastedUrl("https://example.com/a?b=1")).toBeUndefined();
+		expect(cleanPastedUrl("plain text")).toBeUndefined();
+		expect(cleanPastedUrl("")).toBeUndefined();
 	});
 });

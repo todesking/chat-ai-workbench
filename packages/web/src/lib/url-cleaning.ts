@@ -95,32 +95,12 @@ export function cleanUrl(url: string): string {
 	return `${base}${kept.length > 0 ? `?${kept.join("&")}` : ""}${hash}`;
 }
 
-// `](` ends a Markdown link's text, which may itself be a URL, and starts its
-// target; stopping there keeps the replaced ranges in the original text.
-const URL_PATTERN = /https?:\/\/(?:(?!\]\()[^\s<>"」』。、）】])+/g;
-const TRAILING = /[.,;:!?'\]}」』。、!?)）】]$/;
-
-function trimTrailing(url: string): string {
-	let end = url;
-	while (end.length > 0 && TRAILING.test(end)) {
-		const last = end.at(-1);
-		if (last === ")") {
-			const opens = end.split("(").length - 1;
-			const closes = end.split(")").length - 1;
-			if (closes <= opens) break;
-		}
-		end = end.slice(0, -1);
-	}
-	return end;
-}
-
-export function cleanUrlsInText(text: string): {
-	text: string;
-	changed: boolean;
-} {
-	const result = text.replace(URL_PATTERN, (match) => {
-		const url = trimTrailing(match);
-		return cleanUrl(url) + match.slice(url.length);
-	});
-	return { text: result, changed: result !== text };
+// Only a paste that is one URL (surrounding whitespace aside) is cleaned:
+// URLs inside text or Markdown are left as written.
+export function cleanPastedUrl(text: string): string | undefined {
+	const match = /^(\s*)(https?:\/\/\S+)(\s*)$/.exec(text);
+	if (match === null) return undefined;
+	const [, before = "", url = "", after = ""] = match;
+	const cleaned = cleanUrl(url);
+	return cleaned === url ? undefined : `${before}${cleaned}${after}`;
 }

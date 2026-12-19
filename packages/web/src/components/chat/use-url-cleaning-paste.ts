@@ -1,17 +1,15 @@
 import { type ClipboardEvent, useCallback } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
-import { cleanUrlsInText } from "../../lib/url-cleaning.ts";
+import { cleanPastedUrl } from "../../lib/url-cleaning.ts";
 
-// Pastes text with the tracking parameters of its URLs removed, offering to
-// undo. `setValue` must update the controlled textarea (and its draft).
+// Pastes a URL with its tracking parameters removed, offering to undo. `setValue` must update the controlled textarea (and its draft).
 export function useUrlCleaningPaste(setValue: (value: string) => void) {
 	return useCallback(
 		(event: ClipboardEvent<HTMLTextAreaElement>) => {
 			const pasted = event.clipboardData.getData("text/plain");
-			if (pasted === "") return;
-			const { text: cleaned, changed } = cleanUrlsInText(pasted);
-			if (!changed) return;
+			const cleaned = cleanPastedUrl(pasted);
+			if (cleaned === undefined) return;
 			event.preventDefault();
 
 			const textarea = event.currentTarget;
