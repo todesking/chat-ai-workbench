@@ -184,17 +184,20 @@ export function ConversationPage({
 	const navigate = useNavigate();
 	const composer = useComposerHeight();
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-	// Beside the main thread on wide screens (kept across pages, hidden while
-	// an aside is shown), in a sheet otherwise.
+	// Beside the main thread on wide screens (kept across pages), in a sheet
+	// on narrow ones and while an aside takes the column's place.
 	const [tocShown, setTocShown] = useState(readTocShown);
-	const [tocSheetOpen, setTocSheetOpen] = useState(false);
-	const tocInline = wide && tocShown && pane === null;
-	const tocSheet = !wide && tocSheetOpen;
+	const tocSheetMode = !wide ? "narrow" : pane !== null ? "aside" : null;
+	// The mode the sheet was opened in: it closes when the mode changes.
+	const [tocSheetIn, setTocSheetIn] = useState<typeof tocSheetMode>(null);
+	if (tocSheetIn !== null && tocSheetIn !== tocSheetMode) setTocSheetIn(null);
+	const tocSheetOpen = tocSheetIn !== null && tocSheetIn === tocSheetMode;
+	const tocInline = tocSheetMode === null && tocShown;
 	const toc = useConversationToc({
 		thread: mainColumn,
 		header: mainHeader,
 		messages: main.path,
-		enabled: conversation.isSuccess && (tocInline || tocSheet),
+		enabled: conversation.isSuccess && (tocInline || tocSheetOpen),
 		release: end.release,
 	});
 	// While loading or failed, the `Page` shown instead sets the title.
@@ -232,11 +235,11 @@ export function ConversationPage({
 	};
 
 	const toggleToc = () => {
-		if (wide) {
+		if (tocSheetMode === null) {
 			setTocShown(!tocShown);
 			writeTocShown(!tocShown);
 		} else {
-			setTocSheetOpen(!tocSheetOpen);
+			setTocSheetIn(tocSheetOpen ? null : tocSheetMode);
 		}
 	};
 
@@ -286,7 +289,7 @@ export function ConversationPage({
 									variant="ghost"
 									size="icon-sm"
 									aria-label="Table of contents"
-									aria-pressed={wide ? tocShown : tocSheetOpen}
+									aria-pressed={tocSheetMode === null ? tocShown : tocSheetOpen}
 									onClick={toggleToc}
 								>
 									<ListTree />
@@ -324,8 +327,11 @@ export function ConversationPage({
 						className="w-64 shrink-0 border-l"
 					/>
 				)}
-				{!wide && (
-					<Sheet open={tocSheetOpen} onOpenChange={setTocSheetOpen}>
+				{tocSheetMode !== null && (
+					<Sheet
+						open={tocSheetOpen}
+						onOpenChange={(open) => setTocSheetIn(open ? tocSheetMode : null)}
+					>
 						<SheetContent aria-describedby={undefined} className="gap-0 p-0">
 							<SheetTitle className="py-4 pr-12 pl-4">
 								Table of contents
@@ -335,7 +341,7 @@ export function ConversationPage({
 								activeKey={toc.activeKey}
 								onSelect={(target) => {
 									toc.jump(target);
-									setTocSheetOpen(false);
+									setTocSheetIn(null);
 								}}
 								className="min-h-0 flex-1"
 							/>
