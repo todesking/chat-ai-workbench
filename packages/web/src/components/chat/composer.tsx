@@ -1,5 +1,8 @@
+import type { FilePart } from "@caw/core/shared";
+import { cn } from "cn";
 import { ArrowUp, Square } from "lucide-react";
 import {
+	type ClipboardEvent,
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
@@ -7,6 +10,7 @@ import {
 	useState,
 } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
+import type { MessageInput } from "../../lib/chat-api.ts";
 import { readDraft, writeDraft } from "../../lib/composer-draft.ts";
 import {
 	isSubmitKey,
@@ -15,7 +19,9 @@ import {
 } from "../../lib/submit-key.ts";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { AttachButton, PendingAttachmentList } from "./attachments.tsx";
 import { IconTooltip } from "./icon-tooltip.tsx";
+import { pastedFiles, useAttachments, useFileDrop } from "./use-attachments.ts";
 import { useUrlCleaningPaste } from "./use-url-cleaning-paste.ts";
 
 export function Composer({
@@ -27,12 +33,13 @@ export function Composer({
 	disabled = false,
 	autoFocus = false,
 	initialText = "",
+	initialFiles,
 	draftKey,
 	toolbar,
 }: {
 	submitKey: SubmitKey;
-	// Rejecting keeps the text so it can be sent again.
-	onSubmit: (text: string) => Promise<unknown>;
+	// Rejecting keeps the text and the files so they can be sent again.
+	onSubmit: (input: MessageInput) => Promise<unknown>;
 	onStop?: () => void;
 	generating?: boolean;
 	stopping?: boolean;
@@ -41,6 +48,8 @@ export function Composer({
 	autoFocus?: boolean;
 	// Used when there is no saved draft.
 	initialText?: string;
+	// The files attached at first. Attachments are not saved in drafts.
+	initialFiles?: readonly FilePart[];
 	// Saves the unsent text under this key and restores it on mount. Changing
 	// it to another key shows that key's draft instead; setting it where
 	// there was none keeps the text, which is saved from the next change.
@@ -52,11 +61,13 @@ export function Composer({
 		() =>
 			(draftKey === undefined ? undefined : readDraft(draftKey)) ?? initialText,
 	);
+	const attachments = useAttachments(initialFiles);
 	const [loadedKey, setLoadedKey] = useState(draftKey);
 	if (draftKey !== loadedKey) {
 		setLoadedKey(draftKey);
 		if (draftKey !== undefined && loadedKey !== undefined) {
 			setText(readDraft(draftKey) ?? "");
+			attachments.clear();
 		}
 	}
 	const [submitting, setSubmitting] = useState(false);
@@ -72,19 +83,34 @@ export function Composer({
 		setText(value);
 		if (draftKey !== undefined) writeDraft(draftKey, value);
 	};
-	const onPaste = useUrlCleaningPaste(changeText);
+	const onUrlPaste = useUrlCleaningPaste(changeText);
+	const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+		const files = pastedFiles(event);
+		if (files.length === 0) {
+			onUrlPaste(event);
+			return;
+		}
+		event.preventDefault();
+		if (!disabled && !submitting) attachments.add(files);
+	};
+	const drop = useFileDrop(attachments.add, disabled || submitting);
 	const canSubmit =
-		text.trim() !== "" && !submitting && !generating && !disabled;
+		(text.trim() !== "" || attachments.parts.length > 0) &&
+		!attachments.uploading &&
+		!submitting &&
+		!generating &&
+		!disabled;
 
 	const submit = async () => {
 		if (!canSubmit) return;
 		setSubmitting(true);
 		try {
-			await onSubmit(text.trim());
+			await onSubmit({ text: text.trim(), files: attachments.parts });
 			// Also when the composer was unmounted by the send, as on the home
 			// page.
 			if (draftKey !== undefined) writeDraft(draftKey, "");
 			setText("");
+			attachments.clear();
 		} catch {
 			// The mutation shows the error.
 		} finally {
@@ -128,13 +154,18 @@ export function Composer({
 
 	return (
 		<form
-			className="@container flex flex-col gap-2 rounded-xl border border-input bg-background p-2 shadow-sm"
+			className={cn(
+				"@container flex flex-col gap-2 rounded-xl border border-input bg-background p-2 shadow-sm",
+				drop.dragging && "ring-2 ring-ring",
+			)}
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (event.target !== event.currentTarget) return;
 				void submit();
 			}}
+			{...drop.handlers}
 		>
+			<PendingAttachmentList attachments={attachments} />
 			<Textarea
 				ref={textarea}
 				aria-label="Message"
@@ -148,7 +179,13 @@ export function Composer({
 				readOnly={submitting}
 			/>
 			<div className="flex items-center justify-between gap-2">
-				<div className="flex min-w-0 items-center">{toolbar}</div>
+				<div className="flex min-w-0 items-center">
+					<AttachButton
+						onAdd={attachments.add}
+						disabled={disabled || submitting}
+					/>
+					{toolbar}
+				</div>
 				<div className="flex shrink-0 items-center gap-2">
 					{/* Hidden in narrow composers to leave room for the settings. */}
 					<p

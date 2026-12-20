@@ -1,4 +1,4 @@
-import type { JsonObject, MessageAside } from "@caw/core/shared";
+import type { FilePart, JsonObject, MessageAside } from "@caw/core/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiCall, client } from "./api.ts";
 import type {
@@ -13,14 +13,25 @@ import { generateRequest } from "./settings-form.ts";
 
 export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
 
+// What the user sends: the text and the attached files.
+export type MessageInput = {
+	text: string;
+	files?: readonly FilePart[];
+};
+
+// The attachments come before the text, which is left out when empty.
+export function userContent({ text, files = [] }: MessageInput) {
+	return [...files, ...(text === "" ? [] : [{ type: "text" as const, text }])];
+}
+
 export function userMessageBody(
 	parentId: string | null,
-	text: string,
+	input: MessageInput,
 	generate: GenerateRequest = {},
 ): PostMessagesBody {
 	return {
 		parentId,
-		message: { role: "user", content: [{ type: "text", text }] },
+		message: { role: "user", content: userContent(input) },
 		generate,
 	};
 }
@@ -30,14 +41,14 @@ export function userMessageBody(
 export function asideRootBody(
 	sourceId: string,
 	quote: string,
-	text: string,
+	input: MessageInput,
 	generate: GenerateRequest = {},
 ): PostMessagesBody {
 	return {
 		parentId: sourceId,
 		message: {
 			role: "user",
-			content: [{ type: "text", text }],
+			content: userContent(input),
 			aside: { quote },
 		},
 		generate,
@@ -57,9 +68,9 @@ export function asideComposerText(quote: string): string {
 // edited aside root stays an aside root with the same quote.
 export function editMessageBody(
 	original: { parentId: string | null; aside?: MessageAside | null },
-	text: string,
+	input: MessageInput,
 ): PostMessagesBody {
-	const body = userMessageBody(original.parentId, text);
+	const body = userMessageBody(original.parentId, input);
 	if (original.aside == null || body.message === undefined) return body;
 	return { ...body, message: { ...body.message, aside: original.aside } };
 }
@@ -101,13 +112,17 @@ export function postMessages(conversationId: string, body: PostMessagesBody) {
 export function sendUserMessage(
 	conversationId: string,
 	parentId: string | null,
-	text: string,
+	input: MessageInput,
 	generate: GenerateRequest = {},
 ) {
 	return postMessages(
 		conversationId,
-		userMessageBody(parentId, text, generate),
+		userMessageBody(parentId, input, generate),
 	);
+}
+
+export function uploadBlob(file: File) {
+	return apiCall(client.api.blobs.$post({ form: { file } }));
 }
 
 export function setActiveLeaf(conversationId: string, activeLeafId: string) {

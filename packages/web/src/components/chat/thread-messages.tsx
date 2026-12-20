@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Message, SubmitKey } from "../../lib/api-types.ts";
 import type { AsideGroup } from "../../lib/conversation-tree.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
-import { messageText } from "../../lib/message-text.ts";
+import { messageFiles, messageText } from "../../lib/message-text.ts";
 import { messageActions } from "./message-actions.ts";
 import { MessageEditor } from "./message-editor.tsx";
 import { MessageView } from "./message-view.tsx";
@@ -61,8 +61,9 @@ export function ThreadMessages({
 							editingId === message.id ? (
 								<MessageEditor
 									initialText={messageText(message.content)}
+									initialFiles={messageFiles(message.content)}
 									submitKey={submitKey}
-									onSubmit={(text) => thread.submitEdit(message, text)}
+									onSubmit={(input) => thread.submitEdit(message, input)}
 									onCancel={() => thread.setEditingId(null)}
 									disabled={generatingId !== null}
 								/>

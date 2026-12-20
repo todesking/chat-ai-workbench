@@ -13,17 +13,37 @@ import { queryKeys } from "./queries.ts";
 
 describe("userMessageBody", () => {
 	it("sends a user message and asks for a reply", () => {
-		expect(userMessageBody("a1", "Hi")).toEqual({
+		expect(userMessageBody("a1", { text: "Hi" })).toEqual({
 			parentId: "a1",
 			message: { role: "user", content: [{ type: "text", text: "Hi" }] },
 			generate: {},
 		});
 	});
+
+	it("puts the attached files before the text", () => {
+		const file = {
+			type: "file" as const,
+			blobHash: "a".repeat(64),
+			mediaType: "image/png",
+			filename: "a.png",
+		};
+		expect(userMessageBody("a1", { text: "Hi", files: [file] })).toEqual({
+			parentId: "a1",
+			message: {
+				role: "user",
+				content: [file, { type: "text", text: "Hi" }],
+			},
+			generate: {},
+		});
+		expect(
+			userMessageBody("a1", { text: "", files: [file] }).message?.content,
+		).toEqual([file]);
+	});
 });
 
 describe("editMessageBody", () => {
 	it("adds the new text under the original message's parent", () => {
-		expect(editMessageBody({ parentId: "a1" }, "Edited")).toEqual({
+		expect(editMessageBody({ parentId: "a1" }, { text: "Edited" })).toEqual({
 			parentId: "a1",
 			message: { role: "user", content: [{ type: "text", text: "Edited" }] },
 			generate: {},
@@ -31,7 +51,7 @@ describe("editMessageBody", () => {
 	});
 
 	it("keeps a root message at the root", () => {
-		expect(editMessageBody({ parentId: null }, "New root")).toEqual({
+		expect(editMessageBody({ parentId: null }, { text: "New root" })).toEqual({
 			parentId: null,
 			message: {
 				role: "user",
@@ -44,7 +64,7 @@ describe("editMessageBody", () => {
 
 describe("asideRootBody", () => {
 	it("marks a user message under the source reply with the quote", () => {
-		expect(asideRootBody("a1", "the quote", "Why?")).toEqual({
+		expect(asideRootBody("a1", "the quote", { text: "Why?" })).toEqual({
 			parentId: "a1",
 			message: {
 				role: "user",
@@ -55,9 +75,22 @@ describe("asideRootBody", () => {
 		});
 	});
 
+	it("puts the attached files before the text", () => {
+		const file = {
+			type: "file" as const,
+			blobHash: "a".repeat(64),
+			mediaType: "text/plain",
+		};
+		expect(
+			asideRootBody("a1", "q", { text: "Why?", files: [file] }).message
+				?.content,
+		).toEqual([file, { type: "text", text: "Why?" }]);
+	});
+
 	it("passes generation options through", () => {
 		expect(
-			asideRootBody("a1", "q", "Why?", { patch: { model: "m" } }).generate,
+			asideRootBody("a1", "q", { text: "Why?" }, { patch: { model: "m" } })
+				.generate,
 		).toEqual({ patch: { model: "m" } });
 	});
 });
@@ -65,7 +98,10 @@ describe("asideRootBody", () => {
 describe("editMessageBody in an aside", () => {
 	it("keeps the aside mark of an aside root", () => {
 		expect(
-			editMessageBody({ parentId: "a1", aside: { quote: "q" } }, "Again"),
+			editMessageBody(
+				{ parentId: "a1", aside: { quote: "q" } },
+				{ text: "Again" },
+			),
 		).toEqual({
 			parentId: "a1",
 			message: {
@@ -79,7 +115,8 @@ describe("editMessageBody in an aside", () => {
 
 	it("sends no mark for other messages", () => {
 		expect(
-			editMessageBody({ parentId: "a1", aside: null }, "Again").message,
+			editMessageBody({ parentId: "a1", aside: null }, { text: "Again" })
+				.message,
 		).toEqual({ role: "user", content: [{ type: "text", text: "Again" }] });
 	});
 });
