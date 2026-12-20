@@ -257,4 +257,81 @@ describe("toModelMessages", () => {
 			{ role: "user", content: [{ type: "text", text: "Hi" }] },
 		]);
 	});
+
+	it("sends attached images and PDFs as file parts and text files as text", async () => {
+		const files: Record<string, Uint8Array> = {
+			image: new Uint8Array([1, 2, 3]),
+			pdf: new Uint8Array([4, 5, 6]),
+			text: new TextEncoder().encode("# Notes\nBody"),
+			json: new TextEncoder().encode('{"a":1}'),
+		};
+		const loaded: string[] = [];
+		const messages = await toModelMessages(
+			[
+				{
+					role: "user",
+					content: [
+						{
+							type: "file",
+							blobHash: "image",
+							mediaType: "image/png",
+							filename: "a.png",
+						},
+						{ type: "file", blobHash: "pdf", mediaType: "application/pdf" },
+						{
+							type: "file",
+							blobHash: "text",
+							mediaType: "text/markdown; charset=utf-8",
+							filename: 'say "hi" & <go>.md',
+						},
+						{ type: "file", blobHash: "json", mediaType: "application/json" },
+						{ type: "text", text: "Read these" },
+					],
+				},
+			],
+			{
+				loadFile: async (part) => {
+					loaded.push(part.blobHash);
+					const data = files[part.blobHash];
+					if (data === undefined) throw new Error("missing");
+					return data;
+				},
+			},
+		);
+		expect(messages).toEqual([
+			{
+				role: "user",
+				content: [
+					{
+						type: "file",
+						data: files.image,
+						mediaType: "image/png",
+						filename: "a.png",
+					},
+					{ type: "file", data: files.pdf, mediaType: "application/pdf" },
+					{
+						type: "text",
+						text: '<attachment filename="say &quot;hi&quot; &amp; &lt;go>.md" media-type="text/markdown">\n# Notes\nBody\n</attachment>',
+					},
+					{
+						type: "text",
+						text: '<attachment media-type="application/json">\n{"a":1}\n</attachment>',
+					},
+					{ type: "text", text: "Read these" },
+				],
+			},
+		]);
+		expect(loaded.sort()).toEqual(["image", "json", "pdf", "text"]);
+	});
+
+	it("requires a file loader for attached text", async () => {
+		await expect(
+			toModelMessages([
+				{
+					role: "user",
+					content: [{ type: "file", blobHash: "a", mediaType: "text/plain" }],
+				},
+			]),
+		).rejects.toBeInstanceOf(LlmConfigError);
+	});
 });
