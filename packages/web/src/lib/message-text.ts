@@ -1,5 +1,6 @@
 import type { FilePart } from "@caw/core/shared";
 import type { ContentPart } from "./api-types.ts";
+import { messageSources, textWithCitationLinks } from "./citations.ts";
 
 // The attached files of a message.
 export function messageFiles(content: readonly ContentPart[]): FilePart[] {
@@ -12,6 +13,12 @@ export function messageText(content: readonly ContentPart[]): string {
 	return content
 		.flatMap((part) => (part.type === "text" ? [part.text] : []))
 		.join("\n\n");
+}
+
+// The text that "Copy" puts on the clipboard: `messageText` with the citation
+// markers replaced by links to their sources.
+export function messageCopyText(content: readonly ContentPart[]): string {
+	return textWithCitationLinks(messageText(content), messageSources(content));
 }
 
 // A quote on one line, for headings and lists that clamp it.
