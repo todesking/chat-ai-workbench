@@ -169,6 +169,85 @@ describe("POST /api/conversations/:id/messages", () => {
 		await reply("again");
 	});
 
+	describe("sources", () => {
+		const cited = "Rust is fast. \ue200cite\ue202turn0search0\ue202L1-L2\ue201";
+		const source = (sourceId: string, extra: object = {}) => ({
+			type: "source",
+			sourceId,
+			url: `https://example.com/${sourceId}`,
+			...extra,
+		});
+
+		it("adds an assistant message with sources and gives them back", async () => {
+			const user = await postOk({
+				parentId: null,
+				message: { role: "user", content: text("Is Rust fast?") },
+			});
+			const content = [
+				{ type: "text", text: cited },
+				source("turn0search0", {
+					title: "Rust",
+					snippet: "Fast",
+					attribution: "Example",
+					publishedAt: 1_700_000_000_000,
+				}),
+				source("turn0search1", { url: undefined, title: "No URL" }),
+			];
+			const result = await postOk({
+				parentId: user.messages[0]?.id,
+				message: { role: "assistant", content },
+			});
+			const expected = JSON.parse(JSON.stringify(content));
+			expect(result.messages[0]?.content).toEqual(expected);
+			const detail = await expectJson(
+				t.request(`/api/conversations/${conversationId}`),
+				200,
+				ConversationDetailSchema,
+			);
+			expect(detail.messages[1]?.content).toEqual(expected);
+		});
+
+		it("rejects invalid sources", async () => {
+			const user = await postOk({
+				parentId: null,
+				message: { role: "user", content: text("Q") },
+			});
+			const parentId = user.messages[0]?.id;
+			const assistantWith = (...sources: object[]) =>
+				post({
+					parentId,
+					message: {
+						role: "assistant",
+						content: [{ type: "text", text: cited }, ...sources],
+					},
+				});
+			await expectError(
+				assistantWith(source("turn 0")),
+				400,
+				"validation_error",
+			);
+			await expectError(
+				assistantWith({ type: "source", sourceId: "a" }),
+				400,
+				"validation_error",
+			);
+			await expectError(
+				assistantWith(source("a"), source("b"), source("a")),
+				400,
+				"invalid_sources",
+			);
+			await expectError(
+				post({
+					parentId,
+					message: { role: "user", content: [...text("x"), source("a")] },
+				}),
+				400,
+				"invalid_sources",
+			);
+			expect(listMessages(t.db, conversationId)).toHaveLength(1);
+		});
+	});
+
 	describe("settings of a generation", () => {
 		const effective = {
 			provider: "mock",

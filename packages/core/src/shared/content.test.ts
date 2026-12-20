@@ -92,3 +92,40 @@ describe("ToolResultPartSchema", () => {
 		);
 	});
 });
+
+describe("SourcePartSchema", () => {
+	const valid = {
+		type: "source",
+		sourceId: "turn0search3",
+		url: "https://example.com/a",
+		title: "A",
+		snippet: "About A",
+		attribution: "Example",
+		publishedAt: 1_700_000_000_000,
+	};
+
+	it("accepts a source", () => {
+		expect(ContentPartSchema.parse(valid)).toEqual(valid);
+		const titleOnly = { type: "source", sourceId: "block5", title: "B" };
+		expect(ContentPartSchema.parse(titleOnly)).toEqual(titleOnly);
+		const urlOnly = { type: "source", sourceId: "a_b-1", url: "x" };
+		expect(ContentPartSchema.parse(urlOnly)).toEqual(urlOnly);
+	});
+
+	it.each([
+		{ sourceId: "" },
+		{ sourceId: "turn 0" },
+		{ sourceId: "a.b" },
+		{ publishedAt: 1.5 },
+		{ extra: 1 },
+	])("rejects %o", (change) => {
+		expect(ContentPartSchema.safeParse({ ...valid, ...change }).success).toBe(
+			false,
+		);
+	});
+
+	it("requires a url or a title", () => {
+		const { url: _, title: __, ...rest } = valid;
+		expect(ContentPartSchema.safeParse(rest).success).toBe(false);
+	});
+});

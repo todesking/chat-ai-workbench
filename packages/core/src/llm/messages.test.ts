@@ -246,6 +246,24 @@ describe("toModelMessages", () => {
 		).rejects.toBeInstanceOf(LlmConfigError);
 	});
 
+	it("drops sources and sends the citation markers as written", async () => {
+		const text = "Rust is fast. \ue200cite\ue202turn0search0\ue201";
+		const source = {
+			type: "source" as const,
+			sourceId: "turn0search0",
+			url: "https://example.com",
+		};
+		const messages = await toModelMessages([
+			{ role: "user", content: [{ type: "text", text: "Hi" }, source] },
+			assistant({ type: "text", text }, source),
+			assistant(source),
+		]);
+		expect(messages).toEqual([
+			{ role: "user", content: [{ type: "text", text: "Hi" }] },
+			{ role: "assistant", content: [{ type: "text", text }] },
+		]);
+	});
+
 	it("drops tool parts from user messages", async () => {
 		const messages = await toModelMessages([
 			{

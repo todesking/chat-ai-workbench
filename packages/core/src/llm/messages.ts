@@ -87,6 +87,7 @@ async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 		case "reasoning":
 		case "tool-call":
 		case "tool-result":
+		case "source":
 			return undefined;
 	}
 }
@@ -109,10 +110,11 @@ function toToolCallPart(part: ToolCallPart): AssistantPart {
 	};
 }
 
+// Sources are not sent: the citation markers in the text are, as written.
 async function toAssistantPart(
 	part: Exclude<ContentPart, ToolResultPart>,
 	loadFile: LoadFile | undefined,
-): Promise<AssistantPart> {
+): Promise<AssistantPart | undefined> {
 	switch (part.type) {
 		case "text":
 			return { type: "text", text: part.text };
@@ -129,6 +131,8 @@ async function toAssistantPart(
 			};
 		case "tool-call":
 			return toToolCallPart(part);
+		case "source":
+			return undefined;
 	}
 }
 
@@ -206,8 +210,10 @@ async function toAssistantMessages(
 			continue;
 		}
 		if (part.type === "tool-call" && !paired.has(part.toolCallId)) continue;
+		const converted = await toAssistantPart(part, options.loadFile);
+		if (converted === undefined) continue;
 		if (tool.length > 0) flush();
-		assistant.push(await toAssistantPart(part, options.loadFile));
+		assistant.push(converted);
 	}
 	flush();
 	return result;
