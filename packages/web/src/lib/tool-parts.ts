@@ -71,6 +71,9 @@ export function displayGroups(items: readonly DisplayItem[]): DisplayGroup[] {
 			activity = item;
 		} else if (item.part.type === "reasoning") {
 			activity = { kind: "reasoning", part: item.part, index: item.index };
+		} else if (item.part.type === "source") {
+			// Not shown on its own (see the citations of the text).
+			continue;
 		} else {
 			current = null;
 			groups.push(item);

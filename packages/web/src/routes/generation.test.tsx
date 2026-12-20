@@ -669,6 +669,12 @@ describe("generation page", () => {
 							mediaType: "image/png",
 							filename: "chart.png",
 						},
+						{
+							type: "source",
+							sourceId: "turn0search0",
+							url: "https://example.com/a",
+							title: "Article",
+						},
 					],
 				}),
 			),
@@ -685,9 +691,11 @@ describe("generation page", () => {
 		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
 		const list = await screen.findByRole("list", { name: "Output" });
 		const items = within(list).getAllByRole("listitem");
-		expect(items).toHaveLength(3);
-		const [reasoning, text, file] = items;
-		if (!reasoning || !text || !file) throw new Error("missing parts");
+		expect(items).toHaveLength(4);
+		const [reasoning, text, file, source] = items;
+		if (!reasoning || !text || !file || !source) {
+			throw new Error("missing parts");
+		}
 		expect(within(reasoning).getByRole("heading").textContent).toBe(
 			"Reasoning",
 		);
@@ -697,6 +705,9 @@ describe("generation page", () => {
 		expect(text.textContent).toContain("Second **answer**\nwith two lines");
 		expect(file).toHaveTextContent("File");
 		expect(file).toHaveTextContent("chart.png (image/png)");
+		expect(source).toHaveTextContent(
+			"Sourceturn0search0 Article · https://example.com/a",
+		);
 	});
 
 	it("shows a tool call with its result as one output item", async () => {

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import type { Message } from "../../lib/api-types.ts";
 import type { RegenerateTarget } from "../../lib/chat-api.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
-import { messageText } from "../../lib/message-text.ts";
+import { messageCopyText } from "../../lib/message-text.ts";
 import type { MessageAction, MessageCommand } from "./message-action-bar.tsx";
 import { displayedContent } from "./message-view.tsx";
 
@@ -41,7 +41,7 @@ export function messageActions(
 		label: "Copy",
 		icon: Copy,
 		onSelect: () =>
-			void copyText(messageText(displayedContent(message, context.live))),
+			void copyText(messageCopyText(displayedContent(message, context.live))),
 	};
 	if (message.role === "user") {
 		return [

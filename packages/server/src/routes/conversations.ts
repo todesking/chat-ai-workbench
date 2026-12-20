@@ -198,7 +198,7 @@ const postMessagesRoute = createRoute({
 	tags,
 	summary: "Add a node and/or generate a reply",
 	description:
-		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise).",
+		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise). `source` parts (the sources that the `cite` markers of the text refer to; never sent to the model) can only be on an assistant message, each with its own `sourceId` (400 invalid_sources otherwise).",
 	request: {
 		params: IdParamSchema,
 		body: {
@@ -218,6 +218,7 @@ const postMessagesRoute = createRoute({
 				"invalid_reference",
 				"invalid_generation_position",
 				"invalid_aside",
+				"invalid_sources",
 				"invalid_settings",
 			],
 			404: ["not_found"],

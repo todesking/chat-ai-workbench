@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { countLabel, messageText, quotePreview } from "./message-text.ts";
+import {
+	countLabel,
+	messageCopyText,
+	messageText,
+	quotePreview,
+} from "./message-text.ts";
 
 describe("messageText", () => {
 	it("joins the text parts and skips reasoning and files", () => {
@@ -52,5 +57,21 @@ describe("countLabel", () => {
 		expect(countLabel(1, "aside")).toBe("1 aside");
 		expect(countLabel(2, "aside")).toBe("2 asides");
 		expect(countLabel(0, "question")).toBe("0 questions");
+	});
+});
+
+describe("messageCopyText", () => {
+	it("replaces citation markers with links to the message's sources", () => {
+		expect(
+			messageCopyText([
+				{ type: "text", text: "Fast. \ue200cite\ue202s1\ue202L2\ue201" },
+				{
+					type: "source",
+					sourceId: "s1",
+					url: "https://example.com/",
+					title: "Example",
+				},
+			]),
+		).toBe("Fast. ([example.com](https://example.com/))");
 	});
 });

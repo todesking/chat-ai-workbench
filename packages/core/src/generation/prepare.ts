@@ -116,6 +116,28 @@ function checkFileParts(
 	}
 }
 
+function checkSourceParts(
+	message: NonNullable<PostMessagesInput["message"]>,
+): void {
+	const ids = new Set<string>();
+	for (const part of message.content) {
+		if (part.type !== "source") continue;
+		if (message.role !== "assistant") {
+			throw new GenerationRequestError(
+				"invalid_sources",
+				"Only an assistant message can have sources",
+			);
+		}
+		if (ids.has(part.sourceId)) {
+			throw new GenerationRequestError(
+				"invalid_sources",
+				`Duplicate source id ${part.sourceId}`,
+			);
+		}
+		ids.add(part.sourceId);
+	}
+}
+
 // Adds the message and/or creates the reply generation with its streaming
 // assistant message, in one transaction.
 export function prepareMessages(
@@ -141,7 +163,10 @@ export function prepareMessages(
 			);
 		}
 		const created: Message[] = [];
-		if (input.message !== undefined) checkFileParts(db, input.message.content);
+		if (input.message !== undefined) {
+			checkFileParts(db, input.message.content);
+			checkSourceParts(input.message);
+		}
 		const message =
 			input.message === undefined
 				? undefined

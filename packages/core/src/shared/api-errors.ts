@@ -37,6 +37,7 @@ export const ApiErrorCodeSchema = z.enum([
 	"provider_not_found",
 	"parent_streaming",
 	"invalid_aside",
+	"invalid_sources",
 	"empty_conversation",
 	"title_generation_running",
 	"shutting_down",

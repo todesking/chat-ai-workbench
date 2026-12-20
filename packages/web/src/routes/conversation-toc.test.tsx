@@ -66,8 +66,10 @@ function messages(): Message[] {
 			{ type: "reasoning", text: "# Thinking heading\n\nHmm." },
 			{
 				type: "text",
-				text: "# Intro\n\nText.\n\n## Detail with `code`\n\nMore.\n\n# Summary\n\nEnd.",
+				// The citation's text is not part of the heading's.
+				text: "# Intro\n\nText.\n\n## Detail with `code`\n\nMore.\n\n# Summary\ue200cite\ue202s1\ue201\n\nEnd.",
 			},
+			{ type: "source", sourceId: "s1", title: "Source", attribution: "Site" },
 		]),
 		user("u2", "a1", "Second question", 3),
 		assistant("a2", "u2", 4, [{ type: "text", text: "No headings here." }]),

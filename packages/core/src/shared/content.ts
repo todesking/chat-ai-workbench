@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./json-value.ts";
+import { TimestampSchema } from "./schema-helpers.ts";
 
 export const ProviderMetadataSchema = z.record(
 	z.string(),
@@ -55,12 +56,31 @@ export const ToolResultPartSchema = z.strictObject({
 	raw: ToolResultBlobSchema.optional(),
 });
 
+// A source that the citation markers of the message's text refer to by
+// `sourceId` (see `findCitationMarkers`). Assistant messages only; never sent
+// to the model.
+export const SourcePartSchema = z
+	.strictObject({
+		type: z.literal("source"),
+		sourceId: z.string().regex(/^[A-Za-z0-9_-]+$/),
+		url: z.string().optional(),
+		title: z.string().optional(),
+		snippet: z.string().optional(),
+		// The name of the site or publisher.
+		attribution: z.string().optional(),
+		publishedAt: TimestampSchema.optional(),
+	})
+	.refine((part) => part.url !== undefined || part.title !== undefined, {
+		message: "A source needs a url or a title",
+	});
+
 export const ContentPartSchema = z.discriminatedUnion("type", [
 	TextPartSchema,
 	ReasoningPartSchema,
 	FilePartSchema,
 	ToolCallPartSchema,
 	ToolResultPartSchema,
+	SourcePartSchema,
 ]);
 export type TextPart = z.infer<typeof TextPartSchema>;
 export type ReasoningPart = z.infer<typeof ReasoningPartSchema>;
@@ -68,6 +88,7 @@ export type FilePart = z.infer<typeof FilePartSchema>;
 export type ToolCallPart = z.infer<typeof ToolCallPartSchema>;
 export type ToolResultBlob = z.infer<typeof ToolResultBlobSchema>;
 export type ToolResultPart = z.infer<typeof ToolResultPartSchema>;
+export type SourcePart = z.infer<typeof SourcePartSchema>;
 export type ContentPart = z.infer<typeof ContentPartSchema>;
 
 export const MessageContentSchema = z.array(ContentPartSchema);

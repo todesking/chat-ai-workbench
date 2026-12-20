@@ -1327,6 +1327,54 @@ describe("ConversationPage", () => {
 		});
 	});
 
+	describe("citations", () => {
+		const marker = "\ue200cite\ue202turn0search0\ue201";
+		const reply = assistant("a1", "u1", 2, {
+			content: [
+				{ type: "text", text: `Rust is fast.${marker}` },
+				{
+					type: "source",
+					sourceId: "turn0search0",
+					url: "https://www.rust-lang.org/",
+					title: "Rust Programming Language",
+					attribution: "Rust",
+				},
+			],
+		});
+
+		it("shows a reply's citations with their sources", async () => {
+			const user_ = userEvent.setup();
+			mockApi([
+				detailRoute(() => conversation([user("u1", null, "Q", 1), reply])),
+			]);
+			await renderApp("/c/c1");
+			await user_.click(
+				await screen.findByRole("button", { name: "Citation: Rust" }),
+			);
+			expect(
+				await screen.findByRole("link", { name: "Rust Programming Language" }),
+			).toHaveAttribute("href", "https://www.rust-lang.org/");
+		});
+
+		it("copies citations as links", async () => {
+			const user_ = userEvent.setup();
+			mockApi([
+				detailRoute(() => conversation([user("u1", null, "Q", 1), reply])),
+			]);
+			await renderApp("/c/c1");
+			const article = (
+				await screen.findByRole("button", { name: "Citation: Rust" })
+			).closest("article");
+			if (article === null) throw new Error("no article");
+			await user_.click(within(article).getByRole("button", { name: "Copy" }));
+			await waitFor(async () =>
+				expect(await navigator.clipboard.readText()).toBe(
+					"Rust is fast. ([Rust](https://www.rust-lang.org/))",
+				),
+			);
+		});
+	});
+
 	describe("tool calls", () => {
 		const hash = "b".repeat(64);
 		const rawHash = "c".repeat(64);

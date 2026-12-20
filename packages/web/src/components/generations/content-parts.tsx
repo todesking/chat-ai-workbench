@@ -27,6 +27,17 @@ function PartBody({ part, nested }: { part: ContentPart; nested: boolean }) {
 					</p>
 				</ContentItem>
 			);
+		case "source":
+			return (
+				<ContentItem nested={nested} heading="Source">
+					<p className="text-sm break-words">
+						<span className="font-mono">{part.sourceId}</span>{" "}
+						{[part.title, part.url]
+							.filter((value) => value !== undefined)
+							.join(" · ")}
+					</p>
+				</ContentItem>
+			);
 		// Shown through `ToolCall` (see `displayItems`).
 		case "tool-call":
 		case "tool-result":

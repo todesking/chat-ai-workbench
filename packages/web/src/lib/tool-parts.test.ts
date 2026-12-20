@@ -607,6 +607,28 @@ describe("displayGroups", () => {
 		]);
 	});
 
+	it("leaves sources out without splitting a group", () => {
+		const r1 = reasoning("a");
+		const source = {
+			type: "source" as const,
+			sourceId: "s1",
+			title: "S",
+		};
+		expect(
+			displayGroups(displayItems([r1, source, fetchCall, text, source])),
+		).toEqual([
+			{
+				kind: "activity",
+				index: 0,
+				items: [
+					{ kind: "reasoning", part: r1, index: 0 },
+					{ kind: "tool", call: fetchCall, result: undefined, index: 2 },
+				],
+			},
+			{ kind: "part", part: text, index: 3 },
+		]);
+	});
+
 	it("makes a group of a single reasoning part", () => {
 		const r1 = reasoning("a");
 		expect(displayGroups(displayItems([text, r1]))).toEqual([

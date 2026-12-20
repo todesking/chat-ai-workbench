@@ -52,6 +52,34 @@ describe("Markdown marks", () => {
 		document.getSelection()?.removeAllRanges();
 	});
 
+	it("marks a citation whole within a run", () => {
+		const marker = "\ue200cite\ue202turn0search0\ue201";
+		const source = `Rust is fast. ${marker} And safe.`;
+		const container = renderMarked(source, [
+			markOf(source, `fast. ${marker} And`),
+		]);
+		const [mark, ...rest] = marksIn(container);
+		expect(rest).toHaveLength(0);
+		expect(mark?.querySelector("[data-citation]")).not.toBeNull();
+		expect(mark).toHaveTextContent("fast. turn0search0 And");
+		expectPositions(container, source);
+	});
+
+	it("does not open the mark from a citation's button", () => {
+		const marker = "\ue200cite\ue202turn0search0\ue201";
+		const source = `Rust is fast. ${marker}`;
+		const onOpenMark = vi.fn();
+		const container = renderMarked(
+			source,
+			[markOf(source, source)],
+			onOpenMark,
+		);
+		const chip = container.querySelector("[data-citation] button");
+		if (chip === null) throw new Error("no chip");
+		fireEvent.click(chip);
+		expect(onOpenMark).not.toHaveBeenCalled();
+	});
+
 	it("splits a text node in the middle", () => {
 		const source = "Hello brave new world.";
 		const container = renderMarked(source, [markOf(source, "brave new")]);
