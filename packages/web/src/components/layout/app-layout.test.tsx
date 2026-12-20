@@ -41,6 +41,7 @@ function summary(id: string, title: string): ConversationSummary {
 		updatedAt: 1,
 		deletedAt: null,
 		projectId: null,
+		source: null,
 		running: false,
 		unseenResult: null,
 	};

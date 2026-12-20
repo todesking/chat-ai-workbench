@@ -64,6 +64,7 @@ function message(id: string, role: Message["role"], text: string): Message {
 		content: [{ type: "text", text }],
 		createdAt: 1,
 		aside: null,
+		importedModel: null,
 		generation: null,
 	};
 }

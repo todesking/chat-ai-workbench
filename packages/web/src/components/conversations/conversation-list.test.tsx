@@ -78,6 +78,7 @@ function summary(
 		updatedAt,
 		deletedAt: null,
 		projectId: null,
+		source: null,
 		...status,
 	};
 }

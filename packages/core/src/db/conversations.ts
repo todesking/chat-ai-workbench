@@ -67,7 +67,9 @@ export function createConversation(
 	});
 }
 
-function checkProject(db: Db, projectId: string): void {
+// Throws RepositoryError invalid_reference for a project that does not exist
+// or is in the trash.
+export function checkProject(db: Db, projectId: string): void {
 	const state = projectState(db, projectId);
 	if (state !== "active") {
 		throw new RepositoryError(
@@ -162,9 +164,12 @@ export type ListConversationsOptions = {
 	// Whether to list the conversations out of the trash (default), those in it
 	// or both.
 	state?: ConversationListState;
-	// Lists only the conversations of the project. Without it, the
-	// conversations of projects in the trash are left out.
+	// Lists only the conversations of the project. Without it and the
+	// source, the conversations of projects in the trash are left out.
 	projectId?: string;
+	// Lists only the conversations imported from the service (and with the
+	// ID there, when given), those of projects in the trash included.
+	source?: { service: string; id?: string };
 };
 
 export type ConversationPage = {
@@ -184,7 +189,15 @@ export function listConversations(
 	const state = options.state ?? "active";
 	checkPageSize(limit);
 	const projectId = options.projectId ?? null;
-	const conditions: CursorConditions = ["conversations", state, projectId];
+	const sourceService = options.source?.service ?? null;
+	const sourceId = options.source?.id ?? null;
+	const conditions: CursorConditions = [
+		"conversations",
+		state,
+		projectId,
+		sourceService,
+		sourceId,
+	];
 	const after =
 		options.cursor === undefined
 			? undefined
@@ -197,9 +210,15 @@ export function listConversations(
 		.where(
 			and(
 				stateCondition(state),
-				projectId === null
-					? outOfTrashedProjects(state)
-					: eq(conversations.projectId, projectId),
+				projectId !== null
+					? eq(conversations.projectId, projectId)
+					: sourceService === null
+						? outOfTrashedProjects(state)
+						: undefined,
+				sourceService === null
+					? undefined
+					: eq(conversations.sourceService, sourceService),
+				sourceId === null ? undefined : eq(conversations.sourceId, sourceId),
 				after === undefined
 					? undefined
 					: or(

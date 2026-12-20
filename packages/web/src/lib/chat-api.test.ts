@@ -190,6 +190,7 @@ describe("addPostedMessages", () => {
 			content: [],
 			createdAt: 1,
 			aside,
+			importedModel: null,
 			generation: null,
 		};
 	}
@@ -203,6 +204,7 @@ describe("addPostedMessages", () => {
 			updatedAt: 1,
 			deletedAt: null,
 			projectId: null,
+			source: null,
 			running: false,
 			unseenResult: null,
 			activeLeafId: "a1",

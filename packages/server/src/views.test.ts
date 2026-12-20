@@ -161,6 +161,7 @@ describe("conversations recorded when messages had their own status", () => {
 				content: parse(row.content),
 				createdAt: row.created_at,
 				aside: parse(row.aside),
+				importedModel: null,
 				generation:
 					row.generation_id === null
 						? null
@@ -195,6 +196,7 @@ describe("conversations recorded when messages had their own status", () => {
 			updatedAt: 9,
 			deletedAt: null,
 			projectId: null,
+			source: null,
 			running: true,
 			unseenResult: null,
 			activeLeafId: "m2",

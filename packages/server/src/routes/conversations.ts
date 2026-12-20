@@ -46,16 +46,30 @@ const listRoute = createRoute({
 	tags,
 	summary: "List conversations (newest activity first)",
 	description:
-		"Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist); without it, the conversations of projects in the trash are left out. A cursor is valid only with the `state` and `projectId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
+		"Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist); without it or `sourceService`, the conversations of projects in the trash are left out. `sourceService` keeps only the conversations imported from that service, and `sourceId` (only with `sourceService`) the one with that ID there; with `state=all` they find every conversation that blocks importing from that source. A cursor is valid only with the `state`, `projectId`, `sourceService` and `sourceId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
 	request: {
-		query: z.object({
-			cursor: z.string().min(1).optional(),
-			limit: z.coerce.number().int().min(1).max(200).optional(),
-			state: ConversationListStateSchema.default("active"),
-			projectId: z.string().min(1).optional().openapi({
-				description: "Only the conversations of this project",
-			}),
-		}),
+		query: z
+			.object({
+				cursor: z.string().min(1).optional(),
+				limit: z.coerce.number().int().min(1).max(200).optional(),
+				state: ConversationListStateSchema.default("active"),
+				projectId: z.string().min(1).optional().openapi({
+					description: "Only the conversations of this project",
+				}),
+				sourceService: z.string().min(1).optional().openapi({
+					description:
+						"Only the conversations imported from this service (`source.service`)",
+				}),
+				sourceId: z.string().min(1).optional().openapi({
+					description:
+						"Only the conversation with this ID in `sourceService` (`source.id`); requires `sourceService`",
+				}),
+			})
+			.refine(
+				(query) =>
+					query.sourceId === undefined || query.sourceService !== undefined,
+				{ message: "sourceId requires sourceService", path: ["sourceId"] },
+			),
 	},
 	responses: {
 		200: {
@@ -299,7 +313,18 @@ export function conversationRoutes(deps: AppDeps) {
 		events.publish({ type: "conversation", id, detail });
 	return createRouter()
 		.openapi(listRoute, (c) => {
-			const page = listConversations(db, c.req.valid("query"));
+			const { sourceService, sourceId, ...query } = c.req.valid("query");
+			const page = listConversations(db, {
+				...query,
+				...(sourceService === undefined
+					? {}
+					: {
+							source: {
+								service: sourceService,
+								...(sourceId === undefined ? {} : { id: sourceId }),
+							},
+						}),
+			});
 			return c.json(
 				{
 					items: page.items.map(conversationSummaryView),

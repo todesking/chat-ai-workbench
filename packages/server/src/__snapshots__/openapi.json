@@ -53,6 +53,17 @@
 						"nullable": true,
 						"description": "The project of the conversation (null: none)"
 					},
+					"source": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/ConversationSource"
+							},
+							{
+								"nullable": true
+							}
+						],
+						"description": "Where the conversation was imported from (null: made here). Set only by `POST /api/conversations/import`"
+					},
 					"running": {
 						"type": "boolean",
 						"description": "Whether a reply generation of the conversation is running"
@@ -75,9 +86,36 @@
 					"updatedAt",
 					"deletedAt",
 					"projectId",
+					"source",
 					"running",
 					"unseenResult"
 				]
+			},
+			"ConversationSource": {
+				"type": "object",
+				"properties": {
+					"service": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The service the conversation was imported from"
+					},
+					"id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The conversation's ID in that service"
+					},
+					"updatedAt": {
+						"type": "integer",
+						"nullable": true,
+						"description": "When the conversation was last updated in that service, as of the import"
+					}
+				},
+				"required": [
+					"service",
+					"id",
+					"updatedAt"
+				],
+				"description": "Where an imported conversation comes from. A service and ID pair belongs to one conversation at most"
 			},
 			"JsonValue": {
 				"anyOf": [
@@ -148,6 +186,17 @@
 						"type": "string",
 						"nullable": true,
 						"description": "The project of the conversation (null: none)"
+					},
+					"source": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/ConversationSource"
+							},
+							{
+								"nullable": true
+							}
+						],
+						"description": "Where the conversation was imported from (null: made here). Set only by `POST /api/conversations/import`"
 					},
 					"running": {
 						"type": "boolean",
@@ -298,6 +347,7 @@
 					"updatedAt",
 					"deletedAt",
 					"projectId",
+					"source",
 					"running",
 					"unseenResult",
 					"activeLeafId",
@@ -471,6 +521,17 @@
 						"nullable": true,
 						"description": "The project of the conversation (null: none)"
 					},
+					"source": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/ConversationSource"
+							},
+							{
+								"nullable": true
+							}
+						],
+						"description": "Where the conversation was imported from (null: made here). Set only by `POST /api/conversations/import`"
+					},
 					"running": {
 						"type": "boolean",
 						"description": "Whether a reply generation of the conversation is running"
@@ -626,6 +687,7 @@
 					"updatedAt",
 					"deletedAt",
 					"projectId",
+					"source",
 					"running",
 					"unseenResult",
 					"activeLeafId",
@@ -903,6 +965,11 @@
 						],
 						"additionalProperties": false
 					},
+					"importedModel": {
+						"type": "string",
+						"nullable": true,
+						"description": "The model that wrote an imported reply, as named by its source (null: not imported or unknown)"
+					},
 					"generation": {
 						"anyOf": [
 							{
@@ -923,6 +990,7 @@
 					"content",
 					"createdAt",
 					"aside",
+					"importedModel",
 					"generation"
 				]
 			},
@@ -3985,7 +4053,7 @@
 					"conversations"
 				],
 				"summary": "List conversations (newest activity first)",
-				"description": "Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist); without it, the conversations of projects in the trash are left out. A cursor is valid only with the `state` and `projectId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
+				"description": "Conversations are ordered by `updatedAt` descending. `state` chooses the conversations out of the trash (`active`), those in it (`deleted`, ordered by `deletedAt` descending instead) or both (`all`). `projectId` keeps only the conversations of a project (none for a project that does not exist); without it or `sourceService`, the conversations of projects in the trash are left out. `sourceService` keeps only the conversations imported from that service, and `sourceId` (only with `sourceService`) the one with that ID there; with `state=all` they find every conversation that blocks importing from that source. A cursor is valid only with the `state`, `projectId`, `sourceService` and `sourceId` it was returned for (otherwise 400 `invalid_cursor`); `limit` may change.",
 				"parameters": [
 					{
 						"schema": {
@@ -4029,6 +4097,28 @@
 						"required": false,
 						"description": "Only the conversations of this project",
 						"name": "projectId",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Only the conversations imported from this service (`source.service`)"
+						},
+						"required": false,
+						"description": "Only the conversations imported from this service (`source.service`)",
+						"name": "sourceService",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Only the conversation with this ID in `sourceService` (`source.id`); requires `sourceService`"
+						},
+						"required": false,
+						"description": "Only the conversation with this ID in `sourceService` (`source.id`); requires `sourceService`",
+						"name": "sourceId",
 						"in": "query"
 					}
 				],

@@ -71,6 +71,7 @@ function user(id: string, parentId: string | null, text: string, at: number) {
 		content: [{ type: "text", text }],
 		createdAt: at,
 		aside: null,
+		importedModel: null,
 		generation: null,
 	} satisfies Message;
 }
@@ -90,6 +91,7 @@ function assistant(
 		content: [{ type: "text", text: `Reply ${id}` }],
 		createdAt: at,
 		aside: null,
+		importedModel: null,
 		generation: {
 			id: `g-${id}`,
 			provider: "p",
@@ -115,6 +117,7 @@ function conversation(
 		updatedAt: 1,
 		deletedAt: null,
 		projectId: null,
+		source: null,
 		running: false,
 		unseenResult: null,
 		activeLeafId: messages.at(-1)?.id ?? null,

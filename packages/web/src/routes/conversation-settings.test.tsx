@@ -24,6 +24,7 @@ function user(id: string, parentId: string | null, text: string): Message {
 		content: [{ type: "text", text }],
 		createdAt: 1,
 		aside: null,
+		importedModel: null,
 		generation: null,
 	};
 }
@@ -37,6 +38,7 @@ function assistant(id: string, parentId: string, model: string): Message {
 		content: [{ type: "text", text: `Reply ${id}` }],
 		createdAt: 2,
 		aside: null,
+		importedModel: null,
 		generation: {
 			id: `g-${id}`,
 			provider: "p",
@@ -73,6 +75,7 @@ const detail: ConversationDetail = {
 	updatedAt: 1,
 	deletedAt: null,
 	projectId: null,
+	source: null,
 	running: false,
 	unseenResult: null,
 	activeLeafId: "a2",

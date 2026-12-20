@@ -27,6 +27,26 @@ export type MessageAside = z.infer<typeof MessageAsideSchema>;
 export const ConversationListStateSchema = z.enum(["active", "deleted", "all"]);
 export type ConversationListState = z.infer<typeof ConversationListStateSchema>;
 
+export const ConversationSourceSchema = z
+	.object({
+		service: z.string().min(1).meta({
+			description: "The service the conversation was imported from",
+		}),
+		id: z.string().min(1).meta({
+			description: "The conversation's ID in that service",
+		}),
+		updatedAt: TimestampSchema.nullable().meta({
+			description:
+				"When the conversation was last updated in that service, as of the import",
+		}),
+	})
+	.meta({
+		id: "ConversationSource",
+		description:
+			"Where an imported conversation comes from. A service and ID pair belongs to one conversation at most",
+	});
+export type ConversationSource = z.infer<typeof ConversationSourceSchema>;
+
 export const ConversationSummarySchema = z
 	.object({
 		id: z.string(),
@@ -36,6 +56,10 @@ export const ConversationSummarySchema = z
 		deletedAt: TimestampSchema.nullable(),
 		projectId: z.string().nullable().meta({
 			description: "The project of the conversation (null: none)",
+		}),
+		source: orNull(ConversationSourceSchema).meta({
+			description:
+				"Where the conversation was imported from (null: made here). Set only by `POST /api/conversations/import`",
 		}),
 		running: z.boolean().meta({
 			description: "Whether a reply generation of the conversation is running",
@@ -84,6 +108,10 @@ export const MessageSchema = z
 		createdAt: TimestampSchema,
 		// Set on the root of an aside only.
 		aside: MessageAsideSchema.nullable(),
+		importedModel: z.string().nullable().meta({
+			description:
+				"The model that wrote an imported reply, as named by its source (null: not imported or unknown)",
+		}),
 		generation: orNull(MessageGenerationSchema).meta({
 			description:
 				"The generation that writes the message; its `status` is the message's state (`running` while the reply is being generated). Null for messages not written by a generation, which are always complete",
@@ -171,3 +199,91 @@ export const GenerationInputSchema = z
 		}),
 	})
 	.meta({ id: "GenerationInput" });
+
+export const ImportMessageSchema = z
+	.strictObject({
+		key: z.string().min(1).meta({
+			description:
+				"The message's ID within the request body, unique among its messages",
+		}),
+		parentKey: z.string().min(1).nullable().meta({
+			description:
+				"The `key` of the parent, a message listed earlier; null for a root",
+		}),
+		role: MessageRoleSchema,
+		content: MessageContentSchema,
+		aside: MessageAsideSchema.nullable().optional(),
+		createdAt: TimestampSchema,
+		model: z.string().min(1).nullable().optional().meta({
+			description:
+				"The model that wrote an assistant message, as named by the source (`importedModel`); not allowed on user messages",
+		}),
+	})
+	.meta({ id: "ImportMessage" });
+export type ImportMessage = z.infer<typeof ImportMessageSchema>;
+
+export const ImportConversationBodySchema = z
+	.strictObject({
+		title: z.string().nullable(),
+		projectId: z.string().min(1).nullable().optional().meta({
+			description:
+				"The project to put the conversation in (null: none). A project that does not exist or is in the trash fails with 400 invalid_reference",
+		}),
+		createdAt: TimestampSchema,
+		updatedAt: TimestampSchema,
+		source: ConversationSourceSchema,
+		messages: z.array(ImportMessageSchema).meta({
+			description: "The message tree, each parent before its children",
+		}),
+		activeLeafKey: z.string().min(1).nullable().meta({
+			description:
+				"The `key` of the end of the displayed branch, outside asides; null: the newest message outside asides with no children there",
+		}),
+	})
+	.superRefine((body, ctx) => {
+		const keys = new Set<string>();
+		body.messages.forEach((message, index) => {
+			if (keys.has(message.key)) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["messages", index, "key"],
+					message: `Duplicate key ${message.key}`,
+				});
+			}
+			if (message.parentKey !== null && !keys.has(message.parentKey)) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["messages", index, "parentKey"],
+					message: `${message.parentKey} is not the key of an earlier message`,
+				});
+			}
+			if (message.role === "user" && message.model != null) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["messages", index, "model"],
+					message: "Only an assistant message can have a model",
+				});
+			}
+			keys.add(message.key);
+		});
+		if (body.activeLeafKey !== null && !keys.has(body.activeLeafKey)) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["activeLeafKey"],
+				message: `${body.activeLeafKey} is not the key of a message`,
+			});
+		}
+	})
+	.meta({ id: "ImportConversationBody" });
+export type ImportConversationBody = z.infer<
+	typeof ImportConversationBodySchema
+>;
+
+export const ImportConversationResultSchema = z
+	.object({
+		conversation: ConversationDetailSchema,
+		messageIds: z.record(z.string(), z.string()).meta({
+			description: "The ID of the created message for each `key` of the body",
+		}),
+	})
+	.meta({ id: "ImportConversationResult" });

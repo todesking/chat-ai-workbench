@@ -40,6 +40,7 @@ const question: Message = {
 	content: [{ type: "text", text: "Question" }],
 	createdAt: 1,
 	aside: null,
+	importedModel: null,
 	generation: null,
 };
 
@@ -52,6 +53,7 @@ function reply(status: "running" | "complete"): Message {
 		content: [{ type: "text", text: status === "complete" ? "Done" : "" }],
 		createdAt: 2,
 		aside: null,
+		importedModel: null,
 		generation: {
 			id: "g1",
 			provider: "p",
@@ -75,6 +77,7 @@ function conversation(
 		updatedAt: 1,
 		deletedAt: null,
 		projectId: null,
+		source: null,
 		running: status === "running",
 		unseenResult: null,
 		activeLeafId: "a1",
