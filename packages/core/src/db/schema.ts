@@ -260,6 +260,9 @@ export const blobs = sqliteTable("blobs", {
 	mediaType: text("media_type").notNull(),
 	size: integer("size").notNull(),
 	data: blob("data", { mode: "buffer" }).notNull(),
+	// When the bytes were last uploaded as an attachment (null: never). Kept
+	// unreferenced for a while, until the message is sent.
+	uploadedAt: integer("uploaded_at"),
 });
 
 // Values kept by tools across calls, namespaced by tool name.

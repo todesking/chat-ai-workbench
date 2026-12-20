@@ -28,6 +28,9 @@ export const ApiErrorCodeSchema = z.enum([
 	"document_too_large",
 	"invalid_document",
 	"document_not_editable",
+	// Attachments.
+	"file_too_large",
+	"invalid_file",
 	// Starting generations.
 	"empty_request",
 	"invalid_generation_position",

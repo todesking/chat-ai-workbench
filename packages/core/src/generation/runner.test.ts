@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatGptAuth } from "../chatgpt/oauth.ts";
 import { Providers } from "../config/providers.ts";
 import { ConfigStore } from "../config/store.ts";
+import { putBlob } from "../db/blobs.ts";
 import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
@@ -422,6 +423,49 @@ describe("postMessages", () => {
 		it("rejects generating at the root without a message", () => {
 			expectPositionError(() => post({ parentId: null, generate: {} }));
 			expect(generationCount()).toBe(0);
+		});
+	});
+
+	describe("file parts", () => {
+		it("rejects a file part whose blob is not stored", () => {
+			const missing = "0".repeat(64);
+			expect(() =>
+				post({
+					parentId: null,
+					message: {
+						role: "user",
+						content: [
+							{ type: "file", blobHash: missing, mediaType: "image/png" },
+							...text("What is this?"),
+						],
+					},
+					generate: {},
+				}),
+			).toThrow(
+				expect.objectContaining({
+					constructor: RepositoryError,
+					code: "invalid_reference",
+				}),
+			);
+			expect(listMessages(db, conversationId)).toHaveLength(0);
+			expect(generationCount()).toBe(0);
+		});
+
+		it("takes a file part whose blob is stored", () => {
+			const hash = putBlob(db, {
+				data: new Uint8Array([1, 2, 3]),
+				mediaType: "image/png",
+			});
+			const result = post({
+				parentId: null,
+				message: {
+					role: "user",
+					content: [{ type: "file", blobHash: hash, mediaType: "image/png" }],
+				},
+			});
+			expect(result.messages[0]?.content).toEqual([
+				{ type: "file", blobHash: hash, mediaType: "image/png" },
+			]);
 		});
 	});
 
