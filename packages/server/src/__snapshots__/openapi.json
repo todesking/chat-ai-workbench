@@ -493,6 +493,25 @@
 				},
 				"additionalProperties": false
 			},
+			"ImportConversationResult": {
+				"type": "object",
+				"properties": {
+					"conversation": {
+						"$ref": "#/components/schemas/ConversationDetail"
+					},
+					"messageIds": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"description": "The ID of the created message for each `key` of the body"
+					}
+				},
+				"required": [
+					"conversation",
+					"messageIds"
+				]
+			},
 			"ConversationDetail": {
 				"type": "object",
 				"properties": {
@@ -1080,6 +1099,341 @@
 					"code",
 					"message"
 				]
+			},
+			"ImportConversationBody": {
+				"type": "object",
+				"properties": {
+					"title": {
+						"type": "string",
+						"nullable": true
+					},
+					"projectId": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1,
+						"description": "The project to put the conversation in (null: none). A project that does not exist or is in the trash fails with 400 invalid_reference"
+					},
+					"createdAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"updatedAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"source": {
+						"$ref": "#/components/schemas/ConversationSource"
+					},
+					"messages": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ImportMessage"
+						},
+						"description": "The message tree, each parent before its children"
+					},
+					"activeLeafKey": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1,
+						"description": "The `key` of the end of the displayed branch, outside asides; null: the newest message outside asides with no children there"
+					}
+				},
+				"required": [
+					"title",
+					"createdAt",
+					"updatedAt",
+					"source",
+					"messages",
+					"activeLeafKey"
+				],
+				"additionalProperties": false
+			},
+			"ImportMessage": {
+				"type": "object",
+				"properties": {
+					"key": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The message's ID within the request body, unique among its messages"
+					},
+					"parentKey": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1,
+						"description": "The `key` of the parent, a message listed earlier; null for a root"
+					},
+					"role": {
+						"type": "string",
+						"enum": [
+							"user",
+							"assistant"
+						]
+					},
+					"content": {
+						"type": "array",
+						"items": {
+							"oneOf": [
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"text"
+											]
+										},
+										"text": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"type",
+										"text"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"reasoning"
+											]
+										},
+										"text": {
+											"type": "string"
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										}
+									},
+									"required": [
+										"type",
+										"text"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"file"
+											]
+										},
+										"blobHash": {
+											"type": "string",
+											"pattern": "^[0-9a-f]{64}$"
+										},
+										"mediaType": {
+											"type": "string",
+											"minLength": 1
+										},
+										"filename": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"type",
+										"blobHash",
+										"mediaType"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"tool-call"
+											]
+										},
+										"toolCallId": {
+											"type": "string",
+											"minLength": 1
+										},
+										"toolName": {
+											"type": "string",
+											"minLength": 1
+										},
+										"input": {
+											"$ref": "#/components/schemas/JsonValue"
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										},
+										"origin": {
+											"type": "string",
+											"enum": [
+												"app"
+											]
+										}
+									},
+									"required": [
+										"type",
+										"toolCallId",
+										"toolName",
+										"input"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"tool-result"
+											]
+										},
+										"toolCallId": {
+											"type": "string",
+											"minLength": 1
+										},
+										"toolName": {
+											"type": "string",
+											"minLength": 1
+										},
+										"isError": {
+											"type": "boolean"
+										},
+										"output": {
+											"$ref": "#/components/schemas/JsonValue"
+										},
+										"body": {
+											"type": "object",
+											"properties": {
+												"blobHash": {
+													"type": "string",
+													"pattern": "^[0-9a-f]{64}$"
+												},
+												"mediaType": {
+													"type": "string",
+													"minLength": 1
+												}
+											},
+											"required": [
+												"blobHash",
+												"mediaType"
+											],
+											"additionalProperties": false
+										},
+										"raw": {
+											"type": "object",
+											"properties": {
+												"blobHash": {
+													"type": "string",
+													"pattern": "^[0-9a-f]{64}$"
+												},
+												"mediaType": {
+													"type": "string",
+													"minLength": 1
+												}
+											},
+											"required": [
+												"blobHash",
+												"mediaType"
+											],
+											"additionalProperties": false
+										}
+									},
+									"required": [
+										"type",
+										"toolCallId",
+										"toolName",
+										"isError",
+										"output"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"source"
+											]
+										},
+										"sourceId": {
+											"type": "string",
+											"pattern": "^[A-Za-z0-9_-]+$"
+										},
+										"url": {
+											"type": "string"
+										},
+										"title": {
+											"type": "string"
+										},
+										"snippet": {
+											"type": "string"
+										},
+										"attribution": {
+											"type": "string"
+										},
+										"publishedAt": {
+											"type": "integer",
+											"description": "Unix time (ms)"
+										}
+									},
+									"required": [
+										"type",
+										"sourceId"
+									],
+									"additionalProperties": false
+								}
+							]
+						}
+					},
+					"aside": {
+						"type": "object",
+						"nullable": true,
+						"properties": {
+							"quote": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 10000
+							}
+						},
+						"required": [
+							"quote"
+						],
+						"additionalProperties": false
+					},
+					"createdAt": {
+						"type": "integer",
+						"description": "Unix time (ms)"
+					},
+					"model": {
+						"type": "string",
+						"nullable": true,
+						"minLength": 1,
+						"description": "The model that wrote an assistant message, as named by the source (`importedModel`); not allowed on user messages"
+					}
+				},
+				"required": [
+					"key",
+					"parentKey",
+					"role",
+					"content",
+					"createdAt"
+				],
+				"additionalProperties": false
 			},
 			"UpdateConversationBody": {
 				"type": "object",
@@ -4420,6 +4774,258 @@
 				}
 			}
 		},
+		"/api/conversations/import": {
+			"post": {
+				"tags": [
+					"conversations"
+				],
+				"summary": "Import a conversation with its message tree",
+				"description": "Creates a conversation made elsewhere with all of its messages in one transaction, creating nothing when any check fails. The conversation gets the given `createdAt` and `updatedAt`, is recorded as seen now and keeps `source`; each message gets its `createdAt` (siblings are ordered by it, then by their order in the body) and assistant messages the `model` as `importedModel`. No generation is created (the messages are complete) and no title generation starts. Messages refer to their parent by `key`, the parent listed first; a duplicate `key`, a `parentKey` that is not an earlier message's `key`, an unknown `activeLeafKey` or a `model` on a user message fail with 400 validation_error. Asides follow the rules of posting messages, and the active leaf must be outside them (400 invalid_aside). Files must be uploaded first (`POST /api/blobs`) and referred to by hash (400 invalid_reference for a blob that is not stored, also for the `body` and `raw` of a `tool-result` part), and `source` parts follow the rules of posting messages (400 invalid_sources). A conversation with the same `source.service` and `source.id`, in the trash or not, fails with 409 already_imported, with its ID in `details.conversationId`; once it is deleted for good the source can be imported again. Bodies larger than 64 MB fail with 413 payload_too_large.",
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ImportConversationBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "The created conversation as `GET /api/conversations/{id}` returns it, and the ID of the message created for each `key`",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ImportConversationResult"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request",
+														"invalid_reference",
+														"invalid_aside",
+														"invalid_sources"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The request conflicts with the current state",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"already_imported"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "The request body is too large",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"payload_too_large"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not of a supported media type",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/conversations/{id}": {
 			"get": {
 				"tags": [
@@ -5590,7 +6196,7 @@
 					"conversations"
 				],
 				"summary": "Add a node and/or generate a reply",
-				"description": "Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise). `source` parts (the sources that the `cite` markers of the text refer to; never sent to the model) can only be on an assistant message, each with its own `sourceId` (400 invalid_sources otherwise).",
+				"description": "Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part, and a `tool-result` part's `body` and `raw`, must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise). `source` parts (the sources that the `cite` markers of the text refer to; never sent to the model) can only be on an assistant message, each with its own `sourceId` (400 invalid_sources otherwise).",
 				"parameters": [
 					{
 						"schema": {

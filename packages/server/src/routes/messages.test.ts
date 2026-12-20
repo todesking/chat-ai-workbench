@@ -604,6 +604,26 @@ describe("POST /api/conversations/:id/messages", () => {
 			"invalid_reference",
 		);
 		await expectError(
+			post({
+				parentId: null,
+				message: {
+					role: "assistant",
+					content: [
+						{
+							type: "tool-result",
+							toolCallId: "c1",
+							toolName: "web_fetch",
+							isError: false,
+							output: {},
+							body: { blobHash: "0".repeat(64), mediaType: "text/plain" },
+						},
+					],
+				},
+			}),
+			400,
+			"invalid_reference",
+		);
+		await expectError(
 			post(
 				{ parentId: null, message: { role: "user", content: text("x") } },
 				"missing-conversation",

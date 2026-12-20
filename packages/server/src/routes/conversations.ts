@@ -9,6 +9,9 @@ import {
 	EffectiveSettingsSchema,
 	GenerationSchema,
 	getConversation,
+	ImportConversationBodySchema,
+	ImportConversationResultSchema,
+	importConversation,
 	listConversations,
 	listMessages,
 	markConversationSeen,
@@ -22,7 +25,8 @@ import {
 	withConversationStatus,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
-import { notFound } from "../errors.ts";
+import { bodyLimit } from "hono/body-limit";
+import { ApiError, notFound } from "../errors.ts";
 import { IdParamSchema } from "../params.ts";
 import {
 	type AppDeps,
@@ -98,6 +102,52 @@ const createConversationRoute = createRoute({
 			content: { "application/json": { schema: ConversationSchema } },
 		},
 		...errorResponses(BODY_ERRORS, { 400: ["invalid_reference"] }),
+	},
+});
+
+// Room for long conversations; the files they refer to are uploaded apart.
+export const IMPORT_MAX_BYTES = 64 * 1024 * 1024;
+
+const importRoute = createRoute({
+	method: "post",
+	path: "/conversations/import",
+	tags,
+	summary: "Import a conversation with its message tree",
+	description:
+		"Creates a conversation made elsewhere with all of its messages in one transaction, creating nothing when any check fails. The conversation gets the given `createdAt` and `updatedAt`, is recorded as seen now and keeps `source`; each message gets its `createdAt` (siblings are ordered by it, then by their order in the body) and assistant messages the `model` as `importedModel`. No generation is created (the messages are complete) and no title generation starts. Messages refer to their parent by `key`, the parent listed first; a duplicate `key`, a `parentKey` that is not an earlier message's `key`, an unknown `activeLeafKey` or a `model` on a user message fail with 400 validation_error. Asides follow the rules of posting messages, and the active leaf must be outside them (400 invalid_aside). Files must be uploaded first (`POST /api/blobs`) and referred to by hash (400 invalid_reference for a blob that is not stored, also for the `body` and `raw` of a `tool-result` part), and `source` parts follow the rules of posting messages (400 invalid_sources). A conversation with the same `source.service` and `source.id`, in the trash or not, fails with 409 already_imported, with its ID in `details.conversationId`; once it is deleted for good the source can be imported again. Bodies larger than 64 MB fail with 413 payload_too_large.",
+	middleware: [
+		bodyLimit({
+			maxSize: IMPORT_MAX_BYTES,
+			onError: () => {
+				throw new ApiError(
+					413,
+					"payload_too_large",
+					`The request exceeds ${IMPORT_MAX_BYTES} bytes`,
+				);
+			},
+		}),
+	],
+	request: {
+		body: {
+			content: {
+				"application/json": { schema: ImportConversationBodySchema },
+			},
+			required: true,
+		},
+	},
+	responses: {
+		201: {
+			description:
+				"The created conversation as `GET /api/conversations/{id}` returns it, and the ID of the message created for each `key`",
+			content: {
+				"application/json": { schema: ImportConversationResultSchema },
+			},
+		},
+		...errorResponses(BODY_ERRORS, {
+			400: ["invalid_reference", "invalid_aside", "invalid_sources"],
+			409: ["already_imported"],
+			413: ["payload_too_large"],
+		}),
 	},
 });
 
@@ -212,7 +262,7 @@ const postMessagesRoute = createRoute({
 	tags,
 	summary: "Add a node and/or generate a reply",
 	description:
-		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise). `source` parts (the sources that the `cite` markers of the text refer to; never sent to the model) can only be on an assistant message, each with its own `sourceId` (400 invalid_sources otherwise).",
+		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part, and a `tool-result` part's `body` and `raw`, must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise). `source` parts (the sources that the `cite` markers of the text refer to; never sent to the model) can only be on an assistant message, each with its own `sourceId` (400 invalid_sources otherwise).",
 	request: {
 		params: IdParamSchema,
 		body: {
@@ -342,6 +392,24 @@ export function conversationRoutes(deps: AppDeps) {
 			});
 			publish(conversation.id);
 			return c.json(view(conversation), 201);
+		})
+		.openapi(importRoute, (c) => {
+			const result = importConversation(db, c.req.valid("json"));
+			const { conversation } = result;
+			publish(conversation.id);
+			if (conversation.projectId !== null) {
+				events.publish({ type: "project", projectId: conversation.projectId });
+			}
+			return c.json(
+				{
+					conversation: {
+						...view(conversation),
+						messages: messageViews(db, listMessages(db, conversation.id)),
+					},
+					messageIds: result.messageIds,
+				},
+				201,
+			);
 		})
 		.openapi(getRoute, (c) => {
 			const { id } = c.req.valid("param");

@@ -5,6 +5,7 @@ import {
 	ConfigStoreError,
 	DocumentError,
 	GenerationRequestError,
+	ImportError,
 	type JsonValue,
 	type Logger,
 	RepositoryError,
@@ -111,6 +112,11 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 			case "project_deleted":
 				return new ApiError(409, error.code, error.message);
 		}
+	}
+	if (error instanceof ImportError) {
+		return new ApiError(409, error.code, error.message, {
+			conversationId: error.conversationId,
+		});
 	}
 	if (error instanceof AttachmentError) {
 		switch (error.code) {
