@@ -42,9 +42,11 @@ function mapCandidates(
 		.map((name) => [`${prefix}.${name}`, base?.[name], target?.[name]]);
 }
 
+type FieldKind = "value" | "map" | "own diff";
+
 // How each settings field is compared; a new field fails the type check here
-// until it is handled in `settingsDiffRows`.
-export const DIFFED_FIELDS = {
+// until it is listed, and `settingsDiffRows` builds its rows from this table.
+const DIFFED_FIELDS = {
 	provider: "value",
 	model: "value",
 	presetId: "value",
@@ -55,7 +57,19 @@ export const DIFFED_FIELDS = {
 	tools: "map",
 	maxSteps: "value",
 	prefetchUrls: "map",
-} as const satisfies Record<keyof GenerationSettings, string>;
+} as const satisfies Record<keyof GenerationSettings, FieldKind>;
+
+function scalar(value: unknown): string | number | undefined {
+	return typeof value === "string" || typeof value === "number"
+		? value
+		: undefined;
+}
+
+function jsonMap(value: unknown): JsonMap | undefined {
+	return typeof value === "object" && value !== null && !Array.isArray(value)
+		? Object.fromEntries(Object.entries(value))
+		: undefined;
+}
 
 // The rows where `target` differs from `base`, in display order; `system` is
 // left out (it has its own diff).
@@ -64,30 +78,24 @@ export function settingsDiffRows(
 	target: GenerationSettings,
 	options: SettingsDiffOptions,
 ): SettingsDiffRow[] {
-	const presetId: Candidate[] = options.comparePresetId
-		? [
-				[
-					"presetId",
-					"presetId" in base ? base.presetId : undefined,
-					target.presetId,
-				],
-			]
-		: [];
-	const candidates: Candidate[] = [
-		["provider", base.provider, target.provider],
-		["model", base.model, target.model],
-		...presetId,
-		...mapCandidates("params", base.params, target.params),
-		...mapCandidates(
-			"providerOptions",
-			base.providerOptions,
-			target.providerOptions,
-		),
-		...mapCandidates("extraBody", base.extraBody, target.extraBody),
-		...mapCandidates("tools", base.tools, target.tools),
-		["maxSteps", base.maxSteps, target.maxSteps],
-		...mapCandidates("prefetchUrls", base.prefetchUrls, target.prefetchUrls),
-	];
+	const baseFields: Partial<GenerationSettings> = base;
+	const candidates: Candidate[] = [];
+	for (const [key, kind] of Object.entries(DIFFED_FIELDS)) {
+		if (key === "presetId" && !options.comparePresetId) continue;
+		const baseValue: unknown = Object.entries(baseFields).find(
+			([name]) => name === key,
+		)?.[1];
+		const targetValue: unknown = Object.entries(target).find(
+			([name]) => name === key,
+		)?.[1];
+		if (kind === "value") {
+			candidates.push([key, scalar(baseValue), scalar(targetValue)]);
+		} else if (kind === "map") {
+			candidates.push(
+				...mapCandidates(key, jsonMap(baseValue), jsonMap(targetValue)),
+			);
+		}
+	}
 	return candidates
 		.filter(([, baseValue, targetValue]) => !jsonEquals(baseValue, targetValue))
 		.map(([key, baseValue, targetValue]) => ({
