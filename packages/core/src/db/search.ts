@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { stripCitationMarkers } from "../shared/citations.ts";
 import type { MessageAside } from "../shared/conversation.ts";
 import {
 	type ConversationSearchHit,
@@ -166,7 +167,7 @@ export function searchConversations(
 					messageId: d.messageId,
 					role: d.role,
 					createdAt: d.createdAt,
-					segments: highlightSegments(d.body, terms, {
+					segments: highlightSegments(stripCitationMarkers(d.body), terms, {
 						maxLength: SNIPPET_LENGTH,
 					}),
 					...(placeOf?.(d.messageId) ?? {

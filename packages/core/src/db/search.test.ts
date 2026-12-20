@@ -271,6 +271,19 @@ describe("searchConversations", () => {
 			]);
 		});
 
+		it("leaves the citation markers out of the snippets", () => {
+			const c = conversation(null);
+			message(
+				c,
+				"Rust is fast.\ue200cite\ue202turn0search0\ue201 Rust is safe.",
+				{ role: "assistant" },
+			);
+			const [item] = search("rust").items;
+			expect(marked(item?.hits[0]?.segments ?? null)).toBe(
+				"[Rust] is fast. [Rust] is safe.",
+			);
+		});
+
 		it("splits the title when a term occurs in it, otherwise null", () => {
 			const titled = conversation("Rust and Go", 2);
 			message(titled, "about go", { now: 20 });
