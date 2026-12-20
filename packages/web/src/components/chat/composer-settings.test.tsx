@@ -34,9 +34,13 @@ function Harness() {
 	);
 }
 
-function renderSettings() {
+function renderSettings(presetSettings: GenerationSettings = preset.settings) {
 	mockApi([
-		["GET", /^\/api\/presets$/, () => [preset]],
+		[
+			"GET",
+			/^\/api\/presets$/,
+			() => [{ ...preset, settings: presetSettings }],
+		],
 		[
 			"GET",
 			/^\/api\/providers$/,
@@ -110,6 +114,29 @@ describe("ComposerSettings", () => {
 				.map((cell) => cell.textContent),
 		).toEqual(["Setting", "Change", "Preset", "Next message"]);
 		expect(tableRows(table)).toEqual([["model", "Changed", '"m"', '"other"']]);
+	});
+
+	it("shows the prefetchUrls the preset has and the settings lack", async () => {
+		renderSettings({
+			...preset.settings,
+			prefetchUrls: { onError: "fail", maxUrls: 5 },
+		});
+		const user = userEvent.setup();
+		await user.click(
+			await screen.findByRole("button", { name: "View diff from the preset" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", {
+				name: 'Changes from preset "Default"',
+			}),
+		);
+		const table = await dialog.findByRole("table", {
+			name: "Settings differences",
+		});
+		expect(tableRows(table)).toEqual([
+			["prefetchUrls.maxUrls", "Removed", "5", "Unset"],
+			["prefetchUrls.onError", "Removed", '"fail"', "Unset"],
+		]);
 	});
 
 	it("shows no diff button for settings that match the preset", async () => {
