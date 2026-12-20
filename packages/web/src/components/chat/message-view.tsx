@@ -14,13 +14,14 @@ import { generationErrorLinks } from "../../lib/chatgpt.ts";
 import { runningGeneration } from "../../lib/conversation-status.ts";
 import { prefetchFailures } from "../../lib/generation-details.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
-import { messageText } from "../../lib/message-text.ts";
+import { messageFiles, messageText } from "../../lib/message-text.ts";
 import { providersQuery } from "../../lib/queries.ts";
 import { displayGroups, displayItems } from "../../lib/tool-parts.ts";
 import { Markdown } from "../markdown/markdown.tsx";
 import type { SourceMark } from "../markdown/source-marks.ts";
 import { ActivityGroup } from "./activity-group.tsx";
 import { type AsideList, AsideListMenu } from "./aside-list.tsx";
+import { MessageAttachment } from "./attachments.tsx";
 import { type MessageAction, MessageActionBar } from "./message-action-bar.tsx";
 import { SiblingSwitcher } from "./sibling-switcher.tsx";
 
@@ -85,6 +86,8 @@ function UserMessage({
 	editor,
 	...controls
 }: Controls & { message: Message; editor: ReactNode }) {
+	const files = messageFiles(message.content);
+	const text = messageText(message.content);
 	return (
 		<article
 			aria-label="User message"
@@ -94,12 +97,28 @@ function UserMessage({
 		>
 			{editor ?? (
 				<>
-					<div
-						data-message-text=""
-						className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
-					>
-						{messageText(message.content)}
-					</div>
+					{files.length > 0 && (
+						<ul
+							aria-label="Attachments"
+							className="flex max-w-xl flex-wrap justify-end gap-2"
+						>
+							{files.map((part, index) => (
+								// Files can repeat, and their order never changes.
+								// biome-ignore lint/suspicious/noArrayIndexKey: see above
+								<li key={index} className="min-w-0">
+									<MessageAttachment part={part} />
+								</li>
+							))}
+						</ul>
+					)}
+					{text !== "" && (
+						<div
+							data-message-text=""
+							className="max-w-xl rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
+						>
+							{text}
+						</div>
+					)}
 					<Toolbar {...controls} />
 				</>
 			)}
@@ -138,11 +157,7 @@ function Part({
 				</div>
 			);
 		case "file":
-			return (
-				<p className="text-xs text-muted-foreground">
-					Attachment: {part.filename ?? part.mediaType}
-				</p>
-			);
+			return <MessageAttachment part={part} />;
 		case "reasoning":
 		case "tool-call":
 		case "tool-result":

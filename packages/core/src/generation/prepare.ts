@@ -1,3 +1,4 @@
+import { hasBlob } from "../db/blobs.ts";
 import {
 	getConversation,
 	markConversationSeen,
@@ -101,6 +102,20 @@ function validateAside(
 	return parsed.data;
 }
 
+function checkFileParts(
+	db: Db,
+	content: NonNullable<PostMessagesInput["message"]>["content"],
+): void {
+	for (const part of content) {
+		if (part.type === "file" && !hasBlob(db, part.blobHash)) {
+			throw new RepositoryError(
+				"invalid_reference",
+				`blob ${part.blobHash} not found`,
+			);
+		}
+	}
+}
+
 // Adds the message and/or creates the reply generation with its streaming
 // assistant message, in one transaction.
 export function prepareMessages(
@@ -126,6 +141,7 @@ export function prepareMessages(
 			);
 		}
 		const created: Message[] = [];
+		if (input.message !== undefined) checkFileParts(db, input.message.content);
 		const message =
 			input.message === undefined
 				? undefined

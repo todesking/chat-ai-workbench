@@ -1,8 +1,15 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createPortal } from "react-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SubmitKey } from "../../lib/api-types.ts";
+import { mockApi } from "../../test-utils.tsx";
 import { Toaster } from "../ui/sonner.tsx";
 import { Composer } from "./composer.tsx";
 
@@ -25,12 +32,12 @@ describe("Composer", () => {
 			const { textbox, onSubmit, user } = setup("mod+enter");
 			await user.type(textbox, "hello");
 			await user.keyboard("{Meta>}{Enter}{/Meta}");
-			expect(onSubmit).toHaveBeenLastCalledWith("hello");
+			expect(onSubmit).toHaveBeenLastCalledWith({ text: "hello", files: [] });
 			await waitFor(() => expect(textbox).toHaveValue(""));
 
 			await user.type(textbox, "again");
 			await user.keyboard("{Control>}{Enter}{/Control}");
-			expect(onSubmit).toHaveBeenLastCalledWith("again");
+			expect(onSubmit).toHaveBeenLastCalledWith({ text: "again", files: [] });
 			expect(onSubmit).toHaveBeenCalledTimes(2);
 		});
 
@@ -49,7 +56,10 @@ describe("Composer", () => {
 			expect(textbox).toHaveValue("line 1\nline 2");
 			expect(onSubmit).not.toHaveBeenCalled();
 			await user.keyboard("{Enter}");
-			expect(onSubmit).toHaveBeenCalledWith("line 1\nline 2");
+			expect(onSubmit).toHaveBeenCalledWith({
+				text: "line 1\nline 2",
+				files: [],
+			});
 		});
 	});
 
@@ -70,7 +80,7 @@ describe("Composer", () => {
 				key: "Enter",
 				metaKey: submitKey === "mod+enter",
 			});
-			expect(onSubmit).toHaveBeenCalledWith("かんじ");
+			expect(onSubmit).toHaveBeenCalledWith({ text: "かんじ", files: [] });
 		},
 	);
 
@@ -311,7 +321,7 @@ describe("Composer", () => {
 					<Composer submitKey="enter" onSubmit={onSubmit} draftKey="k1" />,
 				);
 				await userEvent.type(message(), "hello{Enter}");
-				expect(onSubmit).toHaveBeenCalledWith("hello");
+				expect(onSubmit).toHaveBeenCalledWith({ text: "hello", files: [] });
 				await waitFor(() => expect(message()).toHaveValue(""));
 			} finally {
 				for (const spy of spies) spy.mockRestore();
@@ -349,6 +359,112 @@ describe("Composer", () => {
 			const { textbox } = setup("mod+enter");
 			expect(paste(textbox, `see ${tracked}`)).toBe(true);
 			expect(paste(textbox, `[link](${tracked})`)).toBe(true);
+		});
+	});
+
+	describe("attachments", () => {
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		function mockUploads() {
+			return mockApi([
+				[
+					"POST",
+					/^\/api\/blobs$/,
+					({ body }) => {
+						const file = body instanceof FormData ? body.get("file") : null;
+						if (!(file instanceof File)) throw new Error("no file");
+						return {
+							hash: "a".repeat(64),
+							mediaType: file.type,
+							size: file.size,
+							filename: file.name,
+						};
+					},
+				],
+			]);
+		}
+
+		const png = () =>
+			new File([new Uint8Array([1])], "shot.png", { type: "image/png" });
+
+		const part = {
+			type: "file",
+			blobHash: "a".repeat(64),
+			mediaType: "image/png",
+			filename: "shot.png",
+		};
+
+		it("attaches a pasted image", async () => {
+			const api = mockUploads();
+			const { textbox, onSubmit, user } = setup("enter");
+			const notPrevented = fireEvent.paste(textbox, {
+				clipboardData: { files: [png()], getData: () => "" },
+			});
+			expect(notPrevented).toBe(false);
+			const list = await screen.findByRole("list", {
+				name: "Attachments to send",
+			});
+			expect(within(list).getByText("shot.png")).toBeInTheDocument();
+			await waitFor(() =>
+				expect(screen.getByRole("button", { name: "Send" })).toBeEnabled(),
+			);
+			await user.click(screen.getByRole("button", { name: "Send" }));
+			expect(onSubmit).toHaveBeenCalledWith({ text: "", files: [part] });
+			expect(api.requests.map((r) => r.path)).toEqual(["/api/blobs"]);
+			await waitFor(() =>
+				expect(
+					screen.queryByRole("list", { name: "Attachments to send" }),
+				).toBeNull(),
+			);
+		});
+
+		it("leaves a paste with text to the text box", () => {
+			const api = mockUploads();
+			const { textbox } = setup("enter");
+			const notPrevented = fireEvent.paste(textbox, {
+				clipboardData: { files: [png()], getData: () => "cell" },
+			});
+			expect(notPrevented).toBe(true);
+			expect(api.requests).toEqual([]);
+		});
+
+		it("attaches dropped files", async () => {
+			mockUploads();
+			const { textbox, onSubmit, user } = setup("enter");
+			const form = textbox.closest("form");
+			if (form === null) throw new Error("no form");
+			const dataTransfer = { types: ["Files"], files: [png()], dropEffect: "" };
+			fireEvent.dragEnter(form, { dataTransfer });
+			expect(fireEvent.dragOver(form, { dataTransfer })).toBe(false);
+			expect(fireEvent.drop(form, { dataTransfer })).toBe(false);
+			await user.type(textbox, "see");
+			await waitFor(() =>
+				expect(screen.getByRole("button", { name: "Send" })).toBeEnabled(),
+			);
+			await user.keyboard("{Enter}");
+			expect(onSubmit).toHaveBeenCalledWith({ text: "see", files: [part] });
+		});
+
+		it("clears the attachments when the draft key changes", async () => {
+			mockUploads();
+			const composer = (draftKey: string) => (
+				<Composer
+					submitKey="enter"
+					onSubmit={vi.fn(async () => {})}
+					draftKey={draftKey}
+				/>
+			);
+			const { rerender } = render(composer("k1"));
+			await userEvent.upload(screen.getByLabelText("Files to attach"), png());
+			expect(
+				await screen.findByRole("list", { name: "Attachments to send" }),
+			).toBeInTheDocument();
+			rerender(composer("k2"));
+			expect(
+				screen.queryByRole("list", { name: "Attachments to send" }),
+			).toBeNull();
 		});
 	});
 });

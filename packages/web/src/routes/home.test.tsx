@@ -106,6 +106,67 @@ describe("HomePage", () => {
 		});
 	});
 
+	it("sends the attached files with the first message", async () => {
+		const file = {
+			type: "file",
+			blobHash: "b".repeat(64),
+			mediaType: "application/pdf",
+			filename: "paper.pdf",
+		};
+		const api = mockApi([
+			["POST", /^\/api\/conversations$/, () => conversation],
+			[
+				"POST",
+				/^\/api\/blobs$/,
+				() => ({
+					hash: file.blobHash,
+					mediaType: file.mediaType,
+					size: 3,
+					filename: file.filename,
+				}),
+			],
+			[
+				"POST",
+				/^\/api\/conversations\/new1\/messages$/,
+				() => ({
+					messages: [{ ...userMessage, content: [file] }, assistantMessage],
+					generation: { id: "g1", messageId: "a1" },
+				}),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/new1$/,
+				() => ({
+					...conversation,
+					activeLeafId: "a1",
+					messages: [{ ...userMessage, content: [file] }, assistantMessage],
+				}),
+			],
+		]);
+		const { router } = await renderApp("/");
+		const user = userEvent.setup();
+		await screen.findByRole("textbox", { name: "Message" });
+		await user.upload(
+			screen.getByLabelText("Files to attach"),
+			new File(["pdf"], "paper.pdf", { type: "application/pdf" }),
+		);
+		const send = screen.getByRole("button", { name: "Send" });
+		await waitFor(() => expect(send).toBeEnabled());
+		await user.click(send);
+		await waitFor(() => expect(router.state.location.pathname).toBe("/c/new1"));
+		expect(
+			await screen.findByRole("link", { name: "paper.pdf" }),
+		).toHaveAttribute("href", `/api/blobs/${file.blobHash}`);
+		const post = api.requests.find(
+			(r) => r.path === "/api/conversations/new1/messages",
+		);
+		expect(post?.body).toEqual({
+			parentId: null,
+			message: { role: "user", content: [file] },
+			generate: {},
+		});
+	});
+
 	it("sends settings changes based on the default preset with the first message", async () => {
 		const api = mockApi([
 			[

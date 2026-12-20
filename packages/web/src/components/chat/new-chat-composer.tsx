@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
 import {
 	createConversation,
+	type MessageInput,
 	seedConversation,
 	sendUserMessage,
 } from "../../lib/chat-api.ts";
@@ -56,13 +57,13 @@ export function NewChatComposer({
 	}
 
 	const start = useMutation({
-		mutationFn: async (text: string) => {
+		mutationFn: async (input: MessageInput) => {
 			created.current ??= await createConversation(projectId);
 			const conversation = created.current;
 			const result = await sendUserMessage(
 				conversation.id,
 				null,
-				text,
+				input,
 				generateRequest(settingsPatch),
 			);
 			return { conversation, result };
@@ -94,7 +95,7 @@ export function NewChatComposer({
 	return (
 		<Composer
 			submitKey={submitKey}
-			onSubmit={(text) => start.mutateAsync(text)}
+			onSubmit={(input) => start.mutateAsync(input)}
 			autoFocus
 			draftKey={draftKey}
 			toolbar={

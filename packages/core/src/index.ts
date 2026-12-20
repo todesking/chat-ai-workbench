@@ -1,4 +1,5 @@
 export * from "./app-event-bus.ts";
+export * from "./attachments/index.ts";
 export * from "./chatgpt/index.ts";
 export * from "./config/api-key.ts";
 export * from "./config/paths.ts";

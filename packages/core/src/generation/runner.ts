@@ -308,7 +308,7 @@ export class GenerationRunner {
 	#deleteUnusedBlobsNow(): void {
 		if (this.#closing) return;
 		try {
-			deleteUnreferencedBlobs(this.#db);
+			deleteUnreferencedBlobs(this.#db, { now: this.#now() });
 		} catch (error) {
 			this.#logger.warn(
 				`Failed to delete unused blobs: ${errorMessage(error)}`,

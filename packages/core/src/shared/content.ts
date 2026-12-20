@@ -72,3 +72,37 @@ export type ContentPart = z.infer<typeof ContentPartSchema>;
 
 export const MessageContentSchema = z.array(ContentPartSchema);
 export type MessageContent = z.infer<typeof MessageContentSchema>;
+
+// The largest file `POST /api/blobs` takes.
+export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
+
+export const ATTACHMENT_IMAGE_MEDIA_TYPES = [
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+] as const;
+
+export const UploadBlobBodySchema = z
+	.object({
+		file: z.instanceof(File).meta({
+			type: "string",
+			format: "binary",
+			description:
+				"An image (PNG, JPEG, GIF, WebP), a PDF or a text file (`text/*`, `application/json`; UTF-8), at most 20 MB. Its media type comes from its Content-Type, or from the file name's extension when that is empty or `application/octet-stream`.",
+		}),
+	})
+	.meta({ id: "UploadBlobBody" });
+
+export const UploadedBlobSchema = z
+	.object({
+		hash: Sha256HexSchema,
+		mediaType: z.string().meta({
+			description:
+				"The media type without parameters, for the `file` part referring to the blob",
+		}),
+		size: z.number().int().meta({ description: "The stored size in bytes" }),
+		filename: z.string().nullable(),
+	})
+	.meta({ id: "UploadedBlob" });
+export type UploadedBlob = z.infer<typeof UploadedBlobSchema>;

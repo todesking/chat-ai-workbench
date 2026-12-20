@@ -198,7 +198,7 @@ const postMessagesRoute = createRoute({
 	tags,
 	summary: "Add a node and/or generate a reply",
 	description:
-		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation.",
+		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise).",
 	request: {
 		params: IdParamSchema,
 		body: {

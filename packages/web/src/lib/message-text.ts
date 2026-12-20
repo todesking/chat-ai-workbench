@@ -1,4 +1,10 @@
+import type { FilePart } from "@caw/core/shared";
 import type { ContentPart } from "./api-types.ts";
+
+// The attached files of a message.
+export function messageFiles(content: readonly ContentPart[]): FilePart[] {
+	return content.flatMap((part) => (part.type === "file" ? [part] : []));
+}
 
 // The text parts as written (Markdown for assistant replies); reasoning,
 // attachments and tool parts are left out.

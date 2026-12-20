@@ -3668,6 +3668,46 @@
 					"path"
 				]
 			},
+			"UploadedBlob": {
+				"type": "object",
+				"properties": {
+					"hash": {
+						"type": "string",
+						"pattern": "^[0-9a-f]{64}$"
+					},
+					"mediaType": {
+						"type": "string",
+						"description": "The media type without parameters, for the `file` part referring to the blob"
+					},
+					"size": {
+						"type": "integer",
+						"description": "The stored size in bytes"
+					},
+					"filename": {
+						"type": "string",
+						"nullable": true
+					}
+				},
+				"required": [
+					"hash",
+					"mediaType",
+					"size",
+					"filename"
+				]
+			},
+			"UploadBlobBody": {
+				"type": "object",
+				"properties": {
+					"file": {
+						"type": "string",
+						"format": "binary",
+						"description": "An image (PNG, JPEG, GIF, WebP), a PDF or a text file (`text/*`, `application/json`; UTF-8), at most 20 MB. Its media type comes from its Content-Type, or from the file name's extension when that is empty or `application/octet-stream`."
+					}
+				},
+				"required": [
+					"file"
+				]
+			},
 			"ToolInfo": {
 				"type": "object",
 				"properties": {
@@ -5352,7 +5392,7 @@
 					"conversations"
 				],
 				"summary": "Add a node and/or generate a reply",
-				"description": "Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation.",
+				"description": "Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise).",
 				"parameters": [
 					{
 						"schema": {
@@ -13192,6 +13232,220 @@
 													"enum": [
 														"forbidden_host",
 														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/blobs": {
+			"post": {
+				"tags": [
+					"blobs"
+				],
+				"summary": "Upload a file to attach to a message",
+				"description": "Stores the file as a blob for a `file` part of a message posted later. A blob that no message refers to is kept for 24 hours after its last upload, then deleted. Fails with 400 bad_request without a `file` field holding a file, 415 unsupported_media_type for other formats, 413 file_too_large beyond 20 MB (the whole request is refused before it is read when it is larger), and 400 invalid_file for text that is not UTF-8.",
+				"requestBody": {
+					"required": true,
+					"content": {
+						"multipart/form-data": {
+							"schema": {
+								"$ref": "#/components/schemas/UploadBlobBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "The stored blob",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/UploadedBlob"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error",
+														"bad_request",
+														"invalid_file"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "The request body is too large",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"file_too_large"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The request body is not of a supported media type",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"unsupported_media_type"
 													]
 												},
 												"message": {

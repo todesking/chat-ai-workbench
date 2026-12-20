@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MessageContent } from "../shared/content.ts";
-import { deleteUnreferencedBlobs, getBlob, putBlob } from "./blobs.ts";
+import {
+	deleteUnreferencedBlobs,
+	getBlob,
+	hasBlob,
+	putBlob,
+	UPLOADED_BLOB_GRACE_MS,
+} from "./blobs.ts";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { createGeneration, updateGeneration } from "./generations.ts";
@@ -145,5 +151,35 @@ describe("deleteUnreferencedBlobs", () => {
 		blob("b");
 		expect(deleteUnreferencedBlobs(db)).toBe(2);
 		expect(deleteUnreferencedBlobs(db)).toBe(0);
+	});
+
+	it("keeps an uploaded blob for the grace period after its last upload", () => {
+		const data = new TextEncoder().encode("upload");
+		const now = 1_000_000_000_000;
+		const hash = putBlob(db, {
+			data,
+			mediaType: "text/plain",
+			uploadedAt: now,
+		});
+		const later = now + UPLOADED_BLOB_GRACE_MS;
+		expect(deleteUnreferencedBlobs(db, { now: later - 1 })).toBe(0);
+		// Uploading the same bytes again starts the period again.
+		putBlob(db, { data, mediaType: "text/plain", uploadedAt: later - 1 });
+		expect(deleteUnreferencedBlobs(db, { now: later })).toBe(0);
+		// Storing them otherwise does not.
+		putBlob(db, { data, mediaType: "text/plain" });
+		expect(getBlob(db, hash)?.uploadedAt).toBe(later - 1);
+		expect(
+			deleteUnreferencedBlobs(db, { now: later - 1 + UPLOADED_BLOB_GRACE_MS }),
+		).toBe(1);
+		expect(hasBlob(db, hash)).toBe(false);
+	});
+});
+
+describe("hasBlob", () => {
+	it("tells whether a blob is stored", () => {
+		const hash = blob("stored");
+		expect(hasBlob(db, hash)).toBe(true);
+		expect(hasBlob(db, "0".repeat(64))).toBe(false);
 	});
 });

@@ -4,6 +4,7 @@ import type {
 	ToolResultPart as ModelToolResultPart,
 	ToolContent,
 } from "ai";
+import { isTextMediaType } from "../projects/media-type.ts";
 import type {
 	ContentPart,
 	FilePart,
@@ -44,12 +45,45 @@ async function toFilePart(
 	};
 }
 
+function escapeAttribute(value: string): string {
+	return value
+		.replaceAll("&", "&amp;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("<", "&lt;");
+}
+
+// A text file attached by the user is sent as text, as some providers take
+// no text in file parts.
+async function toTextAttachmentPart(
+	part: FilePart,
+	mediaType: string,
+	loadFile: LoadFile | undefined,
+) {
+	if (loadFile === undefined) {
+		throw new LlmConfigError("A file loader is required for file parts");
+	}
+	const text = new TextDecoder().decode(await loadFile(part));
+	const filename =
+		part.filename === undefined
+			? ""
+			: ` filename="${escapeAttribute(part.filename)}"`;
+	return {
+		type: "text" as const,
+		text: `<attachment${filename} media-type="${escapeAttribute(mediaType)}">\n${text}\n</attachment>`,
+	};
+}
+
 async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 	switch (part.type) {
 		case "text":
 			return { type: "text" as const, text: part.text };
-		case "file":
-			return toFilePart(part, loadFile);
+		case "file": {
+			const mediaType =
+				part.mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
+			return isTextMediaType(mediaType)
+				? toTextAttachmentPart(part, mediaType, loadFile)
+				: toFilePart(part, loadFile);
+		}
 		case "reasoning":
 		case "tool-call":
 		case "tool-result":

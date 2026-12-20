@@ -19,6 +19,7 @@ import {
 	editMessageBody,
 	type GenerateRequest,
 	leafAfterPost,
+	type MessageInput,
 	postMessages,
 	type RegenerateTarget,
 	regenerateBody,
@@ -68,7 +69,10 @@ type ThreadOptions = {
 	position: string | null;
 	// Whether the thread is shown (and its settings needed).
 	enabled: boolean;
-	sendBody: (text: string, generate: GenerateRequest) => PostMessagesBody;
+	sendBody: (
+		input: MessageInput,
+		generate: GenerateRequest,
+	) => PostMessagesBody;
 	onPosted: (result: PostMessagesResult) => void | Promise<void>;
 	onSwitch: (leafId: string) => void;
 	onRefresh: () => void;
@@ -168,12 +172,12 @@ function useThread({
 				onSelect: (next: number) => selectSibling(siblings, next),
 			};
 		},
-		send: async (text: string) => {
-			await post.mutateAsync(sendBody(text, generateRequest(settingsPatch)));
+		send: async (input: MessageInput) => {
+			await post.mutateAsync(sendBody(input, generateRequest(settingsPatch)));
 			setSettingsPatch({});
 		},
-		submitEdit: (message: Message, text: string) =>
-			post.mutateAsync(editMessageBody(message, text)),
+		submitEdit: (message: Message, input: MessageInput) =>
+			post.mutateAsync(editMessageBody(message, input)),
 		regenerate: (target: RegenerateTarget) =>
 			post.mutate(regenerateBody(target)),
 		regenerateWithChanges: (target: RegenerateTarget, patch: JsonObject) =>
@@ -337,8 +341,8 @@ export function useConversationChat(
 		live,
 		position: leaf?.id ?? null,
 		enabled: conversation.data !== undefined,
-		sendBody: (text, generate) =>
-			userMessageBody(leaf?.id ?? null, text, generate),
+		sendBody: (input, generate) =>
+			userMessageBody(leaf?.id ?? null, input, generate),
 		onPosted: () => clearFocus(),
 		onSwitch: (leafId) => switchBranch.mutate(leafId),
 		onRefresh: refresh,
@@ -357,10 +361,10 @@ export function useConversationChat(
 		live,
 		position: asidePosition ?? null,
 		enabled: conversation.data !== undefined && asidePosition !== undefined,
-		sendBody: (text, generate) =>
+		sendBody: (input, generate) =>
 			draft !== null
-				? asideRootBody(draft.sourceId, draft.quote, text, generate)
-				: userMessageBody(asideLeaf?.id ?? null, text, generate),
+				? asideRootBody(draft.sourceId, draft.quote, input, generate)
+				: userMessageBody(asideLeaf?.id ?? null, input, generate),
 		// The pane follows the new branch; the main thread stays as it is,
 		// since the active leaf does not move inside asides.
 		onPosted: async (result) => {
