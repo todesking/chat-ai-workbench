@@ -17,6 +17,7 @@ import {
 	tocKey,
 } from "../../lib/conversation-toc.ts";
 import { messageText } from "../../lib/message-text.ts";
+import { CITATION_ATTRIBUTE } from "../markdown/citations.ts";
 
 // The headings of a reply's text, as opposed to those of its reasoning and
 // tool results (which are not in its text elements).
@@ -33,12 +34,16 @@ type Collected = {
 	signature: string;
 };
 
-// The text a heading shows: math as rendered, not its MathML annotation.
+// The text a heading shows: math as rendered, not its MathML annotation, and
+// without its citations.
 function headingText(heading: HTMLElement): string {
 	const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
 	let text = "";
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-		if (node.parentElement?.closest(".katex-mathml") == null) {
+		if (
+			node.parentElement?.closest(`.katex-mathml, [${CITATION_ATTRIBUTE}]`) ==
+			null
+		) {
 			text += node.nodeValue ?? "";
 		}
 	}

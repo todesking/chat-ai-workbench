@@ -11,6 +11,7 @@ import type {
 } from "../../lib/api-types.ts";
 import { asideMarks } from "../../lib/aside-marks.ts";
 import { generationErrorLinks } from "../../lib/chatgpt.ts";
+import { messageSources, type SourceMap } from "../../lib/citations.ts";
 import { runningGeneration } from "../../lib/conversation-status.ts";
 import { prefetchFailures } from "../../lib/generation-details.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
@@ -136,11 +137,13 @@ function Part({
 	settled,
 	marks,
 	onOpenMark,
+	sources,
 }: {
 	part: ContentPart;
 	settled: boolean;
 	marks: readonly SourceMark[] | undefined;
 	onOpenMark: ((id: string) => void) | undefined;
+	sources: SourceMap;
 }) {
 	switch (part.type) {
 		case "text":
@@ -153,14 +156,17 @@ function Part({
 						streaming={!settled}
 						marks={marks}
 						onOpenMark={onOpenMark}
+						sources={sources}
 					/>
 				</div>
 			);
 		case "file":
 			return <MessageAttachment part={part} />;
+		// Sources are shown through the citations of the text.
 		case "reasoning":
 		case "tool-call":
 		case "tool-result":
+		case "source":
 			return null;
 	}
 }
@@ -267,6 +273,7 @@ function AssistantMessage({
 				: asideMarks(message.content, asideGroups),
 		[message.content, asideGroups],
 	);
+	const sources = useMemo(() => messageSources(content), [content]);
 
 	return (
 		<article
@@ -291,6 +298,7 @@ function AssistantMessage({
 						settled={status !== "running"}
 						marks={marks?.get(group.index)}
 						onOpenMark={controls.asides?.onOpen}
+						sources={sources}
 					/>
 				),
 			)}
