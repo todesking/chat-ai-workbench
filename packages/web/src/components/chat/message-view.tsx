@@ -264,7 +264,11 @@ function AssistantMessage({
 	const error = useLive ? live.error : (message.generation?.error ?? null);
 	const retrying = useLive ? live.retrying : null;
 	const tokens = formatTokens(usage);
-	const model = message.generation?.model;
+	const model =
+		message.generation?.model ??
+		(message.importedModel == null
+			? undefined
+			: `${message.importedModel} · imported`);
 	const asideGroups = controls.asides?.groups;
 	const marks = useMemo(
 		() =>
