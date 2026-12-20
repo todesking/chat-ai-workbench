@@ -42,6 +42,21 @@ function mapCandidates(
 		.map((name) => [`${prefix}.${name}`, base?.[name], target?.[name]]);
 }
 
+// How each settings field is compared; a new field fails the type check here
+// until it is handled in `settingsDiffRows`.
+export const DIFFED_FIELDS = {
+	provider: "value",
+	model: "value",
+	presetId: "value",
+	system: "own diff",
+	params: "map",
+	providerOptions: "map",
+	extraBody: "map",
+	tools: "map",
+	maxSteps: "value",
+	prefetchUrls: "map",
+} as const satisfies Record<keyof GenerationSettings, string>;
+
 // The rows where `target` differs from `base`, in display order; `system` is
 // left out (it has its own diff).
 export function settingsDiffRows(
@@ -71,6 +86,7 @@ export function settingsDiffRows(
 		...mapCandidates("extraBody", base.extraBody, target.extraBody),
 		...mapCandidates("tools", base.tools, target.tools),
 		["maxSteps", base.maxSteps, target.maxSteps],
+		...mapCandidates("prefetchUrls", base.prefetchUrls, target.prefetchUrls),
 	];
 	return candidates
 		.filter(([, baseValue, targetValue]) => !jsonEquals(baseValue, targetValue))

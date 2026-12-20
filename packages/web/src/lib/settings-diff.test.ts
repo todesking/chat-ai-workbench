@@ -1,4 +1,4 @@
-import type { GenerationSettings } from "@caw/core/shared";
+import { type GenerationSettings, getPresetStatus } from "@caw/core/shared";
 import { describe, expect, it } from "vitest";
 import {
 	DIFF_CONTEXT_LINES,
@@ -170,6 +170,45 @@ describe("settingsDiffRows", () => {
 		]);
 	});
 
+	it("compares prefetchUrls by key", () => {
+		const withPrefetch = {
+			...base,
+			prefetchUrls: { onError: "fail", maxUrls: 5 },
+		} satisfies GenerationSettings;
+		const options = { comparePresetId: true };
+		expect(settingsDiffRows(withPrefetch, base, options)).toEqual([
+			{
+				key: "prefetchUrls.maxUrls",
+				base: 5,
+				target: undefined,
+				kind: "removed",
+			},
+			{
+				key: "prefetchUrls.onError",
+				base: "fail",
+				target: undefined,
+				kind: "removed",
+			},
+		]);
+		expect(
+			settingsDiffRows(
+				withPrefetch,
+				{ ...withPrefetch, prefetchUrls: { onError: "fail", maxUrls: 2 } },
+				options,
+			),
+		).toEqual([
+			{
+				key: "prefetchUrls.maxUrls",
+				base: 5,
+				target: 2,
+				kind: "changed",
+			},
+		]);
+		expect(
+			settingsDiffRows(base, withPrefetch, options).map((r) => r.kind),
+		).toEqual(["added", "added"]);
+	});
+
 	it("leaves the system prompt out", () => {
 		expect(
 			settingsDiffRows(
@@ -183,6 +222,38 @@ describe("settingsDiffRows", () => {
 			settingsDiffRows(base, withoutSystem, { comparePresetId: true }),
 		).toEqual([]);
 	});
+});
+
+describe("modified settings always show a difference", () => {
+	const variants: GenerationSettings[] = [
+		{ ...base, provider: "other" },
+		{ ...base, model: "other" },
+		{ ...base, system: "Other." },
+		{ ...base, params: { temperature: 0.9 } },
+		{ ...base, providerOptions: { openai: { store: false } } },
+		{ ...base, extraBody: { a: 1 } },
+		{ ...base, tools: { web_fetch: { maxChars: 10 } } },
+		{ ...base, maxSteps: 3 },
+		{ ...base, prefetchUrls: { onError: "continue" } },
+	];
+
+	it.each(variants.map((v) => [JSON.stringify(v), v] as const))(
+		"%s",
+		(_, changed) => {
+			const { presetId, ...presetSettings } = base;
+			const preset = {
+				id: presetId ?? "",
+				name: "P",
+				settings: presetSettings,
+			};
+			expect(getPresetStatus(changed, [preset]).kind).toBe("modified");
+			const rows = settingsDiffRows(presetSettings, changed, {
+				comparePresetId: false,
+			});
+			const prompt = systemPromptDiff(presetSettings.system, changed.system);
+			expect(rows.length > 0 || prompt.kind !== "same").toBe(true);
+		},
+	);
 });
 
 describe("formatSettingsValue", () => {
