@@ -1,4 +1,5 @@
 import "katex/dist/katex.min.css";
+import { openCitationMarkerStart } from "@caw/core/shared";
 import { cn } from "cn";
 import type { Element, ElementContent } from "hast";
 import {
@@ -18,6 +19,9 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import type { SourceMap } from "../../lib/citations.ts";
+import { CitationChip } from "./citation-chip.tsx";
+import { remarkCitations } from "./citations.ts";
 import { CodeBlock, CodeBlockFrame } from "./code-block.tsx";
 import { rehypeCodeFences } from "./code-fences.ts";
 import { remarkHtmlTags } from "./html-tags.ts";
@@ -45,12 +49,14 @@ import {
 // Shared by the renderer and splitBlocks. The CJK plugins must come after
 // remark-gfm. A single `$` is not math so that amounts of money stay text.
 // Raw HTML is shown as text, except for the few tags of `remarkHtmlTags`.
+// Citation markers become `cite` elements (see `remarkCitations`).
 const REMARK_PLUGINS = [
 	remarkGfm,
 	remarkCjkFriendly,
 	remarkCjkFriendlyGfmStrikethrough,
 	[remarkMath, { singleDollarTextMath: false }],
 	remarkHtmlTags,
+	remarkCitations,
 ] satisfies Options["remarkPlugins"];
 
 // rehype-katex replaces the `pre` / `code` elements that hold math, so the
@@ -92,8 +98,28 @@ function codeOf(pre: Element | undefined): { code: string; language?: string } {
 	};
 }
 
-// What the code blocks of a `Markdown` need to know about it.
-const MarkdownContext = createContext({ streaming: false, images: true });
+const NO_SOURCES: SourceMap = new Map();
+
+// What the code blocks and citations of a `Markdown` need to know about it.
+const MarkdownContext = createContext<{
+	streaming: boolean;
+	images: boolean;
+	sources: SourceMap;
+}>({ streaming: false, images: true, sources: NO_SOURCES });
+
+// The `cite` elements of `remarkCitations`.
+function Citation({ node }: { node: Element | undefined }) {
+	const { sources } = useContext(MarkdownContext);
+	const ids = stringProperty(node, "dataSourceIds") ?? "";
+	return (
+		<CitationChip
+			sourceIds={ids.split(" ").filter((id) => id !== "")}
+			locator={stringProperty(node, "dataLocator")}
+			sources={sources}
+			attributes={sourceAttributes(node)}
+		/>
+	);
+}
 
 function PreBlock({ node }: { node: Element | undefined }) {
 	const { streaming, images } = useContext(MarkdownContext);
@@ -235,6 +261,7 @@ const COMPONENTS: Components = {
 		/>
 	),
 	pre: ({ node }) => <PreBlock node={node} />,
+	cite: ({ node }) => <Citation node={node} />,
 };
 
 type MarkdownBlockProps = {
@@ -371,6 +398,7 @@ export function Markdown({
 	onOpenMark,
 	images = true,
 	streaming = false,
+	sources = NO_SOURCES,
 }: {
 	source: string;
 	className?: string;
@@ -388,10 +416,17 @@ export function Markdown({
 	// Mermaid code blocks are not drawn.
 	images?: boolean;
 	// While the source is being generated, Mermaid code blocks are drawn only
-	// once their closing fence has arrived.
+	// once their closing fence has arrived, and a citation marker only once it
+	// is closed.
 	streaming?: boolean;
+	// The sources that citation markers refer to by id.
+	sources?: SourceMap;
 }) {
-	const blocks = useMemo(() => splitBlockRanges(source), [source]);
+	const shown = useMemo(() => {
+		const open = streaming ? openCitationMarkerStart(source) : null;
+		return open === null ? source : source.slice(0, open);
+	}, [source, streaming]);
+	const blocks = useMemo(() => splitBlockRanges(shown), [shown]);
 	const openMark = useRef(onOpenMark);
 	useEffect(() => {
 		openMark.current = onOpenMark;
@@ -409,7 +444,10 @@ export function Markdown({
 		},
 		[source],
 	);
-	const context = useMemo(() => ({ streaming, images }), [streaming, images]);
+	const context = useMemo(
+		() => ({ streaming, images, sources }),
+		[streaming, images, sources],
+	);
 	return (
 		<MarkdownContext value={context}>
 			<div

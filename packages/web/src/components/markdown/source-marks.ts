@@ -40,6 +40,7 @@ const INLINE = new Set([
 	"a",
 	"abbr",
 	"b",
+	"cite",
 	"code",
 	"del",
 	"em",

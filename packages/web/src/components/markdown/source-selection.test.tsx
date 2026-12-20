@@ -80,6 +80,39 @@ describe("quoteOfRange", () => {
 		).toBe("```ts\nconst a = 1;\n```\n\nAfter");
 	});
 
+	it("quotes citation markers whole", () => {
+		const marker = "\ue200cite\ue202turn0search0\ue202L1\ue201";
+		const source = `Rust is fast. ${marker} And safe.`;
+		const chipStart = (c: Element) => {
+			const chip = c.querySelector("[data-citation]");
+			if (chip === null) throw new Error("no chip");
+			const range = document.createRange();
+			range.setStart(textNode(chip, "turn0search0"), 3);
+			return range;
+		};
+		// From inside the chip.
+		expect(
+			quote(source, (c) => {
+				const range = chipStart(c);
+				const end = textNode(c, "And safe");
+				range.setEnd(end, end.data.indexOf("And") + 3);
+				return range;
+			}),
+		).toBe(`${marker} And`);
+		// To inside the chip.
+		expect(
+			quote(source, (c) => {
+				const range = document.createRange();
+				const start = textNode(c, "Rust is");
+				range.setStart(start, start.data.indexOf("fast"));
+				const chip = c.querySelector("[data-citation]");
+				if (chip === null) throw new Error("no chip");
+				range.setEnd(textNode(chip, "turn0search0"), 2);
+				return range;
+			}),
+		).toBe(`fast. ${marker}`);
+	});
+
 	it("takes text nodes with escapes whole", () => {
 		expect(
 			quote("Before\n\nThe a \\* b star.", (c) =>

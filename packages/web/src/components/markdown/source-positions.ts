@@ -12,7 +12,8 @@ import { type MathDelimiterEdit, sourceOffset } from "./math-delimiters.ts";
 // - `data-source-start` / `data-source-end`: on every element with a position.
 // - `data-source-leaf`: on the elements a selection boundary resolves to:
 //   "text" (a span wrapping one text node), "atomic" (math, inline code,
-//   images and code blocks whose body cannot be mapped, quoted whole) and
+//   images, citations and code blocks whose body cannot be mapped, quoted
+//   whole) and
 //   "code" (code blocks, with `data-source-body`, the offset of the code).
 // - `data-source-root`: on the root of a `Markdown` rendered with positions.
 export const SOURCE_ROOT_ATTRIBUTE = "data-source-root";
@@ -153,7 +154,11 @@ function annotate(parent: Root | HastElement, options: Options): void {
 			};
 			return child;
 		}
-		if (child.tagName === "code" || child.tagName === "img") {
+		if (
+			child.tagName === "code" ||
+			child.tagName === "img" ||
+			child.tagName === "cite"
+		) {
 			if (at !== undefined) {
 				child.properties = {
 					...child.properties,
