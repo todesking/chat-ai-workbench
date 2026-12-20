@@ -126,6 +126,7 @@ describe("GET /api/openapi.json", () => {
 				"PATCH /api/presets/{id}",
 				"DELETE /api/presets/{id}",
 				"POST /api/backup",
+				"POST /api/blobs",
 				"GET /api/blobs/{hash}",
 				"GET /api/tools",
 				"PUT /api/tools/{name}/options",

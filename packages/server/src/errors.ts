@@ -1,6 +1,7 @@
 import {
 	type ApiErrorCode,
 	ApiKeyError,
+	AttachmentError,
 	ConfigStoreError,
 	DocumentError,
 	GenerationRequestError,
@@ -109,6 +110,16 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 			case "not_deleted":
 			case "project_deleted":
 				return new ApiError(409, error.code, error.message);
+		}
+	}
+	if (error instanceof AttachmentError) {
+		switch (error.code) {
+			case "unsupported_media_type":
+				return new ApiError(415, error.code, error.message);
+			case "file_too_large":
+				return new ApiError(413, error.code, error.message);
+			case "invalid_file":
+				return new ApiError(400, error.code, error.message);
 		}
 	}
 	if (error instanceof DocumentError) {
