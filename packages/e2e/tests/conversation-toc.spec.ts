@@ -3,12 +3,13 @@ import {
 	type ApiClient,
 	createConversation,
 	postedMessage,
+	sendAside,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { animationsFinished, mainThread } from "../src/ui.ts";
+import { animationsFinished, asidePane, mainThread } from "../src/ui.ts";
 
 const COUNT = 4;
 
@@ -29,8 +30,13 @@ function reply(n: number): string {
 	].join("\n\n");
 }
 
-async function seedConversation(api: ApiClient, llm: FakeLlm): Promise<string> {
+// The conversation's id and its replies' ids.
+async function seedConversation(
+	api: ApiClient,
+	llm: FakeLlm,
+): Promise<{ id: string; replyIds: string[] }> {
 	const conversation = await createConversation(api, { title: "Long chat" });
+	const replyIds: string[] = [];
 	let parentId: string | null = null;
 	for (let n = 1; n <= COUNT; n++) {
 		llm.reply(reply(n));
@@ -41,9 +47,10 @@ async function seedConversation(api: ApiClient, llm: FakeLlm): Promise<string> {
 			`Question ${n}`,
 		);
 		parentId = postedMessage(posted, "assistant").id;
+		replyIds.push(parentId);
 		await waitForConversation(api, conversation.id);
 	}
-	return conversation.id;
+	return { id: conversation.id, replyIds };
 }
 
 function tocButton(page: Page): Locator {
@@ -76,9 +83,10 @@ async function expectJustBelowHeader(page: Page, target: Locator) {
 
 test.describe("the table of contents", () => {
 	let id: string;
+	let replyIds: string[];
 
 	test.beforeEach(async ({ api, llm }) => {
-		id = await seedConversation(api, llm);
+		({ id, replyIds } = await seedConversation(api, llm));
 	});
 
 	test("scrolls the thread to a heading below its header", async ({ page }) => {
@@ -125,6 +133,37 @@ test.describe("the table of contents", () => {
 			element.scrollIntoView({ block: "start" }),
 		);
 		await expect(current).toHaveText("Detail 1");
+	});
+
+	test("opens in a sheet over a shown aside", async ({ api, llm, page }) => {
+		llm.reply("About the first part.");
+		const aside = await sendAside(
+			api,
+			id,
+			replyIds[0] ?? "",
+			"Answer 1, paragraph 1",
+			"Explain this",
+		);
+		const asideId = postedMessage(aside, "user").id;
+		await waitForConversation(api, id);
+
+		await page.goto(`/c/${id}?aside=${asideId}`);
+		await expect(
+			asidePane(page).getByText("About the first part."),
+		).toBeVisible();
+		await expect(heading(page, `Part ${COUNT}.2`)).toBeAttached();
+		await expect(toc(page)).toHaveCount(0);
+
+		await tocButton(page).click();
+		const sheet = page.getByRole("dialog", { name: "Table of contents" });
+		await expect(sheet).toBeVisible();
+		await animationsFinished(sheet);
+		await sheet.getByRole("button", { name: "Part 2.2", exact: true }).click();
+
+		await expect(sheet).toHaveCount(0);
+		await expectJustBelowHeader(page, heading(page, "Part 2.2"));
+		await expect(page).toHaveURL(new RegExp(`aside=${asideId}`));
+		await expect(asidePane(page)).toBeVisible();
 	});
 
 	test.describe("on a narrow screen", () => {

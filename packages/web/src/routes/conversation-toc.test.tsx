@@ -106,6 +106,32 @@ function stubWidth(wide: boolean) {
 	);
 }
 
+// A width that can change: returns the function changing it.
+function stubChangingWidth(wide: boolean) {
+	const lists = new Map<string, EventTarget & { matches: boolean }>();
+	vi.stubGlobal("matchMedia", (query: string) => {
+		let list = lists.get(query);
+		if (list === undefined) {
+			list = Object.assign(new EventTarget(), {
+				matches: wide,
+				media: query,
+				onchange: null,
+				addListener: () => {},
+				removeListener: () => {},
+			});
+			lists.set(query, list);
+		}
+		return list;
+	});
+	return (next: boolean) =>
+		act(() => {
+			for (const list of lists.values()) {
+				list.matches = next;
+				list.dispatchEvent(new Event("change"));
+			}
+		});
+}
+
 // Lets the headings be collected again after a DOM change (batched to the
 // next frame) and the result render.
 async function nextFrames() {
@@ -191,29 +217,118 @@ describe("table of contents", () => {
 		expect(within(nav).queryByText("Aside heading")).toBeNull();
 	});
 
-	it("hides while an aside is shown and comes back when it is closed", async () => {
-		window.localStorage.setItem("caw:conversation-toc", "true");
-		const { router } = await openConversation();
-		expect(toc()).not.toBeNull();
+	it.each([true, false])(
+		"opens in a sheet while an aside is shown, keeping the column's state (shown: %s)",
+		async (shown) => {
+			window.localStorage.setItem("caw:conversation-toc", String(shown));
+			const { router } = await openConversation();
+			expect(toc() !== null).toBe(shown);
 
-		await router.navigate({
-			to: "/c/$conversationId",
-			params: { conversationId: "c1" },
-			search: { aside: "x1" },
-		});
+			await router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c1" },
+				search: { aside: "x1" },
+			});
+			await screen.findByRole("complementary", { name: "Aside" });
+			expect(toc()).toBeNull();
+			expect(tocButton()).toHaveAttribute("aria-pressed", "false");
+
+			await userEvent.click(tocButton());
+			const sheet = await screen.findByRole("dialog", {
+				name: "Table of contents",
+			});
+			await waitFor(() =>
+				expect(tocOutline()).toEqual([
+					["First question", [["Intro", ["Detail with code"]], "Summary"]],
+					"Second question",
+				]),
+			);
+			expect(within(sheet).queryByText("Aside heading")).toBeNull();
+			await userEvent.click(
+				within(sheet).getByRole("button", { name: "Summary" }),
+			);
+			await waitFor(() =>
+				expect(
+					screen.queryByRole("dialog", { name: "Table of contents" }),
+				).toBeNull(),
+			);
+			expect(tocButton()).toHaveAttribute("aria-pressed", "false");
+			expect(window.localStorage.getItem("caw:conversation-toc")).toBe(
+				String(shown),
+			);
+			expect(router.state.location.search).toEqual({ aside: "x1" });
+
+			await userEvent.click(
+				screen.getByRole("button", { name: "Close aside" }),
+			);
+			await waitFor(() =>
+				expect(
+					screen.queryByRole("complementary", { name: "Aside" }),
+				).toBeNull(),
+			);
+			await waitFor(() => expect(toc() !== null).toBe(shown));
+			expect(tocButton()).toHaveAttribute("aria-pressed", String(shown));
+			expect(screen.queryByRole("dialog")).toBeNull();
+		},
+	);
+
+	it("closes the sheet when the aside closes while it is open", async () => {
+		const { router } = await openConversation("/c/c1?aside=x1");
 		await screen.findByRole("complementary", { name: "Aside" });
-		expect(toc()).toBeNull();
-		expect(tocButton()).toHaveAttribute("aria-pressed", "true");
-
-		// The button still switches the state, which shows once the aside closes.
 		await userEvent.click(tocButton());
+		await screen.findByRole("dialog", { name: "Table of contents" });
+		// Hidden from the accessibility tree under the modal sheet.
+		expect(
+			screen.getByRole("button", { name: "Table of contents", hidden: true }),
+		).toHaveAttribute("aria-pressed", "true");
+
+		await act(() =>
+			router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c1" },
+				search: {},
+			}),
+		);
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Table of contents" }),
+			).toBeNull(),
+		);
+		expect(toc()).toBeNull();
 		expect(tocButton()).toHaveAttribute("aria-pressed", "false");
-		await userEvent.click(tocButton());
-		expect(tocButton()).toHaveAttribute("aria-pressed", "true");
-		expect(toc()).toBeNull();
 
-		await userEvent.click(screen.getByRole("button", { name: "Close aside" }));
-		await waitFor(() => expect(toc()).not.toBeNull());
+		// Opening an aside again does not bring the sheet back.
+		await act(() =>
+			router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c1" },
+				search: { aside: "x1" },
+			}),
+		);
+		await screen.findByRole("complementary", { name: "Aside" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("closes the sheet when the screen width changes", async () => {
+		const setWide = stubChangingWidth(true);
+		await openConversation("/c/c1?aside=x1");
+		await screen.findByRole("complementary", { name: "Aside" });
+		await userEvent.click(tocButton());
+		await screen.findByRole("dialog", { name: "Table of contents" });
+
+		// The aside moves into its own sheet.
+		await setWide(false);
+		await screen.findByRole("dialog", { name: "Aside" });
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Table of contents" }),
+			).toBeNull(),
+		);
+
+		await setWide(true);
+		await screen.findByRole("complementary", { name: "Aside" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(tocButton()).toHaveAttribute("aria-pressed", "false");
 	});
 
 	it("keeps being shown after a reload", async () => {
