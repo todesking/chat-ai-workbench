@@ -27,6 +27,7 @@ function user(
 		content: [{ type: "text", text }],
 		createdAt: at,
 		aside: quote === undefined ? null : { quote },
+		importedModel: null,
 		generation: null,
 	};
 }
@@ -45,6 +46,7 @@ function assistant(
 		content,
 		createdAt: at,
 		aside: null,
+		importedModel: null,
 		generation: {
 			id: `g-${id}`,
 			provider: "p",
@@ -88,6 +90,7 @@ function conversation(): ConversationDetail {
 		updatedAt: 1,
 		deletedAt: null,
 		projectId: null,
+		source: null,
 		running: false,
 		unseenResult: null,
 		activeLeafId: "a2",

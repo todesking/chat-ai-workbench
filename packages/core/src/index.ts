@@ -6,6 +6,7 @@ export * from "./config/paths.ts";
 export * from "./config/providers.ts";
 export * from "./config/secrets.ts";
 export * from "./config/store.ts";
+export * from "./conversation-import.ts";
 export * from "./db/index.ts";
 export * from "./error-message.ts";
 export * from "./event-iterator.ts";

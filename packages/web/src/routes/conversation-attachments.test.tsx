@@ -35,6 +35,7 @@ function user(
 		content,
 		createdAt: at,
 		aside: null,
+		importedModel: null,
 		generation: null,
 	};
 }
@@ -54,6 +55,7 @@ function assistant(
 			status === "running" ? [] : [{ type: "text", text: `Reply ${id}` }],
 		createdAt: at,
 		aside: null,
+		importedModel: null,
 		generation: {
 			id: `g-${id}`,
 			provider: "p",
@@ -74,6 +76,7 @@ function conversation(messages: Message[]): ConversationDetail {
 		updatedAt: 1,
 		deletedAt: null,
 		projectId: null,
+		source: null,
 		running: false,
 		unseenResult: null,
 		activeLeafId: messages.at(-1)?.id ?? null,

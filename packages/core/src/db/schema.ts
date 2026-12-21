@@ -58,6 +58,12 @@ export const conversations = sqliteTable(
 		deletedWithProject: integer("deleted_with_project", { mode: "boolean" })
 			.notNull()
 			.default(false),
+		// Where an imported conversation comes from: the service, the
+		// conversation's ID there and when it was last updated there. Null for
+		// conversations made here.
+		sourceService: text("source_service"),
+		sourceId: text("source_id"),
+		sourceUpdatedAt: integer("source_updated_at"),
 	},
 	(t) => [
 		index("conversations_updated_at_idx").on(t.updatedAt),
@@ -65,6 +71,7 @@ export const conversations = sqliteTable(
 			t.projectId,
 			t.updatedAt,
 		),
+		uniqueIndex("conversations_source_idx").on(t.sourceService, t.sourceId),
 	],
 );
 
@@ -90,6 +97,8 @@ export const messages = sqliteTable(
 		createdAt: integer("created_at").notNull(),
 		// Set on the root of an aside only.
 		aside: text("aside", { mode: "json" }).$type<MessageAside>(),
+		// The model that wrote an imported reply, as named by its source.
+		importedModel: text("imported_model"),
 	},
 	(t) => [
 		index("messages_conversation_id_idx").on(t.conversationId),

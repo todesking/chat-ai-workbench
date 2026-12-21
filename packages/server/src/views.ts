@@ -48,6 +48,14 @@ export function conversationSummaryView(
 		updatedAt: row.updatedAt,
 		deletedAt: row.deletedAt,
 		projectId: row.projectId,
+		source:
+			row.sourceService === null || row.sourceId === null
+				? null
+				: {
+						service: row.sourceService,
+						id: row.sourceId,
+						updatedAt: row.sourceUpdatedAt,
+					},
 		running: row.running,
 		unseenResult: row.unseenResult,
 	};
@@ -86,6 +94,7 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 		content: m.content,
 		createdAt: m.createdAt,
 		aside: m.aside,
+		importedModel: m.importedModel,
 		generation:
 			m.generationId === null ? null : (summaries.get(m.generationId) ?? null),
 	}));

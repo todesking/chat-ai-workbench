@@ -24,6 +24,8 @@ export const ApiErrorCodeSchema = z.enum([
 	"immutable",
 	"not_deleted",
 	"project_deleted",
+	// Imported conversations.
+	"already_imported",
 	// Project documents.
 	"document_too_large",
 	"invalid_document",

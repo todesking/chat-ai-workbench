@@ -71,6 +71,7 @@ function user(id: string, parentId: string | null, text: string, at: number) {
 		content: [{ type: "text", text }],
 		createdAt: at,
 		aside: null,
+		importedModel: null,
 		generation: null,
 	} satisfies Message;
 }
@@ -90,6 +91,7 @@ function assistant(
 		content: [{ type: "text", text: `Reply ${id}` }],
 		createdAt: at,
 		aside: null,
+		importedModel: null,
 		generation: {
 			id: `g-${id}`,
 			provider: "p",
@@ -115,6 +117,7 @@ function conversation(
 		updatedAt: 1,
 		deletedAt: null,
 		projectId: null,
+		source: null,
 		running: false,
 		unseenResult: null,
 		activeLeafId: messages.at(-1)?.id ?? null,
@@ -184,6 +187,33 @@ describe("ConversationPage", () => {
 		// Reasoning is rendered as Markdown too.
 		await userEvent.click(reasoning);
 		expect(within(reply).getByText("thoughts").tagName).toBe("EM");
+	});
+
+	it("shows the imported model of a reply without a generation", async () => {
+		mockApi([
+			detailRoute(() =>
+				conversation([
+					user("u1", null, "Question", 1),
+					assistant("a1", "u1", 2, {
+						generation: null,
+						importedModel: "gpt-4o",
+					}),
+					user("u2", "a1", "Follow-up", 3),
+					assistant("a2", "u2", 4, { generation: null }),
+				]),
+			),
+		]);
+		await renderApp("/c/c1");
+
+		const [imported, added] = await screen.findAllByRole("article", {
+			name: "Assistant message",
+		});
+		if (imported === undefined || added === undefined) {
+			throw new Error("missing replies");
+		}
+		expect(within(imported).getByText("gpt-4o · imported")).toBeInTheDocument();
+		expect(within(added).queryByText(/imported/)).toBeNull();
+		expect(within(added).queryByText(/model-x/)).toBeNull();
 	});
 
 	it("shows the conversation's title in the browser tab and follows it", async () => {

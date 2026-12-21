@@ -1,4 +1,3 @@
-import { hasBlob } from "../db/blobs.ts";
 import {
 	getConversation,
 	markConversationSeen,
@@ -15,12 +14,13 @@ import {
 	hasAsideAncestor,
 } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
+import {
+	checkBlobReferences,
+	checkSourceParts,
+	validateAside,
+} from "../message-checks.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import type { Config } from "../shared/config.ts";
-import {
-	type MessageAside,
-	MessageAsideSchema,
-} from "../shared/conversation.ts";
 import type { ProviderSnapshot } from "../shared/generation.ts";
 import type { GenerationSettings } from "../shared/settings.ts";
 import { GenerationRequestError } from "./errors.ts";
@@ -72,72 +72,6 @@ export function createGenerationRecord(
 	});
 }
 
-function validateAside(
-	message: NonNullable<PostMessagesInput["message"]>,
-	parentId: string | null,
-	parent: Message | undefined,
-): MessageAside | null {
-	if (message.aside == null) return null;
-	const parsed = MessageAsideSchema.safeParse(message.aside);
-	if (!parsed.success) {
-		throw new GenerationRequestError(
-			"invalid_aside",
-			`Invalid aside: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
-		);
-	}
-	if (message.role !== "user") {
-		throw new GenerationRequestError(
-			"invalid_aside",
-			"Only a user message can start an aside",
-		);
-	}
-	// An unknown parent is left to addMessage (invalid_reference).
-	if (parentId !== null && parent === undefined) return parsed.data;
-	if (parent?.role !== "assistant") {
-		throw new GenerationRequestError(
-			"invalid_aside",
-			"An aside must follow an assistant message",
-		);
-	}
-	return parsed.data;
-}
-
-function checkFileParts(
-	db: Db,
-	content: NonNullable<PostMessagesInput["message"]>["content"],
-): void {
-	for (const part of content) {
-		if (part.type === "file" && !hasBlob(db, part.blobHash)) {
-			throw new RepositoryError(
-				"invalid_reference",
-				`blob ${part.blobHash} not found`,
-			);
-		}
-	}
-}
-
-function checkSourceParts(
-	message: NonNullable<PostMessagesInput["message"]>,
-): void {
-	const ids = new Set<string>();
-	for (const part of message.content) {
-		if (part.type !== "source") continue;
-		if (message.role !== "assistant") {
-			throw new GenerationRequestError(
-				"invalid_sources",
-				"Only an assistant message can have sources",
-			);
-		}
-		if (ids.has(part.sourceId)) {
-			throw new GenerationRequestError(
-				"invalid_sources",
-				`Duplicate source id ${part.sourceId}`,
-			);
-		}
-		ids.add(part.sourceId);
-	}
-}
-
 // Adds the message and/or creates the reply generation with its streaming
 // assistant message, in one transaction.
 export function prepareMessages(
@@ -164,7 +98,7 @@ export function prepareMessages(
 		}
 		const created: Message[] = [];
 		if (input.message !== undefined) {
-			checkFileParts(db, input.message.content);
+			checkBlobReferences(db, input.message.content);
 			checkSourceParts(input.message);
 		}
 		const message =
@@ -175,7 +109,7 @@ export function prepareMessages(
 						parentId,
 						role: input.message.role,
 						content: input.message.content,
-						aside: validateAside(input.message, parentId, parent),
+						aside: validateAside(input.message, parentId, parent?.role),
 						now,
 					});
 		if (message !== undefined) created.push(message);
