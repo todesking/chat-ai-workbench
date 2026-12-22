@@ -1,4 +1,6 @@
+import { TITLE_REQUEST } from "@caw/core";
 import type { Locator, Page } from "@playwright/test";
+import { parseResponse } from "hono/client";
 import {
 	type ApiClient,
 	createConversation,
@@ -159,6 +161,67 @@ test("shows the outputs of replies and title generations", async ({
 	await expect(main.getByRole("list", { name: "Output" })).toHaveText(
 		/Logged title/,
 	);
+});
+
+test("shows what the first LLM call of a reply and of a title generation gave the model", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const project = await parseResponse(
+		api.api.projects.$post({
+			json: { name: "Garden", instructions: "Answer like a gardener." },
+		}),
+	);
+	await parseResponse(
+		api.api.projects[":id"].documents.$post({
+			param: { id: project.id },
+			json: { name: "Notes", text: "Water in the morning." },
+		}),
+	);
+	const conversation = await createConversation(api, {
+		projectId: project.id,
+	});
+	llm.reply("Prune in winter");
+	llm.title("Pruning");
+	await sendMessage(api, conversation.id, null, "When to prune?");
+	await waitForConversation(api, conversation.id, (c) => c.title !== null);
+	await page.goto(`/c/${conversation.id}`);
+
+	const details = await openGenerationDetails(
+		page,
+		assistantMessages(page).first(),
+	);
+	await details.getByRole("tab", { name: "Input" }).click();
+	const input = details.getByRole("list", { name: "Input" });
+	const system = input.getByRole("listitem").filter({
+		has: page.getByRole("heading", { name: "System", exact: true }),
+	});
+	await expect(system.getByRole("heading", { level: 4 })).toHaveText([
+		"Project instructions",
+		"Project documents",
+	]);
+	await expect(system).toContainText("Answer like a gardener.");
+	await expect(system).toContainText(": Notes (");
+	await expect(
+		input.getByRole("heading", { name: "Tools", exact: true }),
+	).toBeVisible();
+	await expect(input).toContainText("search_project_documents");
+	await expect(input).toContainText("When to prune?");
+	await page.keyboard.press("Escape");
+	await expect(details).toBeHidden();
+
+	await page.goto("/generations?purpose=title");
+	await generationRows(page).first().getByRole("link").click();
+	const main = page.locator("main");
+	await expect(field(main, "Purpose")).toHaveText("title");
+	await main.getByRole("tab", { name: "Input" }).click();
+	const titleInput = main.getByRole("list", { name: "Input" });
+	await expect(titleInput).toContainText("When to prune?");
+	await expect(titleInput).toContainText("Prune in winter");
+	await expect(
+		titleInput.getByRole("region", { name: "Added by the app" }),
+	).toContainText(TITLE_REQUEST);
 });
 
 test("shows the settings diffs against the preset and the previous reply", async ({
