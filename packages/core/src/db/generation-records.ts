@@ -331,6 +331,42 @@ function optional<T>(value: T | null): T | undefined {
 	return value ?? undefined;
 }
 
+function llmCallFromRow(
+	row: typeof generationLlmCalls.$inferSelect,
+): LlmCallRecord {
+	return {
+		startedAt: row.startedAt,
+		finishedAt: optional(row.finishedAt),
+		finishReason: optional(row.finishReason),
+		usage: usageFromRow(row),
+		...(row.providerUsage == null
+			? {}
+			: { providerUsage: JsonValueSchema.parse(row.providerUsage) }),
+		outputStart: row.outputStart,
+		outputEnd: optional(row.outputEnd),
+		context: ModelContextSchema.parse(row.context),
+	};
+}
+
+// One LLM call without its attempts, undefined when it does not exist.
+export function getLlmCall(
+	db: Db,
+	generationId: string,
+	call: number,
+): LlmCallRecord | undefined {
+	const row = db
+		.select()
+		.from(generationLlmCalls)
+		.where(
+			and(
+				eq(generationLlmCalls.generationId, generationId),
+				eq(generationLlmCalls.call, call),
+			),
+		)
+		.get();
+	return row === undefined ? undefined : llmCallFromRow(row);
+}
+
 // The LLM calls in order, each with its attempts.
 export function getLlmCalls(db: Db, generationId: string): LlmCall[] {
 	const attempts = db
@@ -347,16 +383,7 @@ export function getLlmCalls(db: Db, generationId: string): LlmCall[] {
 		.all()
 		.map((row) => ({
 			call: row.call,
-			startedAt: row.startedAt,
-			finishedAt: optional(row.finishedAt),
-			finishReason: optional(row.finishReason),
-			usage: usageFromRow(row),
-			...(row.providerUsage == null
-				? {}
-				: { providerUsage: JsonValueSchema.parse(row.providerUsage) }),
-			outputStart: row.outputStart,
-			outputEnd: optional(row.outputEnd),
-			context: ModelContextSchema.parse(row.context),
+			...llmCallFromRow(row),
 			attempts: attempts
 				.filter((attempt) => attempt.call === row.call)
 				.map((attempt) => ({

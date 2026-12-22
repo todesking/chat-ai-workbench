@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { ContentPartSchema } from "./content.ts";
 import { JsonObjectSchema } from "./json-value.ts";
+import { orNull } from "./schema-helpers.ts";
 
 // What a generation gives the model in one LLM call, in the application's
 // terms: the parts of the conversation and of the generation's own output
@@ -117,3 +118,75 @@ export const ResolvedModelContextSchema = z
 			"What an LLM call gave the model, with the references to conversation messages and to the generation's output resolved",
 	});
 export type ResolvedModelContext = z.infer<typeof ResolvedModelContextSchema>;
+
+export const TokenEstimateSchema = z
+	.object({
+		tokens: z.number().int().nonnegative(),
+		cachedTokens: z.number().int().nonnegative().meta({
+			description:
+				"How many of `tokens` are estimated to have been read from the provider's cache",
+		}),
+	})
+	.meta({
+		id: "TokenEstimate",
+		description: "The estimated input tokens of one element of a context",
+	});
+export type TokenEstimate = z.infer<typeof TokenEstimateSchema>;
+
+export const LlmCallInputTokensSchema = z.object({
+	scaled: z.boolean().meta({
+		description:
+			"Whether the counts are scaled to the input tokens the provider reported (false: the tokenizer's counts as they are)",
+	}),
+	unattributed: z.number().int().nonnegative().nullable().meta({
+		description:
+			"The reported input tokens given to no element, such as those of files whose tokens cannot be estimated (null without a reported count)",
+	}),
+	system: z.array(TokenEstimateSchema).meta({
+		description: "In the order of the context's `system`",
+	}),
+	tools: z.array(TokenEstimateSchema).meta({
+		description: "In the order of the context's `tools`",
+	}),
+	messages: z
+		.array(z.object({ parts: z.array(orNull(TokenEstimateSchema)) }))
+		.meta({
+			description:
+				"In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, or a file that is not text)",
+		}),
+});
+export type LlmCallInputTokens = z.infer<typeof LlmCallInputTokensSchema>;
+
+export const LlmCallOutputTokensSchema = z.object({
+	scaled: z.boolean().meta({
+		description:
+			"Whether the counts are scaled to the output tokens the provider reported",
+	}),
+	unattributed: z.number().int().nonnegative().nullable().meta({
+		description:
+			"The reported output tokens given to no part, such as reasoning tokens without reasoning parts (null without a reported count)",
+	}),
+	start: z.number().int().nonnegative().meta({
+		description: "The position of `parts[0]` in the generation's output",
+	}),
+	parts: z.array(z.number().int().nonnegative().nullable()).meta({
+		description:
+			"The output parts the call wrote; null for a part that is not counted (tool results, sources, files)",
+	}),
+});
+export type LlmCallOutputTokens = z.infer<typeof LlmCallOutputTokensSchema>;
+
+export const LlmCallTokensSchema = z
+	.object({
+		input: LlmCallInputTokensSchema,
+		output: LlmCallOutputTokensSchema.nullable().meta({
+			description:
+				"Null while the call has not ended, or when its output cannot be read",
+		}),
+	})
+	.meta({
+		id: "LlmCallTokens",
+		description:
+			"Estimated tokens of each element an LLM call was given and of each part it wrote: sizes counted by a generic tokenizer, scaled to the provider's reported counts when possible",
+	});
+export type LlmCallTokens = z.infer<typeof LlmCallTokensSchema>;

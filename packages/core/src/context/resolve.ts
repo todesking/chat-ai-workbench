@@ -2,6 +2,7 @@ import type { Db } from "../db/database.ts";
 import { getLlmCallContext } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
 import { getMessageByGenerationId, getMessages } from "../db/messages.ts";
+import type { Generation } from "../db/schema.ts";
 import type { MessageContent } from "../shared/content.ts";
 import type {
 	ModelContext,
@@ -39,10 +40,47 @@ export function resolveModelContext(
 	};
 }
 
-// The context of a stored LLM call with its references resolved: message
-// parts from the messages as stored, output parts from the generation's
-// output or, while it has none, from the content of the message it writes.
-// Undefined when the generation or the call does not exist.
+// Reads the parts a stored context refers to: message parts from the
+// messages as stored, output parts from the generation's output or, while it
+// has none, from the content of the message it writes.
+export type StoredContextReader = ContextPartReader & {
+	// The generation's output as `outputPart` reads it; undefined when there is
+	// neither an output nor a message.
+	output(): MessageContent | undefined;
+};
+
+export function storedContextReader(
+	db: Db,
+	generation: Pick<Generation, "id" | "output">,
+	context: ModelContext,
+): StoredContextReader {
+	const ids = context.messages.flatMap((message) =>
+		message.parts.flatMap(({ ref }) => ("message" in ref ? [ref.message] : [])),
+	);
+	const contents = new Map(
+		getMessages(db, ids).map((message) => [message.id, message.content]),
+	);
+	let read = false;
+	let output: MessageContent | undefined;
+	const outputContent = () => {
+		if (!read) {
+			output =
+				generation.output ??
+				getMessageByGenerationId(db, generation.id)?.content;
+			read = true;
+		}
+		return output;
+	};
+	return {
+		messagePart: (id, index) => contents.get(id)?.[index],
+		outputPart: (index) => outputContent()?.[index],
+		output: outputContent,
+	};
+}
+
+// The context of a stored LLM call with its references resolved (see
+// `storedContextReader`). Undefined when the generation or the call does not
+// exist.
 export function getResolvedLlmCallContext(
 	db: Db,
 	generationId: string,
@@ -52,22 +90,8 @@ export function getResolvedLlmCallContext(
 	if (generation === undefined) return undefined;
 	const context = getLlmCallContext(db, generationId, call);
 	if (context === undefined) return undefined;
-	const ids = context.messages.flatMap((message) =>
-		message.parts.flatMap(({ ref }) => ("message" in ref ? [ref.message] : [])),
+	return resolveModelContext(
+		context,
+		storedContextReader(db, generation, context),
 	);
-	const contents = new Map(
-		getMessages(db, ids).map((message) => [message.id, message.content]),
-	);
-	let output: MessageContent | undefined;
-	const outputContent = () => {
-		output ??=
-			generation.output ??
-			getMessageByGenerationId(db, generationId)?.content ??
-			[];
-		return output;
-	};
-	return resolveModelContext(context, {
-		messagePart: (id, index) => contents.get(id)?.[index],
-		outputPart: (index) => outputContent()[index],
-	});
 }
