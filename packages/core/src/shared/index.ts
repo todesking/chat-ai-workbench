@@ -3,6 +3,7 @@ export * from "./app-events.ts";
 export * from "./citations.ts";
 export * from "./config.ts";
 export * from "./content.ts";
+export * from "./context.ts";
 export * from "./conversation.ts";
 export * from "./generation.ts";
 export * from "./generation-events.ts";
