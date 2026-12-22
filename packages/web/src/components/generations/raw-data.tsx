@@ -1,72 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
 import type { GenerationRaw } from "../../lib/api-types.ts";
 import { prettyJson } from "../../lib/generation-details.ts";
+import type { GenerationStep } from "../../lib/generation-steps.ts";
 import { generationRawQuery } from "../../lib/queries.ts";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../ui/select.tsx";
 import { JsonView, Status } from "./json-view.tsx";
 
-function CallSelect({
-	call,
-	calls,
-	onChange,
-}: {
-	call: number;
-	calls: number;
-	onChange: (call: number) => void;
-}) {
-	const id = useId();
-	return (
-		<div className="flex items-center gap-2">
-			<label htmlFor={id} className="text-xs font-medium">
-				LLM call
-			</label>
-			<Select
-				value={String(call)}
-				onValueChange={(value) => onChange(Number(value))}
-			>
-				<SelectTrigger id={id} size="sm" className="w-32">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{Array.from({ length: calls }, (_, index) => index).map((number) => (
-						<SelectItem key={number} value={String(number)}>
-							{`Call ${number + 1} of ${calls}`}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</div>
-	);
-}
-
-// The raw data of one of the generation's `calls` LLM calls, which can be
-// chosen when there is more than one. Nothing is fetched until there is one.
-export function RawData({
+// The raw data of a step's LLM call; the prefetch has none.
+export function StepRawData({
 	generationId,
-	calls,
+	step,
 }: {
 	generationId: string;
-	calls: number;
+	step: GenerationStep;
 }) {
-	const [chosen, setCall] = useState(0);
-	if (calls === 0) return <Status>No LLM calls recorded.</Status>;
-	const call = chosen < calls ? chosen : 0;
-	return (
-		<div className="flex flex-col gap-4">
-			{calls >= 2 && (
-				<CallSelect call={call} calls={calls} onChange={setCall} />
-			)}
-			<CallRawData generationId={generationId} call={call} />
-		</div>
-	);
+	if (step.kind === "prefetch") {
+		return (
+			<Status>The URL prefetch made no LLM call, so it has no raw data.</Status>
+		);
+	}
+	return <CallRawData generationId={generationId} call={step.llmCall.call} />;
 }
 
 function CallRawData({

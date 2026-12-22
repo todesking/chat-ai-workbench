@@ -5,7 +5,7 @@ import {
 } from "@caw/core/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { GenerationSnapshot, LlmCall } from "../../lib/api-types.ts";
 import {
 	conversationLink,
@@ -95,7 +95,22 @@ function Attempts({ attempts }: { attempts: LlmCall["attempts"] }) {
 	);
 }
 
-function Steps({ rows }: { rows: StepRow[] }) {
+// A row opens its step in Steps; keyboard users open it through the button in
+// its first cell.
+function Steps({
+	rows,
+	onOpenStep,
+}: {
+	rows: StepRow[];
+	onOpenStep: (number: number) => void;
+}) {
+	const rowClick = (number: number) => (event: MouseEvent<HTMLElement>) => {
+		if (event.target instanceof Element && event.target.closest("button")) {
+			return;
+		}
+		if (window.getSelection()?.type === "Range") return;
+		onOpenStep(number);
+	};
 	return (
 		<Table aria-label="Steps">
 			<TableHeader>
@@ -111,9 +126,22 @@ function Steps({ rows }: { rows: StepRow[] }) {
 			</TableHeader>
 			<TableBody>
 				{rows.map((row) => (
-					<TableRow key={row.number}>
+					<TableRow
+						key={row.number}
+						className="cursor-pointer"
+						onClick={rowClick(row.number)}
+					>
 						<TableCell>
-							{row.number}
+							<Button
+								type="button"
+								variant="link"
+								size="xs"
+								className="h-auto p-0"
+								aria-label={`Open step ${row.number}`}
+								onClick={() => onOpenStep(row.number)}
+							>
+								{row.number}
+							</Button>
 							{row.kind === "prefetch" && (
 								<span className="ml-2 text-xs text-muted-foreground">
 									URL prefetch
@@ -215,9 +243,11 @@ function PresetField({
 export function GenerationOverview({
 	generation: g,
 	onViewPresetDiff,
+	onOpenStep,
 }: {
 	generation: GenerationData;
 	onViewPresetDiff: () => void;
+	onOpenStep: (number: number) => void;
 }) {
 	const presets = useQuery(presetsQuery);
 	const providers = useQuery(providersQuery);
@@ -309,7 +339,7 @@ export function GenerationOverview({
 			)}
 			{steps !== null && (
 				<Block title="Steps">
-					<Steps rows={steps} />
+					<Steps rows={steps} onOpenStep={onOpenStep} />
 				</Block>
 			)}
 			{attempts.length > 0 && (

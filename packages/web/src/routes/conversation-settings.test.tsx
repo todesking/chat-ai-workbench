@@ -549,6 +549,7 @@ describe("generation settings in a conversation", () => {
 			api.requests.some((r) => r.path === "/api/generations/g-a2/calls/0/raw");
 		expect(rawRequested()).toBe(false);
 
+		await userEvent.click(sheet.getByRole("tab", { name: "Steps" }));
 		await userEvent.click(sheet.getByRole("tab", { name: "Raw data" }));
 		const body = await sheet.findByRole("region", { name: "Request body" });
 		expect(body.textContent).toBe(

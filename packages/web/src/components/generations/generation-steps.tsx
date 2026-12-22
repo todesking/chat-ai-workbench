@@ -1,0 +1,174 @@
+import { useId } from "react";
+import type { GenerationSnapshot } from "../../lib/api-types.ts";
+import {
+	type GenerationStep,
+	generationSteps,
+	previousCallStep,
+	stepLabel,
+} from "../../lib/generation-steps.ts";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "../ui/select.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
+import { CallInput } from "./generation-input.tsx";
+import { StepOutput } from "./generation-output.tsx";
+import { Status } from "./json-view.tsx";
+import { StepRawData } from "./raw-data.tsx";
+
+export type StepView = "step" | "raw";
+
+type StepsGeneration = Pick<
+	GenerationSnapshot,
+	"id" | "status" | "output" | "llmCalls" | "toolRuns"
+>;
+
+function StepPicker({
+	steps,
+	step,
+	onChange,
+}: {
+	steps: GenerationStep[];
+	step: GenerationStep;
+	onChange: (number: number) => void;
+}) {
+	const id = useId();
+	return (
+		<div className="flex items-center gap-2">
+			<label htmlFor={id} className="text-xs font-medium">
+				Step
+			</label>
+			<Select
+				value={String(step.number)}
+				onValueChange={(value) => onChange(Number(value))}
+			>
+				<SelectTrigger id={id} size="sm">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{steps.map((item) => (
+						<SelectItem key={item.number} value={String(item.number)}>
+							{stepLabel(item)}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
+	);
+}
+
+function Heading({ children }: { children: string }) {
+	return (
+		<h3 className="text-xs font-semibold text-muted-foreground">{children}</h3>
+	);
+}
+
+// The step's input (its LLM call's context) above its output.
+function StepDetails({
+	generation,
+	steps,
+	step,
+	onOpenRaw,
+}: {
+	generation: StepsGeneration;
+	steps: GenerationStep[];
+	step: GenerationStep;
+	onOpenRaw: () => void;
+}) {
+	const previous = previousCallStep(steps, step);
+	return (
+		<div className="flex flex-col gap-4">
+			<div className="flex flex-col gap-2">
+				<Heading>Input</Heading>
+				{step.kind === "llm" ? (
+					<CallInput
+						generationId={generation.id}
+						call={step.llmCall.call}
+						previous={
+							previous === null
+								? null
+								: { call: previous.llmCall.call, stepNumber: previous.number }
+						}
+					/>
+				) : (
+					<Status>
+						No input: the app fetched the URLs in the user message before
+						calling the LLM.
+					</Status>
+				)}
+			</div>
+			<div className="flex flex-col gap-2">
+				<Heading>Output</Heading>
+				<StepOutput
+					generation={generation}
+					step={step}
+					onOpenRaw={step.kind === "llm" ? onOpenRaw : undefined}
+				/>
+			</div>
+		</div>
+	);
+}
+
+// The generation's steps, one at a time: `chosenStep` (a step number), or the
+// last step while none is chosen, so that a running generation's new steps
+// are followed. `view` tells whether the step itself or its raw data is shown.
+export function GenerationSteps({
+	generation,
+	chosenStep,
+	onChooseStep,
+	view,
+	onViewChange,
+}: {
+	generation: StepsGeneration;
+	chosenStep: number | null;
+	onChooseStep: (number: number) => void;
+	view: StepView;
+	onViewChange: (view: StepView) => void;
+}) {
+	const steps = generationSteps(generation);
+	const step = steps.find((item) => item.number === chosenStep) ?? steps.at(-1);
+	if (step === undefined) {
+		return (
+			<Status>
+				{generation.status === "running"
+					? "The first LLM call has not started yet."
+					: "The generation ended before calling the LLM."}
+			</Status>
+		);
+	}
+	return (
+		<div className="flex flex-col gap-3">
+			{steps.length >= 2 && (
+				<StepPicker steps={steps} step={step} onChange={onChooseStep} />
+			)}
+			<Tabs
+				value={view}
+				onValueChange={(value) =>
+					onViewChange(value === "raw" ? "raw" : "step")
+				}
+			>
+				<TabsList variant="line">
+					<TabsTrigger value="step">Step</TabsTrigger>
+					<TabsTrigger value="raw">Raw data</TabsTrigger>
+				</TabsList>
+				{/* Mounted, and so fetched, only when the tab is opened. */}
+				<TabsContent value="step">
+					<StepDetails
+						// Folds start closed again on another step.
+						key={step.number}
+						generation={generation}
+						steps={steps}
+						step={step}
+						onOpenRaw={() => onViewChange("raw")}
+					/>
+				</TabsContent>
+				<TabsContent value="raw">
+					<StepRawData generationId={generation.id} step={step} />
+				</TabsContent>
+			</Tabs>
+		</div>
+	);
+}
