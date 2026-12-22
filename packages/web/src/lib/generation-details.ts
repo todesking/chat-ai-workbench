@@ -1,5 +1,6 @@
 import type { GenerationSettings } from "@caw/core/shared";
 import type { GenerationUsage, LlmCall, ToolRun } from "./api-types.ts";
+import { generationSteps } from "./generation-steps.ts";
 
 // How often a running generation's snapshot is fetched again.
 export const RUNNING_REFETCH_MS = 2000;
@@ -158,58 +159,53 @@ function toolRows(runs: readonly ToolRun[]): StepToolRun[] {
 	}));
 }
 
-// The rows of the step table, or null when there is nothing to tabulate: the
-// generation made at most one step. The tool runs without an LLM call (the
-// URL prefetch) come first, then each LLM call with the tool runs it asked
-// for.
+// The rows of the step table (one per step of `generationSteps`), or null
+// when there is nothing to tabulate: the generation made at most one step.
 export function stepRows(generation: {
 	startedAt: number;
 	finishedAt: number | null;
 	llmCalls: readonly LlmCall[];
 	toolRuns: readonly ToolRun[];
 }): StepRow[] | null {
-	const { llmCalls, toolRuns } = generation;
 	const offset = (at: number) =>
 		`+${formatDuration(at - generation.startedAt)}`;
-	const rows: StepRow[] = [];
-	const appRuns = toolRuns.filter((run) => run.call === null);
-	const first = appRuns[0];
-	if (first !== undefined) {
-		rows.push({
-			kind: "prefetch",
-			number: 1,
-			started: offset(first.startedAt),
-			duration: formatElapsed(
-				first.startedAt,
-				stepEnd(
-					appRuns.map((run) => run.finishedAt),
-					generation.finishedAt,
+	const rows = generationSteps(generation).map((step): StepRow => {
+		if (step.kind === "prefetch") {
+			const startedAt = step.toolRuns[0].startedAt;
+			return {
+				kind: "prefetch",
+				number: step.number,
+				started: offset(startedAt),
+				duration: formatElapsed(
+					startedAt,
+					stepEnd(
+						step.toolRuns.map((run) => run.finishedAt),
+						generation.finishedAt,
+					),
 				),
-			),
-			tools: toolRows(appRuns),
-		});
-	}
-	for (const call of llmCalls) {
-		const runs = toolRuns.filter((run) => run.call === call.call);
-		rows.push({
+				tools: toolRows(step.toolRuns),
+			};
+		}
+		const call = step.llmCall;
+		return {
 			kind: "llm",
-			number: rows.length + 1,
+			number: step.number,
 			started: offset(call.startedAt),
 			duration: formatElapsed(
 				call.startedAt,
 				call.finishedAt === null
 					? null
 					: stepEnd(
-							[call.finishedAt, ...runs.map((run) => run.finishedAt)],
+							[call.finishedAt, ...step.toolRuns.map((run) => run.finishedAt)],
 							generation.finishedAt,
 						),
 			),
 			finishReason: call.finishReason ?? "-",
 			tokens: stepTokens(call.usage),
 			attempts: call.attempts.length,
-			tools: toolRows(runs),
-		});
-	}
+			tools: toolRows(step.toolRuns),
+		};
+	});
 	return rows.length < 2 ? null : rows;
 }
 
