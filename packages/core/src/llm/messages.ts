@@ -52,38 +52,46 @@ function escapeAttribute(value: string): string {
 		.replaceAll("<", "&lt;");
 }
 
+// The media type of a file part without parameters, in lower case.
+export function fileMediaType(part: FilePart): string {
+	return part.mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+// Whether a user message sends the file as text (`textAttachment`) rather
+// than as a file part.
+export function isTextAttachment(part: FilePart): boolean {
+	return isTextMediaType(fileMediaType(part));
+}
+
 // A text file attached by the user is sent as text, as some providers take
 // no text in file parts.
+export function textAttachment(part: FilePart, text: string): string {
+	const filename =
+		part.filename === undefined
+			? ""
+			: ` filename="${escapeAttribute(part.filename)}"`;
+	return `<attachment${filename} media-type="${escapeAttribute(fileMediaType(part))}">\n${text}\n</attachment>`;
+}
+
 async function toTextAttachmentPart(
 	part: FilePart,
-	mediaType: string,
 	loadFile: LoadFile | undefined,
 ) {
 	if (loadFile === undefined) {
 		throw new LlmConfigError("A file loader is required for file parts");
 	}
 	const text = new TextDecoder().decode(await loadFile(part));
-	const filename =
-		part.filename === undefined
-			? ""
-			: ` filename="${escapeAttribute(part.filename)}"`;
-	return {
-		type: "text" as const,
-		text: `<attachment${filename} media-type="${escapeAttribute(mediaType)}">\n${text}\n</attachment>`,
-	};
+	return { type: "text" as const, text: textAttachment(part, text) };
 }
 
 async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 	switch (part.type) {
 		case "text":
 			return { type: "text" as const, text: part.text };
-		case "file": {
-			const mediaType =
-				part.mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
-			return isTextMediaType(mediaType)
-				? toTextAttachmentPart(part, mediaType, loadFile)
+		case "file":
+			return isTextAttachment(part)
+				? toTextAttachmentPart(part, loadFile)
 				: toFilePart(part, loadFile);
-		}
 		case "reasoning":
 		case "tool-call":
 		case "tool-result":
@@ -96,14 +104,18 @@ function isJsonObject(value: JsonValue): value is JsonObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Inputs the model sent as unparsable text are kept as a string, which
+// providers reject in a tool call; an empty input is sent instead.
+export function sentToolCallInput(part: ToolCallPart): JsonObject {
+	return isJsonObject(part.input) ? part.input : {};
+}
+
 function toToolCallPart(part: ToolCallPart): AssistantPart {
 	return {
 		type: "tool-call",
 		toolCallId: part.toolCallId,
 		toolName: part.toolName,
-		// Inputs the model sent as unparsable text are kept as a string, which
-		// providers reject in a tool call; send an empty input instead.
-		input: isJsonObject(part.input) ? part.input : {},
+		input: sentToolCallInput(part),
 		...(part.providerMetadata === undefined
 			? {}
 			: { providerOptions: part.providerMetadata }),
@@ -138,19 +150,29 @@ async function toAssistantPart(
 
 // The output JSON as text, followed by the body text when there is one. The
 // raw blob is never sent.
+export function toolResultTexts(
+	part: ToolResultPart,
+	bodyText: string | undefined,
+): string[] {
+	const texts = [JSON.stringify(part.output)];
+	if (bodyText !== undefined) texts.push(bodyText);
+	return texts;
+}
+
 async function toToolResultPart(
 	part: ToolResultPart,
 	loadBlob: LoadBlob | undefined,
 ): Promise<ModelToolResultPart> {
-	const texts = [JSON.stringify(part.output)];
+	let bodyText: string | undefined;
 	if (part.body !== undefined) {
 		if (loadBlob === undefined) {
 			throw new LlmConfigError(
 				"A blob loader is required for tool results with a body",
 			);
 		}
-		texts.push(new TextDecoder().decode(await loadBlob(part.body.blobHash)));
+		bodyText = new TextDecoder().decode(await loadBlob(part.body.blobHash));
 	}
+	const texts = toolResultTexts(part, bodyText);
 	return {
 		type: "tool-result",
 		toolCallId: part.toolCallId,
@@ -168,7 +190,9 @@ async function toToolResultPart(
 
 // Tool calls whose result follows them in the same message. Calls without a
 // result (an interrupted reply) and results without a call are not sent.
-function pairedToolCallIds(content: MessageContent): Set<string> {
+export function pairedToolCallIds(
+	content: readonly ContentPart[],
+): Set<string> {
 	const calls = new Set<string>();
 	const paired = new Set<string>();
 	for (const part of content) {

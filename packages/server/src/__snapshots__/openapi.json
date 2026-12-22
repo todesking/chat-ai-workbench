@@ -4093,6 +4093,133 @@
 				],
 				"description": "What an LLM call gave the model, with the references to conversation messages and to the generation's output resolved"
 			},
+			"LlmCallTokens": {
+				"type": "object",
+				"properties": {
+					"input": {
+						"type": "object",
+						"properties": {
+							"scaled": {
+								"type": "boolean",
+								"description": "Whether the counts are scaled to the input tokens the provider reported (false: the tokenizer's counts as they are)"
+							},
+							"unattributed": {
+								"type": "integer",
+								"nullable": true,
+								"minimum": 0,
+								"description": "The reported input tokens given to no element, such as those of files whose tokens cannot be estimated (null without a reported count)"
+							},
+							"system": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/TokenEstimate"
+								},
+								"description": "In the order of the context's `system`"
+							},
+							"tools": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/TokenEstimate"
+								},
+								"description": "In the order of the context's `tools`"
+							},
+							"messages": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"parts": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"$ref": "#/components/schemas/TokenEstimate"
+													},
+													{
+														"nullable": true
+													}
+												]
+											}
+										}
+									},
+									"required": [
+										"parts"
+									]
+								},
+								"description": "In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, or a file that is not text)"
+							}
+						},
+						"required": [
+							"scaled",
+							"unattributed",
+							"system",
+							"tools",
+							"messages"
+						]
+					},
+					"output": {
+						"type": "object",
+						"nullable": true,
+						"properties": {
+							"scaled": {
+								"type": "boolean",
+								"description": "Whether the counts are scaled to the output tokens the provider reported"
+							},
+							"unattributed": {
+								"type": "integer",
+								"nullable": true,
+								"minimum": 0,
+								"description": "The reported output tokens given to no part, such as reasoning tokens without reasoning parts (null without a reported count)"
+							},
+							"start": {
+								"type": "integer",
+								"minimum": 0,
+								"description": "The position of `parts[0]` in the generation's output"
+							},
+							"parts": {
+								"type": "array",
+								"items": {
+									"type": "integer",
+									"nullable": true,
+									"minimum": 0
+								},
+								"description": "The output parts the call wrote; null for a part that is not counted (tool results, sources, files)"
+							}
+						},
+						"required": [
+							"scaled",
+							"unattributed",
+							"start",
+							"parts"
+						],
+						"description": "Null while the call has not ended, or when its output cannot be read"
+					}
+				},
+				"required": [
+					"input",
+					"output"
+				],
+				"description": "Estimated tokens of each element an LLM call was given and of each part it wrote: sizes counted by a generic tokenizer, scaled to the provider's reported counts when possible"
+			},
+			"TokenEstimate": {
+				"type": "object",
+				"properties": {
+					"tokens": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"cachedTokens": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "How many of `tokens` are estimated to have been read from the provider's cache"
+					}
+				},
+				"required": [
+					"tokens",
+					"cachedTokens"
+				],
+				"description": "The estimated input tokens of one element of a context"
+			},
 			"Provider": {
 				"type": "object",
 				"properties": {
@@ -11074,6 +11201,195 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/ResolvedModelContext"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/generations/{id}/calls/{call}/tokens": {
+			"get": {
+				"tags": [
+					"generations"
+				],
+				"summary": "Estimate the tokens of each element of an LLM call",
+				"description": "Computed on each request, nothing is stored. Each element's size is counted with a generic tokenizer (o200k_base) over the text it was sent as; the counts are scaled to the input and output tokens the call reported (`scaled`), except when a part cannot be counted (a file that is not text), when the reported tokens beyond the counts are `unattributed`. The reported cached input tokens fill `cachedTokens` from the start: the tools, the system sections, then the message parts. Reported reasoning tokens go to the reasoning parts, unattributed when there are none. `input` follows the order of the context's `system`, `tools` and message parts (null: not counted); `output` covers the output parts the call wrote from `start`, null until the call ends. A generation or call that does not exist returns 404.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "integer",
+							"nullable": true,
+							"minimum": 0,
+							"description": "The LLM call of the generation, from 0"
+						},
+						"required": false,
+						"description": "The LLM call of the generation, from 0",
+						"name": "call",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The LLM call's estimated tokens",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LlmCallTokens"
 								}
 							}
 						}
