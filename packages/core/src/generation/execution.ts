@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
+import { buildModelContext } from "../context/build.ts";
+import {
+	type ContextPartReader,
+	renderModelContext,
+} from "../context/render.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
 import { sumUsage } from "../db/generation-steps.ts";
 import { getMessage } from "../db/messages.ts";
-import type { Generation } from "../db/schema.ts";
+import type { Generation, Message } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
-import type {
-	LlmMessage,
-	LlmRequest,
-	LoadBlob,
-	LoadFile,
-} from "../llm/types.ts";
+import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
 import type {
 	ContentPart,
@@ -38,10 +38,7 @@ import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/web-fetch.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
 import type { GenerationEventBuffer } from "./events.ts";
 import { prefetchUrlsOf } from "./prefetch-urls.ts";
-import {
-	projectSystemPrompt,
-	resolveProjectContext,
-} from "./project-context.ts";
+import { resolveProjectContext } from "./project-context.ts";
 import type {
 	GenerationProgress,
 	GenerationRecorder,
@@ -52,7 +49,6 @@ import type {
 	GenerationProviderSource,
 	StreamLlmFunction,
 } from "./runner.ts";
-import { TITLE_REQUEST } from "./title.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
 
@@ -104,6 +100,16 @@ function stringField(output: JsonValue, key: string): string | undefined {
 	}
 	const value = output[key];
 	return typeof value === "string" ? value : undefined;
+}
+
+function withSystem(
+	settings: GenerationSettings,
+	system: string | undefined,
+): GenerationSettings {
+	if (system === settings.system) return settings;
+	if (system !== undefined) return { ...settings, system };
+	const { system: _system, ...rest } = settings;
+	return rest;
 }
 
 function withPrefetchTool(
@@ -233,36 +239,34 @@ export class GenerationExecution implements GenerationProgress {
 		const tools = enabled.registry.llmTools(enabled.options);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
-		// The snapshot of the settings keeps the settings' own system prompt.
-		const system = projectSystemPrompt(
-			generation.settings.system,
-			projectContext,
-		);
-		const settings =
-			projectContext === null || system === generation.settings.system
-				? generation.settings
-				: { ...generation.settings, system };
+		const reader = this.#partReader(input);
 		// maxSteps counts the LLM steps only.
 		for (let llmStep = 0; ; llmStep++) {
 			if (signal.aborted) return { status: "aborted" };
 			const index = this.steps.length;
 			const last = llmStep >= maxSteps - 1;
+			const context = buildModelContext({
+				purpose: generation.purpose,
+				messages: input,
+				system: generation.settings.system,
+				projectContext,
+				tools,
+				toolChoice: last ? "none" : "auto",
+				outputParts: this.parts.length,
+			});
+			const rendered = renderModelContext(context, reader);
 			const outcome = await this.#runStep(index, {
 				provider,
-				settings,
-				messages:
-					this.parts.length === 0
-						? input
-						: [
-								...input,
-								{ role: "assistant", content: structuredClone(this.parts) },
-							],
+				// The snapshot of the settings keeps the settings' own system
+				// prompt.
+				settings: withSystem(generation.settings, rendered.system),
+				messages: rendered.messages,
 				signal,
 				loadFile: this.#loadFile,
 				loadBlob: this.#loadBlob,
-				...(tools.length === 0
+				...(rendered.tools.length === 0
 					? {}
-					: { tools, toolChoice: last ? "none" : "auto" }),
+					: { tools: rendered.tools, toolChoice: rendered.toolChoice }),
 			});
 			if (outcome !== undefined) return outcome;
 			const step = this.steps[index];
@@ -577,32 +581,22 @@ export class GenerationExecution implements GenerationProgress {
 		return parts;
 	}
 
-	#inputMessages(): LlmMessage[] {
-		const generation = this.#generation;
-		const path = generation.inputMessageIds.flatMap((id) => {
+	// The input messages that still exist.
+	#inputMessages(): Message[] {
+		return this.#generation.inputMessageIds.flatMap((id) => {
 			const message = getMessage(this.#env.db, id);
 			return message === undefined ? [] : [message];
 		});
-		const isTitle = generation.purpose === "title";
-		// Earlier reasoning and tool calls do not help to name the conversation
-		// and only cost input tokens. Empty messages (e.g. aborted before any
-		// output) are rejected by some providers.
-		const input: LlmMessage[] = path
-			.map((m) => ({
-				role: m.role,
-				content: isTitle
-					? m.content.filter(
-							(part) => part.type === "text" || part.type === "file",
-						)
-					: m.content,
-			}))
-			.filter((m) => m.content.length > 0);
-		if (isTitle) {
-			input.push({
-				role: "user",
-				content: [{ type: "text", text: TITLE_REQUEST }],
-			});
-		}
-		return input;
+	}
+
+	#partReader(input: readonly Message[]): ContextPartReader {
+		const contents = new Map(input.map((message) => [message.id, message]));
+		return {
+			messagePart: (id, index) => contents.get(id)?.content[index],
+			outputPart: (index) => {
+				const part = this.parts[index];
+				return part === undefined ? undefined : structuredClone(part);
+			},
+		};
 	}
 }
