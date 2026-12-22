@@ -1,0 +1,319 @@
+import { describe, expect, it } from "vitest";
+import { projectSystemPrompt } from "../generation/project-context.ts";
+import { TITLE_REQUEST } from "../generation/title.ts";
+import type { LlmTool } from "../llm/types.ts";
+import type { ContentPart, ToolResultPart } from "../shared/content.ts";
+import { type ModelContext, ModelContextSchema } from "../shared/context.ts";
+import type { ProjectContext } from "../shared/projects.ts";
+import {
+	type BuildContextInput,
+	buildModelContext,
+	type ContextInputMessage,
+} from "./build.ts";
+import {
+	type ContextPartReader,
+	renderModelContext,
+	renderSystem,
+} from "./render.ts";
+
+const HASH = "a".repeat(64);
+
+const toolResult: ToolResultPart = {
+	type: "tool-result",
+	toolCallId: "call_1",
+	toolName: "web_fetch",
+	isError: false,
+	output: { url: "https://example.com" },
+	body: { blobHash: HASH, mediaType: "text/markdown" },
+	raw: { blobHash: HASH, mediaType: "text/html" },
+};
+
+const messages: ContextInputMessage[] = [
+	{
+		id: "m1",
+		role: "user",
+		content: [
+			{ type: "file", blobHash: HASH, mediaType: "image/png" },
+			{ type: "text", text: "Hi" },
+		],
+	},
+	{
+		id: "m2",
+		role: "assistant",
+		content: [
+			{ type: "reasoning", text: "Thinking" },
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				input: { url: "https://example.com" },
+			},
+			toolResult,
+			{ type: "text", text: "Hello" },
+		],
+	},
+	{ id: "m3", role: "user", content: [{ type: "text", text: "More" }] },
+];
+
+const tool: LlmTool = {
+	name: "web_fetch",
+	description: "Fetch a page",
+	inputSchema: { type: "object", properties: { url: { type: "string" } } },
+};
+
+const project: ProjectContext = {
+	projectId: "p1",
+	name: "Project",
+	instructions: "Answer in French.",
+	documents: [
+		{ id: "d1", name: "notes.md", mediaType: "text/markdown", chars: 42 },
+	],
+	tools: ["search_project_documents", "read_project_document"],
+};
+
+function input(overrides: Partial<BuildContextInput> = {}): BuildContextInput {
+	return {
+		purpose: "reply",
+		messages,
+		system: "Be brief.",
+		projectContext: null,
+		tools: [],
+		toolChoice: "auto",
+		outputParts: 0,
+		...overrides,
+	};
+}
+
+function reader(output: ContentPart[] = []): ContextPartReader {
+	const byId = new Map(messages.map((message) => [message.id, message]));
+	return {
+		messagePart: (id, index) => byId.get(id)?.content[index],
+		outputPart: (index) => output[index],
+	};
+}
+
+function build(overrides: Partial<BuildContextInput> = {}): ModelContext {
+	const context = buildModelContext(input(overrides));
+	expect(ModelContextSchema.parse(context)).toEqual(context);
+	return context;
+}
+
+describe("buildModelContext", () => {
+	it("refers to every part of the input messages for a reply", () => {
+		const context = build();
+		expect(context).toEqual({
+			system: [{ source: "settings", text: "Be brief." }],
+			tools: [],
+			messages: [
+				{
+					role: "user",
+					parts: [
+						{ ref: { message: "m1", part: 0 } },
+						{ ref: { message: "m1", part: 1 } },
+					],
+				},
+				{
+					role: "assistant",
+					parts: [0, 1, 2, 3].map((part) => ({
+						ref: { message: "m2", part },
+					})),
+				},
+				{ role: "user", parts: [{ ref: { message: "m3", part: 0 } }] },
+			],
+		});
+		expect(renderModelContext(context, reader())).toEqual({
+			system: "Be brief.",
+			messages: messages.map(({ role, content }) => ({ role, content })),
+			tools: [],
+		});
+	});
+
+	it("puts the project's sections after the settings' system prompt", () => {
+		const context = build({ projectContext: project });
+		expect(context.system.map((section) => section.source)).toEqual([
+			"settings",
+			"project_instructions",
+			"project_documents",
+		]);
+		expect(context.system[1]?.text).toBe(
+			"<project_instructions>\nAnswer in French.\n</project_instructions>",
+		);
+		expect(context.system[2]?.text).toContain(
+			"- d1: notes.md (text/markdown, 42 chars)",
+		);
+		expect(renderModelContext(context, reader()).system).toBe(
+			projectSystemPrompt("Be brief.", project),
+		);
+	});
+
+	it("leaves blank sections out", () => {
+		expect(
+			build({
+				system: "  \n",
+				projectContext: { ...project, instructions: null, documents: [] },
+			}).system,
+		).toEqual([]);
+		expect(build({ system: undefined }).system).toEqual([]);
+	});
+
+	it("adds the generation's output as a last assistant message", () => {
+		const output: ContentPart[] = [
+			{ type: "text", text: "Let me check." },
+			{
+				type: "tool-call",
+				toolCallId: "call_2",
+				toolName: "web_fetch",
+				input: {},
+			},
+		];
+		const context = build({
+			tools: [tool],
+			toolChoice: "none",
+			outputParts: output.length,
+		});
+		expect(context.tools).toEqual([tool]);
+		expect(context.toolChoice).toBe("none");
+		expect(context.messages.at(-1)).toEqual({
+			role: "assistant",
+			parts: [{ ref: { output: 0 } }, { ref: { output: 1 } }],
+		});
+		const rendered = renderModelContext(context, reader(output));
+		expect(rendered.messages.at(-1)).toEqual({
+			role: "assistant",
+			content: output,
+		});
+		expect(rendered.tools).toEqual([tool]);
+		expect(rendered.toolChoice).toBe("none");
+	});
+
+	it("has no tool choice without tools", () => {
+		expect(build({ toolChoice: "none" })).not.toHaveProperty("toolChoice");
+	});
+
+	it("omits all but text and files for a title and asks for the title", () => {
+		const context = build({ purpose: "title" });
+		expect(context.messages[1]).toEqual({
+			role: "assistant",
+			parts: [
+				{ ref: { message: "m2", part: 0 }, treatment: { type: "omitted" } },
+				{ ref: { message: "m2", part: 1 }, treatment: { type: "omitted" } },
+				{ ref: { message: "m2", part: 2 }, treatment: { type: "omitted" } },
+				{ ref: { message: "m2", part: 3 } },
+			],
+		});
+		expect(context.messages.at(-1)).toEqual({
+			role: "user",
+			parts: [{ ref: { inline: { type: "text", text: TITLE_REQUEST } } }],
+		});
+		expect(renderModelContext(context, reader()).messages).toEqual([
+			{ role: "user", content: messages[0]?.content },
+			{ role: "assistant", content: [{ type: "text", text: "Hello" }] },
+			{ role: "user", content: [{ type: "text", text: "More" }] },
+			{ role: "user", content: [{ type: "text", text: TITLE_REQUEST }] },
+		]);
+	});
+});
+
+describe("renderModelContext", () => {
+	const context = (parts: ModelContext["messages"][number]["parts"]) => ({
+		system: [],
+		tools: [],
+		messages: [
+			{ role: "user" as const, parts: [{ ref: { message: "m3", part: 0 } }] },
+			{ role: "assistant" as const, parts },
+		],
+	});
+
+	it("sends an elided tool result's placeholder as its output", () => {
+		const rendered = renderModelContext(
+			context([
+				{
+					ref: { message: "m2", part: 2 },
+					treatment: { type: "elided", placeholder: "[Fetched page]" },
+				},
+			]),
+			reader(),
+		);
+		expect(rendered.messages[1]?.content).toEqual([
+			{
+				type: "tool-result",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				isError: false,
+				output: "[Fetched page]",
+			},
+		]);
+	});
+
+	it("sends other elided parts as text", () => {
+		const rendered = renderModelContext(
+			context([
+				{
+					ref: { message: "m2", part: 3 },
+					treatment: { type: "elided", placeholder: "[Earlier answer]" },
+				},
+			]),
+			reader(),
+		);
+		expect(rendered.messages[1]?.content).toEqual([
+			{ type: "text", text: "[Earlier answer]" },
+		]);
+	});
+
+	it("leaves out parts that are not found", () => {
+		const rendered = renderModelContext(
+			context([
+				{ ref: { message: "gone", part: 0 } },
+				{ ref: { message: "m2", part: 9 } },
+				{ ref: { output: 0 } },
+				{ ref: { message: "m2", part: 3 } },
+			]),
+			reader(),
+		);
+		expect(rendered.messages[1]?.content).toEqual([
+			{ type: "text", text: "Hello" },
+		]);
+	});
+
+	it("drops messages without parts to send", () => {
+		const rendered = renderModelContext(
+			context([
+				{ ref: { message: "m2", part: 0 }, treatment: { type: "omitted" } },
+				{ ref: { message: "gone", part: 0 } },
+			]),
+			reader(),
+		);
+		expect(rendered.messages).toEqual([
+			{ role: "user", content: [{ type: "text", text: "More" }] },
+		]);
+		expect(
+			renderModelContext(
+				{ ...context([]), messages: [{ role: "user", parts: [] }] },
+				reader(),
+			).messages,
+		).toEqual([]);
+	});
+});
+
+describe("system sections", () => {
+	it("join to the project system prompt", () => {
+		const cases: [string | undefined, ProjectContext | null][] = [
+			[undefined, null],
+			["Be brief.", null],
+			["  ", project],
+			[undefined, project],
+			["Be brief.", project],
+			["Be brief.", { ...project, instructions: null }],
+			["Be brief.", { ...project, documents: [], tools: [] }],
+		];
+		for (const [system, projectContext] of cases) {
+			const context = build({ system, projectContext });
+			expect(renderSystem(context.system)).toBe(
+				projectSystemPrompt(system, projectContext),
+			);
+		}
+		expect(
+			renderSystem(build({ projectContext: project }).system)?.split("\n\n"),
+		).toEqual(build({ projectContext: project }).system.map((s) => s.text));
+	});
+});
