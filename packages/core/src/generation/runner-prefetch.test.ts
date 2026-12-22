@@ -315,26 +315,25 @@ describe("URL prefetch", () => {
 		const all = (await events).map(({ seq: _, ...event }) => event);
 		expect(all.map((event) => event.type)).toEqual([
 			"started",
-			"step-start",
 			"part",
 			"part",
 			"part",
 			"part",
-			"step-start",
+			"llm-call-start",
 			"part-start",
 			"delta",
 			"part-end",
 			"usage",
 			"finished",
 		]);
-		expect(all[1]).toEqual({ type: "step-start", step: 0 });
-		expect(all[2]).toEqual({
+		// Nothing announces the prefetch, which is no LLM call.
+		expect(all[1]).toEqual({
 			type: "part",
 			index: 0,
 			part: appCall("https://a.example/"),
 		});
-		expect(all[6]).toEqual({ type: "step-start", step: 1 });
-		expect(all[7]).toMatchObject({ type: "part-start", index: 4 });
+		expect(all[5]).toEqual({ type: "llm-call-start", call: 0 });
+		expect(all[6]).toMatchObject({ type: "part-start", index: 4 });
 	});
 
 	it("keeps the tools and options of the settings", async () => {

@@ -94,7 +94,7 @@ export function applyGenerationEvent(
 		case "delta":
 			return { ...appendDelta(state, event.index, event.text), retrying: null };
 		case "part-end":
-		case "step-start":
+		case "llm-call-start":
 			return state;
 		case "part":
 			return placePart(state, event.index, event.part);

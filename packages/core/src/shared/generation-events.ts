@@ -25,10 +25,10 @@ export const GenerationEventDataSchema = z.discriminatedUnion("type", [
 		// The assistant message being written (null for title generations).
 		messageId: z.string().nullable(),
 	}),
-	// Sent before each step (LLM call) of a generation with tools, including
-	// the first.
-	z.object({ type: z.literal("step-start"), step: index }),
-	// Part indices are positions in the reply's content, across steps.
+	// Sent before each LLM call (`call`: its number, from 0), never before the
+	// URL prefetch.
+	z.object({ type: z.literal("llm-call-start"), call: index }),
+	// Part indices are positions in the reply's content, across LLM calls.
 	z.object({
 		type: z.literal("part-start"),
 		index,
@@ -49,7 +49,7 @@ export const GenerationEventDataSchema = z.discriminatedUnion("type", [
 			ToolResultPartSchema,
 		]),
 	}),
-	// The generation's usage so far (summed over the steps).
+	// The generation's usage so far (summed over the LLM calls).
 	z.object({ type: z.literal("usage"), usage: GenerationUsageSchema }),
 	z.object({
 		type: z.literal("retrying"),

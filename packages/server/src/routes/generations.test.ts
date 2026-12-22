@@ -1035,6 +1035,7 @@ describe("GET /api/generations/:id/events", () => {
 		const events = await readEvents(response);
 		expect(events.map((e) => e.event)).toEqual([
 			"started",
+			"llm-call-start",
 			"part-start",
 			"delta",
 			"delta",
@@ -1050,6 +1051,7 @@ describe("GET /api/generations/:id/events", () => {
 			"5",
 			"6",
 			"7",
+			"8",
 		]);
 		expect(events[0]?.json).toEqual({
 			type: "started",
@@ -1059,9 +1061,15 @@ describe("GET /api/generations/:id/events", () => {
 			purpose: "reply",
 			messageId: assistant.id,
 		});
+		// Sent before the LLM call of a generation without tools too.
+		expect(events[1]?.json).toEqual({
+			type: "llm-call-start",
+			seq: 2,
+			call: 0,
+		});
 		expect(events.at(-1)?.json).toMatchObject({
 			type: "finished",
-			seq: 7,
+			seq: 8,
 			finishReason: "stop",
 			content: text("Hello"),
 		});
@@ -1072,26 +1080,26 @@ describe("GET /api/generations/:id/events", () => {
 		stream.text("a", "b");
 		await settle();
 
-		// Reconnect while running: replay after seq 3, then live events.
-		const live = subscribe(generationId, "3");
+		// Reconnect while running: replay after seq 4, then live events.
+		const live = subscribe(generationId, "4");
 		await settle();
 		stream.text("c");
 		stream.finish();
 		const resumed = await readEvents(live);
 		expect(resumed.map((e) => [e.id, e.event])).toEqual([
-			["4", "delta"],
-			["5", "part-end"],
-			["6", "part-start"],
-			["7", "delta"],
-			["8", "part-end"],
-			["9", "usage"],
-			["10", "finished"],
+			["5", "delta"],
+			["6", "part-end"],
+			["7", "part-start"],
+			["8", "delta"],
+			["9", "part-end"],
+			["10", "usage"],
+			["11", "finished"],
 		]);
-		expect(resumed[1]?.json).toEqual({ type: "part-end", index: 0, seq: 5 });
+		expect(resumed[1]?.json).toEqual({ type: "part-end", index: 0, seq: 6 });
 
 		// Reconnect after the generation finished: the retained events are used.
-		const late = await readEvents(subscribe(generationId, "8"));
-		expect(late.map((e) => e.id)).toEqual(["9", "10"]);
+		const late = await readEvents(subscribe(generationId, "9"));
+		expect(late.map((e) => e.id)).toEqual(["10", "11"]);
 		expect(late.at(-1)?.json).toMatchObject({
 			type: "finished",
 			content: text("ab").concat(text("c")),

@@ -296,11 +296,11 @@ describe("generations with tools", () => {
 		}
 		expect(events.map((e) => e.event)).toEqual([
 			"started",
-			"step-start",
+			"llm-call-start",
 			"part",
 			"usage",
 			"part",
-			"step-start",
+			"llm-call-start",
 			"part-start",
 			"delta",
 			"part-end",

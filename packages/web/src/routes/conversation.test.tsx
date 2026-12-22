@@ -1557,7 +1557,6 @@ describe("ConversationPage", () => {
 					purpose: "reply",
 					messageId: "a1",
 				},
-				{ type: "step-start", step: 0 },
 				{ type: "part", index: 0, part: fetchCall },
 			);
 			const call = await screen.findByRole("button", {
