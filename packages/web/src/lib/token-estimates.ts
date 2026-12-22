@@ -126,7 +126,7 @@ export function inputTokenSummary(input: InputTokens, usage: Usage): string[] {
 }
 
 // What the output heading tells: the output tokens (reported, else the sum of
-// the estimates) and the reported reasoning tokens, with notes on the
+// the estimates) and the reasoning tokens reported, with notes on the
 // estimates. `generationOutput` is the generation's output, where the call's
 // parts start at `output.start`.
 export function outputTokenSummary(
@@ -140,7 +140,8 @@ export function outputTokenSummary(
 	);
 	const items = [tokenCount(usage?.outputTokens ?? estimated)];
 	const reasoning = usage?.reasoningTokens;
-	if (reasoning !== undefined) {
+	// Some providers report 0 for models that do not reason.
+	if (reasoning !== undefined && reasoning > 0) {
 		items.push(`${reasoning.toLocaleString()} reasoning`);
 	}
 	if (!output.scaled) items.push(ESTIMATED_NOTE);

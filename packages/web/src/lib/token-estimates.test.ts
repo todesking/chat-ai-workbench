@@ -236,6 +236,16 @@ describe("outputTokenSummary", () => {
 		).toEqual(["100 tokens", "30 reasoning"]);
 	});
 
+	it("leaves out reasoning tokens reported as 0", () => {
+		expect(
+			outputTokenSummary(
+				output({ parts: [1] }),
+				{ outputTokens: 1, reasoningTokens: 0 },
+				[text],
+			),
+		).toEqual(["1 token"]);
+	});
+
 	it("adds the estimates up without a reported count", () => {
 		expect(
 			outputTokenSummary(

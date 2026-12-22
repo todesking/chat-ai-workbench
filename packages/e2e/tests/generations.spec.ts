@@ -20,6 +20,19 @@ function field(scope: Locator, label: string): Locator {
 		.locator("xpath=following-sibling::dd[1]");
 }
 
+// What the Steps tab tells beside a heading of the step (Input, Output):
+// the tokens, with notes on the estimates.
+function stepTokens(scope: Locator, heading: string): Locator {
+	return scope
+		.getByRole("heading", { name: heading, exact: true, level: 3 })
+		.locator("xpath=following-sibling::p[1]");
+}
+
+// The estimated tokens beside a heading of the input or the output.
+function tokensBeside(heading: Locator): Locator {
+	return heading.locator("xpath=following-sibling::span[1]");
+}
+
 function generationTable(page: Page): Locator {
 	return page.getByRole("table", { name: "Generations" });
 }
@@ -72,12 +85,19 @@ test("updates the details of a running generation", async ({
 	).toBeVisible();
 	await details.getByRole("tab", { name: "Steps" }).click();
 	await expect(details.getByText(/^The generation is running\./)).toBeVisible();
+	// Without reported tokens yet, the tokenizer's counts as they are.
+	await expect(stepTokens(details, "Input")).toHaveText(
+		/^\d+ tokens? · estimated with a generic tokenizer$/,
+	);
 
 	await stream.send(" then finished.");
 	await stream.finish();
 	await expect(details.getByRole("list", { name: "Output" })).toContainText(
 		"Partial, then finished.",
 	);
+	// Fetched again once the call ended, scaled to the reported tokens.
+	await expect(stepTokens(details, "Input")).toHaveText("1 token");
+	await expect(stepTokens(details, "Output")).toHaveText("1 token");
 	await details.getByRole("tab", { name: "Overview" }).click();
 	await expect(field(details, "Status")).toHaveText("complete");
 	await expect(field(details, "Finish reason")).toHaveText("stop");
@@ -208,6 +228,19 @@ test("shows what the first LLM call of a reply and of a title generation gave th
 	).toBeVisible();
 	await expect(input).toContainText("search_project_documents");
 	await expect(input).toContainText("When to prune?");
+	// The fake LLM reports 1 input and 1 output token, which the estimates of
+	// the elements are scaled to.
+	await expect(stepTokens(details, "Input")).toHaveText("1 token");
+	await expect(stepTokens(details, "Output")).toHaveText("1 token");
+	await expect(
+		tokensBeside(system.getByRole("heading", { name: "System", exact: true })),
+	).toHaveText(/^\d+ tokens?/);
+	await expect(
+		tokensBeside(input.getByRole("heading", { name: "User", exact: true })),
+	).toHaveText(/^\d+ tokens?/);
+	await expect(
+		details.getByRole("list", { name: "Output" }).getByRole("listitem"),
+	).toHaveText(["1 tokenPrune in winter"]);
 	await page.keyboard.press("Escape");
 	await expect(details).toBeHidden();
 
