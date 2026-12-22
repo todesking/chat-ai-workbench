@@ -174,6 +174,7 @@ test("shows the extra body in the request body of the raw data", async ({
 	expect(lastReplyRequest(llm)?.body.e2e_flag).toBe("extra-body-value");
 
 	const details = await openGenerationDetails(page, reply);
+	await details.getByRole("tab", { name: "Steps" }).click();
 	await details.getByRole("tab", { name: "Raw data" }).click();
 	const body = details.getByRole("region", { name: "Request body" });
 	await expect(body).toContainText('"e2e_flag": "extra-body-value"');

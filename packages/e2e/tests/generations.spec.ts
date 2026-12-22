@@ -70,7 +70,7 @@ test("updates the details of a running generation", async ({
 	await expect(
 		details.getByRole("region", { name: "Usage" }).getByText("Not reported."),
 	).toBeVisible();
-	await details.getByRole("tab", { name: "Output" }).click();
+	await details.getByRole("tab", { name: "Steps" }).click();
 	await expect(details.getByText(/^The generation is running\./)).toBeVisible();
 
 	await stream.send(" then finished.");
@@ -138,7 +138,7 @@ test("shows the outputs of replies and title generations", async ({
 		page,
 		assistantMessages(page).first(),
 	);
-	await sheet.getByRole("tab", { name: "Output" }).click();
+	await sheet.getByRole("tab", { name: "Steps" }).click();
 	await expect(sheet.getByRole("list", { name: "Output" })).toHaveText(
 		/Logged answer/,
 	);
@@ -147,7 +147,7 @@ test("shows the outputs of replies and title generations", async ({
 
 	await page.goto(`/generations/${generationId}`);
 	const main = page.locator("main");
-	await main.getByRole("tab", { name: "Output" }).click();
+	await main.getByRole("tab", { name: "Steps" }).click();
 	await expect(main.getByRole("list", { name: "Output" })).toHaveText(
 		/Logged answer/,
 	);
@@ -157,7 +157,7 @@ test("shows the outputs of replies and title generations", async ({
 	await generationRows(page).first().getByRole("link").click();
 	await expect(page).toHaveURL(/\/generations\/[^/?]+$/);
 	await expect(field(main, "Purpose")).toHaveText("title");
-	await main.getByRole("tab", { name: "Output" }).click();
+	await main.getByRole("tab", { name: "Steps" }).click();
 	await expect(main.getByRole("list", { name: "Output" })).toHaveText(
 		/Logged title/,
 	);
@@ -192,7 +192,7 @@ test("shows what the first LLM call of a reply and of a title generation gave th
 		page,
 		assistantMessages(page).first(),
 	);
-	await details.getByRole("tab", { name: "Input" }).click();
+	await details.getByRole("tab", { name: "Steps" }).click();
 	const input = details.getByRole("list", { name: "Input" });
 	const system = input.getByRole("listitem").filter({
 		has: page.getByRole("heading", { name: "System", exact: true }),
@@ -215,7 +215,7 @@ test("shows what the first LLM call of a reply and of a title generation gave th
 	await generationRows(page).first().getByRole("link").click();
 	const main = page.locator("main");
 	await expect(field(main, "Purpose")).toHaveText("title");
-	await main.getByRole("tab", { name: "Input" }).click();
+	await main.getByRole("tab", { name: "Steps" }).click();
 	const titleInput = main.getByRole("list", { name: "Input" });
 	await expect(titleInput).toContainText("When to prune?");
 	await expect(titleInput).toContainText("Prune in winter");

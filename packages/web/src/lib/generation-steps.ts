@@ -71,6 +71,37 @@ export function stepLabel(step: GenerationStep): string {
 	return finishedAt === null ? `${name} · running` : name;
 }
 
+// The step of the LLM call before the step's own, whose context its input is
+// compared with; null for the prefetch and the first LLM call.
+export function previousCallStep(
+	steps: readonly GenerationStep[],
+	step: GenerationStep,
+): Extract<GenerationStep, { kind: "llm" }> | null {
+	if (step.kind !== "llm") return null;
+	const call = step.llmCall.call - 1;
+	for (const other of steps) {
+		if (other.kind === "llm" && other.llmCall.call === call) return other;
+	}
+	return null;
+}
+
+function count(n: number, noun: string): string {
+	return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+// The name of the folded messages and parts an LLM call's context shares with
+// the previous call's, e.g. "Same as step 2 (3 messages, 2 parts)".
+export function sameAsStepLabel(
+	stepNumber: number,
+	overlap: Pick<ContextOverlap, "sameMessages" | "sameParts">,
+): string {
+	const counts = [
+		overlap.sameMessages > 0 ? count(overlap.sameMessages, "message") : null,
+		overlap.sameParts > 0 ? count(overlap.sameParts, "part") : null,
+	].filter((value) => value !== null);
+	return `Same as step ${stepNumber} (${counts.join(", ")})`;
+}
+
 // What an LLM call's context shares with the previous call's, comparing the
 // parts' references and treatments, never what they resolve to.
 export type ContextOverlap = {

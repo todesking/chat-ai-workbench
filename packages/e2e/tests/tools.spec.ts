@@ -173,9 +173,20 @@ test("records the tool result in the raw request of the second LLM call", async 
 }) => {
 	const { reply } = await openFetchedReply(page, api, llm, site);
 	const details = await openGenerationDetails(page, reply);
+	// Steps opens on the last step, the second LLM call, whose input folds
+	// what it shares with the first call's.
+	await details.getByRole("tab", { name: "Steps" }).click();
+	await expect(details.getByRole("combobox", { name: "Step" })).toHaveText(
+		"Step 2 · stop",
+	);
+	const input = details.getByRole("list", { name: "Input" });
+	await expect(
+		input.getByRole("button", { name: /^Same as step 1 \(/ }),
+	).toBeVisible();
+	await expect(
+		input.getByRole("button", { name: /^web_fetch / }),
+	).toBeVisible();
 	await details.getByRole("tab", { name: "Raw data" }).click();
-	await details.getByLabel("LLM call", { exact: true }).click();
-	await page.getByRole("option", { name: "Call 2 of 2" }).click();
 
 	const body = details.getByRole("region", { name: "Request body" });
 	await expect(body).toContainText('"role": "tool"');

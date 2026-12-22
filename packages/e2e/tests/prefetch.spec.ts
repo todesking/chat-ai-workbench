@@ -61,11 +61,27 @@ test("fetches the URL of the message before the model is called", async ({
 		rows.nth(1).getByRole("list", { name: "Tools of step 1" }),
 	).toContainText("web_fetch");
 	await expect(rows.nth(2)).toContainText("stop");
+
+	// The row opens the prefetch's step, which has no input nor raw data.
+	await rows.nth(1).click();
+	const picker = details.getByRole("combobox", { name: "Step" });
+	await expect(picker).toHaveText("Step 1 · URL prefetch");
+	await expect(details.getByText(/^No input: the app fetched/)).toBeVisible();
+	await expect(
+		details
+			.getByRole("list", { name: "Output" })
+			.getByRole("button", { name: /^web_fetch / }),
+	).toContainText("Auto-fetched");
 	await details.getByRole("tab", { name: "Raw data" }).click();
+	await expect(
+		details.getByText(/^The URL prefetch made no LLM call/),
+	).toBeVisible();
+
+	await picker.click();
+	await page.getByRole("option", { name: "Step 2 · stop" }).click();
 	await expect(
 		details.getByRole("region", { name: "Request body" }),
 	).toContainText(PAGE_MARKER);
-	await expect(details.getByLabel("LLM call", { exact: true })).toHaveCount(0);
 });
 
 test("ends the reply with an error when the URL cannot be fetched", async ({

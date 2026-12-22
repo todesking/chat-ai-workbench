@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
 	GenerationRaw,
@@ -127,14 +127,14 @@ const context: ModelContext = {
 
 function routes(
 	generation: () => GenerationSnapshot | Reply,
-	callContext: () => ModelContext | Reply = () => context,
+	callContext: (call: number) => ModelContext | Reply = () => context,
 ): ApiRoute[] {
 	return [
 		["GET", /^\/api\/generations\/([^/]+)$/, () => generation()],
 		[
 			"GET",
-			/^\/api\/generations\/[^/]+\/calls\/0\/context$/,
-			() => callContext(),
+			/^\/api\/generations\/[^/]+\/calls\/(\d+)\/context$/,
+			({ params: [n] }) => callContext(Number(n)),
 		],
 		[
 			"GET",
@@ -171,6 +171,32 @@ function rawPaths(api: ReturnType<typeof mockApi>) {
 
 async function overview() {
 	return within(await screen.findByRole("tabpanel"));
+}
+
+async function openSteps(user: Pick<UserEvent, "click"> = userEvent) {
+	await user.click(screen.getByRole("tab", { name: "Steps" }));
+}
+
+async function openInput() {
+	await openSteps();
+	return screen.findByRole("list", { name: "Input" });
+}
+
+async function openRaw(user: Pick<UserEvent, "click"> = userEvent) {
+	await openSteps(user);
+	await user.click(await screen.findByRole("tab", { name: "Raw data" }));
+}
+
+async function chooseStep(
+	label: string,
+	user: Pick<UserEvent, "click"> = userEvent,
+) {
+	await user.click(screen.getByRole("combobox", { name: "Step" }));
+	await user.click(await screen.findByRole("option", { name: label }));
+}
+
+function contextPaths(api: ReturnType<typeof mockApi>) {
+	return api.requests.map((r) => r.path).filter((p) => p.endsWith("/context"));
 }
 
 describe("generation page", () => {
@@ -687,7 +713,7 @@ describe("generation page", () => {
 		expect(panel.queryByRole("region", { name: "Steps" })).toBeNull();
 	});
 
-	it("shows the first LLM call's context when the tab is opened", async () => {
+	it("shows the LLM call's context when Steps is opened", async () => {
 		const api = mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
 		await overview();
@@ -697,8 +723,7 @@ describe("generation page", () => {
 			);
 		expect(contextRequested()).toBe(false);
 
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		expect(contextRequested()).toBe(true);
 		const items = within(list).getAllByRole("listitem");
 		expect(
@@ -736,8 +761,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		const system = within(list).getAllByRole("listitem")[0];
 		if (!system) throw new Error("missing system");
 		const sections = within(system).getAllByRole("heading", { level: 4 });
@@ -774,8 +798,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		const tools = within(list)
 			.getAllByRole("listitem")
 			.find((item) => within(item).queryByRole("heading", { name: "Tools" }));
@@ -799,8 +822,7 @@ describe("generation page", () => {
 		mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		expect(within(list).queryByRole("heading", { name: "Tools" })).toBeNull();
 	});
 
@@ -834,8 +856,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		const items = within(list).getAllByRole("listitem");
 		expect(items).toHaveLength(2);
 		const assistant = items[1];
@@ -912,8 +933,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		const items = within(list).getAllByRole("listitem");
 		expect(
 			items.map((item) => within(item).getAllByRole("heading")[0]?.textContent),
@@ -979,8 +999,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		const elided = within(list).getByRole("region", { name: "Elided" });
 		expect(elided).toHaveTextContent("(result left out)");
 		expect(elided).not.toHaveTextContent("The long page");
@@ -1015,8 +1034,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
-		const list = await screen.findByRole("list", { name: "Input" });
+		const list = await openInput();
 		expect(
 			screen.getByText("2 input parts no longer exist."),
 		).toBeInTheDocument();
@@ -1037,11 +1055,14 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		await openSteps();
 		expect(
 			await screen.findByText("The generation ended before calling the LLM."),
 		).toBeInTheDocument();
-		expect(api.requests.some((r) => r.path.endsWith("/context"))).toBe(false);
+		expect(screen.queryByRole("tab", { name: "Step" })).toBeNull();
+		expect(screen.queryByRole("tab", { name: "Raw data" })).toBeNull();
+		expect(contextPaths(api)).toEqual([]);
+		expect(rawPaths(api)).toEqual([]);
 	});
 
 	it("shows a failure to load the context", async () => {
@@ -1056,16 +1077,17 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		await openSteps();
 		expect(
 			await screen.findByText(/Failed to load the input: Broken/),
 		).toBeInTheDocument();
 	});
 
-	it("shows the output parts in order when the tab is opened", async () => {
+	it("shows the step's output parts in order", async () => {
 		mockApi(
 			routes(() =>
 				snapshot({
+					llmCalls: [llmCall({ outputEnd: 4 })],
 					output: [
 						{ type: "reasoning", text: "Think about\nthe question" },
 						{ type: "text", text: "Second **answer**\nwith two lines" },
@@ -1087,14 +1109,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-			"Overview",
-			"Diff",
-			"Input",
-			"Output",
-			"Raw data",
-		]);
-		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		await openSteps();
 		const list = await screen.findByRole("list", { name: "Output" });
 		const items = within(list).getAllByRole("listitem");
 		expect(items).toHaveLength(4);
@@ -1120,6 +1135,7 @@ describe("generation page", () => {
 		mockApi(
 			routes(() =>
 				snapshot({
+					llmCalls: [llmCall({ outputEnd: 3 })],
 					output: [
 						{
 							type: "tool-call",
@@ -1141,7 +1157,7 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		await openSteps();
 		const list = await screen.findByRole("list", { name: "Output" });
 		const items = within(list).getAllByRole("listitem");
 		expect(items).toHaveLength(2);
@@ -1162,23 +1178,50 @@ describe("generation page", () => {
 		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		await openSteps();
 		expect(
 			await screen.findByText(/The generation is running/),
 		).toBeInTheDocument();
 		expect(screen.queryByText(/No output was recorded/)).toBeNull();
 		expect(screen.queryByRole("list", { name: "Output" })).toBeNull();
+		expect(
+			screen.getByRole("button", { name: "Open Raw data" }),
+		).toBeInTheDocument();
 	});
 
-	it("points to Raw data when no output was recorded", async () => {
-		mockApi(routes(() => snapshot({ output: null })));
+	it("points to the step's Raw data when no output was recorded", async () => {
+		const api = mockApi(
+			routes(() =>
+				snapshot({
+					output: null,
+					llmCalls: [
+						llmCall({ finishReason: "tool-calls" }),
+						llmCall({ call: 1, outputStart: 1, outputEnd: 2 }),
+					],
+				}),
+			),
+		);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Output" }));
+		await openSteps();
 		expect(
 			await screen.findByText(/No output was recorded for this generation/),
 		).toHaveTextContent("Raw data");
 		expect(screen.queryByRole("list", { name: "Output" })).toBeNull();
+		expect(rawPaths(api)).toEqual([]);
+
+		await userEvent.click(
+			screen.getByRole("button", { name: "Open Raw data" }),
+		);
+		expect(screen.getByRole("tab", { name: "Raw data" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		expect(
+			await screen.findByRole("heading", { name: "Request body" }),
+		).toBeInTheDocument();
+		// The raw data of the step shown, the last one.
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/1/raw"]);
 	});
 
 	it("fetches a running generation again until it finishes", async () => {
@@ -1274,7 +1317,7 @@ describe("generation page", () => {
 		).toHaveLength(1);
 	});
 
-	it("fetches the raw data of the LLM call chosen in the raw data tab", async () => {
+	it("fetches the raw data of the step chosen in Steps", async () => {
 		const call = (n: number) =>
 			llmCall({ call: n, startedAt: 1000 * (n + 1), finishedAt: null });
 		const api = mockApi([
@@ -1297,60 +1340,39 @@ describe("generation page", () => {
 		]);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		await openRaw();
+		// The last step's.
 		const body = await screen.findByRole("region", { name: "Request body" });
-		expect(body.textContent).toBe(JSON.stringify({ call: 0 }, null, 2));
+		expect(body.textContent).toBe(JSON.stringify({ call: 1 }, null, 2));
 		expect(screen.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
-			"data: call 0\n\n",
+			"data: call 1\n\n",
 		);
-		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
-		const select = screen.getByRole("combobox", { name: "LLM call" });
-		expect(select).toHaveTextContent("Call 1 of 2");
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/1/raw"]);
+		expect(screen.queryByRole("combobox", { name: "LLM call" })).toBeNull();
 
-		await userEvent.click(select);
-		await userEvent.click(
-			await screen.findByRole("option", { name: "Call 2 of 2" }),
-		);
+		await chooseStep("Step 1 · stop");
 		await waitFor(() =>
 			expect(screen.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
-				"data: call 1\n\n",
+				"data: call 0\n\n",
 			),
 		);
 		expect(
 			screen.getByRole("region", { name: "Request body" }).textContent,
-		).toBe(JSON.stringify({ call: 1 }, null, 2));
+		).toBe(JSON.stringify({ call: 0 }, null, 2));
 		expect(rawPaths(api)).toEqual([
-			"/api/generations/g1/calls/0/raw",
 			"/api/generations/g1/calls/1/raw",
+			"/api/generations/g1/calls/0/raw",
 		]);
 	});
 
-	it("has no call choice in the raw data tab after a prefetch", async () => {
-		const api = mockApi(
-			routes(() =>
-				snapshot({
-					llmCalls: [
-						llmCall({ startedAt: 2000, outputStart: 2, outputEnd: 3 }),
-					],
-					toolRuns: [toolRun({ call: null, resultPart: 1, finishedAt: 1500 })],
-				}),
-			),
-		);
-		await renderApp("/generations/g1");
-		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
-		await screen.findByText("Not recorded.");
-		expect(screen.queryByRole("combobox", { name: "LLM call" })).toBeNull();
-		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
-	});
-
-	it("has no call choice in the raw data tab for a single LLM call", async () => {
+	it("fetches the raw data only when its tab is opened", async () => {
 		const api = mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
 		await overview();
+		await openInput();
+		expect(rawPaths(api)).toEqual([]);
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
 		await screen.findByText("Not recorded.");
-		expect(screen.queryByRole("combobox", { name: "LLM call" })).toBeNull();
 		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
 	});
 
@@ -1375,7 +1397,7 @@ describe("generation page", () => {
 		]);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		await openRaw();
 		expect(
 			await screen.findByRole("heading", {
 				name: "Attempt 1 of 2: response chunks (1)",
@@ -1402,30 +1424,7 @@ describe("generation page", () => {
 		expect(screen.queryByRole("list", { name: "Response chunks" })).toBeNull();
 	});
 
-	it("does not fetch raw data for a generation without steps", async () => {
-		const api = mockApi(
-			routes(() =>
-				snapshot({
-					status: "error",
-					error: { code: "authentication_failed", message: "no key" },
-					usage: null,
-					finishReason: null,
-					output: [],
-					llmCalls: [],
-				}),
-			),
-		);
-		await renderApp("/generations/g1");
-		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
-		expect(
-			await screen.findByText("No LLM calls recorded."),
-		).toBeInTheDocument();
-		expect(screen.queryByRole("heading", { name: "Request body" })).toBeNull();
-		expect(rawPaths(api)).toEqual([]);
-	});
-
-	it("fetches the raw data once the first step of a running generation appears", async () => {
+	it("shows a running generation's first step once it appears", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const running = (llmCalls: LlmCall[]) =>
 			snapshot({
@@ -1441,9 +1440,10 @@ describe("generation page", () => {
 		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 		await renderApp("/generations/g1");
 		await overview();
-		await user.click(screen.getByRole("tab", { name: "Raw data" }));
-		await screen.findByText("No LLM calls recorded.");
-		expect(rawPaths(api)).toEqual([]);
+		await openSteps(user);
+		await screen.findByText("The first LLM call has not started yet.");
+		expect(screen.queryByRole("tab", { name: "Raw data" })).toBeNull();
+		expect(contextPaths(api)).toEqual([]);
 
 		current = running([
 			llmCall({
@@ -1455,9 +1455,13 @@ describe("generation page", () => {
 		]);
 		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
 		expect(
+			await screen.findByRole("list", { name: "Input" }),
+		).toBeInTheDocument();
+		expect(contextPaths(api)).toEqual(["/api/generations/g1/calls/0/context"]);
+		await user.click(screen.getByRole("tab", { name: "Raw data" }));
+		expect(
 			await screen.findByRole("heading", { name: "Request body" }),
 		).toBeInTheDocument();
-		expect(screen.queryByText("No LLM calls recorded.")).toBeNull();
 		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
 	});
 
@@ -1481,7 +1485,7 @@ describe("generation page", () => {
 		]);
 		await renderApp("/generations/g1");
 		await overview();
-		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		await openRaw();
 		const list = await screen.findByRole("list", { name: "Response chunks" });
 		expect(within(list).getAllByRole("listitem")).toHaveLength(2);
 		expect(list).toHaveTextContent("#1 · 5 ms");
@@ -1503,5 +1507,428 @@ describe("generation page", () => {
 			await screen.findByText("This generation does not exist."),
 		).toBeInTheDocument();
 		expect(screen.queryByRole("tab")).toBeNull();
+	});
+});
+
+const fetchCall = (id: string, url: string) => ({
+	type: "tool-call" as const,
+	toolCallId: id,
+	toolName: "web_fetch",
+	input: { url },
+});
+
+const fetchResult = (id: string, title: string) => ({
+	type: "tool-result" as const,
+	toolCallId: id,
+	toolName: "web_fetch",
+	isError: false,
+	output: { title },
+});
+
+// Two LLM calls asking for web_fetch, then the answer.
+const toolOutput = [
+	fetchCall("t1", "https://example.com/a"),
+	fetchResult("t1", "Page A"),
+	fetchCall("t2", "https://example.com/b"),
+	fetchResult("t2", "Page B"),
+	{ type: "text" as const, text: "The final answer" },
+];
+
+const toolCalls = [
+	llmCall({ finishedAt: 1200, finishReason: "tool-calls", outputEnd: 1 }),
+	llmCall({
+		call: 1,
+		startedAt: 1400,
+		finishedAt: 1600,
+		finishReason: "tool-calls",
+		outputStart: 2,
+		outputEnd: 3,
+	}),
+	llmCall({ call: 2, startedAt: 1800, outputStart: 4, outputEnd: 5 }),
+];
+
+const toolRuns = [
+	toolRun({ toolCallId: "t1", callPart: 0, resultPart: 1, finishedAt: 1300 }),
+	toolRun({
+		call: 1,
+		toolCallId: "t2",
+		callPart: 2,
+		resultPart: 3,
+		finishedAt: 1700,
+	}),
+];
+
+const question = contextMessage("user", "u1", "Look these up");
+
+// What each LLM call was given: the question and the output so far.
+function toolContext(call: number): ModelContext {
+	const outputParts = toolOutput
+		.slice(0, call * 2)
+		.map((part, index) => ({ ref: { output: index }, part }));
+	return {
+		system: [{ source: "settings", text: "Be brief" }],
+		tools: [
+			{
+				name: "web_fetch",
+				description: "Fetch a web page",
+				inputSchema: { type: "object" },
+			},
+		],
+		toolChoice: "auto",
+		messages:
+			outputParts.length === 0
+				? [question]
+				: [
+						question,
+						{ role: "assistant", messageId: null, parts: outputParts },
+					],
+	};
+}
+
+function toolSnapshot(overrides: Partial<GenerationSnapshot> = {}) {
+	return snapshot({
+		output: toolOutput,
+		llmCalls: toolCalls,
+		toolRuns,
+		...overrides,
+	});
+}
+
+function headings(list: HTMLElement) {
+	return within(list)
+		.getAllByRole("listitem")
+		.filter((item) => item.parentElement === list)
+		.map(
+			(item) =>
+				within(item).queryAllByRole("heading")[0]?.textContent ??
+				within(item).getAllByRole("button")[0]?.textContent,
+		);
+}
+
+describe("generation steps", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it("has the Overview, Diff and Steps tabs and shows the last step first", async () => {
+		const api = mockApi(routes(() => toolSnapshot(), toolContext));
+		await renderApp("/generations/g1");
+		await overview();
+		expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+			"Overview",
+			"Diff",
+			"Steps",
+		]);
+		await openSteps();
+		expect(screen.getByRole("combobox", { name: "Step" })).toHaveTextContent(
+			"Step 3 · stop",
+		);
+		expect(screen.getByRole("tab", { name: "Step" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		const output = await screen.findByRole("list", { name: "Output" });
+		expect(within(output).getAllByRole("listitem")).toHaveLength(1);
+		expect(output).toHaveTextContent("The final answer");
+		await screen.findByRole("list", { name: "Input" });
+		// With the previous call's context to compare with.
+		expect(contextPaths(api).sort()).toEqual([
+			"/api/generations/g1/calls/1/context",
+			"/api/generations/g1/calls/2/context",
+		]);
+		expect(rawPaths(api)).toEqual([]);
+		await userEvent.click(screen.getByRole("combobox", { name: "Step" }));
+		expect(
+			(await screen.findAllByRole("option")).map(
+				(option) => option.textContent,
+			),
+		).toEqual(["Step 1 · tool-calls", "Step 2 · tool-calls", "Step 3 · stop"]);
+	});
+
+	it("switches to the context and output of the step chosen", async () => {
+		const api = mockApi(routes(() => toolSnapshot(), toolContext));
+		await renderApp("/generations/g1");
+		await overview();
+		await openInput();
+		await chooseStep("Step 1 · tool-calls");
+		await waitFor(() =>
+			expect(screen.getByRole("combobox", { name: "Step" })).toHaveTextContent(
+				"Step 1 · tool-calls",
+			),
+		);
+		const input = await screen.findByRole("list", { name: "Input" });
+		// Nothing to compare with: everything is shown.
+		expect(headings(input)).toEqual(["System", "Tools", "User"]);
+		expect(input).toHaveTextContent("Look these up");
+		expect(input).not.toHaveTextContent(/Same as/);
+		expect(contextPaths(api)).toContain("/api/generations/g1/calls/0/context");
+		const output = screen.getByRole("list", { name: "Output" });
+		const call = within(output).getByRole("button", { name: /web_fetch/ });
+		expect(call).toHaveTextContent("https://example.com/a");
+		expect(output).not.toHaveTextContent("https://example.com/b");
+		expect(output).not.toHaveTextContent("The final answer");
+	});
+
+	it("folds what an LLM call's input shares with the previous call's", async () => {
+		mockApi(routes(() => toolSnapshot(), toolContext));
+		await renderApp("/generations/g1");
+		await overview();
+		await openSteps();
+		await chooseStep("Step 2 · tool-calls");
+		await waitFor(() =>
+			expect(screen.getByRole("combobox", { name: "Step" })).toHaveTextContent(
+				"Step 2 · tool-calls",
+			),
+		);
+		const input = await screen.findByRole("list", { name: "Input" });
+		expect(headings(input)).toEqual([
+			"System: same as step 1",
+			"Tools: same as step 1",
+			"Same as step 1 (1 message)",
+			"Assistant (this generation's output)",
+		]);
+		expect(input).not.toHaveTextContent("Look these up");
+		expect(input).not.toHaveTextContent("Fetch a web page");
+		// The previous step's output parts are open.
+		const output = within(input).getAllByRole("listitem").at(-1);
+		if (!output) throw new Error("missing output");
+		expect(
+			within(output).getByRole("button", { name: /web_fetch/ }),
+		).toHaveTextContent("https://example.com/a");
+
+		await userEvent.click(
+			within(input).getByRole("button", { name: "Same as step 1 (1 message)" }),
+		);
+		const folded = within(input).getByRole("list", {
+			name: "Same as step 1 (1 message)",
+		});
+		expect(headings(folded)).toEqual(["User"]);
+		expect(folded).toHaveTextContent("Look these up");
+		await userEvent.click(
+			within(input).getByRole("button", { name: "Tools: same as step 1" }),
+		);
+		expect(input).toHaveTextContent("Fetch a web page");
+	});
+
+	it("splits a message whose first parts are the same as the previous call's", async () => {
+		mockApi(routes(() => toolSnapshot(), toolContext));
+		await renderApp("/generations/g1");
+		await overview();
+		const input = await openInput();
+		await waitFor(() =>
+			expect(headings(input)).toEqual([
+				"System: same as step 2",
+				"Tools: same as step 2",
+				"Same as step 2 (1 message, 2 parts)",
+				"Assistant (this generation's output) (continued)",
+			]),
+		);
+		const added = within(input).getAllByRole("listitem").at(-1);
+		if (!added) throw new Error("missing parts");
+		expect(
+			within(added).getByRole("button", { name: /web_fetch/ }),
+		).toHaveTextContent("https://example.com/b");
+		expect(added).not.toHaveTextContent("https://example.com/a");
+
+		await userEvent.click(
+			within(input).getByRole("button", {
+				name: "Same as step 2 (1 message, 2 parts)",
+			}),
+		);
+		const folded = within(input).getByRole("list", {
+			name: "Same as step 2 (1 message, 2 parts)",
+		});
+		expect(headings(folded)).toEqual([
+			"User",
+			"Assistant (this generation's output)",
+		]);
+		expect(
+			within(folded).getByRole("button", { name: /web_fetch/ }),
+		).toHaveTextContent("https://example.com/a");
+	});
+
+	it("shows the URL prefetch as a step without input or raw data", async () => {
+		const api = mockApi(
+			routes(
+				() =>
+					snapshot({
+						output: [
+							{ ...fetchCall("app_1", "https://example.com/a"), origin: "app" },
+							fetchResult("app_1", "Page A"),
+							{ type: "text", text: "Summary" },
+						],
+						llmCalls: [
+							llmCall({ startedAt: 1600, outputStart: 2, outputEnd: 3 }),
+						],
+						toolRuns: [
+							toolRun({
+								call: null,
+								toolCallId: "app_1",
+								callPart: 0,
+								resultPart: 1,
+								finishedAt: 1500,
+								isError: false,
+							}),
+						],
+					}),
+				() => ({
+					...context,
+					messages: [
+						question,
+						{
+							role: "assistant",
+							messageId: null,
+							parts: [
+								{
+									ref: { output: 0 },
+									part: fetchCall("app_1", "https://example.com/a"),
+								},
+								{ ref: { output: 1 }, part: fetchResult("app_1", "Page A") },
+							],
+						},
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await openSteps();
+		expect(screen.getByRole("combobox", { name: "Step" })).toHaveTextContent(
+			"Step 2 · stop",
+		);
+		// The first LLM call is compared with nothing.
+		const input = await screen.findByRole("list", { name: "Input" });
+		expect(input).not.toHaveTextContent(/Same as/);
+		expect(contextPaths(api)).toEqual(["/api/generations/g1/calls/0/context"]);
+
+		await chooseStep("Step 1 · URL prefetch");
+		expect(
+			await screen.findByText(/No input: the app fetched the URLs/),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("list", { name: "Input" })).toBeNull();
+		const output = screen.getByRole("list", { name: "Output" });
+		const call = within(output).getByRole("button", { name: /web_fetch/ });
+		expect(call).toHaveTextContent("https://example.com/a");
+		expect(call).toHaveTextContent("Auto-fetched");
+		await userEvent.click(call);
+		expect(
+			within(output).getByRole("region", { name: "Output" }),
+		).toHaveTextContent('"title": "Page A"');
+		expect(output).not.toHaveTextContent("Summary");
+
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		expect(
+			await screen.findByText(/The URL prefetch made no LLM call/),
+		).toBeInTheDocument();
+		expect(rawPaths(api)).toEqual([]);
+	});
+
+	it("shows no step picker for a single step", async () => {
+		mockApi(routes(() => snapshot()));
+		await renderApp("/generations/g1");
+		await overview();
+		await openInput();
+		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
+		expect(
+			await screen.findByRole("list", { name: "Output" }),
+		).toHaveTextContent("Second **answer**");
+	});
+
+	it("opens the step of a row of the Overview's step table", async () => {
+		mockApi(routes(() => toolSnapshot(), toolContext));
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		const rows = within(panel.getByRole("table", { name: "Steps" }))
+			.getAllByRole("row")
+			.slice(1);
+		expect(rows).toHaveLength(3);
+		const finishReason = rows[0]?.querySelectorAll("td")[3];
+		if (!finishReason) throw new Error("missing cell");
+		await userEvent.click(finishReason);
+		expect(screen.getByRole("tab", { name: "Steps" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		expect(screen.getByRole("combobox", { name: "Step" })).toHaveTextContent(
+			"Step 1 · tool-calls",
+		);
+		expect(
+			await screen.findByRole("list", { name: "Output" }),
+		).toHaveTextContent("https://example.com/a");
+
+		// From the keyboard, through the row's button, and on the step itself
+		// even when Raw data was shown.
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		await userEvent.click(screen.getByRole("tab", { name: "Overview" }));
+		const button = (await overview()).getByRole("button", {
+			name: "Open step 2",
+		});
+		button.focus();
+		await userEvent.keyboard("{Enter}");
+		expect(screen.getByRole("combobox", { name: "Step" })).toHaveTextContent(
+			"Step 2 · tool-calls",
+		);
+		expect(screen.getByRole("tab", { name: "Step" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+	});
+
+	it("follows the last step of a running generation until another is chosen", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const running = (calls: number) =>
+			toolSnapshot({
+				status: "running",
+				usage: null,
+				finishReason: null,
+				finishedAt: null,
+				output: null,
+				llmCalls: [
+					...toolCalls.slice(0, calls - 1),
+					llmCall({
+						call: calls - 1,
+						startedAt: 1000 + calls * 400,
+						finishedAt: null,
+						finishReason: null,
+						outputStart: (calls - 1) * 2,
+						outputEnd: null,
+					}),
+				],
+				toolRuns: toolRuns.slice(0, calls - 1),
+			});
+		let current = running(1);
+		mockApi(routes(() => current, toolContext));
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		await renderApp("/generations/g1");
+		await overview();
+		await openSteps(user);
+		await screen.findByRole("list", { name: "Input" });
+		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
+
+		current = running(2);
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
+		const picker = () => screen.getByRole("combobox", { name: "Step" });
+		await waitFor(() => expect(picker()).toHaveTextContent("Step 2 · running"));
+
+		await chooseStep("Step 1 · tool-calls", user);
+		await waitFor(() =>
+			expect(picker()).toHaveTextContent("Step 1 · tool-calls"),
+		);
+		current = running(3);
+		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
+		await user.click(picker());
+		await waitFor(() =>
+			expect(
+				screen.getAllByRole("option").map((option) => option.textContent),
+			).toEqual([
+				"Step 1 · tool-calls",
+				"Step 2 · tool-calls",
+				"Step 3 · running",
+			]),
+		);
+		await user.keyboard("{Escape}");
+		// The chosen step stays.
+		expect(picker()).toHaveTextContent("Step 1 · tool-calls");
 	});
 });

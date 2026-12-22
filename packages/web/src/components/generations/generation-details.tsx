@@ -5,14 +5,12 @@ import { ApiError, errorMessage } from "../../lib/api.ts";
 import { refetchIntervalFor } from "../../lib/generation-details.ts";
 import { generationQuery } from "../../lib/queries.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
-import { GenerationInput } from "./generation-input.tsx";
-import { GenerationOutput } from "./generation-output.tsx";
 import { GenerationOverview } from "./generation-overview.tsx";
+import { GenerationSteps, type StepView } from "./generation-steps.tsx";
 import { Status } from "./json-view.tsx";
-import { RawData } from "./raw-data.tsx";
 import { type DiffBase, SettingsDiff } from "./settings-diff.tsx";
 
-// Overview, settings diff, input, output and raw data of a generation. A running generation's
+// Overview, settings diff and steps of a generation. A running generation's
 // snapshot is fetched again until it finishes.
 export function GenerationDetails({
 	generationId,
@@ -27,6 +25,9 @@ export function GenerationDetails({
 	});
 	const [tab, setTab] = useState("overview");
 	const [diffBase, setDiffBase] = useState<DiffBase>();
+	// The step shown in Steps; null follows the last one.
+	const [chosenStep, setChosenStep] = useState<number | null>(null);
+	const [stepView, setStepView] = useState<StepView>("step");
 	if (generation.isPending) {
 		return (
 			<div className={className}>
@@ -56,9 +57,7 @@ export function GenerationDetails({
 			<TabsList>
 				<TabsTrigger value="overview">Overview</TabsTrigger>
 				<TabsTrigger value="diff">Diff</TabsTrigger>
-				<TabsTrigger value="input">Input</TabsTrigger>
-				<TabsTrigger value="output">Output</TabsTrigger>
-				<TabsTrigger value="raw">Raw data</TabsTrigger>
+				<TabsTrigger value="steps">Steps</TabsTrigger>
 			</TabsList>
 			<TabsContent value="overview" className="min-h-0 overflow-y-auto">
 				<GenerationOverview
@@ -66,6 +65,11 @@ export function GenerationDetails({
 					onViewPresetDiff={() => {
 						setDiffBase("preset");
 						setTab("diff");
+					}}
+					onOpenStep={(number) => {
+						setChosenStep(number);
+						setStepView("step");
+						setTab("steps");
 					}}
 				/>
 			</TabsContent>
@@ -77,20 +81,13 @@ export function GenerationDetails({
 					onBaseChange={setDiffBase}
 				/>
 			</TabsContent>
-			<TabsContent value="input" className="min-h-0 overflow-y-auto">
-				<GenerationInput
-					generationId={generationId}
-					calls={generation.data.llmCalls.length}
-					running={generation.data.status === "running"}
-				/>
-			</TabsContent>
-			<TabsContent value="output" className="min-h-0 overflow-y-auto">
-				<GenerationOutput generation={generation.data} />
-			</TabsContent>
-			<TabsContent value="raw" className="min-h-0 overflow-y-auto">
-				<RawData
-					generationId={generationId}
-					calls={generation.data.llmCalls.length}
+			<TabsContent value="steps" className="min-h-0 overflow-y-auto">
+				<GenerationSteps
+					generation={generation.data}
+					chosenStep={chosenStep}
+					onChooseStep={setChosenStep}
+					view={stepView}
+					onViewChange={setStepView}
 				/>
 			</TabsContent>
 		</Tabs>

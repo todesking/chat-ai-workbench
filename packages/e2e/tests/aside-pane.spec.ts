@@ -317,7 +317,7 @@ test.describe("on a narrow screen", () => {
 
 		await test.step("generation details", async () => {
 			const details = await openGenerationDetails(page, reply);
-			await details.getByRole("tab", { name: "Output" }).click();
+			await details.getByRole("tab", { name: "Steps" }).click();
 			await expect(details.getByRole("list", { name: "Output" })).toContainText(
 				"Aside answer with words to ask about.",
 			);

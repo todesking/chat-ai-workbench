@@ -4,6 +4,8 @@ import {
 	contextOverlap,
 	type GenerationStep,
 	generationSteps,
+	previousCallStep,
+	sameAsStepLabel,
 	stepLabel,
 	stepOutput,
 } from "./generation-steps.ts";
@@ -403,5 +405,52 @@ describe("contextOverlap", () => {
 				messages: [m1, m2, { ...m3, parts: m3.parts.slice(0, 1) }],
 			}),
 		).toMatchObject({ sameMessages: 2, sameParts: 1 });
+	});
+});
+
+describe("previousCallStep", () => {
+	const prefetch: GenerationStep = {
+		kind: "prefetch",
+		number: 1,
+		toolRuns: [toolRun({ call: null })],
+	};
+	const first: GenerationStep = {
+		kind: "llm",
+		number: 2,
+		llmCall: llmCall({ call: 0 }),
+		toolRuns: [],
+	};
+	const second: GenerationStep = {
+		kind: "llm",
+		number: 3,
+		llmCall: llmCall({ call: 1 }),
+		toolRuns: [],
+	};
+	const steps = [prefetch, first, second];
+
+	it("gives the step of the previous LLM call", () => {
+		expect(previousCallStep(steps, second)).toBe(first);
+	});
+
+	it("gives null for the first LLM call and the prefetch", () => {
+		expect(previousCallStep(steps, first)).toBeNull();
+		expect(previousCallStep(steps, prefetch)).toBeNull();
+	});
+});
+
+describe("sameAsStepLabel", () => {
+	it("counts the messages and parts", () => {
+		expect(sameAsStepLabel(2, { sameMessages: 3, sameParts: 2 })).toBe(
+			"Same as step 2 (3 messages, 2 parts)",
+		);
+	});
+
+	it("uses the singular for one and leaves out a zero count", () => {
+		expect(sameAsStepLabel(1, { sameMessages: 1, sameParts: 0 })).toBe(
+			"Same as step 1 (1 message)",
+		);
+		expect(sameAsStepLabel(4, { sameMessages: 0, sameParts: 1 })).toBe(
+			"Same as step 4 (1 part)",
+		);
 	});
 });
