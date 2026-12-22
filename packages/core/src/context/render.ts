@@ -39,7 +39,8 @@ export function resolveContextPart(
 	return reader.messagePart(ref.message, ref.part);
 }
 
-function renderPart(
+// The part as sent; undefined when it is not sent (omitted or not found).
+export function renderContextPart(
 	part: ContextPart,
 	reader: ContextPartReader,
 ): ContentPart | undefined {
@@ -62,7 +63,7 @@ export function renderModelContext(
 ): RenderedContext {
 	const messages = context.messages.flatMap((message): LlmMessage[] => {
 		const content = message.parts.flatMap((part) => {
-			const rendered = renderPart(part, reader);
+			const rendered = renderContextPart(part, reader);
 			return rendered === undefined ? [] : [rendered];
 		});
 		return content.length === 0 ? [] : [{ role: message.role, content }];

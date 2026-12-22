@@ -22,6 +22,7 @@
 		"ai": "^7.0.179",
 		"better-sqlite3": "^13.2.0",
 		"drizzle-orm": "^0.45.4",
+		"gpt-tokenizer": "^4.1.2",
 		"html-encoding-sniffer": "^7.0.0",
 		"jose": "^6.2.18",
 		"jsdom": "^31.0.1",
