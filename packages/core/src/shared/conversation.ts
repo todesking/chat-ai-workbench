@@ -185,21 +185,6 @@ export const PostMessagesResultSchema = z
 	})
 	.meta({ id: "PostMessagesResult" });
 
-// Here rather than with the generations, as it is made of messages.
-export const GenerationInputSchema = z
-	.object({
-		system: z.string().nullable().meta({
-			description: "The system prompt of the settings snapshot",
-		}),
-		messages: z.array(MessageSchema).meta({
-			description: "The input messages in the order they were sent",
-		}),
-		missingMessageIds: z.array(z.string()).meta({
-			description: "Input message ids that no longer exist, in input order",
-		}),
-	})
-	.meta({ id: "GenerationInput" });
-
 export const ImportMessageSchema = z
 	.strictObject({
 		key: z.string().min(1).meta({

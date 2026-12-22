@@ -9,7 +9,6 @@ import {
 	createToolRegistry,
 	defineTool,
 	GenerationEventSchema,
-	GenerationInputSchema,
 	GenerationPageSchema,
 	GenerationSchema,
 	type GenerationToolRun,
@@ -352,69 +351,6 @@ describe("GET /api/generations", () => {
 		expect(previews.get(blank)).toBeNull();
 		expect(previews.get(empty)).toBeNull();
 		expect(previews.get(unrecorded)).toBeNull();
-	});
-});
-
-describe("GET /api/generations/:id/input", () => {
-	it("returns the system prompt and messages in input order", async () => {
-		const first = await send("first");
-		first.stream.text("reply");
-		first.stream.finish();
-		await t.runner.idle();
-		const second = await send("second", first.assistant.id);
-		second.stream.finish();
-		await t.runner.idle();
-		const input = await expectJson(
-			t.request(`/api/generations/${second.generationId}/input`),
-			200,
-			GenerationInputSchema,
-		);
-		expect(input.system).toBe("Be brief");
-		expect(input.messages.map((m) => [m.role, m.content])).toEqual([
-			["user", text("first")],
-			["assistant", text("reply")],
-			["user", text("second")],
-		]);
-		expect(input.messages.map((m) => m.id)).toEqual([
-			first.user.id,
-			first.assistant.id,
-			second.user.id,
-		]);
-		expect(input.missingMessageIds).toEqual([]);
-	});
-
-	it("keeps the stored order, attaches generation summaries and reports missing ids", async () => {
-		const { assistant, generationId: replyId, stream } = await send("q");
-		stream.text("a");
-		stream.finish();
-		await t.runner.idle();
-		const user = getMessage(t.db, assistant.parentId ?? "");
-		if (user === undefined) throw new Error("no user message");
-		const id = addGeneration({
-			settings: { provider: "mock", model: "model-1" },
-			inputMessageIds: [assistant.id, "gone-1", user.id, "gone-2"],
-		});
-		const input = await expectJson(
-			t.request(`/api/generations/${id}/input`),
-			200,
-			GenerationInputSchema,
-		);
-		expect(input.system).toBeNull();
-		expect(input.messages.map((m) => m.id)).toEqual([assistant.id, user.id]);
-		expect(input.messages[0]).toMatchObject({
-			role: "assistant",
-			content: text("a"),
-			generation: { id: replyId, status: "complete", model: "model-1" },
-		});
-		expect(input.missingMessageIds).toEqual(["gone-1", "gone-2"]);
-	});
-
-	it("returns 404 for unknown generations", async () => {
-		await expectError(
-			t.request("/api/generations/missing/input"),
-			404,
-			"not_found",
-		);
 	});
 });
 

@@ -1,12 +1,10 @@
 import {
-	GenerationInputSchema,
 	GenerationPageSchema,
 	GenerationPurposeSchema,
 	GenerationSchema,
 	GenerationStatusSchema,
 	getGeneration,
 	getLlmCallRaw,
-	getMessages,
 	getResolvedLlmCallContext,
 	LlmCallRawSchema,
 	listGenerations,
@@ -17,11 +15,7 @@ import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
 import { GenerationCallParamSchema, IdParamSchema } from "../params.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
-import {
-	generationSummaryView,
-	messageViews,
-	storedGenerationView,
-} from "../views.ts";
+import { generationSummaryView, storedGenerationView } from "../views.ts";
 
 const tags = ["generations"];
 
@@ -103,23 +97,6 @@ const contextRoute = createRoute({
 			content: {
 				"application/json": { schema: ResolvedModelContextSchema },
 			},
-		},
-		...errorResponses({ 404: ["not_found"] }),
-	},
-});
-
-const inputRoute = createRoute({
-	method: "get",
-	path: "/generations/{id}/input",
-	tags,
-	summary: "Get the system prompt and input messages of a generation",
-	description:
-		"Messages follow the generation's input message ids. For title generations the appended title request is not a stored message; see the raw request body.",
-	request: { params: IdParamSchema },
-	responses: {
-		200: {
-			description: "The generation's input",
-			content: { "application/json": { schema: GenerationInputSchema } },
 		},
 		...errorResponses({ 404: ["not_found"] }),
 	},
@@ -214,26 +191,6 @@ export function generationRoutes(deps: AppDeps) {
 				throw notFound(`LLM call ${call} of generation ${id} not found`);
 			}
 			return c.json(context, 200);
-		})
-		.openapi(inputRoute, (c) => {
-			const { id } = c.req.valid("param");
-			const generation = requireGeneration(id);
-			const ids = generation.inputMessageIds;
-			const byId = new Map(
-				messageViews(db, getMessages(db, ids)).map((m) => [m.id, m]),
-			);
-			const messages = ids.flatMap((messageId) => {
-				const message = byId.get(messageId);
-				return message === undefined ? [] : [message];
-			});
-			return c.json(
-				{
-					system: generation.settings.system ?? null,
-					messages,
-					missingMessageIds: ids.filter((messageId) => !byId.has(messageId)),
-				},
-				200,
-			);
 		})
 		.openapi(eventsRoute, (c) => {
 			const { id } = c.req.valid("param");
