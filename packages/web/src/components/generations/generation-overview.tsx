@@ -6,10 +6,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import type {
-	GenerationSnapshot,
-	GenerationStep,
-} from "../../lib/api-types.ts";
+import type { GenerationSnapshot, LlmCall } from "../../lib/api-types.ts";
 import {
 	conversationLink,
 	displayedSettings,
@@ -65,7 +62,7 @@ function Fields({ items }: { items: Field[] }) {
 	);
 }
 
-function Attempts({ attempts }: { attempts: GenerationStep["attempts"] }) {
+function Attempts({ attempts }: { attempts: LlmCall["attempts"] }) {
 	return (
 		<Table aria-label="Attempts">
 			<TableHeader>
@@ -125,9 +122,9 @@ function Steps({ rows }: { rows: StepRow[] }) {
 						</TableCell>
 						<TableCell>{row.started}</TableCell>
 						<TableCell>{row.duration}</TableCell>
-						<TableCell>{row.kind === "llm" ? row.finishReason : ""}</TableCell>
-						<TableCell>{row.kind === "llm" ? row.tokens : ""}</TableCell>
-						<TableCell>{row.kind === "llm" ? row.attempts : ""}</TableCell>
+						<TableCell>{row.kind === "llm" && row.finishReason}</TableCell>
+						<TableCell>{row.kind === "llm" && row.tokens}</TableCell>
+						<TableCell>{row.kind === "llm" && row.attempts}</TableCell>
 						<TableCell>
 							{row.tools.length === 0 ? (
 								"-"
@@ -232,10 +229,10 @@ export function GenerationOverview({
 	const usage = usageEntries(g.usage);
 	const link = conversationLink(g);
 	const settings = displayedSettings(g.settings);
-	const steps = stepRows(g.steps, g.startedAt);
+	const steps = stepRows(g);
 	const toolOptions = toolOptionsRows(g.toolOptions);
 	const failures = prefetchFailures(g.error);
-	const attempts = g.steps.flatMap((step) => step.attempts);
+	const attempts = g.llmCalls.flatMap((call) => call.attempts);
 	const errorFields: Field[] =
 		g.error === null
 			? []

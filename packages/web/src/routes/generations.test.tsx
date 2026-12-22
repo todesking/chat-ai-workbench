@@ -536,7 +536,8 @@ function snapshot(): GenerationSnapshot {
 		output: null,
 		toolOptions: null,
 		projectContext: null,
-		steps: [],
+		llmCalls: [],
+		toolRuns: [],
 	};
 }
 
@@ -549,8 +550,8 @@ const detailRoutes: ApiRoute[] = [
 	],
 	[
 		"GET",
-		/^\/api\/generations\/g1\/steps\/0\/raw$/,
-		() => ({ generationId: "g1", requestBody: null, responseChunks: [] }),
+		/^\/api\/generations\/g1\/calls\/0\/raw$/,
+		() => ({ generationId: "g1", call: 0, requestBody: null, attempts: [] }),
 	],
 	["GET", /^\/api\/presets$/, () => []],
 ];

@@ -12,9 +12,11 @@ import {
 	type GenerationSchema,
 	type GenerationSummarySchema,
 	getGeneration,
-	getGenerationSteps,
+	getLlmCalls,
 	getMessageByGenerationId,
 	getMessageGenerations,
+	getToolRuns,
+	type LlmCall,
 	type Message,
 	type MessageContent,
 	type MessageGenerationSchema,
@@ -22,6 +24,7 @@ import {
 	OUTPUT_PREVIEW_LENGTH,
 	type ProviderConfig,
 	type ProviderSchema,
+	type StoredToolRun,
 	stepTotals,
 	submitKey,
 } from "@caw/core";
@@ -100,8 +103,38 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 	}));
 }
 
+// The context is served on its own.
+function llmCallView(call: LlmCall): GenerationView["llmCalls"][number] {
+	return {
+		call: call.call,
+		startedAt: call.startedAt,
+		finishedAt: call.finishedAt ?? null,
+		attempts: call.attempts,
+		usage: call.usage ?? null,
+		...(call.providerUsage === undefined
+			? {}
+			: { providerUsage: call.providerUsage }),
+		finishReason: call.finishReason ?? null,
+		outputStart: call.outputStart,
+		outputEnd: call.outputEnd ?? null,
+	};
+}
+
+function toolRunView(run: StoredToolRun): GenerationView["toolRuns"][number] {
+	return {
+		call: run.call,
+		toolCallId: run.toolCallId,
+		toolName: run.toolName,
+		callPart: run.callPart,
+		resultPart: run.resultPart ?? null,
+		startedAt: run.startedAt,
+		finishedAt: run.finishedAt ?? null,
+		isError: run.isError ?? null,
+	};
+}
+
 export function generationView(db: Db, row: Generation): GenerationView {
-	const steps = getGenerationSteps(db, row.id);
+	const calls = getLlmCalls(db, row.id);
 	const message = getMessageByGenerationId(db, row.id);
 	const previous =
 		row.purpose === "reply" && message?.parentId != null
@@ -122,7 +155,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		providerSnapshot: row.providerSnapshot,
 		inputMessageIds: row.inputMessageIds,
 		status: row.status,
-		...stepTotals(steps),
+		...stepTotals(calls),
 		error: row.error,
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,
@@ -132,7 +165,8 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		output: row.output,
 		toolOptions: row.toolOptions,
 		projectContext: row.projectContext,
-		steps,
+		llmCalls: calls.map(llmCallView),
+		toolRuns: getToolRuns(db, row.id).map(toolRunView),
 	};
 }
 

@@ -2,24 +2,20 @@ import {
 	GenerationInputSchema,
 	GenerationPageSchema,
 	GenerationPurposeSchema,
-	GenerationRawSchema,
 	GenerationSchema,
 	GenerationStatusSchema,
 	getGeneration,
-	getGenerationStepRaw,
+	getLlmCallRaw,
 	getMessages,
 	getResolvedLlmCallContext,
+	LlmCallRawSchema,
 	listGenerations,
 	ResolvedModelContextSchema,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
-import {
-	GenerationCallParamSchema,
-	GenerationStepParamSchema,
-	IdParamSchema,
-} from "../params.ts";
+import { GenerationCallParamSchema, IdParamSchema } from "../params.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
 import {
 	generationSummaryView,
@@ -64,7 +60,8 @@ const getRoute = createRoute({
 	method: "get",
 	path: "/generations/{id}",
 	tags,
-	summary: "Get a generation snapshot (settings, input, usage, steps)",
+	summary:
+		"Get a generation snapshot (settings, input, usage, LLM calls, tool runs)",
 	request: { params: IdParamSchema },
 	responses: {
 		200: {
@@ -77,16 +74,16 @@ const getRoute = createRoute({
 
 const rawRoute = createRoute({
 	method: "get",
-	path: "/generations/{id}/steps/{step}/raw",
+	path: "/generations/{id}/calls/{call}/raw",
 	tags,
-	summary: "Get the request body and raw response chunks of a step",
+	summary: "Get the request body and raw response chunks of an LLM call",
 	description:
-		"Each LLM step of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call, as does a prefetch step, which makes no LLM call.",
-	request: { params: GenerationStepParamSchema },
+		"The request body (one per call, as retries send the same body) and, per attempt in order, its response chunks with `t` in ms from the attempt's start. A call whose data is not recorded yet returns a null request body and no attempts. A generation or call that does not exist returns 404, also call 0 of a generation that ended before its first LLM call.",
+	request: { params: GenerationCallParamSchema },
 	responses: {
 		200: {
 			description: "The raw data recorded so far",
-			content: { "application/json": { schema: GenerationRawSchema } },
+			content: { "application/json": { schema: LlmCallRawSchema } },
 		},
 		...errorResponses({ 404: ["not_found"] }),
 	},
@@ -193,22 +190,18 @@ export function generationRoutes(deps: AppDeps) {
 			return c.json(storedGenerationView(db, id), 200);
 		})
 		.openapi(rawRoute, (c) => {
-			const { id, step } = c.req.valid("param");
+			const { id, call } = c.req.valid("param");
 			requireGeneration(id);
-			const raw = getGenerationStepRaw(db, id, step);
+			const raw = getLlmCallRaw(db, id, call);
 			if (raw === undefined) {
-				throw notFound(`step ${step} of generation ${id} not found`);
-			}
-			if (raw.kind !== "llm") {
-				throw notFound(
-					`step ${step} of generation ${id} has no raw data (${raw.kind} step)`,
-				);
+				throw notFound(`LLM call ${call} of generation ${id} not found`);
 			}
 			return c.json(
 				{
 					generationId: id,
+					call,
 					requestBody: raw.requestBody ?? null,
-					responseChunks: raw.responseChunks,
+					attempts: raw.attempts,
 				},
 				200,
 			);

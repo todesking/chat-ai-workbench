@@ -2,10 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useState } from "react";
 import { ApiError, errorMessage } from "../../lib/api.ts";
-import {
-	llmStepIndexes,
-	refetchIntervalFor,
-} from "../../lib/generation-details.ts";
+import { refetchIntervalFor } from "../../lib/generation-details.ts";
 import { generationQuery } from "../../lib/queries.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { GenerationInput } from "./generation-input.tsx";
@@ -92,7 +89,7 @@ export function GenerationDetails({
 			<TabsContent value="raw" className="min-h-0 overflow-y-auto">
 				<RawData
 					generationId={generationId}
-					steps={llmStepIndexes(generation.data.steps)}
+					calls={generation.data.llmCalls.length}
 				/>
 			</TabsContent>
 		</Tabs>

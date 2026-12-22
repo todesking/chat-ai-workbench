@@ -5,7 +5,7 @@ import {
 } from "../src/api.ts";
 import { expect, test, useServerConfig } from "../src/fixtures.ts";
 import { e2eConfig } from "../src/server.ts";
-import { assistantMessages } from "../src/ui.ts";
+import { assistantMessages, openGenerationDetails } from "../src/ui.ts";
 
 useServerConfig((llmURL) => {
 	const config = e2eConfig(llmURL);
@@ -51,6 +51,21 @@ test("fetches the URL of the message before the model is called", async ({
 
 	const first = llm.requestsOf("reply")[0];
 	expect(JSON.stringify(first?.body)).toContain(PAGE_MARKER);
+
+	// The prefetch is the first step, before the one LLM call.
+	const details = await openGenerationDetails(page, reply);
+	const rows = details.getByRole("table", { name: "Steps" }).getByRole("row");
+	await expect(rows).toHaveCount(3);
+	await expect(rows.nth(1)).toContainText("URL prefetch");
+	await expect(
+		rows.nth(1).getByRole("list", { name: "Tools of step 1" }),
+	).toContainText("web_fetch");
+	await expect(rows.nth(2)).toContainText("stop");
+	await details.getByRole("tab", { name: "Raw data" }).click();
+	await expect(
+		details.getByRole("region", { name: "Request body" }),
+	).toContainText(PAGE_MARKER);
+	await expect(details.getByLabel("LLM call", { exact: true })).toHaveCount(0);
 });
 
 test("ends the reply with an error when the URL cannot be fetched", async ({

@@ -56,7 +56,8 @@ function titleGeneration(id: string, conversationId: string) {
 		finishedAt: null,
 		messageId: null,
 		output: null,
-		steps: [],
+		llmCalls: [],
+		toolRuns: [],
 	};
 }
 

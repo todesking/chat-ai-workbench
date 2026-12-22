@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { GenerationStep } from "./api-types.ts";
+import type { LlmCall, ToolRun } from "./api-types.ts";
 import {
 	conversationLink,
 	displayedSettings,
 	formatDuration,
 	formatElapsed,
-	llmStepIndexes,
 	prefetchFailures,
 	presetLabel,
 	prettyJson,
@@ -123,74 +122,100 @@ describe("stepTokens", () => {
 		);
 		expect(stepTokens({ outputTokens: 30 })).toBe("- / 30");
 		expect(stepTokens({})).toBe("- / -");
-		expect(stepTokens(undefined)).toBe("-");
+		expect(stepTokens(null)).toBe("-");
 	});
 });
 
 describe("stepRows", () => {
-	const step: GenerationStep = {
-		kind: "llm",
+	const call: LlmCall = {
+		call: 0,
 		startedAt: 1000,
 		finishedAt: 1500,
 		attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
+		usage: null,
+		finishReason: "stop",
+		outputStart: 0,
+		outputEnd: 1,
+	};
+	const run = (overrides: Partial<ToolRun>): ToolRun => ({
+		call: 0,
+		toolCallId: "t",
+		toolName: "web_fetch",
+		callPart: 0,
+		resultPart: null,
+		startedAt: 1000,
+		finishedAt: null,
+		isError: null,
+		...overrides,
+	});
+	const generation = {
+		startedAt: 1000,
+		finishedAt: null,
+		llmCalls: [],
 		toolRuns: [],
 	};
 
 	it("is null for generations with no more than one step", () => {
-		expect(stepRows([], 1000)).toBeNull();
-		expect(stepRows([step], 1000)).toBeNull();
+		expect(stepRows(generation)).toBeNull();
+		expect(stepRows({ ...generation, llmCalls: [call] })).toBeNull();
+		expect(
+			stepRows({ ...generation, toolRuns: [run({ call: null })] }),
+		).toBeNull();
 	});
 
-	it("describes each step with its tool runs", () => {
+	it("describes each LLM call with the tool runs it asked for", () => {
 		expect(
-			stepRows(
-				[
+			stepRows({
+				...generation,
+				llmCalls: [
 					{
-						...step,
+						...call,
 						usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
 						finishReason: "tool-calls",
-						toolRuns: [
-							{
-								toolCallId: "t1",
-								toolName: "web_fetch",
-								startedAt: 1500,
-								finishedAt: 2700,
-							},
-							{
-								toolCallId: "t2",
-								toolName: "web_fetch",
-								startedAt: 1500,
-								finishedAt: 1600,
-								isError: true,
-							},
-						],
 					},
 					{
-						kind: "llm",
+						...call,
+						call: 1,
 						startedAt: 2800,
+						finishedAt: null,
 						attempts: [
 							{ startedAt: 2800, finishedAt: 2900, status: 503 },
 							{ startedAt: 3000 },
 						],
-						toolRuns: [
-							{ toolCallId: "t3", toolName: "web_fetch", startedAt: 3500 },
-						],
+						finishReason: null,
+						outputStart: 3,
+						outputEnd: null,
 					},
 				],
-				1000,
-			),
+				toolRuns: [
+					run({
+						toolCallId: "t1",
+						startedAt: 1500,
+						finishedAt: 2700,
+						isError: false,
+					}),
+					run({
+						toolCallId: "t2",
+						startedAt: 1500,
+						finishedAt: 1600,
+						isError: true,
+					}),
+					run({ call: 1, toolCallId: "t3", startedAt: 3500 }),
+				],
+			}),
 		).toEqual([
 			{
 				number: 1,
 				kind: "llm",
 				started: "+0 ms",
-				duration: "500 ms",
+				// Until its last tool run ended.
+				duration: "1.7 s",
 				finishReason: "tool-calls",
 				tokens: "10 / 5",
 				attempts: 1,
 				tools: [
-					{ key: "t1", name: "web_fetch", isError: false, duration: "1.2 s" },
-					{ key: "t2", name: "web_fetch", isError: true, duration: "100 ms" },
+					{ key: "0:t1", name: "web_fetch", isError: false, duration: "1.2 s" },
+					{ key: "1:t2", name: "web_fetch", isError: true, duration: "100 ms" },
 				],
 			},
 			{
@@ -202,47 +227,72 @@ describe("stepRows", () => {
 				tokens: "-",
 				attempts: 2,
 				tools: [
-					{ key: "t3", name: "web_fetch", isError: false, duration: "running" },
+					{
+						key: "0:t3",
+						name: "web_fetch",
+						isError: false,
+						duration: "running",
+					},
 				],
 			},
 		]);
 	});
-});
 
-describe("prefetch steps", () => {
-	const prefetch: GenerationStep = {
-		kind: "prefetch",
-		startedAt: 1000,
-		finishedAt: 1200,
-		attempts: [],
-		toolRuns: [
+	it("puts the tool runs without an LLM call first as the prefetch", () => {
+		const rows = stepRows({
+			...generation,
+			llmCalls: [{ ...call, startedAt: 1300 }],
+			toolRuns: [
+				run({
+					call: null,
+					toolCallId: "p1",
+					startedAt: 1000,
+					finishedAt: 1200,
+					isError: false,
+				}),
+				run({
+					call: null,
+					toolCallId: "p2",
+					callPart: 1,
+					startedAt: 1000,
+					finishedAt: 1250,
+					isError: true,
+				}),
+			],
+		});
+		expect(rows).toEqual([
 			{
-				toolCallId: "p1",
-				toolName: "web_fetch",
-				startedAt: 1000,
-				finishedAt: 1200,
+				number: 1,
+				kind: "prefetch",
+				started: "+0 ms",
+				duration: "250 ms",
+				tools: [
+					{
+						key: "0:p1",
+						name: "web_fetch",
+						isError: false,
+						duration: "200 ms",
+					},
+					{ key: "1:p2", name: "web_fetch", isError: true, duration: "250 ms" },
+				],
 			},
-		],
-	};
-	const llm: GenerationStep = {
-		kind: "llm",
-		startedAt: 1300,
-		finishedAt: 1500,
-		attempts: [{ startedAt: 1300, finishedAt: 1500, status: 200 }],
-		toolRuns: [],
-	};
-
-	it("tabulates a prefetch step with the one LLM call", () => {
-		const rows = stepRows([prefetch, llm], 1000);
-		expect(rows?.map((row) => row.kind)).toEqual(["prefetch", "llm"]);
-		expect(rows?.[0]?.tools).toEqual([
-			{ key: "p1", name: "web_fetch", isError: false, duration: "200 ms" },
+			expect.objectContaining({
+				number: 2,
+				kind: "llm",
+				started: "+300 ms",
+				tools: [],
+			}),
 		]);
 	});
 
-	it("lists the indexes of the LLM steps", () => {
-		expect(llmStepIndexes([prefetch, llm, llm])).toEqual([1, 2]);
-		expect(llmStepIndexes([prefetch])).toEqual([]);
+	it("ends a step with a tool run that never ended when the generation did", () => {
+		const rows = stepRows({
+			...generation,
+			finishedAt: 2000,
+			llmCalls: [{ ...call, startedAt: 1300 }],
+			toolRuns: [run({ call: null, startedAt: 1000 })],
+		});
+		expect(rows?.map((row) => row.duration)).toEqual(["1.0 s", "200 ms"]);
 	});
 });
 

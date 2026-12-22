@@ -14,11 +14,11 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
-	GenerationStep,
-	GenerationStepKind,
+	GenerationAttempt,
 	GenerationUsage,
 	ResponseChunk,
 } from "../shared/generation.ts";
+import type { JsonValue } from "../shared/json-value.ts";
 import {
 	type Db,
 	DEFAULT_MIGRATIONS_FOLDER,
@@ -29,7 +29,8 @@ import {
 } from "./database.ts";
 import {
 	appendResponseChunks,
-	getGenerationSteps,
+	getLlmCalls,
+	getToolRuns,
 	saveRequestBody,
 	withStepTotals,
 } from "./generation-records.ts";
@@ -142,6 +143,26 @@ function migrateKeepingSteps(db: Db): void {
 		migrationsFolder: migrationsBefore(join(dir, "kept"), DISCARD_STEPS),
 	});
 }
+
+type GenerationStepKind = "llm" | "prefetch";
+
+// A step as the API gave it when the step tables were in use.
+type GenerationStep = {
+	kind: GenerationStepKind;
+	startedAt: number;
+	finishedAt?: number;
+	attempts: GenerationAttempt[];
+	usage?: GenerationUsage;
+	providerUsage?: JsonValue;
+	finishReason?: string;
+	toolRuns: {
+		toolCallId: string;
+		toolName: string;
+		startedAt: number;
+		finishedAt?: number;
+		isError?: boolean;
+	}[];
+};
 
 type OldStepRow = {
 	step: number;
@@ -1401,7 +1422,8 @@ describe("generation record migrations", () => {
 				expect(tableNamesOf(db)).not.toContain(table);
 			}
 			// The existing generation is one that ended before its first LLM call.
-			expect(getGenerationSteps(db, "g1")).toEqual([]);
+			expect(getLlmCalls(db, "g1")).toEqual([]);
+			expect(getToolRuns(db, "g1")).toEqual([]);
 			expect(withStepTotals(db, [{ id: "g1" }])).toEqual([
 				{ id: "g1", usage: null, finishReason: null },
 			]);

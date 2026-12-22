@@ -11,11 +11,11 @@ import {
 	GenerationEventSchema,
 	GenerationInputSchema,
 	GenerationPageSchema,
-	GenerationRawSchema,
 	GenerationSchema,
-	type GenerationStep,
+	type GenerationToolRun,
 	getMessage,
 	getMessageByGenerationId,
+	LlmCallRawSchema,
 	type MessageContent,
 	PostMessagesResultSchema,
 	ResolvedModelContextSchema,
@@ -447,22 +447,28 @@ describe("GET /api/generations/:id", () => {
 			usage: { inputTokens: 5, outputTokens: 6 },
 			finishReason: "stop",
 			error: null,
-			steps: [
+			llmCalls: [
 				{
+					call: 0,
 					startedAt: expect.any(Number),
 					finishedAt: expect.any(Number),
 					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 					usage: { inputTokens: 5, outputTokens: 6 },
 					finishReason: "stop",
-					toolRuns: [],
+					outputStart: 0,
+					outputEnd: 1,
 				},
 			],
+			toolRuns: [],
 			finishedAt: expect.any(Number),
 			messageId: assistant.id,
 			output: text("hello"),
 		});
 		const res = await t.request(`/api/generations/${generationId}`);
-		expect(await res.json()).not.toHaveProperty("attempts");
+		const body = await res.json();
+		expect(body).not.toHaveProperty("attempts");
+		// The contexts are served on their own.
+		expect(body.llmCalls[0]).not.toHaveProperty("context");
 	});
 
 	it("returns the project context of a reply in a project", async () => {
@@ -513,7 +519,7 @@ describe("GET /api/generations/:id", () => {
 		expect(generation.projectContext).toBeNull();
 	});
 
-	it("returns the provider's usage of each step apart from the token counts", async () => {
+	it("returns the provider's usage of each LLM call apart from the token counts", async () => {
 		const { generationId, stream } = await send();
 		const providerUsage = {
 			prompt_tokens: 5,
@@ -533,13 +539,13 @@ describe("GET /api/generations/:id", () => {
 			200,
 			GenerationSchema,
 		);
-		expect(generation.steps).toEqual([
+		expect(generation.llmCalls).toEqual([
 			expect.objectContaining({
 				usage: { inputTokens: 5, outputTokens: 6, cachedInputTokens: 2 },
 				providerUsage,
 			}),
 		]);
-		expect(Object.keys(generation.steps[0]?.usage ?? {}).sort()).toEqual([
+		expect(Object.keys(generation.llmCalls[0]?.usage ?? {}).sort()).toEqual([
 			"cachedInputTokens",
 			"inputTokens",
 			"outputTokens",
@@ -617,7 +623,7 @@ describe("GET /api/generations/:id", () => {
 		expect(generation.output).toEqual(output);
 	});
 
-	it("returns the prefetch step before the LLM steps", async () => {
+	it("returns the tool runs of the prefetch without an LLM call", async () => {
 		await t.close();
 		const webFetch = defineTool({
 			name: "web_fetch",
@@ -650,86 +656,67 @@ describe("GET /api/generations/:id", () => {
 			GenerationSchema,
 		);
 		expect(generation.settings.prefetchUrls).toEqual({ onError: "fail" });
-		expect(generation.steps.map((step) => step.kind)).toEqual([
-			"prefetch",
-			"llm",
+		expect(generation.llmCalls).toEqual([
+			expect.objectContaining({ call: 0, outputStart: 2, outputEnd: 3 }),
 		]);
-		expect(generation.steps[0]?.toolRuns).toEqual([
-			expect.objectContaining({ toolName: "web_fetch", isError: false }),
+		expect(generation.toolRuns).toEqual([
+			{
+				call: null,
+				toolCallId: expect.stringMatching(/^app_/),
+				toolName: "web_fetch",
+				callPart: 0,
+				resultPart: 1,
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				isError: false,
+			},
 		]);
+		expect(generation.toolRuns[0]?.finishedAt).toBeLessThanOrEqual(
+			generation.llmCalls[0]?.startedAt ?? 0,
+		);
 		expect(generation.output?.[0]).toMatchObject({
 			type: "tool-call",
 			toolName: "web_fetch",
 			input: { url: "https://a.example/" },
 			origin: "app",
 		});
+		// Call 0 is the LLM call, after the prefetch.
+		const raw = await expectJson(
+			t.request(`/api/generations/${id}/calls/0/raw`),
+			200,
+			LlmCallRawSchema,
+		);
+		expect(raw.requestBody).toBe('{"mock":true}');
 		await expectError(
-			t.request(`/api/generations/${id}/steps/0/raw`),
+			t.request(`/api/generations/${id}/calls/1/raw`),
 			404,
 			"not_found",
 		);
-		const raw = await expectJson(
-			t.request(`/api/generations/${id}/steps/1/raw`),
-			200,
-			GenerationRawSchema,
-		);
-		expect(raw.requestBody).toBe('{"mock":true}');
 	});
 
-	it("returns no steps until they are recorded, then the steps", async () => {
+	it("returns no LLM calls nor tool runs until they are recorded", async () => {
 		const generationId = addGeneration({ status: "complete" });
 		const generation = await expectJson(
 			t.request(`/api/generations/${generationId}`),
 			200,
 			GenerationSchema,
 		);
-		expect(generation.steps).toEqual([]);
+		expect(generation.llmCalls).toEqual([]);
+		expect(generation.toolRuns).toEqual([]);
 
-		const steps: GenerationStep[] = [
-			{
-				kind: "prefetch",
-				startedAt: 0,
-				finishedAt: 1,
-				attempts: [],
-				toolRuns: [
-					{
-						toolCallId: "app_1",
-						toolName: "web_fetch",
-						startedAt: 0,
-						finishedAt: 1,
-						isError: false,
-					},
-				],
-			},
-			{
-				kind: "llm",
-				startedAt: 1,
-				finishedAt: 5,
-				attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
-				usage: { inputTokens: 3 },
-				finishReason: "tool-calls",
-				toolRuns: [
-					{
-						toolCallId: "call_1",
-						toolName: "web_fetch",
-						startedAt: 2,
-						finishedAt: 4,
-						isError: false,
-					},
-				],
-			},
-			{ kind: "llm", startedAt: 5, attempts: [{ startedAt: 5 }], toolRuns: [] },
-		];
 		saveTestLlmCall(t.db, generationId, 0, {
 			startedAt: 1,
-			finishedAt: 5,
+			finishedAt: 2,
 			attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
 			usage: { inputTokens: 3 },
 			finishReason: "tool-calls",
+			outputStart: 1,
+			outputEnd: 2,
 		});
 		saveTestLlmCall(t.db, generationId, 1, {
 			startedAt: 5,
 			attempts: [{ startedAt: 5 }],
+			outputStart: 3,
 		});
 		saveTestToolRuns(t.db, generationId, [
 			{
@@ -739,22 +726,79 @@ describe("GET /api/generations/:id", () => {
 				startedAt: 0,
 				finishedAt: 1,
 				isError: false,
+				callPart: 0,
 			},
 			{
 				call: 0,
 				toolCallId: "call_1",
 				toolName: "web_fetch",
+				callPart: 1,
+				resultPart: 2,
 				startedAt: 2,
 				finishedAt: 4,
 				isError: false,
 			},
+			{ call: 1, toolCallId: "call_2", toolName: "web_fetch", startedAt: 6 },
 		]);
 		const recorded = await expectJson(
 			t.request(`/api/generations/${generationId}`),
 			200,
 			GenerationSchema,
 		);
-		expect(recorded.steps).toEqual(steps);
+		expect(recorded.llmCalls).toEqual([
+			{
+				call: 0,
+				startedAt: 1,
+				finishedAt: 2,
+				attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
+				usage: { inputTokens: 3 },
+				finishReason: "tool-calls",
+				outputStart: 1,
+				outputEnd: 2,
+			},
+			{
+				call: 1,
+				startedAt: 5,
+				finishedAt: null,
+				attempts: [{ startedAt: 5 }],
+				usage: null,
+				finishReason: null,
+				outputStart: 3,
+				outputEnd: null,
+			},
+		]);
+		expect(recorded.toolRuns).toEqual([
+			{
+				call: null,
+				toolCallId: "app_1",
+				toolName: "web_fetch",
+				callPart: 0,
+				resultPart: null,
+				startedAt: 0,
+				finishedAt: 1,
+				isError: false,
+			},
+			{
+				call: 0,
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				callPart: 1,
+				resultPart: 2,
+				startedAt: 2,
+				finishedAt: 4,
+				isError: false,
+			},
+			{
+				call: 1,
+				toolCallId: "call_2",
+				toolName: "web_fetch",
+				callPart: 2,
+				resultPart: null,
+				startedAt: 6,
+				finishedAt: null,
+				isError: null,
+			},
+		] satisfies GenerationToolRun[]);
 	});
 
 	it("returns the generation of the previous reply up the tree", async () => {
@@ -905,7 +949,7 @@ describe("GET /api/generations/:id", () => {
 	it("returns 404 for unknown generations", async () => {
 		await expectError(t.request("/api/generations/missing"), 404, "not_found");
 		await expectError(
-			t.request("/api/generations/missing/steps/0/raw"),
+			t.request("/api/generations/missing/calls/0/raw"),
 			404,
 			"not_found",
 		);
@@ -922,33 +966,25 @@ describe("GET /api/generations/:id", () => {
 	});
 });
 
-describe("GET /api/generations/:id/steps/:step/raw", () => {
-	function getRaw(id: string, step: number | string) {
-		return t.request(`/api/generations/${id}/steps/${step}/raw`);
-	}
-
-	function saveCall(id: string, call: number) {
-		saveTestLlmCall(t.db, id, call, {
-			startedAt: call,
-			attempts: [{ startedAt: call }],
-		});
-	}
-
-	function savePrefetch(id: string) {
-		saveTestToolRuns(t.db, id, [
-			{ call: null, toolCallId: "app_1", toolName: "web_fetch", startedAt: 0 },
-		]);
+describe("GET /api/generations/:id/calls/:call/raw", () => {
+	function getRaw(id: string, call: number | string) {
+		return t.request(`/api/generations/${id}/calls/${call}/raw`);
 	}
 
 	function saveRaw(
 		id: string,
 		call: number,
 		requestBody: string,
-		chunks: ResponseChunk[],
+		attempts: { startedAt: number; chunks: ResponseChunk[] }[],
 	) {
-		saveCall(id, call);
+		saveTestLlmCall(t.db, id, call, {
+			startedAt: attempts[0]?.startedAt ?? 0,
+			attempts: attempts.map(({ startedAt }) => ({ startedAt })),
+		});
 		saveRequestBody(t.db, id, { call, requestBody });
-		appendResponseChunks(t.db, id, { call, attempt: 0, seq: 0, chunks });
+		attempts.forEach(({ chunks }, attempt) => {
+			appendResponseChunks(t.db, id, { call, attempt, seq: 0, chunks });
+		});
 	}
 
 	it("returns the request body and response chunks", async () => {
@@ -959,71 +995,103 @@ describe("GET /api/generations/:id/steps/:step/raw", () => {
 		const raw = await expectJson(
 			getRaw(generationId, 0),
 			200,
-			GenerationRawSchema,
+			LlmCallRawSchema,
 		);
 		expect(raw.generationId).toBe(generationId);
+		expect(raw.call).toBe(0);
 		expect(raw.requestBody).toBe('{"mock":true}');
-		expect(raw.responseChunks.length).toBeGreaterThan(0);
-		expect(raw.responseChunks[0]).toEqual({
+		expect(raw.attempts).toHaveLength(1);
+		expect(raw.attempts[0]?.startedAt).toBe(0);
+		expect(raw.attempts[0]?.responseChunks[0]).toEqual({
 			t: 0,
 			data: expect.stringContaining("part-start"),
 		});
 	});
 
-	it("returns the raw data of the requested step", async () => {
+	it("returns the chunks of each attempt of a retried call", async () => {
+		const { generationId, stream } = await send();
+		stream.rawData.attempts = [
+			{
+				startedAt: 0,
+				finishedAt: 3,
+				status: 503,
+				error: 'HTTP 503: "busy"',
+				responseChunks: [{ t: 2, data: "busy" }],
+			},
+			{ startedAt: 10, finishedAt: 11, status: 200 },
+		];
+		stream.text("hello");
+		stream.finish();
+		await t.runner.idle();
+
+		const raw = await expectJson(
+			getRaw(generationId, 0),
+			200,
+			LlmCallRawSchema,
+		);
+		expect(raw.attempts).toEqual([
+			{ startedAt: 0, responseChunks: [{ t: 2, data: "busy" }] },
+			{ startedAt: 10, responseChunks: stream.rawData.responseChunks },
+		]);
+		const generation = await expectJson(
+			t.request(`/api/generations/${generationId}`),
+			200,
+			GenerationSchema,
+		);
+		expect(generation.llmCalls[0]?.attempts).toEqual([
+			{ startedAt: 0, finishedAt: 3, status: 503, error: 'HTTP 503: "busy"' },
+			{ startedAt: 10, finishedAt: 11, status: 200 },
+		]);
+	});
+
+	it("returns the raw data of the requested call", async () => {
 		const id = addGeneration({ status: "complete" });
-		saveRaw(id, 0, "first", [{ t: 0, data: "x" }]);
-		saveRaw(id, 1, "second", [{ t: 0, data: "y" }]);
-		const raw = await expectJson(getRaw(id, 1), 200, GenerationRawSchema);
-		expect(raw).toEqual({
+		saveRaw(id, 0, "first", [{ startedAt: 1, chunks: [{ t: 0, data: "x" }] }]);
+		saveRaw(id, 1, "second", [{ startedAt: 5, chunks: [{ t: 0, data: "y" }] }]);
+		expect(await expectJson(getRaw(id, 1), 200, LlmCallRawSchema)).toEqual({
 			generationId: id,
+			call: 1,
 			requestBody: "second",
-			responseChunks: [{ t: 0, data: "y" }],
+			attempts: [{ startedAt: 5, responseChunks: [{ t: 0, data: "y" }] }],
 		});
-		const first = await expectJson(getRaw(id, 0), 200, GenerationRawSchema);
-		expect(first).toEqual({
+		expect(await expectJson(getRaw(id, 0), 200, LlmCallRawSchema)).toEqual({
 			generationId: id,
+			call: 0,
 			requestBody: "first",
-			responseChunks: [{ t: 0, data: "x" }],
+			attempts: [{ startedAt: 1, responseChunks: [{ t: 0, data: "x" }] }],
 		});
 	});
 
-	it("returns 404 for steps that do not exist", async () => {
+	it("returns 404 for calls that do not exist", async () => {
 		const id = addGeneration({ status: "complete" });
 		saveRaw(id, 0, "first", []);
 		await expectError(getRaw(id, 1), 404, "not_found");
-		const withoutSteps = addGeneration({ status: "error" });
-		for (const step of [0, 1]) {
-			await expectError(getRaw(withoutSteps, step), 404, "not_found");
+		const withoutCalls = addGeneration({ status: "error" });
+		// Tool runs of the prefetch make no LLM call.
+		saveTestToolRuns(t.db, withoutCalls, [
+			{ call: null, toolCallId: "app_1", toolName: "web_fetch", startedAt: 0 },
+		]);
+		for (const call of [0, 1]) {
+			await expectError(getRaw(withoutCalls, call), 404, "not_found");
 		}
+		await expectError(getRaw("missing", 0), 404, "not_found");
 	});
 
-	it("returns 404 for a prefetch step, which has no raw data", async () => {
-		const id = addGeneration({ status: "complete" });
-		savePrefetch(id);
-		saveRaw(id, 0, "first", [{ t: 0, data: "x" }]);
-		await expectError(getRaw(id, 0), 404, "not_found");
-		const raw = await expectJson(getRaw(id, 1), 200, GenerationRawSchema);
-		expect(raw.requestBody).toBe("first");
-	});
-
-	it("returns empty raw data for a started step not recorded yet", async () => {
+	it("returns empty raw data for a started call not recorded yet", async () => {
 		const id = addGeneration({});
-		for (const call of [0, 1]) saveCall(id, call);
-		for (const step of [0, 1]) {
-			const raw = await expectJson(getRaw(id, step), 200, GenerationRawSchema);
-			expect(raw).toEqual({
-				generationId: id,
-				requestBody: null,
-				responseChunks: [],
-			});
-		}
+		saveTestLlmCall(t.db, id, 0, { startedAt: 1 });
+		expect(await expectJson(getRaw(id, 0), 200, LlmCallRawSchema)).toEqual({
+			generationId: id,
+			call: 0,
+			requestBody: null,
+			attempts: [],
+		});
 	});
 
-	it("rejects invalid steps", async () => {
+	it("rejects invalid calls", async () => {
 		const id = addGeneration({ status: "complete" });
-		for (const step of ["-1", "1.5", "x"]) {
-			await expectError(getRaw(id, step), 400, "validation_error");
+		for (const call of ["-1", "1.5", "x"]) {
+			await expectError(getRaw(id, call), 400, "validation_error");
 		}
 	});
 });

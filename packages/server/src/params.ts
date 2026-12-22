@@ -25,17 +25,6 @@ export const ProjectDocumentParamSchema = IdParamSchema.extend({
 		.openapi({ param: { name: "documentId", in: "path" } }),
 });
 
-export const GenerationStepParamSchema = IdParamSchema.extend({
-	step: z.coerce
-		.number()
-		.int()
-		.min(0)
-		.openapi({
-			param: { name: "step", in: "path" },
-			description: "The step (LLM call) of the generation, from 0",
-		}),
-});
-
 export const GenerationCallParamSchema = IdParamSchema.extend({
 	call: z.coerce
 		.number()

@@ -3,8 +3,7 @@ import * as z from "zod";
 import { createConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import {
-	getGenerationStepRaw,
-	getGenerationSteps,
+	getLlmCallRaw,
 	getLlmCalls,
 	getToolRuns,
 	stepTotals,
@@ -111,6 +110,16 @@ async function collect(
 	const events: GenerationEvent[] = [];
 	for await (const event of iterator) events.push(event);
 	return events;
+}
+
+// The number of tool runs of the application (the prefetch) and of LLM
+// calls a generation recorded.
+function recordCounts(generationId: string) {
+	return {
+		appRuns: getToolRuns(db, generationId).filter((run) => run.call === null)
+			.length,
+		llmCalls: getLlmCalls(db, generationId).length,
+	};
 }
 
 function appCall(url: string): ToolCallPart {
@@ -244,50 +253,28 @@ describe("URL prefetch", () => {
 			output: content,
 			toolOptions: { web_fetch: { maxChars: 100 } },
 		});
-		const steps = getGenerationSteps(db, id);
-		expect(steps).toEqual([
-			{
-				kind: "prefetch",
-				startedAt: expect.any(Number),
-				finishedAt: expect.any(Number),
-				attempts: [],
-				toolRuns: [
-					{
-						toolCallId: expect.stringMatching(/^app_/),
-						toolName: "web_fetch",
-						startedAt: expect.any(Number),
-						finishedAt: expect.any(Number),
-						isError: false,
-					},
-					{
-						toolCallId: expect.stringMatching(/^app_/),
-						toolName: "web_fetch",
-						startedAt: expect.any(Number),
-						finishedAt: expect.any(Number),
-						isError: false,
-					},
-				],
-			},
-			{
-				kind: "llm",
+		const calls = getLlmCalls(db, id);
+		expect(calls).toEqual([
+			expect.objectContaining({
+				call: 0,
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 				usage: { inputTokens: 1, outputTokens: 2 },
 				finishReason: "stop",
-				toolRuns: [],
-			},
+			}),
 		]);
-		expect(steps[0]?.finishedAt).toBeLessThan(steps[1]?.startedAt ?? 0);
-		expect(stepTotals(steps)).toEqual({
+		for (const run of getToolRuns(db, id)) {
+			expect(run.finishedAt).toBeLessThan(calls[0]?.startedAt ?? 0);
+		}
+		expect(stepTotals(calls)).toEqual({
 			usage: { inputTokens: 1, outputTokens: 2 },
 			finishReason: "stop",
 		});
-		expect(getGenerationStepRaw(db, id, 0)).toEqual({ kind: "prefetch" });
-		expect(getGenerationStepRaw(db, id, 1)).toMatchObject({
-			kind: "llm",
+		expect(getLlmCallRaw(db, id, 0)).toMatchObject({
 			requestBody: '{"mock":true}',
 		});
+		expect(getLlmCallRaw(db, id, 1)).toBeUndefined();
 		// The prefetch is recorded as tool runs without an LLM call, before the
 		// only LLM call, which was given their parts.
 		expect(getToolRuns(db, id)).toEqual(
@@ -303,7 +290,6 @@ describe("URL prefetch", () => {
 				isError: false,
 			})),
 		);
-		const calls = getLlmCalls(db, id);
 		expect(calls).toEqual([
 			expect.objectContaining({ call: 0, outputStart: 4, outputEnd: 5 }),
 		]);
@@ -402,9 +388,6 @@ describe("URL prefetch", () => {
 			output: content,
 			error,
 		});
-		const steps = getGenerationSteps(db, id);
-		expect(steps.map((step) => step.kind)).toEqual(["prefetch"]);
-		expect(steps[0]?.toolRuns.map((run) => run.isError)).toEqual([false, true]);
 		expect(getLlmCalls(db, id)).toEqual([]);
 		expect(
 			getToolRuns(db, id).map((run) => [
@@ -417,7 +400,10 @@ describe("URL prefetch", () => {
 			[null, 0, 2, false],
 			[null, 1, 3, true],
 		]);
-		expect(stepTotals(steps)).toEqual({ usage: null, finishReason: null });
+		expect(stepTotals(getLlmCalls(db, id))).toEqual({
+			usage: null,
+			finishReason: null,
+		});
 		expect(
 			listGenerations(db, { conversationId }).items.map((g) => [
 				g.attemptCount,
@@ -425,7 +411,7 @@ describe("URL prefetch", () => {
 				g.finishReason,
 			]),
 		).toEqual([[0, null, null]]);
-		expect(getGenerationStepRaw(db, id, 0)).toEqual({ kind: "prefetch" });
+		expect(getLlmCallRaw(db, id, 0)).toBeUndefined();
 		expect((await events).at(-1)).toMatchObject({
 			type: "error",
 			error,
@@ -449,10 +435,7 @@ describe("URL prefetch", () => {
 		stream.finish();
 		await runner.wait(id);
 		expect(getGeneration(db, id)?.status).toBe("complete");
-		expect(getGenerationSteps(db, id).map((step) => step.kind)).toEqual([
-			"prefetch",
-			"llm",
-		]);
+		expect(recordCounts(id)).toEqual({ appRuns: 1, llmCalls: 1 });
 	});
 
 	it("has no prefetch step without URLs, and none without prefetchUrls", async () => {
@@ -468,9 +451,7 @@ describe("URL prefetch", () => {
 		stream.text("Answer");
 		stream.finish();
 		await runner.wait(first.id);
-		expect(getGenerationSteps(db, first.id).map((step) => step.kind)).toEqual([
-			"llm",
-		]);
+		expect(recordCounts(first.id)).toEqual({ appRuns: 0, llmCalls: 1 });
 
 		// URLs of earlier messages are not fetched again.
 		const second = post(
@@ -481,9 +462,7 @@ describe("URL prefetch", () => {
 		const secondStream = await llm.next();
 		secondStream.finish();
 		await runner.wait(second.id);
-		expect(getGenerationSteps(db, second.id).map((step) => step.kind)).toEqual([
-			"llm",
-		]);
+		expect(recordCounts(second.id)).toEqual({ appRuns: 0, llmCalls: 1 });
 
 		const plain = post("Read https://a.example/", {});
 		const plainStream = await llm.next();
@@ -491,9 +470,7 @@ describe("URL prefetch", () => {
 		expect(plainStream.request.messages).toHaveLength(1);
 		plainStream.finish();
 		await runner.wait(plain.id);
-		expect(getGenerationSteps(db, plain.id).map((step) => step.kind)).toEqual([
-			"llm",
-		]);
+		expect(recordCounts(plain.id)).toEqual({ appRuns: 0, llmCalls: 1 });
 		expect(getGeneration(db, plain.id)?.toolOptions).toBeNull();
 		expect(fetched).toEqual([]);
 	});
@@ -521,9 +498,7 @@ describe("URL prefetch", () => {
 			status: "complete",
 			toolOptions: null,
 		});
-		expect(
-			getGenerationSteps(db, generation.id).map((step) => step.kind),
-		).toEqual(["llm"]);
+		expect(recordCounts(generation.id)).toEqual({ appRuns: 0, llmCalls: 1 });
 	});
 
 	it("aborts during the prefetch and keeps the parts so far", async () => {
@@ -541,9 +516,7 @@ describe("URL prefetch", () => {
 			appCall("https://hang.example/"),
 		];
 		expect(getMessage(db, assistantMessageId)?.content).toEqual(calls);
-		expect(getGenerationSteps(db, id)).toEqual([
-			expect.objectContaining({ kind: "prefetch", attempts: [] }),
-		]);
+		expect(recordCounts(id)).toEqual({ appRuns: 2, llmCalls: 0 });
 
 		expect(runner.abort(id)).toBe(true);
 		await runner.wait(id);
@@ -552,20 +525,20 @@ describe("URL prefetch", () => {
 			status: "aborted",
 			output: calls,
 		});
-		const [step] = getGenerationSteps(db, id);
-		expect(step?.finishedAt).toEqual(expect.any(Number));
-		expect(step?.toolRuns.map((run) => run.finishedAt)).toEqual([
-			expect.any(Number),
-			undefined,
+		expect(
+			getToolRuns(db, id).map((run) => [run.call, run.finishedAt]),
+		).toEqual([
+			[null, expect.any(Number)],
+			[null, undefined],
 		]);
-		expect(getGenerationStepRaw(db, id, 0)).toEqual({ kind: "prefetch" });
+		expect(getLlmCalls(db, id)).toEqual([]);
 		expect((await events).at(-1)).toMatchObject({
 			type: "aborted",
 			content: calls,
 		});
 	});
 
-	it("counts only the LLM steps for maxSteps", async () => {
+	it("counts only the LLM calls for maxSteps", async () => {
 		const { id } = post("https://a.example/", {
 			tools: { echo: {} },
 			maxSteps: 1,
@@ -578,10 +551,7 @@ describe("URL prefetch", () => {
 		await runner.wait(id);
 		expect(llm.streams).toHaveLength(1);
 		expect(getGeneration(db, id)?.status).toBe("complete");
-		expect(getGenerationSteps(db, id).map((step) => step.kind)).toEqual([
-			"prefetch",
-			"llm",
-		]);
+		expect(recordCounts(id)).toEqual({ appRuns: 1, llmCalls: 1 });
 
 		const two = post("https://a.example/", {
 			tools: { echo: {} },
@@ -596,10 +566,6 @@ describe("URL prefetch", () => {
 		expect(second.request.toolChoice).toBe("none");
 		second.finish();
 		await runner.wait(two.id);
-		expect(getGenerationSteps(db, two.id).map((step) => step.kind)).toEqual([
-			"prefetch",
-			"llm",
-			"llm",
-		]);
+		expect(recordCounts(two.id)).toEqual({ appRuns: 1, llmCalls: 2 });
 	});
 });

@@ -10,9 +10,9 @@ import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import {
-	getGenerationStepRaw,
-	getGenerationSteps,
 	getLlmCallRaw,
+	getLlmCalls,
+	getToolRuns,
 	stepTotals,
 } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
@@ -220,21 +220,25 @@ describe("postMessages", () => {
 			error: null,
 			output: text("Hi there"),
 		});
-		expect(getGenerationSteps(db, result.generation?.id ?? "")).toEqual([
+		const id = result.generation?.id ?? "";
+		expect(getLlmCalls(db, id)).toEqual([
 			{
-				kind: "llm",
+				call: 0,
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 				usage: { inputTokens: 3, outputTokens: 4 },
 				finishReason: "stop",
-				toolRuns: [],
+				outputStart: 0,
+				outputEnd: 1,
+				context: expect.any(Object),
 			},
 		]);
+		expect(getToolRuns(db, id)).toEqual([]);
 		expect(finished?.finishedAt).toBeGreaterThan(finished?.startedAt ?? 0);
-		const raw = getGenerationStepRaw(db, result.generation?.id ?? "", 0);
-		expect(raw).toMatchObject({ kind: "llm", requestBody: '{"mock":true}' });
-		expect(raw?.kind === "llm" ? raw.responseChunks : []).toHaveLength(
+		const raw = getLlmCallRaw(db, id, 0);
+		expect(raw?.requestBody).toBe('{"mock":true}');
+		expect(raw?.attempts.at(-1)?.responseChunks).toHaveLength(
 			stream.rawData.responseChunks.length,
 		);
 	});
@@ -794,7 +798,7 @@ describe("execution", () => {
 		);
 		await settle();
 		expect(getMessage(db, messageId)?.content).toEqual([]);
-		expect(getGenerationStepRaw(db, id, 0)).toBeUndefined();
+		expect(getLlmCallRaw(db, id, 0)).toBeUndefined();
 
 		vi.advanceTimersByTime(1000);
 		expect(withStatus(db, getMessage(db, messageId))).toMatchObject({
@@ -862,7 +866,7 @@ describe("execution", () => {
 			error: null,
 			output: text("Half"),
 		});
-		expect(stepTotals(getGenerationSteps(db, id))).toEqual({
+		expect(stepTotals(getLlmCalls(db, id))).toEqual({
 			usage: null,
 			finishReason: null,
 		});
@@ -938,7 +942,7 @@ describe("execution", () => {
 		const generation = getGeneration(db, id);
 		expect(generation?.status).toBe("error");
 		expect(generation?.output).toEqual(text("Some"));
-		expect(getGenerationSteps(db, id).map((step) => step.attempts)).toEqual([
+		expect(getLlmCalls(db, id).map((call) => call.attempts)).toEqual([
 			stream.rawData.attempts,
 		]);
 		expect(generation?.error).toEqual({
@@ -1167,13 +1171,14 @@ describe("execution", () => {
 				status: "error",
 				output: null,
 			});
-			// The step stays as the last flush saved it.
-			expect(getGenerationSteps(db, id)).toEqual([
+			// The call stays as the last flush saved it.
+			expect(getLlmCalls(db, id)).toEqual([
 				{
-					kind: "llm",
+					call: 0,
 					startedAt: expect.any(Number),
 					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
-					toolRuns: [],
+					outputStart: 0,
+					context: expect.any(Object),
 				},
 			]);
 			expect(generation?.finishedAt).not.toBeNull();
