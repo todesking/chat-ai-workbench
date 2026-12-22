@@ -2,11 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
-	GenerationInput,
 	GenerationRaw,
 	GenerationSnapshot,
 	LlmCall,
-	Message,
+	ModelContext,
+	ModelContextMessage,
+	ModelContextPart,
 	ToolRun,
 } from "../lib/api-types.ts";
 import { RUNNING_REFETCH_MS } from "../lib/generation-details.ts";
@@ -89,39 +90,52 @@ function snapshot(
 	};
 }
 
-function message(id: string, role: Message["role"], text: string): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId: null,
-		role,
-		content: [{ type: "text", text }],
-		createdAt: 1,
-		aside: null,
-		importedModel: null,
-		generation: null,
-	};
+function textPart(
+	messageId: string,
+	part: number,
+	text: string,
+): ModelContextPart {
+	return { ref: { message: messageId, part }, part: { type: "text", text } };
 }
 
-const firstQuestion = message("u1", "user", "First question\nwith two lines");
+function contextMessage(
+	role: ModelContextMessage["role"],
+	messageId: string,
+	text: string,
+): ModelContextMessage {
+	return { role, messageId, parts: [textPart(messageId, 0, text)] };
+}
 
-const input: GenerationInput = {
-	system: "Be brief",
+// The title generation's request, `TITLE_REQUEST` of @caw/core.
+const TITLE_REQUEST = "Write a title for the conversation above.";
+
+const firstQuestion = contextMessage(
+	"user",
+	"u1",
+	"First question\nwith two lines",
+);
+
+const context: ModelContext = {
+	system: [{ source: "settings", text: "Be brief" }],
+	tools: [],
 	messages: [
 		firstQuestion,
-		message("a1", "assistant", "First **answer**"),
-		message("u2", "user", "Second question"),
+		contextMessage("assistant", "a1", "First **answer**"),
+		contextMessage("user", "u2", "Second question"),
 	],
-	missingMessageIds: [],
 };
 
 function routes(
 	generation: () => GenerationSnapshot | Reply,
-	generationInput: GenerationInput = input,
+	callContext: () => ModelContext | Reply = () => context,
 ): ApiRoute[] {
 	return [
 		["GET", /^\/api\/generations\/([^/]+)$/, () => generation()],
-		["GET", /^\/api\/generations\/[^/]+\/input$/, () => generationInput],
+		[
+			"GET",
+			/^\/api\/generations\/[^/]+\/calls\/0\/context$/,
+			() => callContext(),
+		],
 		[
 			"GET",
 			/^\/api\/generations\/[^/]+\/calls\/(\d+)\/raw$/,
@@ -673,55 +687,150 @@ describe("generation page", () => {
 		expect(panel.queryByRole("region", { name: "Steps" })).toBeNull();
 	});
 
-	it("shows the input messages in order when the tab is opened", async () => {
+	it("shows the first LLM call's context when the tab is opened", async () => {
 		const api = mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
 		await overview();
-		const inputRequested = () =>
-			api.requests.some((r) => r.path === "/api/generations/g1/input");
-		expect(inputRequested()).toBe(false);
+		const contextRequested = () =>
+			api.requests.some(
+				(r) => r.path === "/api/generations/g1/calls/0/context",
+			);
+		expect(contextRequested()).toBe(false);
 
 		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
 		const list = await screen.findByRole("list", { name: "Input" });
-		expect(inputRequested()).toBe(true);
+		expect(contextRequested()).toBe(true);
 		const items = within(list).getAllByRole("listitem");
 		expect(
-			items.map((item) => within(item).getByRole("heading").textContent),
+			items.map((item) => within(item).getAllByRole("heading")[0]?.textContent),
 		).toEqual(["System", "User", "Assistant", "User"]);
+		expect(
+			within(items[0] as HTMLElement).getByRole("heading", { level: 4 }),
+		).toHaveTextContent("Settings");
 		expect(items[0]).toHaveTextContent("Be brief");
 		// Plain text, not Markdown.
 		expect(items[2]).toHaveTextContent("First **answer**");
 		expect(items[1]?.textContent).toContain("First question\nwith two lines");
-		expect(screen.queryByText(/instruction asking for a title/)).toBeNull();
+		expect(screen.queryByText(/no longer exist/)).toBeNull();
+	});
+
+	it("shows the project's instructions and documents with their sources", async () => {
+		mockApi(
+			routes(
+				() => snapshot(),
+				() => ({
+					...context,
+					system: [
+						{ source: "settings", text: "Be brief" },
+						{
+							source: "project_instructions",
+							text: "<project_instructions>\nUse metric units\n</project_instructions>",
+						},
+						{
+							source: "project_documents",
+							text: "<project_documents>\n- d1: notes.md (text/markdown, 12 chars)\n</project_documents>",
+						},
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		const system = within(list).getAllByRole("listitem")[0];
+		if (!system) throw new Error("missing system");
+		const sections = within(system).getAllByRole("heading", { level: 4 });
+		expect(sections.map((heading) => heading.textContent)).toEqual([
+			"Settings",
+			"Project instructions",
+			"Project documents",
+		]);
+		expect(sections[1]?.parentElement).toHaveTextContent("Use metric units");
+		expect(sections[2]?.parentElement).toHaveTextContent(
+			"d1: notes.md (text/markdown, 12 chars)",
+		);
+	});
+
+	it("shows the tools given to the model with their schemas collapsed", async () => {
+		mockApi(
+			routes(
+				() => snapshot(),
+				() => ({
+					...context,
+					tools: [
+						{
+							name: "web_fetch",
+							description: "Fetch a web page",
+							inputSchema: {
+								type: "object",
+								properties: { url: { type: "string" } },
+							},
+						},
+					],
+					toolChoice: "auto",
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		const tools = within(list)
+			.getAllByRole("listitem")
+			.find((item) => within(item).queryByRole("heading", { name: "Tools" }));
+		if (!tools) throw new Error("missing tools");
+		expect(tools).toHaveTextContent("web_fetch");
+		expect(tools).toHaveTextContent("Fetch a web page");
+		expect(
+			within(tools).queryByRole("region", {
+				name: "Input schema of web_fetch",
+			}),
+		).toBeNull();
+		await userEvent.click(
+			within(tools).getByRole("button", { name: /Input schema of web_fetch/ }),
+		);
+		expect(
+			within(tools).getByRole("region", { name: "Input schema of web_fetch" }),
+		).toHaveTextContent('"url"');
+	});
+
+	it("leaves the tools out when there are none", async () => {
+		mockApi(routes(() => snapshot()));
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		expect(within(list).queryByRole("heading", { name: "Tools" })).toBeNull();
 	});
 
 	it("shows reasoning and tool calls of input messages", async () => {
-		const reply: Message = {
-			...message("a1", "assistant", ""),
-			content: [
-				{ type: "reasoning", text: "Need the page" },
+		const reply: ModelContextMessage = {
+			role: "assistant",
+			messageId: "a1",
+			parts: [
+				{ type: "reasoning" as const, text: "Need the page" },
 				{
-					type: "tool-call",
+					type: "tool-call" as const,
 					toolCallId: "t1",
 					toolName: "web_fetch",
 					input: { url: "https://example.com/a" },
 				},
 				{
-					type: "tool-result",
+					type: "tool-result" as const,
 					toolCallId: "t1",
 					toolName: "web_fetch",
 					isError: true,
 					output: { error: "http_error", message: "HTTP 404" },
 				},
-				{ type: "text", text: "Could not fetch it" },
-			],
+				{ type: "text" as const, text: "Could not fetch it" },
+			].map((part, index) => ({ ref: { message: "a1", part: index }, part })),
 		};
 		mockApi(
-			routes(() => snapshot(), {
-				system: null,
-				messages: [firstQuestion, reply],
-				missingMessageIds: [],
-			}),
+			routes(
+				() => snapshot(),
+				() => ({ system: [], tools: [], messages: [firstQuestion, reply] }),
+			),
 		);
 		await renderApp("/generations/g1");
 		await overview();
@@ -734,6 +843,7 @@ describe("generation page", () => {
 		expect(assistant).toHaveTextContent("Reasoning");
 		expect(assistant).toHaveTextContent("Need the page");
 		expect(assistant).toHaveTextContent("Could not fetch it");
+		expect(assistant).not.toHaveTextContent("Not sent");
 		const call = within(assistant).getByRole("button", { name: /web_fetch/ });
 		expect(call).toHaveTextContent("https://example.com/a");
 		expect(call).toHaveTextContent("Error");
@@ -743,30 +853,212 @@ describe("generation page", () => {
 		).toHaveTextContent('"message": "HTTP 404"');
 	});
 
-	it("notes the title instruction and missing messages for a title generation", async () => {
+	it("marks the parts a title generation did not send and its title request", async () => {
+		const reply: ModelContextMessage = {
+			role: "assistant",
+			messageId: "a1",
+			parts: [
+				{
+					ref: { message: "a1", part: 0 },
+					treatment: { type: "omitted" },
+					part: { type: "reasoning", text: "Thinking it over" },
+				},
+				{
+					ref: { message: "a1", part: 1 },
+					treatment: { type: "omitted" },
+					part: {
+						type: "tool-call",
+						toolCallId: "t1",
+						toolName: "web_fetch",
+						input: { url: "https://example.com/a" },
+					},
+				},
+				{
+					ref: { message: "a1", part: 2 },
+					treatment: { type: "omitted" },
+					part: {
+						type: "tool-result",
+						toolCallId: "t1",
+						toolName: "web_fetch",
+						isError: false,
+						output: { title: "A" },
+					},
+				},
+				textPart("a1", 3, "The answer"),
+			],
+		};
 		mockApi(
-			routes(() => snapshot({ purpose: "title", messageId: null }), {
-				system: null,
-				messages: [firstQuestion],
-				missingMessageIds: ["a1", "u2"],
-			}),
+			routes(
+				() => snapshot({ purpose: "title", messageId: null }),
+				() => ({
+					system: [],
+					tools: [],
+					messages: [
+						firstQuestion,
+						reply,
+						{
+							role: "user",
+							messageId: null,
+							parts: [
+								{
+									ref: { inline: { type: "text", text: TITLE_REQUEST } },
+									part: { type: "text", text: TITLE_REQUEST },
+								},
+							],
+						},
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		const items = within(list).getAllByRole("listitem");
+		expect(
+			items.map((item) => within(item).getAllByRole("heading")[0]?.textContent),
+		).toEqual(["User", "Assistant", "User"]);
+		const [, assistant, request] = items;
+		if (!assistant || !request) throw new Error("missing messages");
+		const omitted = within(assistant).getByRole("button", {
+			name: "Not sent: reasoning, tool call, tool result",
+		});
+		expect(assistant).not.toHaveTextContent("Thinking it over");
+		expect(assistant).toHaveTextContent("The answer");
+		await userEvent.click(omitted);
+		expect(assistant).toHaveTextContent("Thinking it over");
+		expect(
+			within(assistant).getByRole("button", { name: /web_fetch/ }),
+		).toHaveTextContent("https://example.com/a");
+		expect(
+			within(request).getByRole("region", { name: "Added by the app" }),
+		).toHaveTextContent(TITLE_REQUEST);
+		expect(screen.queryByText(/instruction asking for a title/)).toBeNull();
+	});
+
+	it("shows the text sent in place of an elided part", async () => {
+		mockApi(
+			routes(
+				() => snapshot(),
+				() => ({
+					system: [],
+					tools: [],
+					messages: [
+						{
+							role: "assistant",
+							messageId: "a1",
+							parts: [
+								{
+									ref: { message: "a1", part: 0 },
+									part: {
+										type: "tool-call",
+										toolCallId: "t1",
+										toolName: "web_fetch",
+										input: { url: "https://example.com/a" },
+									},
+								},
+								{
+									ref: { message: "a1", part: 1 },
+									treatment: {
+										type: "elided",
+										placeholder: "(result left out)",
+									},
+									part: {
+										type: "tool-result",
+										toolCallId: "t1",
+										toolName: "web_fetch",
+										isError: false,
+										output: { title: "The long page" },
+									},
+								},
+							],
+						},
+					],
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		const list = await screen.findByRole("list", { name: "Input" });
+		const elided = within(list).getByRole("region", { name: "Elided" });
+		expect(elided).toHaveTextContent("(result left out)");
+		expect(elided).not.toHaveTextContent("The long page");
+		// The call shows the result as sent.
+		await userEvent.click(
+			within(list).getByRole("button", { name: /web_fetch/ }),
+		);
+		expect(
+			within(list).getByRole("region", { name: "Output" }),
+		).toHaveTextContent("(result left out)");
+	});
+
+	it("tells how many input parts no longer exist", async () => {
+		mockApi(
+			routes(
+				() => snapshot(),
+				() => ({
+					...context,
+					messages: [
+						firstQuestion,
+						{
+							role: "assistant",
+							messageId: "a1",
+							parts: [
+								{ ref: { message: "a1", part: 0 }, part: null },
+								{ ref: { message: "a1", part: 1 }, part: null },
+							],
+						},
+					],
+				}),
+			),
 		);
 		await renderApp("/generations/g1");
 		await overview();
 		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
 		const list = await screen.findByRole("list", { name: "Input" });
 		expect(
-			within(list)
-				.getAllByRole("heading")
-				.map((heading) => heading.textContent),
-		).toEqual(["User"]);
-		expect(
-			screen.getByText(
-				/instruction asking for a title is not a stored message/,
+			screen.getByText("2 input parts no longer exist."),
+		).toBeInTheDocument();
+		expect(within(list).getAllByRole("listitem")[2]).toHaveTextContent(
+			"(2 parts not found)",
+		);
+	});
+
+	it("tells that a generation ended before calling the LLM without fetching", async () => {
+		const api = mockApi(
+			routes(() =>
+				snapshot({
+					status: "error",
+					llmCalls: [],
+					error: { code: "settings_invalid", message: "Bad settings" },
+				}),
 			),
-		).toHaveTextContent("Raw data");
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
 		expect(
-			screen.getByText("2 input messages no longer exist."),
+			await screen.findByText("The generation ended before calling the LLM."),
+		).toBeInTheDocument();
+		expect(api.requests.some((r) => r.path.endsWith("/context"))).toBe(false);
+	});
+
+	it("shows a failure to load the context", async () => {
+		mockApi(
+			routes(
+				() => snapshot(),
+				() =>
+					new Reply(500, {
+						error: { code: "internal_error", message: "Broken" },
+					}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Input" }));
+		expect(
+			await screen.findByText(/Failed to load the input: Broken/),
 		).toBeInTheDocument();
 	});
 

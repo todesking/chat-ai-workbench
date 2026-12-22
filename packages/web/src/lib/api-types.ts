@@ -44,10 +44,12 @@ export type GenerationRaw = InferResponseType<
 	GenerationApi["calls"][":call"]["raw"]["$get"],
 	200
 >;
-export type GenerationInput = InferResponseType<
-	GenerationApi["input"]["$get"],
+export type ModelContext = InferResponseType<
+	GenerationApi["calls"][":call"]["context"]["$get"],
 	200
 >;
+export type ModelContextMessage = ModelContext["messages"][number];
+export type ModelContextPart = ModelContextMessage["parts"][number];
 export type Provider = InferResponseType<
 	typeof client.api.providers.$get,
 	200

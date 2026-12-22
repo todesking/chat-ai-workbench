@@ -4,7 +4,8 @@ export type ToolCallPart = Extract<ContentPart, { type: "tool-call" }>;
 export type ToolResultPart = Extract<ContentPart, { type: "tool-result" }>;
 
 // A reply's parts as displayed: tool calls are paired with their result, and
-// results are not shown on their own.
+// results are not shown on their own. Results are looked up in `results`,
+// by default the parts themselves.
 export type DisplayItem =
 	| { kind: "part"; part: ContentPart; index: number }
 	| {
@@ -14,9 +15,12 @@ export type DisplayItem =
 			index: number;
 	  };
 
-export function displayItems(content: readonly ContentPart[]): DisplayItem[] {
+export function displayItems(
+	content: readonly ContentPart[],
+	resultParts: readonly ContentPart[] = content,
+): DisplayItem[] {
 	const results = new Map<string, ToolResultPart>();
-	for (const part of content) {
+	for (const part of resultParts) {
 		if (part.type === "tool-result" && !results.has(part.toolCallId)) {
 			results.set(part.toolCallId, part);
 		}

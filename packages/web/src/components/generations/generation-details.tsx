@@ -80,7 +80,8 @@ export function GenerationDetails({
 			<TabsContent value="input" className="min-h-0 overflow-y-auto">
 				<GenerationInput
 					generationId={generationId}
-					purpose={generation.data.purpose}
+					calls={generation.data.llmCalls.length}
+					running={generation.data.status === "running"}
 				/>
 			</TabsContent>
 			<TabsContent value="output" className="min-h-0 overflow-y-auto">
