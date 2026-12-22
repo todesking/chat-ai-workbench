@@ -7,7 +7,11 @@ import {
 } from "../context/render.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
-import { sumUsage } from "../db/generation-steps.ts";
+import {
+	type LlmCallRecord,
+	sumUsage,
+	type ToolRunRecord,
+} from "../db/generation-records.ts";
 import { getMessage } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
@@ -22,7 +26,8 @@ import type {
 	ToolCallPart,
 	ToolResultPart,
 } from "../shared/content.ts";
-import type { GenerationErrorInfo, ToolRun } from "../shared/generation.ts";
+import type { ModelContext } from "../shared/context.ts";
+import type { GenerationErrorInfo } from "../shared/generation.ts";
 import type { GenerationEventData } from "../shared/generation-events.ts";
 import type { JsonObject, JsonValue } from "../shared/json-value.ts";
 import type { ProjectContext } from "../shared/projects.ts";
@@ -42,7 +47,7 @@ import { resolveProjectContext } from "./project-context.ts";
 import type {
 	GenerationProgress,
 	GenerationRecorder,
-	RecordedStep,
+	RecordedLlmCall,
 } from "./recorder.ts";
 import type {
 	GenerationConfigSource,
@@ -80,10 +85,8 @@ type EnabledTools = {
 
 type StreamedPart = TextPart | ReasoningPart;
 
-type Step = RecordedStep & {
-	// The position of the step's first part in the reply.
-	firstPart: number;
-};
+// A tool call part and its position in the output.
+type PlacedCall = { part: ToolCallPart; position: number };
 
 function abortPromise(signal: AbortSignal): Promise<void> {
 	return new Promise((resolve) => {
@@ -130,7 +133,11 @@ function withPrefetchTool(
 // events to `buffer` and changes to `recorder`.
 export class GenerationExecution implements GenerationProgress {
 	readonly parts: ContentPart[] = [];
-	readonly steps: Step[] = [];
+	readonly llmCalls: RecordedLlmCall[] = [];
+	readonly toolRuns: ToolRunRecord[] = [];
+	// The steps of the API's `steps` begun so far (the prefetch, when there
+	// was one, and the LLM calls), which `step-start` events count.
+	#steps = 0;
 	readonly #env: ExecutionEnvironment;
 	readonly #generation: Generation;
 	readonly #buffer: GenerationEventBuffer;
@@ -240,11 +247,10 @@ export class GenerationExecution implements GenerationProgress {
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
 		const reader = this.#partReader(input);
-		// maxSteps counts the LLM steps only.
-		for (let llmStep = 0; ; llmStep++) {
+		// maxSteps counts the LLM calls.
+		for (let index = 0; ; index++) {
 			if (signal.aborted) return { status: "aborted" };
-			const index = this.steps.length;
-			const last = llmStep >= maxSteps - 1;
+			const last = index >= maxSteps - 1;
 			const context = buildModelContext({
 				purpose: generation.purpose,
 				messages: input,
@@ -255,7 +261,7 @@ export class GenerationExecution implements GenerationProgress {
 				outputParts: this.parts.length,
 			});
 			const rendered = renderModelContext(context, reader);
-			const outcome = await this.#runStep(index, {
+			const outcome = await this.#runLlmCall(index, context, {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
@@ -269,23 +275,21 @@ export class GenerationExecution implements GenerationProgress {
 					: { tools: rendered.tools, toolChoice: rendered.toolChoice }),
 			});
 			if (outcome !== undefined) return outcome;
-			const step = this.steps[index];
-			if (step === undefined) throw new Error(`Step ${index} is missing`);
-			const calls = this.parts
-				.slice(step.firstPart)
-				.filter((part) => part.type === "tool-call");
+			const call = this.llmCalls[index];
+			if (call === undefined) throw new Error(`LLM call ${index} is missing`);
+			const calls = this.parts.flatMap((part, position): PlacedCall[] =>
+				position >= call.record.outputStart && part.type === "tool-call"
+					? [{ part, position }]
+					: [],
+			);
 			// Calls are not run without tools, nor after the last step (where
 			// they would get no reply); unanswered calls are not sent back.
 			if (calls.length === 0 || tools.length === 0 || last) {
-				step.record.finishedAt = this.#env.now();
-				this.#recorder.stepChanged(index);
 				return { status: "complete" };
 			}
-			this.#recorder.closeStep(this, index);
-			const results = await this.#runTools(index, step, calls, enabled);
+			this.#recorder.closeLlmCall(this, index);
+			const results = await this.#runTools(index, calls, enabled);
 			if (results === undefined) return { status: "aborted" };
-			step.record.finishedAt = this.#env.now();
-			this.#recorder.stepChanged(index);
 		}
 	}
 
@@ -302,38 +306,22 @@ export class GenerationExecution implements GenerationProgress {
 		);
 		if (urls.length === 0) return undefined;
 		if (this.#signal.aborted) return { status: "aborted" };
-		const index = this.steps.length;
-		const step: Step = {
-			record: {
-				kind: "prefetch",
-				startedAt: this.#env.now(),
-				attempts: [],
-				toolRuns: [],
-			},
-			stream: undefined,
-			firstPart: this.parts.length,
-		};
-		this.steps.push(step);
-		this.#recorder.stepChanged(index);
-		this.#buffer.push({ type: "step-start", step: index });
-		const calls = urls.map((url): ToolCallPart => {
-			const call: ToolCallPart = {
+		this.#buffer.push({ type: "step-start", step: this.#steps++ });
+		const calls = urls.map((url): PlacedCall => {
+			const part: ToolCallPart = {
 				type: "tool-call",
 				toolCallId: `app_${randomUUID().replaceAll("-", "")}`,
 				toolName: WEB_FETCH_TOOL_NAME,
 				input: { url },
 				origin: "app",
 			};
-			this.#addPart(call);
-			return call;
+			return { part, position: this.#addPart(part) };
 		});
-		const results = await this.#runTools(index, step, calls, enabled);
+		const results = await this.#runTools(null, calls, enabled);
 		if (results === undefined) return { status: "aborted" };
-		step.record.finishedAt = this.#env.now();
-		this.#recorder.stepChanged(index);
 		if (prefetch.onError === "continue") return undefined;
 		const urlOf = new Map(
-			calls.map((call, i) => [call.toolCallId, urls[i] ?? ""]),
+			calls.map((call, i) => [call.part.toolCallId, urls[i] ?? ""]),
 		);
 		const failures: PrefetchFailure[] = results
 			.filter((result) => result.isError)
@@ -365,40 +353,40 @@ export class GenerationExecution implements GenerationProgress {
 		);
 	}
 
-	#addPart(part: ToolCallPart | ToolResultPart): void {
+	// Returns the part's position.
+	#addPart(part: ToolCallPart | ToolResultPart): number {
 		const index = this.parts.length;
 		this.parts.push(part);
 		this.#recorder.contentChanged();
 		this.#buffer.push({ type: "part", index, part: structuredClone(part) });
+		return index;
 	}
 
 	// Streams one LLM call into the reply. Returns the outcome when the
-	// generation ends here (abort or error), undefined when the step finished.
-	async #runStep(
+	// generation ends here (abort or error), undefined when the call finished.
+	async #runLlmCall(
 		index: number,
+		context: ModelContext,
 		request: LlmRequest,
 	): Promise<Outcome | undefined> {
 		const parts = this.parts;
 		const recorder = this.#recorder;
-		const step: Step = {
-			record: {
-				kind: "llm",
-				startedAt: this.#env.now(),
-				attempts: [],
-				toolRuns: [],
-			},
-			stream: undefined,
-			firstPart: parts.length,
+		const record: LlmCallRecord = {
+			startedAt: this.#env.now(),
+			outputStart: parts.length,
+			context,
 		};
-		this.steps.push(step);
-		recorder.stepChanged(index);
+		const call: RecordedLlmCall = { record, stream: undefined };
+		this.llmCalls.push(call);
+		recorder.llmCallChanged(index);
+		const step = this.#steps++;
 		const push = (event: GenerationEventData) => this.#buffer.push(event);
-		if (request.tools !== undefined) push({ type: "step-start", step: index });
+		if (request.tools !== undefined) push({ type: "step-start", step });
 		const stream = this.#env.streamLlm(request);
-		step.stream = stream;
+		call.stream = stream;
 		const totalUsage = () =>
-			sumUsage(this.steps.map((s) => s.record.usage)) ?? {};
-		// Adapter part indices start at 0 in each step.
+			sumUsage(this.llmCalls.map((c) => c.record.usage)) ?? {};
+		// Adapter part indices start at 0 in each call.
 		const positions = new Map<number, number>();
 		const streamed = (adapterIndex: number) => {
 			const position = positions.get(adapterIndex);
@@ -450,19 +438,19 @@ export class GenerationExecution implements GenerationProgress {
 					break;
 				}
 				case "usage":
-					step.record.usage = event.usage;
+					record.usage = event.usage;
 					if (event.providerUsage !== undefined) {
-						step.record.providerUsage = event.providerUsage;
+						record.providerUsage = event.providerUsage;
 					}
-					recorder.stepChanged(index);
+					recorder.llmCallChanged(index);
 					push({ type: "usage", usage: totalUsage() });
 					break;
 				case "retrying":
 					push(event);
 					break;
 				case "finish":
-					step.record.finishReason = event.finishReason;
-					recorder.stepChanged(index);
+					record.finishReason = event.finishReason;
+					recorder.llmCallChanged(index);
 					break;
 				case "error": {
 					if (event.code === "aborted") return { status: "aborted" };
@@ -479,7 +467,12 @@ export class GenerationExecution implements GenerationProgress {
 				}
 			}
 		}
-		if (step.record.finishReason !== undefined) return undefined;
+		if (record.finishReason !== undefined) {
+			record.finishedAt = this.#env.now();
+			record.outputEnd = parts.length;
+			recorder.llmCallChanged(index);
+			return undefined;
+		}
 		if (this.#signal.aborted) return { status: "aborted" };
 		return {
 			status: "error",
@@ -490,13 +483,12 @@ export class GenerationExecution implements GenerationProgress {
 		};
 	}
 
-	// Runs the calls of a step in parallel and adds their results to the
-	// reply in the order of the calls. Returns the results, or undefined when
-	// the generation was aborted meanwhile.
+	// Runs the calls of an LLM call (null: of the application) in parallel and
+	// adds their results to the reply in the order of the calls. Returns the
+	// results, or undefined when the generation was aborted meanwhile.
 	async #runTools(
-		index: number,
-		step: Step,
-		calls: ToolCallPart[],
+		llmCall: number | null,
+		calls: readonly PlacedCall[],
 		enabled: EnabledTools,
 	): Promise<ToolResultPart[] | undefined> {
 		const { db, now } = this.#env;
@@ -529,23 +521,32 @@ export class GenerationExecution implements GenerationProgress {
 						),
 					}),
 		};
+		const runs = calls.map(({ part, position }) => {
+			const run: ToolRunRecord = {
+				call: llmCall,
+				toolCallId: part.toolCallId,
+				toolName: part.toolName,
+				callPart: position,
+				startedAt: now(),
+			};
+			const seq = this.toolRuns.length;
+			this.toolRuns.push(run);
+			this.#recorder.toolRunChanged(seq);
+			return { run, seq };
+		});
 		const running = Promise.all(
-			calls.map(async (call) => {
-				const run: ToolRun = {
-					toolCallId: call.toolCallId,
-					toolName: call.toolName,
-					startedAt: now(),
-				};
-				step.record.toolRuns.push(run);
-				this.#recorder.stepChanged(index);
+			calls.map(async ({ part }, i) => {
 				const result = await registry.execute(
-					{ toolName: call.toolName, input: call.input },
+					{ toolName: part.toolName, input: part.input },
 					options,
 					ctx,
 				);
-				run.finishedAt = now();
-				run.isError = result.isError ?? false;
-				this.#recorder.stepChanged(index);
+				const entry = runs[i];
+				if (entry !== undefined) {
+					entry.run.finishedAt = now();
+					entry.run.isError = result.isError ?? false;
+					this.#recorder.toolRunChanged(entry.seq);
+				}
 				return result;
 			}),
 		);
@@ -563,7 +564,7 @@ export class GenerationExecution implements GenerationProgress {
 		}
 		if (signal.aborted || results === undefined) return undefined;
 		const parts: ToolResultPart[] = [];
-		calls.forEach((call, i) => {
+		calls.forEach(({ part: call }, i) => {
 			const result = results[i];
 			if (result === undefined) return;
 			const part: ToolResultPart = {
@@ -575,7 +576,12 @@ export class GenerationExecution implements GenerationProgress {
 				...(result.body === undefined ? {} : { body: result.body }),
 				...(result.raw === undefined ? {} : { raw: result.raw }),
 			};
-			this.#addPart(part);
+			const position = this.#addPart(part);
+			const entry = runs[i];
+			if (entry !== undefined) {
+				entry.run.resultPart = position;
+				this.#recorder.toolRunChanged(entry.seq);
+			}
 			parts.push(part);
 		});
 		return parts;

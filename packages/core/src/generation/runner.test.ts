@@ -9,8 +9,13 @@ import { putBlob } from "../db/blobs.ts";
 import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
-import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
-import { getGeneration, getGenerationRaw } from "../db/generations.ts";
+import {
+	getGenerationStepRaw,
+	getGenerationSteps,
+	getLlmCallRaw,
+	stepTotals,
+} from "../db/generation-records.ts";
+import { getGeneration } from "../db/generations.ts";
 import { getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import type { Config } from "../shared/config.ts";
@@ -227,9 +232,9 @@ describe("postMessages", () => {
 			},
 		]);
 		expect(finished?.finishedAt).toBeGreaterThan(finished?.startedAt ?? 0);
-		const raw = getGenerationRaw(db, result.generation?.id ?? "");
-		expect(raw?.requestBody).toBe('{"mock":true}');
-		expect(raw?.responseChunks).toHaveLength(
+		const raw = getGenerationStepRaw(db, result.generation?.id ?? "", 0);
+		expect(raw).toMatchObject({ kind: "llm", requestBody: '{"mock":true}' });
+		expect(raw?.kind === "llm" ? raw.responseChunks : []).toHaveLength(
 			stream.rawData.responseChunks.length,
 		);
 	});
@@ -785,7 +790,7 @@ describe("execution", () => {
 		);
 		await settle();
 		expect(getMessage(db, messageId)?.content).toEqual([]);
-		expect(getGenerationRaw(db, id)).toBeUndefined();
+		expect(getGenerationStepRaw(db, id, 0)).toBeUndefined();
 
 		vi.advanceTimersByTime(1000);
 		expect(withStatus(db, getMessage(db, messageId))).toMatchObject({
@@ -799,7 +804,9 @@ describe("execution", () => {
 				{ type: "text", text: "Par" },
 			],
 		});
-		expect(getGenerationRaw(db, id)?.responseChunks).toHaveLength(5);
+		expect(
+			getLlmCallRaw(db, id, 0)?.attempts.at(-1)?.responseChunks,
+		).toHaveLength(5);
 
 		stream.emit({ type: "delta", index: 1, text: "tial" });
 		await settle();
@@ -808,7 +815,9 @@ describe("execution", () => {
 			type: "text",
 			text: "Partial",
 		});
-		expect(getGenerationRaw(db, id)?.responseChunks).toHaveLength(6);
+		expect(
+			getLlmCallRaw(db, id, 0)?.attempts.at(-1)?.responseChunks,
+		).toHaveLength(6);
 		expect(getGeneration(db, id)?.output).toBeNull();
 		stream.finish();
 		await runner.wait(id);
@@ -933,7 +942,9 @@ describe("execution", () => {
 			message: "Connection lost",
 			details: { type: "overloaded" },
 		});
-		expect(getGenerationRaw(db, id)?.responseChunks.length).toBeGreaterThan(0);
+		expect(
+			getLlmCallRaw(db, id, 0)?.attempts.at(-1)?.responseChunks.length,
+		).toBeGreaterThan(0);
 		expect((await events).at(-1)).toMatchObject({
 			type: "error",
 			error: { code: "stream_error", message: "Connection lost" },

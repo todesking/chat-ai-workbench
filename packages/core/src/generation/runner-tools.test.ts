@@ -6,12 +6,14 @@ import {
 	softDeleteConversation,
 } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
-import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
 import {
-	getGeneration,
-	getGenerationRaw,
-	listGenerations,
-} from "../db/generations.ts";
+	getGenerationStepRaw,
+	getGenerationSteps,
+	getLlmCalls,
+	getToolRuns,
+	stepTotals,
+} from "../db/generation-records.ts";
+import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import type { LlmMessage } from "../llm/types.ts";
@@ -310,15 +312,75 @@ describe("tool steps", () => {
 		expect(step0?.finishedAt).toBeLessThan(step1?.startedAt ?? 0);
 		expect(step1?.finishedAt).toBeLessThanOrEqual(generation?.finishedAt ?? 0);
 
-		expect(getGenerationRaw(db, id, 0)).toMatchObject({
+		// Each LLM call keeps the range of the output it wrote and the context
+		// it was given, the second with the first one's output.
+		const userId = generation?.inputMessageIds.at(-1) ?? "";
+		const firstContext = {
+			system: [],
+			tools: [
+				{
+					name: "echo",
+					description: "Echoes the text.",
+					inputSchema: first.request.tools?.[0]?.inputSchema,
+				},
+			],
+			toolChoice: "auto",
+			messages: [
+				{ role: "user", parts: [{ ref: { message: userId, part: 0 } }] },
+			],
+		};
+		const calls = getLlmCalls(db, id);
+		expect(calls).toEqual([
+			expect.objectContaining({
+				call: 0,
+				outputStart: 0,
+				outputEnd: 2,
+				context: firstContext,
+			}),
+			expect.objectContaining({
+				call: 1,
+				outputStart: 3,
+				outputEnd: 4,
+				context: {
+					...firstContext,
+					messages: [
+						...firstContext.messages,
+						{
+							role: "assistant",
+							parts: [
+								{ ref: { output: 0 } },
+								{ ref: { output: 1 } },
+								{ ref: { output: 2 } },
+							],
+						},
+					],
+				},
+			}),
+		]);
+		expect(calls[0]?.finishedAt).toBeLessThanOrEqual(run?.startedAt ?? 0);
+		expect(getToolRuns(db, id)).toEqual([
+			{
+				seq: 0,
+				call: 0,
+				toolCallId: "call_1",
+				toolName: "echo",
+				callPart: 1,
+				resultPart: 2,
+				startedAt: run?.startedAt,
+				finishedAt: run?.finishedAt,
+				isError: false,
+			},
+		]);
+
+		expect(getGenerationStepRaw(db, id, 0)).toMatchObject({
 			requestBody: '{"step":0}',
 			responseChunks: first.rawData.responseChunks,
 		});
-		expect(getGenerationRaw(db, id, 1)).toMatchObject({
+		expect(getGenerationStepRaw(db, id, 1)).toMatchObject({
 			requestBody: '{"step":1}',
 			responseChunks: second.rawData.responseChunks,
 		});
-		expect(getGenerationRaw(db, id, 2)).toBeUndefined();
+		expect(getGenerationStepRaw(db, id, 2)).toBeUndefined();
 
 		const all = await events;
 		expect(all.map((e) => e.type)).toEqual([
@@ -490,7 +552,10 @@ describe("tool steps", () => {
 				],
 			}),
 		]);
-		expect(getGenerationRaw(db, id, 0)?.requestBody).toBe('{"mock":true}');
+		expect(getGenerationStepRaw(db, id, 0)).toMatchObject({
+			kind: "llm",
+			requestBody: '{"mock":true}',
+		});
 
 		// The gate tool ignores the signal; the abort still ends the generation.
 		expect(runner.abort(id)).toBe(true);
@@ -568,7 +633,7 @@ describe("tool steps", () => {
 		]);
 		expect(steps[1]?.finishReason).toBeUndefined();
 		expect(stepTotals(steps).finishReason).toBeNull();
-		expect(getGenerationRaw(db, id, 1)).toBeDefined();
+		expect(getGenerationStepRaw(db, id, 1)).toBeDefined();
 		expect(llm.streams).toHaveLength(2);
 		expect((await events).at(-1)).toMatchObject({
 			type: "error",

@@ -11,6 +11,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import type { MessageContent } from "../shared/content.ts";
+import type { ModelContext } from "../shared/context.ts";
 import type { MessageAside } from "../shared/conversation.ts";
 import type {
 	GenerationErrorInfo,
@@ -158,16 +159,13 @@ export const generations = sqliteTable(
 
 // The LLM calls of a generation, numbered from 0 without gaps. Columns of
 // values that were not reported (or not known yet) are null.
-export const generationSteps = sqliteTable(
-	"generation_steps",
+export const generationLlmCalls = sqliteTable(
+	"generation_llm_calls",
 	{
 		generationId: text("generation_id")
 			.notNull()
 			.references(() => generations.id, { onDelete: "cascade" }),
-		step: integer("step").notNull(),
-		kind: text("kind", { enum: ["llm", "prefetch"] })
-			.notNull()
-			.default("llm"),
+		call: integer("call").notNull(),
 		startedAt: integer("started_at").notNull(),
 		finishedAt: integer("finished_at"),
 		finishReason: text("finish_reason"),
@@ -179,16 +177,42 @@ export const generationSteps = sqliteTable(
 		cacheWriteInputTokens: integer("cache_write_input_tokens"),
 		// The usage as the provider returned it.
 		providerUsage: text("provider_usage", { mode: "json" }).$type<unknown>(),
+		// The output parts the call wrote, [output_start, output_end) in the
+		// generation's output; output_end is null until the call ends.
+		outputStart: integer("output_start").notNull(),
+		outputEnd: integer("output_end"),
+		// What the call gave the model.
+		context: text("context", { mode: "json" }).$type<ModelContext>().notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.generationId, t.step] })],
+	(t) => [primaryKey({ columns: [t.generationId, t.call] })],
 );
 
-// The HTTP requests of a step, retries included.
+// The request body of each LLM call, the same for all its attempts.
+export const generationRequests = sqliteTable(
+	"generation_requests",
+	{
+		generationId: text("generation_id").notNull(),
+		call: integer("call").notNull(),
+		requestBody: text("request_body").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.generationId, t.call] }),
+		foreignKey({
+			columns: [t.generationId, t.call],
+			foreignColumns: [
+				generationLlmCalls.generationId,
+				generationLlmCalls.call,
+			],
+		}).onDelete("cascade"),
+	],
+);
+
+// The HTTP requests of an LLM call, retries included.
 export const generationAttempts = sqliteTable(
 	"generation_attempts",
 	{
 		generationId: text("generation_id").notNull(),
-		step: integer("step").notNull(),
+		call: integer("call").notNull(),
 		attempt: integer("attempt").notNull(),
 		startedAt: integer("started_at").notNull(),
 		finishedAt: integer("finished_at"),
@@ -197,69 +221,71 @@ export const generationAttempts = sqliteTable(
 		error: text("error"),
 	},
 	(t) => [
-		primaryKey({ columns: [t.generationId, t.step, t.attempt] }),
+		primaryKey({ columns: [t.generationId, t.call, t.attempt] }),
 		foreignKey({
-			columns: [t.generationId, t.step],
-			foreignColumns: [generationSteps.generationId, generationSteps.step],
+			columns: [t.generationId, t.call],
+			foreignColumns: [
+				generationLlmCalls.generationId,
+				generationLlmCalls.call,
+			],
 		}).onDelete("cascade"),
 	],
 );
 
-// The tools run after a step, in the order of their calls.
+// The response chunks of an attempt, in rows of consecutive chunks appended
+// while streaming. A chunk's `t` is in milliseconds from the attempt's start.
+export const generationResponseChunks = sqliteTable(
+	"generation_response_chunks",
+	{
+		generationId: text("generation_id").notNull(),
+		call: integer("call").notNull(),
+		attempt: integer("attempt").notNull(),
+		// The position of the row's first chunk within the attempt, from 0.
+		seq: integer("seq").notNull(),
+		chunks: text("chunks", { mode: "json" }).$type<ResponseChunk[]>().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.generationId, t.call, t.attempt, t.seq] }),
+		foreignKey({
+			columns: [t.generationId, t.call, t.attempt],
+			foreignColumns: [
+				generationAttempts.generationId,
+				generationAttempts.call,
+				generationAttempts.attempt,
+			],
+		}).onDelete("cascade"),
+	],
+);
+
+// The tool runs of a generation, numbered from 0 in the order they started.
 export const generationToolRuns = sqliteTable(
 	"generation_tool_runs",
 	{
-		generationId: text("generation_id").notNull(),
-		step: integer("step").notNull(),
-		position: integer("position").notNull(),
+		generationId: text("generation_id")
+			.notNull()
+			.references(() => generations.id, { onDelete: "cascade" }),
+		seq: integer("seq").notNull(),
+		// The LLM call that asked for the run (null: run by the application,
+		// as the URL prefetch).
+		call: integer("call"),
 		toolCallId: text("tool_call_id").notNull(),
 		toolName: text("tool_name").notNull(),
+		// The positions of the run's tool-call and tool-result parts in the
+		// generation's output; result_part is null until the result is added.
+		callPart: integer("call_part").notNull(),
+		resultPart: integer("result_part"),
 		startedAt: integer("started_at").notNull(),
 		finishedAt: integer("finished_at"),
 		isError: integer("is_error", { mode: "boolean" }),
 	},
 	(t) => [
-		primaryKey({ columns: [t.generationId, t.step, t.position] }),
+		primaryKey({ columns: [t.generationId, t.seq] }),
 		foreignKey({
-			columns: [t.generationId, t.step],
-			foreignColumns: [generationSteps.generationId, generationSteps.step],
-		}).onDelete("cascade"),
-	],
-);
-
-// The raw request of each step (LLM call) of a generation.
-export const generationRaw = sqliteTable(
-	"generation_raw",
-	{
-		generationId: text("generation_id").notNull(),
-		step: integer("step").notNull(),
-		requestBody: text("request_body").notNull(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.generationId, t.step] }),
-		foreignKey({
-			columns: [t.generationId, t.step],
-			foreignColumns: [generationSteps.generationId, generationSteps.step],
-		}).onDelete("cascade"),
-	],
-);
-
-// The response chunks of a step, in rows of consecutive chunks appended while
-// streaming.
-export const generationRawChunks = sqliteTable(
-	"generation_raw_chunks",
-	{
-		generationId: text("generation_id").notNull(),
-		step: integer("step").notNull(),
-		// The position of the row's first chunk within the step, from 0.
-		seq: integer("seq").notNull(),
-		chunks: text("chunks", { mode: "json" }).$type<ResponseChunk[]>().notNull(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.generationId, t.step, t.seq] }),
-		foreignKey({
-			columns: [t.generationId, t.step],
-			foreignColumns: [generationSteps.generationId, generationSteps.step],
+			columns: [t.generationId, t.call],
+			foreignColumns: [
+				generationLlmCalls.generationId,
+				generationLlmCalls.call,
+			],
 		}).onDelete("cascade"),
 	],
 );

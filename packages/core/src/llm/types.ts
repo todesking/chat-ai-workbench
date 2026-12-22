@@ -114,11 +114,17 @@ export type LlmEvent =
 	| { type: "retrying"; attempt: number; delayMs: number; reason: string }
 	| ({ type: "error" } & LlmError);
 
-export type LlmRawData = {
-	// The final request body as sent (after extraBody was applied).
-	requestBody: string | undefined;
+// One HTTP request of an LLM call with the response chunks received for it,
+// `t` in milliseconds from the attempt's start.
+export type LlmRawAttempt = GenerationAttempt & {
 	responseChunks: ResponseChunk[];
-	attempts: GenerationAttempt[];
+};
+
+export type LlmRawData = {
+	// The final request body as sent (after extraBody was applied), the same
+	// for every attempt.
+	requestBody: string | undefined;
+	attempts: LlmRawAttempt[];
 };
 
 export type LlmStream = AsyncIterable<LlmEvent> & {
