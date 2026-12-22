@@ -13,7 +13,12 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { GenerationStep } from "../shared/generation.ts";
+import type {
+	GenerationStep,
+	GenerationStepKind,
+	GenerationUsage,
+	ResponseChunk,
+} from "../shared/generation.ts";
 import {
 	type Db,
 	DEFAULT_MIGRATIONS_FOLDER,
@@ -22,17 +27,7 @@ import {
 	openDatabase,
 	openMemoryDatabase,
 } from "./database.ts";
-import {
-	getGenerationStepKind,
-	getGenerationSteps,
-	saveGenerationStep,
-} from "./generation-steps.ts";
-import {
-	getGeneration,
-	getGenerationRaw,
-	listGenerations,
-	saveRequestBody,
-} from "./generations.ts";
+import { getGeneration } from "./generations.ts";
 import { updateStreamingMessage } from "./messages.ts";
 import { getProject } from "./projects.ts";
 import { migrationsBefore, readJournal } from "./test-helpers.ts";
@@ -117,6 +112,134 @@ function appliedMigrations(db: Pick<Db, "$client">): unknown[] {
 			"SELECT id, hash, created_at, typeof(created_at) AS type FROM __drizzle_migrations ORDER BY created_at",
 		)
 		.all();
+}
+
+// The migration that discards the rows of the step tables, which the earlier
+// migrations moved around: their tests stop before it.
+const DISCARD_STEPS = "0028_discard-generation-steps";
+
+function migrateKeepingSteps(db: Db): void {
+	migrateDatabase(db, {
+		migrationsFolder: migrationsBefore(join(dir, "kept"), DISCARD_STEPS),
+	});
+}
+
+type OldStepRow = {
+	step: number;
+	kind: GenerationStepKind;
+	started_at: number;
+	finished_at: number | null;
+	finish_reason: string | null;
+	input_tokens: number | null;
+	output_tokens: number | null;
+	total_tokens: number | null;
+	reasoning_tokens: number | null;
+	cached_input_tokens: number | null;
+	cache_write_input_tokens: number | null;
+	provider_usage: string | null;
+};
+
+type OldAttemptRow = {
+	step: number;
+	started_at: number;
+	finished_at: number | null;
+	status: number | null;
+	error: string | null;
+};
+
+type OldToolRunRow = {
+	step: number;
+	tool_call_id: string;
+	tool_name: string;
+	started_at: number;
+	finished_at: number | null;
+	is_error: number | null;
+};
+
+// The steps of a generation in the step tables that the migrations before
+// DISCARD_STEPS leave, in the shape the API gave them.
+function keptSteps(db: Db, generationId: string): GenerationStep[] {
+	const all = <T>(sql: string) =>
+		db.$client.prepare<[string], T>(sql).all(generationId);
+	const attempts = all<OldAttemptRow>(
+		"SELECT * FROM generation_attempts WHERE generation_id = ? ORDER BY step, attempt",
+	);
+	const toolRuns = all<OldToolRunRow>(
+		"SELECT * FROM generation_tool_runs WHERE generation_id = ? ORDER BY step, position",
+	);
+	const optional = <T>(value: T | null) => value ?? undefined;
+	return all<OldStepRow>(
+		"SELECT * FROM generation_steps WHERE generation_id = ? ORDER BY step",
+	).map((row) => {
+		const usage: GenerationUsage = {};
+		if (row.input_tokens !== null) usage.inputTokens = row.input_tokens;
+		if (row.output_tokens !== null) usage.outputTokens = row.output_tokens;
+		if (row.total_tokens !== null) usage.totalTokens = row.total_tokens;
+		if (row.reasoning_tokens !== null) {
+			usage.reasoningTokens = row.reasoning_tokens;
+		}
+		if (row.cached_input_tokens !== null) {
+			usage.cachedInputTokens = row.cached_input_tokens;
+		}
+		if (row.cache_write_input_tokens !== null) {
+			usage.cacheWriteInputTokens = row.cache_write_input_tokens;
+		}
+		return {
+			kind: row.kind,
+			startedAt: row.started_at,
+			finishedAt: optional(row.finished_at),
+			attempts: attempts
+				.filter((attempt) => attempt.step === row.step)
+				.map((attempt) => ({
+					startedAt: attempt.started_at,
+					finishedAt: optional(attempt.finished_at),
+					status: optional(attempt.status),
+					error: optional(attempt.error),
+				})),
+			usage: Object.keys(usage).length === 0 ? undefined : usage,
+			...(row.provider_usage === null
+				? {}
+				: { providerUsage: JSON.parse(row.provider_usage) }),
+			finishReason: optional(row.finish_reason),
+			toolRuns: toolRuns
+				.filter((run) => run.step === row.step)
+				.map((run) => ({
+					toolCallId: run.tool_call_id,
+					toolName: run.tool_name,
+					startedAt: run.started_at,
+					finishedAt: optional(run.finished_at),
+					isError: run.is_error === null ? undefined : run.is_error === 1,
+				})),
+		};
+	});
+}
+
+// The raw data of a step in the tables that the migrations before
+// DISCARD_STEPS leave.
+function keptRaw(
+	db: Db,
+	generationId: string,
+	step: number,
+): { requestBody: string; responseChunks: ResponseChunk[] } | undefined {
+	const requestBody = db.$client
+		.prepare<[string, number], string>(
+			"SELECT request_body FROM generation_raw WHERE generation_id = ? AND step = ?",
+		)
+		.pluck()
+		.get(generationId, step);
+	if (requestBody === undefined) return undefined;
+	const rows = db.$client
+		.prepare<[string, number], string>(
+			"SELECT chunks FROM generation_raw_chunks WHERE generation_id = ? AND step = ? ORDER BY seq",
+		)
+		.pluck()
+		.all(generationId, step);
+	return {
+		requestBody,
+		responseChunks: rows.flatMap((chunks): ResponseChunk[] =>
+			JSON.parse(chunks),
+		),
+	};
 }
 
 describe("openDatabase", () => {
@@ -436,25 +559,20 @@ describe("tool steps migration", () => {
 			`);
 			expect(hasPendingMigrations(db)).toBe(true);
 
-			migrateDatabase(db);
+			migrateKeepingSteps(db);
 
-			expect(hasPendingMigrations(db)).toBe(false);
-			expect(getGenerationRaw(db, "g1")).toEqual({
-				generationId: "g1",
-				step: 0,
+			expect(hasPendingMigrations(db, join(dir, "kept"))).toBe(false);
+			expect(keptRaw(db, "g1", 0)).toEqual({
 				requestBody: '{"a":1}',
 				responseChunks: [{ t: 0, data: "x" }],
 			});
 			expect(getGeneration(db, "g1")?.status).toBe("complete");
-			saveGenerationStep(db, "g1", 1, {
-				kind: "llm",
-				startedAt: 2,
-				attempts: [],
-				toolRuns: [],
-			});
-			saveRequestBody(db, "g1", { step: 1, requestBody: '{"b":2}' });
-			expect(getGenerationRaw(db, "g1", 1)?.requestBody).toBe('{"b":2}');
-			expect(getGenerationRaw(db, "g1")?.requestBody).toBe('{"a":1}');
+			db.$client.exec(`
+				INSERT INTO generation_steps (generation_id, step, started_at) VALUES ('g1', 1, 2);
+				INSERT INTO generation_raw (generation_id, step, request_body) VALUES ('g1', 1, '{"b":2}');
+			`);
+			expect(keptRaw(db, "g1", 1)?.requestBody).toBe('{"b":2}');
+			expect(keptRaw(db, "g1", 0)?.requestBody).toBe('{"a":1}');
 		} finally {
 			db.$client.close();
 		}
@@ -484,26 +602,20 @@ describe("response chunk migrations", () => {
 					('g2', 0, 'failed', '[]');
 			`);
 
-			migrateDatabase(db);
+			migrateKeepingSteps(db);
 
-			expect(getGenerationRaw(db, "g1", 0)).toEqual({
-				generationId: "g1",
-				step: 0,
+			expect(keptRaw(db, "g1", 0)).toEqual({
 				requestBody: "first",
 				responseChunks: [
 					{ t: 0, data: "日本" },
 					{ t: 5, data: '"y"' },
 				],
 			});
-			expect(getGenerationRaw(db, "g1", 1)).toEqual({
-				generationId: "g1",
-				step: 1,
+			expect(keptRaw(db, "g1", 1)).toEqual({
 				requestBody: "second",
 				responseChunks: [{ t: 0, data: "z" }],
 			});
-			expect(getGenerationRaw(db, "g2", 0)).toEqual({
-				generationId: "g2",
-				step: 0,
+			expect(keptRaw(db, "g2", 0)).toEqual({
 				requestBody: "failed",
 				responseChunks: [],
 			});
@@ -710,7 +822,7 @@ describe("generation step migrations", () => {
 				.run(`m-${g.id}`, g.message, g.id);
 		}
 
-		migrateDatabase(db);
+		migrateKeepingSteps(db);
 
 		expect(db.$client.pragma("foreign_key_check")).toEqual([]);
 		return db;
@@ -729,17 +841,20 @@ describe("generation step migrations", () => {
 			{ id: "running", status: "running", steps: oldSteps.slice(0, 1) },
 		]);
 		try {
-			expect(getGenerationSteps(db, "steps")).toEqual(steps);
-			expect(getGenerationSteps(db, "no-steps")).toEqual([]);
-			expect(getGenerationSteps(db, "running")).toEqual(steps.slice(0, 1));
+			expect(keptSteps(db, "steps")).toEqual(steps);
+			expect(keptSteps(db, "no-steps")).toEqual([]);
+			expect(keptSteps(db, "running")).toEqual(steps.slice(0, 1));
 			expect(
-				listGenerations(db)
-					.items.map((g) => ({ id: g.id, attemptCount: g.attemptCount }))
-					.sort((a, b) => a.id.localeCompare(b.id)),
+				db.$client
+					.prepare(
+						"SELECT g.id, (SELECT count(*) FROM generation_attempts a WHERE a.generation_id = g.id) FROM generations g ORDER BY g.id",
+					)
+					.raw()
+					.all(),
 			).toEqual([
-				{ id: "no-steps", attemptCount: 0 },
-				{ id: "running", attemptCount: 3 },
-				{ id: "steps", attemptCount: 4 },
+				["no-steps", 0],
+				["running", 3],
+				["steps", 4],
 			]);
 			expect(
 				db.$client
@@ -786,7 +901,7 @@ describe("generation step migrations", () => {
 			{ id: "unsent", status: "error", errorCode: "invalid_config" },
 		]);
 		try {
-			expect(getGenerationSteps(db, "retried")).toEqual([
+			expect(keptSteps(db, "retried")).toEqual([
 				{
 					kind: "llm",
 					startedAt: 100,
@@ -798,7 +913,7 @@ describe("generation step migrations", () => {
 					toolRuns: [],
 				},
 			]);
-			expect(getGenerationSteps(db, "failed")).toEqual([
+			expect(keptSteps(db, "failed")).toEqual([
 				{
 					kind: "llm",
 					startedAt: 100,
@@ -807,7 +922,7 @@ describe("generation step migrations", () => {
 					toolRuns: [],
 				},
 			]);
-			expect(getGenerationSteps(db, "unsent")).toEqual([]);
+			expect(keptSteps(db, "unsent")).toEqual([]);
 		} finally {
 			db.$client.close();
 		}
@@ -841,7 +956,12 @@ describe("generation step migrations", () => {
 			{ id: "orphan" },
 		]);
 		try {
-			const outputs = listGenerations(db).items.map((g) => [g.id, g.output]);
+			const outputs = db.$client
+				.prepare<[], { id: string; output: string | null }>(
+					"SELECT id, output FROM generations",
+				)
+				.all()
+				.map((g) => [g.id, g.output === null ? null : JSON.parse(g.output)]);
 			expect(Object.fromEntries(outputs)).toEqual({
 				complete: [{ type: "text", text: "done" }],
 				aborted: [{ type: "text", text: "half" }],
@@ -899,7 +1019,7 @@ describe("raw data step migrations", () => {
 				)
 				.all();
 
-			migrateDatabase(db);
+			migrateKeepingSteps(db);
 
 			expect(db.$client.pragma("foreign_key_check")).toEqual([]);
 			expect(rows("generation_raw")).toEqual(rawBefore);
@@ -923,7 +1043,7 @@ describe("raw data step migrations", () => {
 				["g1", 2, 100, 200],
 				["g2", 0, 300, null],
 			]);
-			expect(getGenerationSteps(db, "g1")).toEqual([
+			expect(keptSteps(db, "g1")).toEqual([
 				{
 					kind: "llm",
 					startedAt: 110,
@@ -948,7 +1068,7 @@ describe("raw data step migrations", () => {
 					toolRuns: [],
 				},
 			]);
-			expect(getGenerationSteps(db, "g2")).toEqual([
+			expect(keptSteps(db, "g2")).toEqual([
 				{ kind: "llm", startedAt: 300, attempts: [], toolRuns: [] },
 			]);
 		} finally {
@@ -1193,18 +1313,74 @@ describe("generation step kind migration", () => {
 				VALUES ('g1', 0, 1, 'tool-calls'), ('g1', 1, 2, 'stop');
 			`);
 
-			migrateDatabase(db);
+			migrateKeepingSteps(db);
 
 			expect(
-				getGenerationSteps(db, "g1").map((step) => [
-					step.kind,
-					step.finishReason,
-				]),
+				keptSteps(db, "g1").map((step) => [step.kind, step.finishReason]),
 			).toEqual([
 				["llm", "tool-calls"],
 				["llm", "stop"],
 			]);
-			expect(getGenerationStepKind(db, "g1", 1)).toBe("llm");
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("generation step discard migration", () => {
+	const stepTables = [
+		"generation_steps",
+		"generation_attempts",
+		"generation_tool_runs",
+		"generation_raw",
+		"generation_raw_chunks",
+	];
+
+	it("discards the steps of existing generations and keeps the generations", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(join(dir, "before"), DISCARD_STEPS),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at, finished_at, output)
+				VALUES ('g1', 'c1', 'reply', 'p', 'm', '{"provider":"p","model":"m"}',
+					'{"type":"openai"}', '[]', 'complete', 1, 9, '[{"type":"text","text":"hi"}]');
+				INSERT INTO messages (id, conversation_id, role, content, generation_id, created_at)
+				VALUES ('m1', 'c1', 'assistant', '[{"type":"text","text":"hi"}]', 'g1', 1);
+				INSERT INTO generation_steps (generation_id, step, kind, started_at)
+				VALUES ('g1', 0, 'prefetch', 1), ('g1', 1, 'llm', 2);
+				INSERT INTO generation_tool_runs (generation_id, step, position, tool_call_id, tool_name, started_at)
+				VALUES ('g1', 0, 0, 'app_1', 'web_fetch', 1);
+				INSERT INTO generation_attempts (generation_id, step, attempt, started_at)
+				VALUES ('g1', 1, 0, 2);
+				INSERT INTO generation_raw (generation_id, step, request_body) VALUES ('g1', 1, '{}');
+				INSERT INTO generation_raw_chunks (generation_id, step, seq, chunks)
+				VALUES ('g1', 1, 0, '[{"t":0,"data":"x"}]');
+			`);
+			const generationBefore = getGeneration(db, "g1");
+
+			migrateDatabase(db);
+
+			expect(db.$client.pragma("foreign_key_check")).toEqual([]);
+			expect(getGeneration(db, "g1")).toEqual(generationBefore);
+			expect(
+				db.$client
+					.prepare("SELECT generation_id FROM messages WHERE id = 'm1'")
+					.pluck()
+					.get(),
+			).toBe("g1");
+			for (const table of stepTables) {
+				const exists = db.$client
+					.prepare("SELECT count(*) FROM sqlite_master WHERE name = ?")
+					.pluck()
+					.get(table);
+				if (exists === 0) continue;
+				expect(
+					db.$client.prepare(`SELECT count(*) FROM ${table}`).pluck().get(),
+				).toBe(0);
+			}
 		} finally {
 			db.$client.close();
 		}
