@@ -6,8 +6,7 @@ import {
 	GenerationSchema,
 	GenerationStatusSchema,
 	getGeneration,
-	getGenerationRaw,
-	getGenerationStepKind,
+	getGenerationStepRaw,
 	getMessages,
 	listGenerations,
 } from "@caw/core";
@@ -171,21 +170,20 @@ export function generationRoutes(deps: AppDeps) {
 		.openapi(rawRoute, (c) => {
 			const { id, step } = c.req.valid("param");
 			requireGeneration(id);
-			const kind = getGenerationStepKind(db, id, step);
-			if (kind === undefined) {
+			const raw = getGenerationStepRaw(db, id, step);
+			if (raw === undefined) {
 				throw notFound(`step ${step} of generation ${id} not found`);
 			}
-			if (kind !== "llm") {
+			if (raw.kind !== "llm") {
 				throw notFound(
-					`step ${step} of generation ${id} has no raw data (${kind} step)`,
+					`step ${step} of generation ${id} has no raw data (${raw.kind} step)`,
 				);
 			}
-			const raw = getGenerationRaw(db, id, step);
 			return c.json(
 				{
 					generationId: id,
-					requestBody: raw?.requestBody ?? null,
-					responseChunks: raw?.responseChunks ?? [],
+					requestBody: raw.requestBody ?? null,
+					responseChunks: raw.responseChunks,
 				},
 				200,
 			);

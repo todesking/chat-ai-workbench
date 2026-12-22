@@ -3,20 +3,17 @@ import { getBlob, putBlob } from "./blobs.ts";
 import { createConversation, softDeleteConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
-import { saveGenerationStep } from "./generation-steps.ts";
 import {
-	appendResponseChunks,
 	type CreateGenerationInput,
 	createGeneration,
 	getGeneration,
-	getGenerationRaw,
 	getMessageGenerations,
 	type ListGenerationsOptions,
 	listGenerations,
-	saveRequestBody,
 	updateGeneration,
 } from "./generations.ts";
 import { addMessage } from "./messages.ts";
+import { saveTestLlmCall, saveTestToolRuns } from "./test-helpers.ts";
 
 let db: Db;
 let conversationId: string;
@@ -169,13 +166,11 @@ describe("generations", () => {
 			status: "complete",
 			output: [{ type: "text", text: "long output" }],
 		});
-		saveGenerationStep(db, a.id, 0, {
-			kind: "llm",
+		saveTestLlmCall(db, a.id, 0, {
 			startedAt: 100,
 			attempts: [{ startedAt: 100 }],
 			usage: { inputTokens: 1 },
 			finishReason: "stop",
-			toolRuns: [],
 		});
 		expect(getMessageGenerations(db, [a.id])).toEqual([
 			{
@@ -327,8 +322,7 @@ describe("listGenerations", () => {
 			finishedAt: 20,
 			output: [{ type: "text", text: "hi" }],
 		});
-		saveGenerationStep(db, reply.id, 0, {
-			kind: "llm",
+		saveTestLlmCall(db, reply.id, 0, {
 			startedAt: 10,
 			finishedAt: 13,
 			attempts: [
@@ -338,16 +332,16 @@ describe("listGenerations", () => {
 			usage: { inputTokens: 1, outputTokens: 4 },
 			providerUsage: { in: 1 },
 			finishReason: "tool-calls",
-			toolRuns: [{ toolCallId: "call_1", toolName: "t", startedAt: 13 }],
 		});
-		saveGenerationStep(db, reply.id, 1, {
-			kind: "llm",
+		saveTestToolRuns(db, reply.id, [
+			{ call: 0, toolCallId: "call_1", toolName: "t", startedAt: 13 },
+		]);
+		saveTestLlmCall(db, reply.id, 1, {
 			startedAt: 14,
 			finishedAt: 20,
 			attempts: [{ startedAt: 14, finishedAt: 20, status: 200 }],
 			usage: { inputTokens: 2 },
 			finishReason: "stop",
-			toolRuns: [],
 		});
 		const message = addMessage(db, {
 			conversationId: titled,
@@ -406,171 +400,6 @@ describe("listGenerations", () => {
 			},
 		]);
 		expect(ids({ conversationId })).toEqual([]);
-	});
-});
-
-describe("raw data", () => {
-	const rawRows = () =>
-		db.$client
-			.prepare(
-				"SELECT (SELECT count(*) FROM generation_raw), (SELECT count(*) FROM generation_raw_chunks)",
-			)
-			.raw()
-			.get();
-	// The raw data refers to the step's row.
-	const createWithSteps = (steps: number) => {
-		const generation = create();
-		for (let step = 0; step < steps; step++) {
-			saveGenerationStep(db, generation.id, step, {
-				kind: "llm",
-				startedAt: step,
-				attempts: [],
-				toolRuns: [],
-			});
-		}
-		return generation;
-	};
-
-	it("replaces the request body of a step", () => {
-		const generation = createWithSteps(1);
-		expect(getGenerationRaw(db, generation.id)).toBeUndefined();
-		for (const requestBody of ['{"a":1}', '{"a":2}']) {
-			saveRequestBody(db, generation.id, { step: 0, requestBody });
-			expect(getGenerationRaw(db, generation.id)).toEqual({
-				generationId: generation.id,
-				step: 0,
-				requestBody,
-				responseChunks: [],
-			});
-		}
-		expect(rawRows()).toEqual([1, 0]);
-	});
-
-	it("joins the appended chunks in the order of their positions", () => {
-		const generation = createWithSteps(1);
-		const chunks = Array.from({ length: 12 }, (_, t) => ({ t, data: `${t}` }));
-		saveRequestBody(db, generation.id, { step: 0, requestBody: "" });
-		// 10 sorts before 2 as text.
-		for (const [start, end] of [
-			[10, 12],
-			[0, 2],
-			[2, 10],
-		] as const) {
-			appendResponseChunks(db, generation.id, {
-				step: 0,
-				seq: start,
-				chunks: chunks.slice(start, end),
-			});
-		}
-		expect(getGenerationRaw(db, generation.id)?.responseChunks).toEqual(chunks);
-		expect(rawRows()).toEqual([1, 3]);
-	});
-
-	it("adds no row for no chunks", () => {
-		const generation = create();
-		appendResponseChunks(db, generation.id, { step: 0, seq: 0, chunks: [] });
-		expect(rawRows()).toEqual([0, 0]);
-	});
-
-	it("does not overwrite stored chunks", () => {
-		const generation = createWithSteps(1);
-		saveRequestBody(db, generation.id, { step: 0, requestBody: "" });
-		const append = (data: string) =>
-			appendResponseChunks(db, generation.id, {
-				step: 0,
-				seq: 0,
-				chunks: [{ t: 0, data }],
-			});
-		append("first");
-		expect(() => append("second")).toThrow(/UNIQUE constraint failed/);
-		expect(getGenerationRaw(db, generation.id)?.responseChunks).toEqual([
-			{ t: 0, data: "first" },
-		]);
-	});
-
-	it("keeps the raw data of each step apart", () => {
-		const generation = createWithSteps(2);
-		const other = createWithSteps(2);
-		const save = (id: string, step: number, data: string) => {
-			saveRequestBody(db, id, { step, requestBody: `request ${data}` });
-			appendResponseChunks(db, id, {
-				step,
-				seq: 0,
-				chunks: [{ t: 0, data }],
-			});
-		};
-		save(generation.id, 0, "a");
-		save(generation.id, 1, "b");
-		save(other.id, 1, "c");
-		expect(getGenerationRaw(db, generation.id)).toEqual(
-			getGenerationRaw(db, generation.id, 0),
-		);
-		expect(getGenerationRaw(db, generation.id, 0)).toEqual({
-			generationId: generation.id,
-			step: 0,
-			requestBody: "request a",
-			responseChunks: [{ t: 0, data: "a" }],
-		});
-		expect(getGenerationRaw(db, generation.id, 1)).toEqual({
-			generationId: generation.id,
-			step: 1,
-			requestBody: "request b",
-			responseChunks: [{ t: 0, data: "b" }],
-		});
-		expect(getGenerationRaw(db, generation.id, 2)).toBeUndefined();
-		expect(getGenerationRaw(db, other.id)).toBeUndefined();
-		expect(getGenerationRaw(db, other.id, 1)?.responseChunks).toEqual([
-			{ t: 0, data: "c" },
-		]);
-	});
-
-	it("rejects invalid positions", () => {
-		const { id } = create();
-		const chunks = [{ t: 0, data: "" }];
-		for (const invalid of [-1, 0.5]) {
-			expect(() =>
-				saveRequestBody(db, id, { step: invalid, requestBody: "" }),
-			).toThrow();
-			expect(() =>
-				appendResponseChunks(db, id, { step: invalid, seq: 0, chunks }),
-			).toThrow();
-			expect(() =>
-				appendResponseChunks(db, id, { step: 0, seq: invalid, chunks }),
-			).toThrow();
-		}
-	});
-
-	it("is deleted with its step and so with the generation", () => {
-		const { id } = createWithSteps(2);
-		for (const step of [0, 1]) {
-			saveRequestBody(db, id, { step, requestBody: "" });
-			appendResponseChunks(db, id, {
-				step,
-				seq: 0,
-				chunks: [{ t: 0, data: "" }],
-			});
-		}
-		expect(rawRows()).toEqual([2, 2]);
-		db.$client.prepare("DELETE FROM generation_steps WHERE step = 1").run();
-		expect(rawRows()).toEqual([1, 1]);
-		expect(getGenerationRaw(db, id, 1)).toBeUndefined();
-		db.$client.prepare("DELETE FROM generations").run();
-		expect(rawRows()).toEqual([0, 0]);
-	});
-
-	it("cannot be written for a step without a row", () => {
-		const { id } = createWithSteps(1);
-		expect(() => saveRequestBody(db, id, { step: 1, requestBody: "" })).toThrow(
-			/FOREIGN KEY constraint failed/,
-		);
-		expect(() =>
-			appendResponseChunks(db, id, {
-				step: 1,
-				seq: 0,
-				chunks: [{ t: 0, data: "" }],
-			}),
-		).toThrow(/FOREIGN KEY constraint failed/);
-		expect(rawRows()).toEqual([0, 0]);
 	});
 });
 

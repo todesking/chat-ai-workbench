@@ -187,8 +187,22 @@ describe("conversations recorded when messages had their own status", () => {
 
 		migrateDatabase(db);
 
+		// The usage and finish reason of old generations, recorded with their
+		// steps, are discarded by the migrations.
 		const { messages, ...conversation } = await getConversation("c1");
-		expect(messages).toEqual(before);
+		expect(messages).toEqual(
+			before.map((message) => ({
+				...message,
+				generation:
+					message.generation === null
+						? null
+						: { ...message.generation, usage: null, finishReason: null },
+			})),
+		);
+		expect(before[1]?.generation).toMatchObject({
+			usage: { inputTokens: 3, outputTokens: 4 },
+			finishReason: "stop",
+		});
 		expect(conversation).toEqual({
 			id: "c1",
 			title: "Old",

@@ -77,17 +77,11 @@ export const GenerationStepSchema = z.strictObject({
 });
 export type GenerationStep = z.infer<typeof GenerationStepSchema>;
 
-// The index of a step within its generation.
-export const StepIndexSchema = z.number().int().nonnegative();
-
 export const ResponseChunkSchema = z.strictObject({
 	t: z.number(),
 	data: z.string(),
 });
 export type ResponseChunk = z.infer<typeof ResponseChunkSchema>;
-
-// The position of a response chunk within its step.
-export const ChunkSeqSchema = z.number().int().nonnegative();
 
 export const ResponseChunksSchema = z.array(ResponseChunkSchema);
 

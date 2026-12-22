@@ -734,17 +734,19 @@ describe("streamLlm raw data", () => {
 		]);
 		await collect(stream);
 		const raw = stream.raw();
-		expect(raw.responseChunks.map((chunk) => chunk.data)).toEqual(chunks);
-		for (const chunk of raw.responseChunks) {
-			expect(chunk.t).toBeGreaterThanOrEqual(0);
-		}
 		expect(raw.attempts).toEqual([
 			{
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				status: 200,
+				responseChunks: expect.any(Array),
 			},
 		]);
+		const received = raw.attempts[0]?.responseChunks ?? [];
+		expect(received.map((chunk) => chunk.data)).toEqual(chunks);
+		for (const chunk of received) {
+			expect(chunk.t).toBeGreaterThanOrEqual(0);
+		}
 	});
 
 	it("exposes partial raw data while streaming", async () => {
@@ -778,13 +780,13 @@ describe("streamLlm raw data", () => {
 		);
 		await collect(stream, (event) => {
 			if (event.type === "delta" && event.text === "Hello") {
-				expect(stream.raw().responseChunks).toHaveLength(
+				expect(stream.raw().attempts[0]?.responseChunks).toHaveLength(
 					anthropicTextStream.length - 3,
 				);
 				release();
 			}
 		});
-		expect(stream.raw().responseChunks).toHaveLength(
+		expect(stream.raw().attempts[0]?.responseChunks).toHaveLength(
 			anthropicTextStream.length,
 		);
 	});
@@ -819,23 +821,55 @@ describe("streamLlm retries", () => {
 		});
 		expect(calls).toHaveLength(2);
 		expect(calls[1]?.body).toBe(calls[0]?.body);
-		const { attempts, responseChunks } = stream.raw();
+		const { attempts } = stream.raw();
 		expect(attempts).toEqual([
 			{
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				status: 429,
 				error: `HTTP 429: ${rateLimitBody}`,
+				responseChunks: [{ t: expect.any(Number), data: rateLimitBody }],
 			},
 			{
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				status: 200,
+				responseChunks: expect.any(Array),
 			},
 		]);
-		expect(responseChunks.map((chunk) => chunk.data).join("")).toBe(
+		expect(
+			attempts[1]?.responseChunks.map((chunk) => chunk.data).join(""),
+		).toBe(sseChunks(anthropicTextStream).join(""));
+	});
+
+	it("keeps the whole body of a retried attempt in its own chunks", async () => {
+		const body = `unavailable ${"x".repeat(3000)}`;
+		const { stream } = start(
+			anthropic,
+			{ model: "claude-test" },
+			[
+				{ kind: "body", status: 503, body },
+				{ kind: "stream", chunks: sseChunks(anthropicTextStream) },
+			],
+			{ retry: { baseDelayMs: 1 } },
+		);
+		await collect(stream);
+		const attempts = stream.raw().attempts;
+		const [retried, last] = attempts;
+		expect(retried?.error).toBe(`HTTP 503: ${body.slice(0, 2000)}...`);
+		expect(retried?.responseChunks.map((chunk) => chunk.data)).toEqual([body]);
+		expect(last?.responseChunks.map((chunk) => chunk.data).join("")).toBe(
 			sseChunks(anthropicTextStream).join(""),
 		);
+		// Each chunk's time is from its attempt's start.
+		for (const attempt of attempts) {
+			for (const chunk of attempt.responseChunks) {
+				expect(chunk.t).toBeGreaterThan(0);
+				expect(attempt.startedAt + chunk.t).toBeLessThanOrEqual(
+					attempt.finishedAt ?? 0,
+				);
+			}
+		}
 	});
 
 	it("uses exponential backoff with jitter and gives up after 3 retries", async () => {
@@ -952,10 +986,14 @@ describe("streamLlm retries", () => {
 		]);
 		expect(calls).toHaveLength(1);
 		const raw = stream.raw();
-		expect(raw.responseChunks.map((chunk) => chunk.data)).toEqual([
-			JSON.stringify(errorBody),
+		expect(raw.attempts).toEqual([
+			expect.objectContaining({
+				status: 400,
+				responseChunks: [
+					{ t: expect.any(Number), data: JSON.stringify(errorBody) },
+				],
+			}),
 		]);
-		expect(raw.attempts).toEqual([expect.objectContaining({ status: 400 })]);
 	});
 
 	it("aborts immediately while waiting to retry", async () => {

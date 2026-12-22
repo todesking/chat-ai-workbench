@@ -154,9 +154,11 @@ describe("purgeConversation", () => {
 		for (const table of [
 			"messages",
 			"generations",
-			"generation_steps",
-			"generation_raw",
-			"generation_raw_chunks",
+			"generation_llm_calls",
+			"generation_requests",
+			"generation_attempts",
+			"generation_response_chunks",
+			"generation_tool_runs",
 			"search_documents",
 		]) {
 			expect(count(table)).toBe(0);

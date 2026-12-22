@@ -14,18 +14,21 @@ import {
 	GenerationRawSchema,
 	GenerationSchema,
 	type GenerationStep,
-	type GenerationStepKind,
 	getMessage,
 	getMessageByGenerationId,
 	type MessageContent,
 	PostMessagesResultSchema,
 	type ResponseChunk,
-	saveGenerationStep,
 	saveRequestBody,
 	softDeleteConversation,
 	updateGeneration,
 } from "@caw/core";
-import { settle, withStatus } from "@caw/core/testing";
+import {
+	saveTestLlmCall,
+	saveTestToolRuns,
+	settle,
+	withStatus,
+} from "@caw/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
@@ -715,9 +718,35 @@ describe("GET /api/generations/:id", () => {
 			},
 			{ kind: "llm", startedAt: 5, attempts: [{ startedAt: 5 }], toolRuns: [] },
 		];
-		steps.forEach((step, index) => {
-			saveGenerationStep(t.db, generationId, index, step);
+		saveTestLlmCall(t.db, generationId, 0, {
+			startedAt: 1,
+			finishedAt: 5,
+			attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
+			usage: { inputTokens: 3 },
+			finishReason: "tool-calls",
 		});
+		saveTestLlmCall(t.db, generationId, 1, {
+			startedAt: 5,
+			attempts: [{ startedAt: 5 }],
+		});
+		saveTestToolRuns(t.db, generationId, [
+			{
+				call: null,
+				toolCallId: "app_1",
+				toolName: "web_fetch",
+				startedAt: 0,
+				finishedAt: 1,
+				isError: false,
+			},
+			{
+				call: 0,
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				startedAt: 2,
+				finishedAt: 4,
+				isError: false,
+			},
+		]);
 		const recorded = await expectJson(
 			t.request(`/api/generations/${generationId}`),
 			200,
@@ -896,28 +925,28 @@ describe("GET /api/generations/:id/steps/:step/raw", () => {
 		return t.request(`/api/generations/${id}/steps/${step}/raw`);
 	}
 
-	function saveStep(
-		id: string,
-		step: number,
-		kind: GenerationStepKind = "llm",
-	) {
-		saveGenerationStep(t.db, id, step, {
-			kind,
-			startedAt: step,
-			attempts: [],
-			toolRuns: [],
+	function saveCall(id: string, call: number) {
+		saveTestLlmCall(t.db, id, call, {
+			startedAt: call,
+			attempts: [{ startedAt: call }],
 		});
+	}
+
+	function savePrefetch(id: string) {
+		saveTestToolRuns(t.db, id, [
+			{ call: null, toolCallId: "app_1", toolName: "web_fetch", startedAt: 0 },
+		]);
 	}
 
 	function saveRaw(
 		id: string,
-		step: number,
+		call: number,
 		requestBody: string,
 		chunks: ResponseChunk[],
 	) {
-		saveStep(id, step);
-		saveRequestBody(t.db, id, { step, requestBody });
-		appendResponseChunks(t.db, id, { step, seq: 0, chunks });
+		saveCall(id, call);
+		saveRequestBody(t.db, id, { call, requestBody });
+		appendResponseChunks(t.db, id, { call, attempt: 0, seq: 0, chunks });
 	}
 
 	it("returns the request body and response chunks", async () => {
@@ -969,8 +998,8 @@ describe("GET /api/generations/:id/steps/:step/raw", () => {
 
 	it("returns 404 for a prefetch step, which has no raw data", async () => {
 		const id = addGeneration({ status: "complete" });
-		saveStep(id, 0, "prefetch");
-		saveRaw(id, 1, "first", [{ t: 0, data: "x" }]);
+		savePrefetch(id);
+		saveRaw(id, 0, "first", [{ t: 0, data: "x" }]);
 		await expectError(getRaw(id, 0), 404, "not_found");
 		const raw = await expectJson(getRaw(id, 1), 200, GenerationRawSchema);
 		expect(raw.requestBody).toBe("first");
@@ -978,7 +1007,7 @@ describe("GET /api/generations/:id/steps/:step/raw", () => {
 
 	it("returns empty raw data for a started step not recorded yet", async () => {
 		const id = addGeneration({});
-		for (const step of [0, 1]) saveStep(id, step);
+		for (const call of [0, 1]) saveCall(id, call);
 		for (const step of [0, 1]) {
 			const raw = await expectJson(getRaw(id, step), 200, GenerationRawSchema);
 			expect(raw).toEqual({

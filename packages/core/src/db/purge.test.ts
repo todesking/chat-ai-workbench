@@ -8,14 +8,10 @@ import {
 } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
-import { saveGenerationStep } from "./generation-steps.ts";
-import {
-	appendResponseChunks,
-	createGeneration,
-	saveRequestBody,
-	updateGeneration,
-} from "./generations.ts";
+import { appendResponseChunks, saveRequestBody } from "./generation-records.ts";
+import { createGeneration, updateGeneration } from "./generations.ts";
 import { addMessage } from "./messages.ts";
+import { saveTestLlmCall, saveTestToolRuns } from "./test-helpers.ts";
 
 let db: Db;
 
@@ -32,11 +28,11 @@ const settings = { provider: "openai", model: "gpt-x" };
 const TABLES = [
 	"messages",
 	"generations",
-	"generation_steps",
+	"generation_llm_calls",
+	"generation_requests",
 	"generation_attempts",
+	"generation_response_chunks",
 	"generation_tool_runs",
-	"generation_raw",
-	"generation_raw_chunks",
 	"search_documents",
 ] as const;
 
@@ -55,8 +51,8 @@ function count(table: string, conversationId?: string): number {
 		: Number.NaN;
 }
 
-// A titled conversation with a question, a reply recorded in two steps (with
-// attempts, a tool run and raw data) and a title generation.
+// A titled conversation with a question, a reply recorded in two LLM calls
+// (with attempts, raw data and tool runs) and a title generation.
 function seedConversation(word: string): string {
 	const conversation = createConversation(db, { title: `Title ${word}` });
 	const question = addMessage(db, {
@@ -73,24 +69,24 @@ function seedConversation(word: string): string {
 			providerSnapshot: { type: "openai" },
 			inputMessageIds: [question.id],
 		});
-		for (const step of [0, 1]) {
-			saveGenerationStep(db, generation.id, step, {
-				kind: "llm",
-				startedAt: step,
-				finishedAt: step + 1,
-				attempts: [{ startedAt: step, finishedAt: step + 1, status: 200 }],
-				toolRuns:
-					step === 0
-						? [{ toolCallId: "call_1", toolName: "echo", startedAt: step }]
-						: [],
+		for (const call of [0, 1]) {
+			saveTestLlmCall(db, generation.id, call, {
+				startedAt: call,
+				finishedAt: call + 1,
+				attempts: [{ startedAt: call, finishedAt: call + 1, status: 200 }],
 			});
-			saveRequestBody(db, generation.id, { step, requestBody: "{}" });
+			saveRequestBody(db, generation.id, { call, requestBody: "{}" });
 			appendResponseChunks(db, generation.id, {
-				step,
+				call,
+				attempt: 0,
 				seq: 0,
 				chunks: [{ t: 0, data: "chunk" }],
 			});
 		}
+		saveTestToolRuns(db, generation.id, [
+			{ call: null, toolCallId: "app_1", toolName: "echo", startedAt: 0 },
+			{ call: 0, toolCallId: "call_1", toolName: "echo", startedAt: 1 },
+		]);
 		updateGeneration(db, generation.id, {
 			status: "complete",
 			finishedAt: 10,

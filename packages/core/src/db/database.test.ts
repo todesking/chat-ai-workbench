@@ -27,10 +27,21 @@ import {
 	openDatabase,
 	openMemoryDatabase,
 } from "./database.ts";
+import {
+	appendResponseChunks,
+	getGenerationSteps,
+	saveRequestBody,
+	withStepTotals,
+} from "./generation-records.ts";
 import { getGeneration } from "./generations.ts";
 import { updateStreamingMessage } from "./messages.ts";
 import { getProject } from "./projects.ts";
-import { migrationsBefore, readJournal } from "./test-helpers.ts";
+import {
+	migrationsBefore,
+	readJournal,
+	saveTestLlmCall,
+	saveTestToolRuns,
+} from "./test-helpers.ts";
 
 let dir: string;
 
@@ -55,6 +66,14 @@ function tableNames(file: string): string[] {
 	} finally {
 		sqlite.close();
 	}
+}
+
+function tableNamesOf(db: Db): string[] {
+	return db.$client
+		.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+		.pluck()
+		.all()
+		.map(String);
 }
 
 // Copies the shipped migrations and appends a synthetic one so that an
@@ -265,7 +284,7 @@ describe("openDatabase", () => {
 			expect.arrayContaining([
 				"blobs",
 				"conversations",
-				"generation_raw",
+				"generation_llm_calls",
 				"generations",
 				"messages",
 			]),
@@ -1327,16 +1346,16 @@ describe("generation step kind migration", () => {
 	});
 });
 
-describe("generation step discard migration", () => {
-	const stepTables = [
-		"generation_steps",
+describe("generation record migrations", () => {
+	const recordTables = [
+		"generation_llm_calls",
+		"generation_requests",
 		"generation_attempts",
+		"generation_response_chunks",
 		"generation_tool_runs",
-		"generation_raw",
-		"generation_raw_chunks",
 	];
 
-	it("discards the steps of existing generations and keeps the generations", () => {
+	it("discard the steps of existing generations, keep the generations and start the new records empty", () => {
 		const db = openMemoryDatabase({
 			migrationsFolder: migrationsBefore(join(dir, "before"), DISCARD_STEPS),
 		});
@@ -1349,8 +1368,8 @@ describe("generation step discard migration", () => {
 					'{"type":"openai"}', '[]', 'complete', 1, 9, '[{"type":"text","text":"hi"}]');
 				INSERT INTO messages (id, conversation_id, role, content, generation_id, created_at)
 				VALUES ('m1', 'c1', 'assistant', '[{"type":"text","text":"hi"}]', 'g1', 1);
-				INSERT INTO generation_steps (generation_id, step, kind, started_at)
-				VALUES ('g1', 0, 'prefetch', 1), ('g1', 1, 'llm', 2);
+				INSERT INTO generation_steps (generation_id, step, kind, started_at, input_tokens, finish_reason)
+				VALUES ('g1', 0, 'prefetch', 1, NULL, NULL), ('g1', 1, 'llm', 2, 7, 'stop');
 				INSERT INTO generation_tool_runs (generation_id, step, position, tool_call_id, tool_name, started_at)
 				VALUES ('g1', 0, 0, 'app_1', 'web_fetch', 1);
 				INSERT INTO generation_attempts (generation_id, step, attempt, started_at)
@@ -1371,16 +1390,45 @@ describe("generation step discard migration", () => {
 					.pluck()
 					.get(),
 			).toBe("g1");
-			for (const table of stepTables) {
-				const exists = db.$client
-					.prepare("SELECT count(*) FROM sqlite_master WHERE name = ?")
-					.pluck()
-					.get(table);
-				if (exists === 0) continue;
-				expect(
-					db.$client.prepare(`SELECT count(*) FROM ${table}`).pluck().get(),
-				).toBe(0);
+			const count = (table: string) =>
+				db.$client.prepare(`SELECT count(*) FROM ${table}`).pluck().get();
+			for (const table of recordTables) expect(count(table)).toBe(0);
+			for (const table of [
+				"generation_steps",
+				"generation_raw",
+				"generation_raw_chunks",
+			]) {
+				expect(tableNamesOf(db)).not.toContain(table);
 			}
+			// The existing generation is one that ended before its first LLM call.
+			expect(getGenerationSteps(db, "g1")).toEqual([]);
+			expect(withStepTotals(db, [{ id: "g1" }])).toEqual([
+				{ id: "g1", usage: null, finishReason: null },
+			]);
+
+			saveTestLlmCall(db, "g1", 0, {
+				startedAt: 2,
+				attempts: [{ startedAt: 2 }],
+			});
+			saveRequestBody(db, "g1", { call: 0, requestBody: "{}" });
+			appendResponseChunks(db, "g1", {
+				call: 0,
+				attempt: 0,
+				seq: 0,
+				chunks: [{ t: 0, data: "x" }],
+			});
+			saveTestToolRuns(db, "g1", [
+				{
+					call: null,
+					toolCallId: "app_1",
+					toolName: "web_fetch",
+					startedAt: 1,
+				},
+				{ call: 0, toolCallId: "call_1", toolName: "web_fetch", startedAt: 3 },
+			]);
+			for (const table of recordTables) expect(count(table)).toBeGreaterThan(0);
+			db.$client.prepare("DELETE FROM generations WHERE id = 'g1'").run();
+			for (const table of recordTables) expect(count(table)).toBe(0);
 		} finally {
 			db.$client.close();
 		}

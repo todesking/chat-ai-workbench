@@ -1,11 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Db } from "../db/database.ts";
-import { saveGenerationStep, stepTotals } from "../db/generation-steps.ts";
 import {
 	appendResponseChunks,
+	type LlmCallRecord,
+	saveAttempt,
+	saveLlmCall,
 	saveRequestBody,
-	updateGeneration,
-} from "../db/generations.ts";
+	saveToolRun,
+	stepTotals,
+	type ToolRunRecord,
+} from "../db/generation-records.ts";
+import { updateGeneration } from "../db/generations.ts";
 import { getMessage, updateStreamingMessage } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
@@ -13,8 +18,8 @@ import type { LlmRawData, LlmStream } from "../llm/types.ts";
 import type { Logger } from "../logger.ts";
 import type { ContentPart, MessageContent } from "../shared/content.ts";
 import type {
+	GenerationAttempt,
 	GenerationErrorInfo,
-	GenerationStep,
 	ToolOptions,
 } from "../shared/generation.ts";
 import type { GenerationEventData } from "../shared/generation-events.ts";
@@ -23,26 +28,36 @@ import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import type { Outcome } from "./execution.ts";
 import { saveTitle } from "./title.ts";
 
-export type RecordedStep = {
-	record: GenerationStep;
+export type RecordedLlmCall = {
+	record: LlmCallRecord;
 	stream: LlmStream | undefined;
 };
 
 // The state of a running generation that the recorder saves.
 export type GenerationProgress = {
 	readonly parts: ContentPart[];
-	readonly steps: readonly RecordedStep[];
+	readonly llmCalls: readonly RecordedLlmCall[];
+	readonly toolRuns: readonly ToolRunRecord[];
 };
 
-type PendingRaw = { step: number; raw: LlmRawData };
+type PendingRaw = { call: number; raw: LlmRawData };
 
 type RawState = {
 	savedRequestBody: string | undefined;
-	// The number of response chunks saved, always the first ones of the stream.
-	savedChunks: number;
+	// The attempts as last saved, without their chunks.
+	savedAttempts: GenerationAttempt[];
+	// The number of response chunks saved per attempt, always the first ones.
+	savedChunks: number[];
 	// The stream has ended and its raw data has been saved.
 	final: boolean;
 };
+
+function attemptRecord({
+	responseChunks: _,
+	...attempt
+}: LlmRawData["attempts"][number]): GenerationAttempt {
+	return attempt;
+}
 
 export type GenerationRecorderOptions = {
 	db: Db;
@@ -65,11 +80,14 @@ export class GenerationRecorder {
 	readonly #now: () => number;
 	readonly #logger: Logger;
 	readonly #raw: RawState[] = [];
-	// Changes not yet written by the periodic flush; the steps by index.
+	// Changes not yet written by the periodic flush; the calls and tool runs
+	// by index.
 	#contentDirty = false;
-	readonly #dirtySteps = new Set<number>();
-	// The steps whose row has been committed, which their raw data refers to.
-	readonly #writtenSteps = new Set<number>();
+	readonly #dirtyCalls = new Set<number>();
+	readonly #dirtyToolRuns = new Set<number>();
+	// The calls whose row has been committed, which their attempts, raw data
+	// and tool runs refer to.
+	readonly #writtenCalls = new Set<number>();
 
 	constructor(options: GenerationRecorderOptions) {
 		this.#db = options.db;
@@ -99,8 +117,12 @@ export class GenerationRecorder {
 		this.#contentDirty = true;
 	}
 
-	stepChanged(index: number): void {
-		this.#dirtySteps.add(index);
+	llmCallChanged(call: number): void {
+		this.#dirtyCalls.add(call);
+	}
+
+	toolRunChanged(seq: number): void {
+		this.#dirtyToolRuns.add(seq);
 	}
 
 	// Flushes every `intervalMs` until the returned function is called.
@@ -121,52 +143,49 @@ export class GenerationRecorder {
 		return () => clearInterval(timer);
 	}
 
-	// Writes the partial content, the changed steps and the raw data of the
-	// running steps in one transaction. Nothing is counted as saved unless it
-	// commits, so a failed flush is written again by the next one.
+	// Writes the partial content, the changed calls and tool runs and the raw
+	// data of the running calls in one transaction. Nothing is counted as
+	// saved unless it commits, so a failed flush is written again by the next
+	// one.
 	flush(progress: GenerationProgress): void {
 		const messageId = this.#contentDirty ? this.#messageId : null;
-		const pendingRaw: PendingRaw[] = [];
-		progress.steps.forEach((step, index) => {
-			if (this.#rawState(index).final || step.stream === undefined) return;
-			pendingRaw.push(this.#takeRaw(index, step.record, step.stream));
-		});
-		const steps = [...this.#dirtySteps];
+		const pendingRaw = this.#pendingRaw(progress);
+		const calls = [...this.#dirtyCalls];
+		const toolRuns = [...this.#dirtyToolRuns];
 		this.#db.transaction(() => {
 			if (messageId !== null) {
 				updateStreamingMessage(this.#db, messageId, {
 					content: progress.parts,
 				});
 			}
-			this.#writeSteps(progress, steps);
-			for (const { step, raw } of pendingRaw) this.#writeRaw(step, raw);
+			this.#writeRecords(progress, calls, toolRuns);
+			for (const { call, raw } of pendingRaw) this.#writeRaw(call, raw);
 		});
 		this.#contentDirty = false;
-		this.#stepsWritten(steps);
-		for (const { step, raw } of pendingRaw) this.#rawSaved(step, raw);
+		this.#recordsWritten(calls, toolRuns);
+		for (const { call, raw } of pendingRaw) this.#rawSaved(call, raw);
 	}
 
-	// Records the final attempts of a step followed by another and saves the
-	// step with its raw data in one transaction (the last step is saved by
-	// finalize).
-	closeStep(progress: GenerationProgress, index: number): void {
-		const step = progress.steps[index];
+	// Saves an LLM call that has ended, followed by tool runs, with its raw
+	// data in one transaction (the last call is saved by finalize).
+	closeLlmCall(progress: GenerationProgress, index: number): void {
+		const call = progress.llmCalls[index];
 		const state = this.#rawState(index);
-		if (step?.stream === undefined || state.final) return;
-		const { raw } = this.#takeRaw(index, step.record, step.stream);
-		const steps = this.#dirtySteps.has(index) ? [index] : [];
+		if (call?.stream === undefined || state.final) return;
+		const { raw } = this.#takeRaw(index, call.stream);
+		const calls = this.#dirtyCalls.has(index) ? [index] : [];
 		try {
 			this.#db.transaction(() => {
-				this.#writeSteps(progress, steps);
+				this.#writeRecords(progress, calls, []);
 				this.#writeRaw(index, raw);
 			});
 		} catch (error) {
 			this.#logger.warn(
-				`Failed to save the raw data of generation ${this.#generation.id} step ${index}: ${errorMessage(error)}`,
+				`Failed to save the raw data of generation ${this.#generation.id} call ${index}: ${errorMessage(error)}`,
 			);
 			return;
 		}
-		this.#stepsWritten(steps);
+		this.#recordsWritten(calls, []);
 		this.#rawSaved(index, raw);
 		state.final = true;
 	}
@@ -181,16 +200,17 @@ export class GenerationRecorder {
 		const messageId = this.#messageId;
 		const content: MessageContent = structuredClone(progress.parts);
 		const now = this.#now();
-		const pendingRaw: PendingRaw[] = [];
-		progress.steps.forEach((step, index) => {
-			if (step.record.finishedAt === undefined) {
-				step.record.finishedAt = now;
-				this.stepChanged(index);
+		progress.llmCalls.forEach(({ record }, index) => {
+			if (record.finishedAt !== undefined && record.outputEnd !== undefined) {
+				return;
 			}
-			if (this.#rawState(index).final || step.stream === undefined) return;
-			pendingRaw.push(this.#takeRaw(index, step.record, step.stream));
+			record.finishedAt ??= now;
+			record.outputEnd ??= progress.parts.length;
+			this.llmCallChanged(index);
 		});
-		const steps = [...this.#dirtySteps];
+		const pendingRaw = this.#pendingRaw(progress);
+		const calls = [...this.#dirtyCalls];
+		const toolRuns = [...this.#dirtyToolRuns];
 		try {
 			this.#db.transaction(() => {
 				// Written first: the message can no longer change once the
@@ -206,8 +226,8 @@ export class GenerationRecorder {
 					// holds the output (title generations store it unnormalized).
 					output: content,
 				});
-				this.#writeSteps(progress, steps);
-				for (const { step, raw } of pendingRaw) this.#writeRaw(step, raw);
+				this.#writeRecords(progress, calls, toolRuns);
+				for (const { call, raw } of pendingRaw) this.#writeRaw(call, raw);
 				if (generation.purpose === "title" && outcome.status === "complete") {
 					saveTitle(
 						this.#db,
@@ -223,14 +243,14 @@ export class GenerationRecorder {
 			);
 			return this.#saveFailure(error);
 		}
-		this.#stepsWritten(steps);
-		for (const { step, raw } of pendingRaw) this.#rawSaved(step, raw);
+		this.#recordsWritten(calls, toolRuns);
+		for (const { call, raw } of pendingRaw) this.#rawSaved(call, raw);
 		const finalContent = messageId === null ? null : content;
 		switch (outcome.status) {
 			case "complete":
 				return {
 					type: "finished",
-					...stepTotals(progress.steps.map((step) => step.record)),
+					...stepTotals(progress.llmCalls.map((call) => call.record)),
 					content: finalContent,
 				};
 			case "aborted":
@@ -240,74 +260,100 @@ export class GenerationRecorder {
 		}
 	}
 
-	// Reads the step's raw data and takes its attempts into the record. A step
-	// never written is marked as changed, as its raw data refers to its row.
-	#takeRaw(
-		index: number,
-		record: GenerationStep,
-		stream: LlmStream,
-	): PendingRaw {
-		const raw = stream.raw();
-		if (!isDeepStrictEqual(record.attempts, raw.attempts)) {
-			record.attempts = raw.attempts;
-			this.stepChanged(index);
-		}
-		if (!this.#writtenSteps.has(index)) this.stepChanged(index);
-		return { step: index, raw };
+	// The raw data of the calls whose stream has not been saved to its end.
+	#pendingRaw(progress: GenerationProgress): PendingRaw[] {
+		const pending: PendingRaw[] = [];
+		progress.llmCalls.forEach((call, index) => {
+			if (this.#rawState(index).final || call.stream === undefined) return;
+			pending.push(this.#takeRaw(index, call.stream));
+		});
+		return pending;
 	}
 
-	// Writes the given steps. They stay marked as changed, for #stepsWritten to
-	// clear once the write is committed.
-	#writeSteps(progress: GenerationProgress, indices: readonly number[]): void {
-		for (const index of indices) {
-			const step = progress.steps[index];
-			if (step === undefined) continue;
-			saveGenerationStep(this.#db, this.#generation.id, index, step.record);
+	// Reads the call's raw data. A call never written is marked as changed, as
+	// its raw data refers to its row.
+	#takeRaw(index: number, stream: LlmStream): PendingRaw {
+		if (!this.#writtenCalls.has(index)) this.llmCallChanged(index);
+		return { call: index, raw: stream.raw() };
+	}
+
+	// Writes the given calls, then the given tool runs, which refer to them.
+	// They stay marked as changed, for #recordsWritten to clear once the write
+	// is committed.
+	#writeRecords(
+		progress: GenerationProgress,
+		calls: readonly number[],
+		toolRuns: readonly number[],
+	): void {
+		const id = this.#generation.id;
+		for (const index of calls) {
+			const call = progress.llmCalls[index];
+			if (call !== undefined) saveLlmCall(this.#db, id, index, call.record);
+		}
+		for (const seq of toolRuns) {
+			const run = progress.toolRuns[seq];
+			if (run !== undefined) saveToolRun(this.#db, id, seq, run);
 		}
 	}
 
-	#stepsWritten(indices: readonly number[]): void {
-		for (const index of indices) {
-			this.#dirtySteps.delete(index);
-			this.#writtenSteps.add(index);
+	#recordsWritten(calls: readonly number[], toolRuns: readonly number[]): void {
+		for (const index of calls) {
+			this.#dirtyCalls.delete(index);
+			this.#writtenCalls.add(index);
 		}
+		for (const seq of toolRuns) this.#dirtyToolRuns.delete(seq);
 	}
 
 	#rawState(index: number): RawState {
 		let state = this.#raw[index];
 		if (state === undefined) {
-			state = { savedRequestBody: undefined, savedChunks: 0, final: false };
+			state = {
+				savedRequestBody: undefined,
+				savedAttempts: [],
+				savedChunks: [],
+				final: false,
+			};
 			this.#raw[index] = state;
 		}
 		return state;
 	}
 
-	// Writes what the step's raw data has gained since it was last saved.
+	// Writes what the call's raw data has gained since it was last saved: the
+	// request body, the changed attempts and then their new chunks.
 	// #rawSaved must follow once the write is committed, and only then.
-	#writeRaw(index: number, raw: LlmRawData): void {
-		const { requestBody, responseChunks } = raw;
-		if (requestBody === undefined) return;
-		const { savedRequestBody, savedChunks } = this.#rawState(index);
-		if (requestBody !== savedRequestBody) {
-			saveRequestBody(this.#db, this.#generation.id, {
-				step: index,
-				requestBody,
-			});
+	#writeRaw(call: number, raw: LlmRawData): void {
+		const id = this.#generation.id;
+		const { savedRequestBody, savedAttempts, savedChunks } =
+			this.#rawState(call);
+		if (raw.requestBody !== undefined && raw.requestBody !== savedRequestBody) {
+			saveRequestBody(this.#db, id, { call, requestBody: raw.requestBody });
 		}
-		if (responseChunks.length > savedChunks) {
-			appendResponseChunks(this.#db, this.#generation.id, {
-				step: index,
-				seq: savedChunks,
-				chunks: responseChunks.slice(savedChunks),
-			});
-		}
+		raw.attempts.forEach((attempt, index) => {
+			const record = attemptRecord(attempt);
+			if (!isDeepStrictEqual(savedAttempts[index], record)) {
+				saveAttempt(this.#db, id, { call, attempt: index }, record);
+			}
+			const saved = savedChunks[index] ?? 0;
+			if (attempt.responseChunks.length > saved) {
+				appendResponseChunks(this.#db, id, {
+					call,
+					attempt: index,
+					seq: saved,
+					chunks: attempt.responseChunks.slice(saved),
+				});
+			}
+		});
 	}
 
-	#rawSaved(index: number, raw: LlmRawData): void {
-		if (raw.requestBody === undefined) return;
-		const state = this.#rawState(index);
-		state.savedRequestBody = raw.requestBody;
-		state.savedChunks = raw.responseChunks.length;
+	#rawSaved(call: number, raw: LlmRawData): void {
+		const state = this.#rawState(call);
+		if (raw.requestBody !== undefined) {
+			state.savedRequestBody = raw.requestBody;
+		}
+		state.savedAttempts = raw.attempts.map(attemptRecord);
+		state.savedChunks = raw.attempts.map(
+			(attempt) => attempt.responseChunks.length,
+		);
 	}
 
 	// Stores only the error status and returns the content last saved, so that

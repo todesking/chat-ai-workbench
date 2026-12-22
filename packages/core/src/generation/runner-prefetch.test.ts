@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import { createConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
-import { getGenerationSteps, stepTotals } from "../db/generation-steps.ts";
 import {
-	getGeneration,
-	getGenerationRaw,
-	listGenerations,
-} from "../db/generations.ts";
+	getGenerationStepRaw,
+	getGenerationSteps,
+	getLlmCalls,
+	getToolRuns,
+	stepTotals,
+} from "../db/generation-records.ts";
+import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { toModelMessages } from "../llm/messages.ts";
 import type { Config } from "../shared/config.ts";
@@ -281,8 +283,34 @@ describe("URL prefetch", () => {
 			usage: { inputTokens: 1, outputTokens: 2 },
 			finishReason: "stop",
 		});
-		expect(getGenerationRaw(db, id, 0)).toBeUndefined();
-		expect(getGenerationRaw(db, id, 1)?.requestBody).toBe('{"mock":true}');
+		expect(getGenerationStepRaw(db, id, 0)).toEqual({ kind: "prefetch" });
+		expect(getGenerationStepRaw(db, id, 1)).toMatchObject({
+			kind: "llm",
+			requestBody: '{"mock":true}',
+		});
+		// The prefetch is recorded as tool runs without an LLM call, before the
+		// only LLM call, which was given their parts.
+		expect(getToolRuns(db, id)).toEqual(
+			[0, 1].map((seq) => ({
+				seq,
+				call: null,
+				toolCallId: expect.stringMatching(/^app_/),
+				toolName: "web_fetch",
+				callPart: seq,
+				resultPart: seq + 2,
+				startedAt: expect.any(Number),
+				finishedAt: expect.any(Number),
+				isError: false,
+			})),
+		);
+		const calls = getLlmCalls(db, id);
+		expect(calls).toEqual([
+			expect.objectContaining({ call: 0, outputStart: 4, outputEnd: 5 }),
+		]);
+		expect(calls[0]?.context.messages.at(-1)).toEqual({
+			role: "assistant",
+			parts: [0, 1, 2, 3].map((output) => ({ ref: { output } })),
+		});
 
 		const all = (await events).map(({ seq: _, ...event }) => event);
 		expect(all.map((event) => event.type)).toEqual([
@@ -378,6 +406,18 @@ describe("URL prefetch", () => {
 		const steps = getGenerationSteps(db, id);
 		expect(steps.map((step) => step.kind)).toEqual(["prefetch"]);
 		expect(steps[0]?.toolRuns.map((run) => run.isError)).toEqual([false, true]);
+		expect(getLlmCalls(db, id)).toEqual([]);
+		expect(
+			getToolRuns(db, id).map((run) => [
+				run.call,
+				run.callPart,
+				run.resultPart,
+				run.isError,
+			]),
+		).toEqual([
+			[null, 0, 2, false],
+			[null, 1, 3, true],
+		]);
 		expect(stepTotals(steps)).toEqual({ usage: null, finishReason: null });
 		expect(
 			listGenerations(db, { conversationId }).items.map((g) => [
@@ -386,7 +426,7 @@ describe("URL prefetch", () => {
 				g.finishReason,
 			]),
 		).toEqual([[0, null, null]]);
-		expect(getGenerationRaw(db, id, 0)).toBeUndefined();
+		expect(getGenerationStepRaw(db, id, 0)).toEqual({ kind: "prefetch" });
 		expect((await events).at(-1)).toMatchObject({
 			type: "error",
 			error,
@@ -519,7 +559,7 @@ describe("URL prefetch", () => {
 			expect.any(Number),
 			undefined,
 		]);
-		expect(getGenerationRaw(db, id, 0)).toBeUndefined();
+		expect(getGenerationStepRaw(db, id, 0)).toEqual({ kind: "prefetch" });
 		expect((await events).at(-1)).toMatchObject({
 			type: "aborted",
 			content: calls,

@@ -12,21 +12,36 @@ import type {
 import type { Config } from "../shared/config.ts";
 import type { ProviderMetadata } from "../shared/content.ts";
 import type {
+	GenerationAttempt,
 	GenerationStatus,
 	GenerationUsage,
+	ResponseChunk,
 } from "../shared/generation.ts";
 import type { JsonValue } from "../shared/json-value.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
-export { migrationsBefore } from "../db/test-helpers.ts";
+export {
+	EMPTY_MODEL_CONTEXT,
+	migrationsBefore,
+	saveTestLlmCall,
+	saveTestToolRuns,
+} from "../db/test-helpers.ts";
 export { pdfBytes } from "../tools/web-fetch/fixtures.ts";
+
+// The raw data a MockLlmStream reports. The chunks of the emitted events
+// (`responseChunks`) belong to the last attempt, after its own.
+export type MockRawData = {
+	requestBody: string | undefined;
+	attempts: (GenerationAttempt & { responseChunks?: ResponseChunk[] })[];
+	responseChunks: ResponseChunk[];
+};
 
 // A hand-driven LlmStream: tests push events and the runner consumes them.
 // Aborting the request signal ends it with `error {code: "aborted"}`, like
 // the real adapter.
 export class MockLlmStream implements LlmStream {
 	readonly request: LlmRequest;
-	rawData: LlmRawData = {
+	rawData: MockRawData = {
 		requestBody: '{"mock":true}',
 		responseChunks: [],
 		attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
@@ -118,7 +133,19 @@ export class MockLlmStream implements LlmStream {
 	}
 
 	raw(): LlmRawData {
-		return structuredClone(this.rawData);
+		const { requestBody, attempts, responseChunks } = structuredClone(
+			this.rawData,
+		);
+		return {
+			requestBody,
+			attempts: attempts.map((attempt, i) => ({
+				...attempt,
+				responseChunks: [
+					...(attempt.responseChunks ?? []),
+					...(i === attempts.length - 1 ? responseChunks : []),
+				],
+			})),
+		};
 	}
 
 	#notify(): void {

@@ -1,9 +1,9 @@
-import type { GenerationAttempt, ResponseChunk } from "../shared/generation.ts";
 import type { JsonObject } from "../shared/json-value.ts";
 import { applyMergePatch } from "../shared/merge-patch.ts";
 import type {
 	FetchFunction,
 	LlmErrorCode,
+	LlmRawAttempt,
 	LlmRawData,
 	RetryOptions,
 } from "./types.ts";
@@ -144,21 +144,20 @@ export type RecordingFetchOptions = {
 // failures before the response starts, and records the raw exchange.
 export class RecordingFetch {
 	readonly #options: RecordingFetchOptions;
-	readonly #startedAt: number;
 	#requestBody: string | undefined;
-	readonly #chunks: ResponseChunk[] = [];
-	readonly #attempts: GenerationAttempt[] = [];
+	readonly #attempts: LlmRawAttempt[] = [];
 
 	constructor(options: RecordingFetchOptions) {
 		this.#options = options;
-		this.#startedAt = options.now();
 	}
 
 	raw(): LlmRawData {
 		return {
 			requestBody: this.#requestBody,
-			responseChunks: [...this.#chunks],
-			attempts: this.#attempts.map((attempt) => ({ ...attempt })),
+			attempts: this.#attempts.map((attempt) => ({
+				...attempt,
+				responseChunks: [...attempt.responseChunks],
+			})),
 		};
 	}
 
@@ -177,7 +176,10 @@ export class RecordingFetch {
 		const request = { ...init, body };
 
 		for (let retry = 0; ; retry++) {
-			const attempt: GenerationAttempt = { startedAt: options.now() };
+			const attempt: LlmRawAttempt = {
+				startedAt: options.now(),
+				responseChunks: [],
+			};
 			this.#attempts.push(attempt);
 			const backoff = () =>
 				Math.round(baseDelayMs * 2 ** retry * (0.8 + 0.4 * options.random()));
@@ -209,6 +211,8 @@ export class RecordingFetch {
 				attempt.error = errorMessage(error);
 				throw error;
 			}
+			// Kept whole, also when the attempt is retried.
+			if (text !== "") this.#record(attempt, text);
 			attempt.finishedAt = options.now();
 			attempt.error = `HTTP ${response.status}${text === "" ? "" : `: ${truncate(text)}`}`;
 			const retryAfter = parseRetryAfter(response.headers, options.now());
@@ -218,7 +222,6 @@ export class RecordingFetch {
 				!isQuotaError(text) &&
 				(retryAfter === undefined || retryAfter <= maxRetryAfterMs);
 			if (!canRetry) {
-				if (text !== "") this.#record(text);
 				return new Response(text === "" ? null : text, {
 					status: response.status,
 					statusText: response.statusText,
@@ -229,11 +232,14 @@ export class RecordingFetch {
 		}
 	};
 
-	#record(data: string): void {
-		this.#chunks.push({ t: this.#options.now() - this.#startedAt, data });
+	#record(attempt: LlmRawAttempt, data: string): void {
+		attempt.responseChunks.push({
+			t: this.#options.now() - attempt.startedAt,
+			data,
+		});
 	}
 
-	#recordStream(response: Response, attempt: GenerationAttempt): Response {
+	#recordStream(response: Response, attempt: LlmRawAttempt): Response {
 		const source = response.body;
 		if (source === null) {
 			attempt.finishedAt = this.#options.now();
@@ -252,13 +258,13 @@ export class RecordingFetch {
 					const { done, value } = await reader.read();
 					if (done) {
 						const rest = decoder.decode();
-						if (rest !== "") this.#record(rest);
+						if (rest !== "") this.#record(attempt, rest);
 						finish();
 						controller.close();
 						return;
 					}
 					const text = decoder.decode(value, { stream: true });
-					if (text !== "") this.#record(text);
+					if (text !== "") this.#record(attempt, text);
 					controller.enqueue(value);
 				} catch (error) {
 					finish(error);

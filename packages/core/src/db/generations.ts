@@ -4,7 +4,6 @@ import {
 	MessageContentSchema,
 } from "../shared/content.ts";
 import {
-	ChunkSeqSchema,
 	type GenerationErrorInfo,
 	GenerationErrorInfoSchema,
 	type GenerationPurpose,
@@ -12,9 +11,6 @@ import {
 	InputMessageIdsSchema,
 	type ProviderSnapshot,
 	ProviderSnapshotSchema,
-	type ResponseChunk,
-	ResponseChunksSchema,
-	StepIndexSchema,
 	type ToolOptions,
 	ToolOptionsSchema,
 } from "../shared/generation.ts";
@@ -34,13 +30,11 @@ import {
 	encodeCursor,
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
-import { type StepTotals, withStepTotals } from "./generation-steps.ts";
+import { type StepTotals, withStepTotals } from "./generation-records.ts";
 import {
 	conversations,
 	type Generation,
 	generationAttempts,
-	generationRaw,
-	generationRawChunks,
 	generations,
 	messages,
 } from "./schema.ts";
@@ -292,82 +286,4 @@ export function updateGeneration(
 		.where(eq(generations.id, id))
 		.returning()
 		.get();
-}
-
-// Called when the request body of the step is first known and when it changes.
-export function saveRequestBody(
-	db: Db,
-	generationId: string,
-	input: { step: number; requestBody: string },
-): void {
-	const step = StepIndexSchema.parse(input.step);
-	const { requestBody } = input;
-	db.insert(generationRaw)
-		.values({ generationId, step, requestBody })
-		.onConflictDoUpdate({
-			target: [generationRaw.generationId, generationRaw.step],
-			set: { requestBody },
-		})
-		.run();
-}
-
-export type AppendResponseChunksInput = {
-	step: number;
-	// The number of chunks of the step stored before these.
-	seq: number;
-	chunks: ResponseChunk[];
-};
-
-// Adds one row and leaves the stored ones alone, so that saving repeatedly
-// while streaming costs only what is new.
-export function appendResponseChunks(
-	db: Db,
-	generationId: string,
-	input: AppendResponseChunksInput,
-): void {
-	const step = StepIndexSchema.parse(input.step);
-	const seq = ChunkSeqSchema.parse(input.seq);
-	const chunks = ResponseChunksSchema.parse(input.chunks);
-	if (chunks.length === 0) return;
-	db.insert(generationRawChunks)
-		.values({ generationId, step, seq, chunks })
-		.run();
-}
-
-export type GenerationRaw = {
-	generationId: string;
-	// The index of the LLM call within the generation, from 0.
-	step: number;
-	requestBody: string;
-	responseChunks: ResponseChunk[];
-};
-
-export function getGenerationRaw(
-	db: Db,
-	generationId: string,
-	step = 0,
-): GenerationRaw | undefined {
-	const raw = db
-		.select()
-		.from(generationRaw)
-		.where(
-			and(
-				eq(generationRaw.generationId, generationId),
-				eq(generationRaw.step, step),
-			),
-		)
-		.get();
-	if (raw === undefined) return undefined;
-	const rows = db
-		.select({ chunks: generationRawChunks.chunks })
-		.from(generationRawChunks)
-		.where(
-			and(
-				eq(generationRawChunks.generationId, generationId),
-				eq(generationRawChunks.step, step),
-			),
-		)
-		.orderBy(generationRawChunks.seq)
-		.all();
-	return { ...raw, responseChunks: rows.flatMap((row) => row.chunks) };
 }
