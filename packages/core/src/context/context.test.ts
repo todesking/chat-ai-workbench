@@ -3,7 +3,11 @@ import { projectSystemPrompt } from "../generation/project-context.ts";
 import { TITLE_REQUEST } from "../generation/title.ts";
 import type { LlmTool } from "../llm/types.ts";
 import type { ContentPart, ToolResultPart } from "../shared/content.ts";
-import { type ModelContext, ModelContextSchema } from "../shared/context.ts";
+import {
+	type ModelContext,
+	ModelContextSchema,
+	ResolvedModelContextSchema,
+} from "../shared/context.ts";
 import type { ProjectContext } from "../shared/projects.ts";
 import {
 	type BuildContextInput,
@@ -15,6 +19,7 @@ import {
 	renderModelContext,
 	renderSystem,
 } from "./render.ts";
+import { resolveModelContext } from "./resolve.ts";
 
 const HASH = "a".repeat(64);
 
@@ -292,6 +297,96 @@ describe("renderModelContext", () => {
 				reader(),
 			).messages,
 		).toEqual([]);
+	});
+});
+
+describe("resolveModelContext", () => {
+	it("gives each part with its reference and treatment, by message", () => {
+		const context = build({
+			purpose: "title",
+			messages: messages.slice(0, 2),
+			outputParts: 1,
+		});
+		const resolved = resolveModelContext(
+			context,
+			reader([{ type: "text", text: "So far" }]),
+		);
+		expect(ResolvedModelContextSchema.parse(resolved)).toEqual(resolved);
+		expect(resolved.system).toEqual(context.system);
+		expect(resolved.messages).toEqual([
+			{
+				role: "user",
+				messageId: "m1",
+				parts: [
+					{
+						ref: { message: "m1", part: 0 },
+						part: messages[0]?.content[0],
+					},
+					{ ref: { message: "m1", part: 1 }, part: messages[0]?.content[1] },
+				],
+			},
+			{
+				role: "assistant",
+				messageId: "m2",
+				parts: (messages[1]?.content ?? []).map((part, index) => ({
+					ref: { message: "m2", part: index },
+					...(part.type === "text" ? {} : { treatment: { type: "omitted" } }),
+					// Resolved whatever the treatment.
+					part,
+				})),
+			},
+			{
+				role: "assistant",
+				messageId: null,
+				parts: [{ ref: { output: 0 }, part: { type: "text", text: "So far" } }],
+			},
+			{
+				role: "user",
+				messageId: null,
+				parts: [
+					{
+						ref: { inline: { type: "text", text: TITLE_REQUEST } },
+						part: { type: "text", text: TITLE_REQUEST },
+					},
+				],
+			},
+		]);
+	});
+
+	it("gives null for parts that are not found", () => {
+		const context: ModelContext = {
+			system: [],
+			tools: [tool],
+			toolChoice: "none",
+			messages: [
+				{
+					role: "user",
+					parts: [
+						{ ref: { message: "gone", part: 0 } },
+						{ ref: { message: "m3", part: 5 } },
+					],
+				},
+				{ role: "assistant", parts: [{ ref: { output: 3 } }] },
+			],
+		};
+		const resolved = resolveModelContext(context, reader());
+		expect(resolved.tools).toEqual([tool]);
+		expect(resolved.toolChoice).toBe("none");
+		expect(resolved.messages).toEqual([
+			{
+				role: "user",
+				messageId: "gone",
+				parts: [
+					{ ref: { message: "gone", part: 0 }, part: null },
+					{ ref: { message: "m3", part: 5 }, part: null },
+				],
+			},
+			{
+				role: "assistant",
+				messageId: null,
+				parts: [{ ref: { output: 3 }, part: null }],
+			},
+		]);
 	});
 });
 

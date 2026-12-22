@@ -8,12 +8,18 @@ import {
 	getGeneration,
 	getGenerationStepRaw,
 	getMessages,
+	getResolvedLlmCallContext,
 	listGenerations,
+	ResolvedModelContextSchema,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
-import { GenerationStepParamSchema, IdParamSchema } from "../params.ts";
+import {
+	GenerationCallParamSchema,
+	GenerationStepParamSchema,
+	IdParamSchema,
+} from "../params.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
 import {
 	generationSummaryView,
@@ -81,6 +87,25 @@ const rawRoute = createRoute({
 		200: {
 			description: "The raw data recorded so far",
 			content: { "application/json": { schema: GenerationRawSchema } },
+		},
+		...errorResponses({ 404: ["not_found"] }),
+	},
+});
+
+const contextRoute = createRoute({
+	method: "get",
+	path: "/generations/{id}/calls/{call}/context",
+	tags,
+	summary: "Get what an LLM call gave the model",
+	description:
+		"The context saved when the LLM call started, with each part's reference resolved: `system`, `tools` and `toolChoice` as saved, and each message's parts with their `ref`, `treatment` and the `part` it resolves to (null when the message or the part is not found). Output parts come from the generation's `output` or, while it has none, from the content of the message it writes. A generation or call that does not exist returns 404.",
+	request: { params: GenerationCallParamSchema },
+	responses: {
+		200: {
+			description: "The LLM call's context",
+			content: {
+				"application/json": { schema: ResolvedModelContextSchema },
+			},
 		},
 		...errorResponses({ 404: ["not_found"] }),
 	},
@@ -187,6 +212,15 @@ export function generationRoutes(deps: AppDeps) {
 				},
 				200,
 			);
+		})
+		.openapi(contextRoute, (c) => {
+			const { id, call } = c.req.valid("param");
+			requireGeneration(id);
+			const context = getResolvedLlmCallContext(db, id, call);
+			if (context === undefined) {
+				throw notFound(`LLM call ${call} of generation ${id} not found`);
+			}
+			return c.json(context, 200);
 		})
 		.openapi(inputRoute, (c) => {
 			const { id } = c.req.valid("param");

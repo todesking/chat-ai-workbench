@@ -18,9 +18,11 @@ import {
 	getMessageByGenerationId,
 	type MessageContent,
 	PostMessagesResultSchema,
+	ResolvedModelContextSchema,
 	type ResponseChunk,
 	saveRequestBody,
 	softDeleteConversation,
+	TITLE_REQUEST,
 	updateGeneration,
 } from "@caw/core";
 import {
@@ -29,7 +31,7 @@ import {
 	settle,
 	withStatus,
 } from "@caw/core/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import {
 	createTestContext,
@@ -1023,6 +1025,255 @@ describe("GET /api/generations/:id/steps/:step/raw", () => {
 		for (const step of ["-1", "1.5", "x"]) {
 			await expectError(getRaw(id, step), 400, "validation_error");
 		}
+	});
+});
+
+describe("GET /api/generations/:id/calls/:call/context", () => {
+	function getContext(id: string, call: number | string) {
+		return t.request(`/api/generations/${id}/calls/${call}/context`);
+	}
+
+	it("resolves the context of a reply in a project", async () => {
+		const projectId = createProject(t.db, {
+			name: "Research",
+			instructions: "Cite the documents.",
+		}).id;
+		const notes = createTextProjectDocument(t.db, {
+			projectId,
+			name: "Notes",
+			text: "alpha",
+			mediaType: "text/plain",
+		});
+		conversationId = createConversation(t.db, {
+			title: "In project",
+			projectId,
+		}).id;
+		const { user, generationId, stream } = await send("question");
+		stream.text("answer");
+		stream.finish();
+		await t.runner.idle();
+
+		const context = await expectJson(
+			getContext(generationId, 0),
+			200,
+			ResolvedModelContextSchema,
+		);
+		expect(context.system).toEqual([
+			{ source: "settings", text: "Be brief" },
+			{
+				source: "project_instructions",
+				text: expect.stringContaining("Cite the documents."),
+			},
+			{
+				source: "project_documents",
+				text: expect.stringContaining(
+					`- ${notes.id}: Notes (text/plain, 5 chars)`,
+				),
+			},
+		]);
+		expect(context.tools.map((tool) => tool.name)).toEqual([
+			"search_project_documents",
+			"read_project_document",
+		]);
+		expect(context.toolChoice).toBe("auto");
+		expect(context.messages).toEqual([
+			{
+				role: "user",
+				messageId: user.id,
+				parts: [
+					{
+						ref: { message: user.id, part: 0 },
+						part: { type: "text", text: "question" },
+					},
+				],
+			},
+		]);
+	});
+
+	it("resolves the context of a title generation", async () => {
+		const { user, assistant, stream } = await send("question");
+		stream.emit(
+			{ type: "part-start", index: 0, partType: "reasoning" },
+			{ type: "delta", index: 0, text: "thinking" },
+			{ type: "part-end", index: 0 },
+		);
+		stream.text("answer");
+		stream.finish();
+		await t.runner.idle();
+		const title = await expectJson(
+			t.request(`/api/conversations/${conversationId}/title-generations`, {
+				method: "POST",
+			}),
+			202,
+			GenerationSchema,
+		);
+		await t.runner.idle();
+
+		const context = await expectJson(
+			getContext(title.id, 0),
+			200,
+			ResolvedModelContextSchema,
+		);
+		expect(context.tools).toEqual([]);
+		expect(context).not.toHaveProperty("toolChoice");
+		expect(context.messages).toEqual([
+			{
+				role: "user",
+				messageId: user.id,
+				parts: [
+					{
+						ref: { message: user.id, part: 0 },
+						part: { type: "text", text: "question" },
+					},
+				],
+			},
+			{
+				role: "assistant",
+				messageId: assistant.id,
+				parts: [
+					{
+						ref: { message: assistant.id, part: 0 },
+						treatment: { type: "omitted" },
+						part: { type: "reasoning", text: "thinking" },
+					},
+					{
+						ref: { message: assistant.id, part: 1 },
+						part: { type: "text", text: "answer" },
+					},
+				],
+			},
+			{
+				role: "user",
+				messageId: null,
+				parts: [
+					{
+						ref: { inline: { type: "text", text: TITLE_REQUEST } },
+						part: { type: "text", text: TITLE_REQUEST },
+					},
+				],
+			},
+		]);
+	});
+
+	it("resolves the generation's output parts while it runs", async () => {
+		await t.close();
+		const echo = defineTool({
+			name: "echo",
+			description: "Echoes the text.",
+			inputSchema: z.strictObject({ text: z.string() }),
+			optionsSchema: z.strictObject({}),
+			async execute(input) {
+				return { output: { echoed: input.text } };
+			},
+		});
+		t = createTestContext({ tools: createToolRegistry([echo]) });
+		conversationId = createConversation(t.db, { title: "Chat" }).id;
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		try {
+			const posted = await expectJson(
+				t.json("POST", `/api/conversations/${conversationId}/messages`, {
+					parentId: null,
+					message: { role: "user", content: text("hi") },
+					generate: { patch: { tools: { echo: {} } } },
+				}),
+				201,
+				PostMessagesResultSchema,
+			);
+			const id = posted.generation?.id ?? "";
+			const first = await t.nextStream();
+			first.toolCall("call_1", "echo", { text: "x" });
+			first.finish("tool-calls");
+			const second = await t.nextStream();
+			second.text("partial");
+			await settle();
+			// The second call and the content are saved by the next flush.
+			vi.advanceTimersByTime(1000);
+
+			const context = await expectJson(
+				getContext(id, 1),
+				200,
+				ResolvedModelContextSchema,
+			);
+			expect(context.tools.map((tool) => tool.name)).toEqual(["echo"]);
+			expect(context.messages.at(-1)).toEqual({
+				role: "assistant",
+				messageId: null,
+				parts: [
+					{
+						ref: { output: 0 },
+						part: {
+							type: "tool-call",
+							toolCallId: "call_1",
+							toolName: "echo",
+							input: { text: "x" },
+						},
+					},
+					{
+						ref: { output: 1 },
+						part: {
+							type: "tool-result",
+							toolCallId: "call_1",
+							toolName: "echo",
+							isError: false,
+							output: { echoed: "x" },
+						},
+					},
+				],
+			});
+			second.finish();
+			await t.runner.idle();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("gives null for the parts that are not found", async () => {
+		const id = addGeneration({ status: "complete" });
+		updateGeneration(t.db, id, { output: text("out") });
+		saveTestLlmCall(t.db, id, 0, {
+			startedAt: 0,
+			context: {
+				system: [{ source: "settings", text: "Be brief" }],
+				tools: [],
+				messages: [
+					{ role: "user", parts: [{ ref: { message: "gone", part: 0 } }] },
+					{
+						role: "assistant",
+						parts: [{ ref: { output: 0 } }, { ref: { output: 1 } }],
+					},
+				],
+			},
+		});
+		const context = await expectJson(
+			getContext(id, 0),
+			200,
+			ResolvedModelContextSchema,
+		);
+		expect(context.messages).toEqual([
+			{
+				role: "user",
+				messageId: "gone",
+				parts: [{ ref: { message: "gone", part: 0 }, part: null }],
+			},
+			{
+				role: "assistant",
+				messageId: null,
+				parts: [
+					{ ref: { output: 0 }, part: { type: "text", text: "out" } },
+					{ ref: { output: 1 }, part: null },
+				],
+			},
+		]);
+	});
+
+	it("returns 404 for generations and calls that do not exist", async () => {
+		await expectError(getContext("missing", 0), 404, "not_found");
+		const id = addGeneration({ status: "error" });
+		await expectError(getContext(id, 0), 404, "not_found");
+		saveTestLlmCall(t.db, id, 0, { startedAt: 0 });
+		await expectJson(getContext(id, 0), 200, ResolvedModelContextSchema);
+		await expectError(getContext(id, 1), 404, "not_found");
+		await expectError(getContext(id, "x"), 400, "validation_error");
 	});
 });
 

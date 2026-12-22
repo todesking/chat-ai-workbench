@@ -36,6 +36,17 @@ export const GenerationStepParamSchema = IdParamSchema.extend({
 		}),
 });
 
+export const GenerationCallParamSchema = IdParamSchema.extend({
+	call: z.coerce
+		.number()
+		.int()
+		.min(0)
+		.openapi({
+			param: { name: "call", in: "path" },
+			description: "The LLM call of the generation, from 0",
+		}),
+});
+
 export const NameParamSchema = z.object({
 	name: z
 		.string()

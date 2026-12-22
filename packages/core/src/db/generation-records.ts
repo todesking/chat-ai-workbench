@@ -392,6 +392,26 @@ export function getToolRuns(db: Db, generationId: string): StoredToolRun[] {
 		}));
 }
 
+// The context of the LLM call as saved, undefined when the call does not
+// exist.
+export function getLlmCallContext(
+	db: Db,
+	generationId: string,
+	call: number,
+): ModelContext | undefined {
+	const row = db
+		.select({ context: generationLlmCalls.context })
+		.from(generationLlmCalls)
+		.where(
+			and(
+				eq(generationLlmCalls.generationId, generationId),
+				eq(generationLlmCalls.call, call),
+			),
+		)
+		.get();
+	return row === undefined ? undefined : ModelContextSchema.parse(row.context);
+}
+
 export type LlmCallRaw = {
 	// Unset until recorded.
 	requestBody: string | undefined;
