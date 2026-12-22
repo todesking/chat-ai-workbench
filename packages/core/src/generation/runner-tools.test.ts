@@ -7,8 +7,7 @@ import {
 } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import {
-	getGenerationStepRaw,
-	getGenerationSteps,
+	getLlmCallRaw,
 	getLlmCalls,
 	getToolRuns,
 	stepTotals,
@@ -270,47 +269,31 @@ describe("tool steps", () => {
 			status: "complete",
 			output: content,
 		});
-		const steps = getGenerationSteps(db, id);
-		expect(stepTotals(steps)).toEqual({
+		expect(stepTotals(getLlmCalls(db, id))).toEqual({
 			finishReason: "stop",
 			usage: { inputTokens: 30, outputTokens: 12 },
 		});
-		expect(steps).toEqual([
-			{
-				kind: "llm",
-				startedAt: expect.any(Number),
-				finishedAt: expect.any(Number),
-				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
-				usage: { inputTokens: 10, outputTokens: 5 },
-				providerUsage: { step: 0 },
-				finishReason: "tool-calls",
-				toolRuns: [
-					{
-						toolCallId: "call_1",
-						toolName: "echo",
-						startedAt: expect.any(Number),
-						finishedAt: expect.any(Number),
-						isError: false,
-					},
-				],
-			},
-			{
-				kind: "llm",
-				startedAt: expect.any(Number),
-				finishedAt: expect.any(Number),
-				attempts: [{ startedAt: 10, finishedAt: 11, status: 200 }],
-				usage: { inputTokens: 20, outputTokens: 7 },
-				finishReason: "stop",
-				toolRuns: [],
-			},
-		]);
-		const [step0, step1] = steps;
-		const run = step0?.toolRuns[0];
-		expect(step0?.startedAt).toBeLessThan(run?.startedAt ?? 0);
+		const [call0, call1] = getLlmCalls(db, id);
+		expect(call0).toMatchObject({
+			startedAt: expect.any(Number),
+			finishedAt: expect.any(Number),
+			attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
+			usage: { inputTokens: 10, outputTokens: 5 },
+			providerUsage: { step: 0 },
+			finishReason: "tool-calls",
+		});
+		expect(call1).toMatchObject({
+			startedAt: expect.any(Number),
+			finishedAt: expect.any(Number),
+			attempts: [{ startedAt: 10, finishedAt: 11, status: 200 }],
+			usage: { inputTokens: 20, outputTokens: 7 },
+			finishReason: "stop",
+		});
+		const run = getToolRuns(db, id)[0];
+		expect(call0?.startedAt).toBeLessThan(run?.startedAt ?? 0);
 		expect(run?.startedAt).toBeLessThan(run?.finishedAt ?? 0);
-		expect(run?.finishedAt).toBeLessThanOrEqual(step0?.finishedAt ?? 0);
-		expect(step0?.finishedAt).toBeLessThan(step1?.startedAt ?? 0);
-		expect(step1?.finishedAt).toBeLessThanOrEqual(generation?.finishedAt ?? 0);
+		expect(run?.finishedAt).toBeLessThanOrEqual(call1?.startedAt ?? 0);
+		expect(call1?.finishedAt).toBeLessThanOrEqual(generation?.finishedAt ?? 0);
 
 		// Each LLM call keeps the range of the output it wrote and the context
 		// it was given, the second with the first one's output.
@@ -372,20 +355,20 @@ describe("tool steps", () => {
 			},
 		]);
 
-		expect(getGenerationStepRaw(db, id, 0)).toMatchObject({
+		expect(getLlmCallRaw(db, id, 0)).toMatchObject({
 			requestBody: '{"step":0}',
-			responseChunks: first.rawData.responseChunks,
+			attempts: [{ responseChunks: first.rawData.responseChunks }],
 		});
-		expect(getGenerationStepRaw(db, id, 1)).toMatchObject({
+		expect(getLlmCallRaw(db, id, 1)).toMatchObject({
 			requestBody: '{"step":1}',
-			responseChunks: second.rawData.responseChunks,
+			attempts: [{ responseChunks: second.rawData.responseChunks }],
 		});
-		expect(getGenerationStepRaw(db, id, 2)).toBeUndefined();
+		expect(getLlmCallRaw(db, id, 2)).toBeUndefined();
 
 		const all = await events;
 		expect(all.map((e) => e.type)).toEqual([
 			"started",
-			"step-start",
+			"llm-call-start",
 			"part-start",
 			"delta",
 			"delta",
@@ -393,7 +376,7 @@ describe("tool steps", () => {
 			"part",
 			"usage",
 			"part",
-			"step-start",
+			"llm-call-start",
 			"part-start",
 			"delta",
 			"part-end",
@@ -401,7 +384,7 @@ describe("tool steps", () => {
 			"finished",
 		]);
 		const data = all.map(({ seq: _, ...event }) => event);
-		expect(data[1]).toEqual({ type: "step-start", step: 0 });
+		expect(data[1]).toEqual({ type: "llm-call-start", call: 0 });
 		expect(data[2]).toEqual({ type: "part-start", index: 0, partType: "text" });
 		expect(data[6]).toEqual({ type: "part", index: 1, part: toolCall });
 		expect(data[7]).toEqual({
@@ -409,7 +392,7 @@ describe("tool steps", () => {
 			usage: { inputTokens: 10, outputTokens: 5 },
 		});
 		expect(data[8]).toEqual({ type: "part", index: 2, part: toolResult });
-		expect(data[9]).toEqual({ type: "step-start", step: 1 });
+		expect(data[9]).toEqual({ type: "llm-call-start", call: 1 });
 		// Part indices of the second step continue after the first step's.
 		expect(data[10]).toEqual({
 			type: "part-start",
@@ -466,8 +449,11 @@ describe("tool steps", () => {
 			"tool-result:call_b",
 			"text",
 		]);
-		const runs = getGenerationSteps(db, id)[0]?.toolRuns ?? [];
-		expect(runs.map((r) => r.toolCallId)).toEqual(["call_a", "call_b"]);
+		const runs = getToolRuns(db, id);
+		expect(runs.map((r) => [r.call, r.toolCallId])).toEqual([
+			[0, "call_a"],
+			[0, "call_b"],
+		]);
 		const [runA, runB] = runs;
 		// Both started before either finished; b finished first.
 		expect(runB?.startedAt).toBeLessThan(runA?.finishedAt ?? 0);
@@ -492,13 +478,11 @@ describe("tool steps", () => {
 		await runner.wait(id);
 		expect(llm.streams).toHaveLength(2);
 		expect(getGeneration(db, id)?.status).toBe("complete");
-		expect(stepTotals(getGenerationSteps(db, id)).finishReason).toBe(
-			"tool-calls",
-		);
+		expect(stepTotals(getLlmCalls(db, id)).finishReason).toBe("tool-calls");
 		expect(
 			getMessage(db, assistantMessageId)?.content.map((part) => part.type),
 		).toEqual(["tool-call", "tool-result", "tool-call"]);
-		expect(getGenerationSteps(db, id)[1]?.toolRuns).toEqual([]);
+		expect(getToolRuns(db, id).map((run) => run.call)).toEqual([0]);
 	});
 
 	it("allows 8 steps by default", async () => {
@@ -515,7 +499,7 @@ describe("tool steps", () => {
 			}
 		}
 		await runner.wait(id);
-		expect(getGenerationSteps(db, id)).toHaveLength(8);
+		expect(getLlmCalls(db, id)).toHaveLength(8);
 		expect(llm.streams).toHaveLength(8);
 	});
 
@@ -540,20 +524,20 @@ describe("tool steps", () => {
 				input: { id: "never" },
 			},
 		]);
-		expect(getGenerationSteps(db, id)).toEqual([
-			expect.objectContaining({
-				finishReason: "tool-calls",
-				toolRuns: [
-					{
-						toolCallId: "call_1",
-						toolName: "gate",
-						startedAt: expect.any(Number),
-					},
-				],
-			}),
+		expect(getLlmCalls(db, id)).toEqual([
+			expect.objectContaining({ finishReason: "tool-calls" }),
 		]);
-		expect(getGenerationStepRaw(db, id, 0)).toMatchObject({
-			kind: "llm",
+		expect(getToolRuns(db, id)).toEqual([
+			{
+				seq: 0,
+				call: 0,
+				toolCallId: "call_1",
+				toolName: "gate",
+				callPart: 1,
+				startedAt: expect.any(Number),
+			},
+		]);
+		expect(getLlmCallRaw(db, id, 0)).toMatchObject({
 			requestBody: '{"mock":true}',
 		});
 
@@ -577,9 +561,7 @@ describe("tool steps", () => {
 			status: "aborted",
 			output: content,
 		});
-		expect(getGenerationSteps(db, id)[0]?.finishedAt).toEqual(
-			expect.any(Number),
-		);
+		expect(getLlmCalls(db, id)[0]?.finishedAt).toEqual(expect.any(Number));
 		expect(llm.streams).toHaveLength(1);
 		expect((await events).at(-1)).toMatchObject({ type: "aborted", content });
 	});
@@ -627,13 +609,13 @@ describe("tool steps", () => {
 			code: "stream_error",
 			message: "Connection lost",
 		});
-		const steps = getGenerationSteps(db, id);
-		expect(steps[0]?.toolRuns).toEqual([
-			expect.objectContaining({ toolCallId: "call_1", isError: true }),
+		const calls = getLlmCalls(db, id);
+		expect(getToolRuns(db, id)).toEqual([
+			expect.objectContaining({ call: 0, toolCallId: "call_1", isError: true }),
 		]);
-		expect(steps[1]?.finishReason).toBeUndefined();
-		expect(stepTotals(steps).finishReason).toBeNull();
-		expect(getGenerationStepRaw(db, id, 1)).toBeDefined();
+		expect(calls[1]?.finishReason).toBeUndefined();
+		expect(stepTotals(calls).finishReason).toBeNull();
+		expect(getLlmCallRaw(db, id, 1)).toBeDefined();
 		expect(llm.streams).toHaveLength(2);
 		expect((await events).at(-1)).toMatchObject({
 			type: "error",
@@ -654,7 +636,8 @@ describe("tool steps", () => {
 			output: [],
 			toolOptions: null,
 		});
-		expect(getGenerationSteps(db, id)).toEqual([]);
+		expect(getLlmCalls(db, id)).toEqual([]);
+		expect(getToolRuns(db, id)).toEqual([]);
 		expect(
 			listGenerations(db, { conversationId }).items.map((g) => [
 				g.id,
@@ -678,7 +661,7 @@ describe("tool steps", () => {
 		);
 	});
 
-	it("records one step for a generation without tools", async () => {
+	it("records one LLM call for a generation without tools", async () => {
 		const { id } = post({});
 		const events = collect(runner.events(id));
 		const stream = await llm.next();
@@ -688,18 +671,23 @@ describe("tool steps", () => {
 		stream.finish();
 		await runner.wait(id);
 		expect(getGeneration(db, id)?.toolOptions).toBeNull();
-		expect(getGenerationSteps(db, id)).toEqual([
+		expect(getLlmCalls(db, id)).toEqual([
 			{
-				kind: "llm",
+				call: 0,
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 				usage: { inputTokens: 1, outputTokens: 2 },
 				finishReason: "stop",
-				toolRuns: [],
+				outputStart: 0,
+				outputEnd: 1,
+				context: expect.objectContaining({ tools: [] }),
 			},
 		]);
-		expect((await events).map((e) => e.type)).not.toContain("step-start");
+		expect(getToolRuns(db, id)).toEqual([]);
+		expect((await events).filter((e) => e.type === "llm-call-start")).toEqual([
+			{ seq: 2, type: "llm-call-start", call: 0 },
+		]);
 	});
 });
 

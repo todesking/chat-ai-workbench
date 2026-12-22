@@ -10,9 +10,9 @@ import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import {
-	getGenerationStepRaw,
-	getGenerationSteps,
 	getLlmCallRaw,
+	getLlmCalls,
+	getToolRuns,
 	stepTotals,
 } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
@@ -220,21 +220,25 @@ describe("postMessages", () => {
 			error: null,
 			output: text("Hi there"),
 		});
-		expect(getGenerationSteps(db, result.generation?.id ?? "")).toEqual([
+		const id = result.generation?.id ?? "";
+		expect(getLlmCalls(db, id)).toEqual([
 			{
-				kind: "llm",
+				call: 0,
 				startedAt: expect.any(Number),
 				finishedAt: expect.any(Number),
 				attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 				usage: { inputTokens: 3, outputTokens: 4 },
 				finishReason: "stop",
-				toolRuns: [],
+				outputStart: 0,
+				outputEnd: 1,
+				context: expect.any(Object),
 			},
 		]);
+		expect(getToolRuns(db, id)).toEqual([]);
 		expect(finished?.finishedAt).toBeGreaterThan(finished?.startedAt ?? 0);
-		const raw = getGenerationStepRaw(db, result.generation?.id ?? "", 0);
-		expect(raw).toMatchObject({ kind: "llm", requestBody: '{"mock":true}' });
-		expect(raw?.kind === "llm" ? raw.responseChunks : []).toHaveLength(
+		const raw = getLlmCallRaw(db, id, 0);
+		expect(raw?.requestBody).toBe('{"mock":true}');
+		expect(raw?.attempts.at(-1)?.responseChunks).toHaveLength(
 			stream.rawData.responseChunks.length,
 		);
 	});
@@ -666,20 +670,21 @@ describe("events", () => {
 		stream.emit({ type: "retrying", attempt: 1, delayMs: 1000, reason: "429" });
 		stream.text("a", "b");
 		await settle();
-		const resumed = collect(runner.events(id, { after: 3 }));
+		const resumed = collect(runner.events(id, { after: 4 }));
 		stream.finish("length");
 		await runner.wait(id);
 
 		const events = await all;
 		expect(events.map((e) => [e.seq, e.type])).toEqual([
 			[1, "started"],
-			[2, "retrying"],
-			[3, "part-start"],
-			[4, "delta"],
+			[2, "llm-call-start"],
+			[3, "retrying"],
+			[4, "part-start"],
 			[5, "delta"],
-			[6, "part-end"],
-			[7, "usage"],
-			[8, "finished"],
+			[6, "delta"],
+			[7, "part-end"],
+			[8, "usage"],
+			[9, "finished"],
 		]);
 		expect(events[0]).toMatchObject({
 			type: "started",
@@ -688,15 +693,17 @@ describe("events", () => {
 			purpose: "reply",
 			messageId: result.generation?.assistantMessageId,
 		});
-		expect(events[1]).toMatchObject({ attempt: 1, delayMs: 1000 });
-		expect(events[2]).toMatchObject({ index: 0, partType: "text" });
-		expect(events[3]).toMatchObject({ index: 0, text: "a" });
-		expect(events[7]).toMatchObject({
+		// Sent without tools too.
+		expect(events[1]).toEqual({ seq: 2, type: "llm-call-start", call: 0 });
+		expect(events[2]).toMatchObject({ attempt: 1, delayMs: 1000 });
+		expect(events[3]).toMatchObject({ index: 0, partType: "text" });
+		expect(events[4]).toMatchObject({ index: 0, text: "a" });
+		expect(events[8]).toMatchObject({
 			finishReason: "length",
 			usage: { inputTokens: 1, outputTokens: 2 },
 			content: text("ab"),
 		});
-		expect((await resumed).map((e) => e.seq)).toEqual([4, 5, 6, 7, 8]);
+		expect((await resumed).map((e) => e.seq)).toEqual([5, 6, 7, 8, 9]);
 	});
 
 	it("serves finished generations from the buffer, then from the database", async () => {
@@ -704,13 +711,14 @@ describe("events", () => {
 		const replay = await collect(runner.events(generationId));
 		expect(replay.map((e) => e.type)).toEqual([
 			"started",
+			"llm-call-start",
 			"part-start",
 			"delta",
 			"part-end",
 			"usage",
 			"finished",
 		]);
-		expect(await collect(runner.events(generationId, { after: 6 }))).toEqual(
+		expect(await collect(runner.events(generationId, { after: 7 }))).toEqual(
 			[],
 		);
 
@@ -790,7 +798,7 @@ describe("execution", () => {
 		);
 		await settle();
 		expect(getMessage(db, messageId)?.content).toEqual([]);
-		expect(getGenerationStepRaw(db, id, 0)).toBeUndefined();
+		expect(getLlmCallRaw(db, id, 0)).toBeUndefined();
 
 		vi.advanceTimersByTime(1000);
 		expect(withStatus(db, getMessage(db, messageId))).toMatchObject({
@@ -858,13 +866,13 @@ describe("execution", () => {
 			error: null,
 			output: text("Half"),
 		});
-		expect(stepTotals(getGenerationSteps(db, id))).toEqual({
+		expect(stepTotals(getLlmCalls(db, id))).toEqual({
 			usage: null,
 			finishReason: null,
 		});
 		expect(getGeneration(db, id)?.finishedAt).not.toBeNull();
 		expect((await events).at(-1)).toEqual({
-			seq: 4,
+			seq: 5,
 			type: "aborted",
 			content: text("Half"),
 		});
@@ -934,7 +942,7 @@ describe("execution", () => {
 		const generation = getGeneration(db, id);
 		expect(generation?.status).toBe("error");
 		expect(generation?.output).toEqual(text("Some"));
-		expect(getGenerationSteps(db, id).map((step) => step.attempts)).toEqual([
+		expect(getLlmCalls(db, id).map((call) => call.attempts)).toEqual([
 			stream.rawData.attempts,
 		]);
 		expect(generation?.error).toEqual({
@@ -1163,13 +1171,14 @@ describe("execution", () => {
 				status: "error",
 				output: null,
 			});
-			// The step stays as the last flush saved it.
-			expect(getGenerationSteps(db, id)).toEqual([
+			// The call stays as the last flush saved it.
+			expect(getLlmCalls(db, id)).toEqual([
 				{
-					kind: "llm",
+					call: 0,
 					startedAt: expect.any(Number),
 					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
-					toolRuns: [],
+					outputStart: 0,
+					context: expect.any(Object),
 				},
 			]);
 			expect(generation?.finishedAt).not.toBeNull();
@@ -1258,8 +1267,8 @@ describe("execution", () => {
 		expect(
 			getMessage(db, b.generation?.assistantMessageId ?? "")?.content,
 		).toEqual(text("from B"));
-		expect((await eventsA).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
-		expect((await eventsB).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+		expect((await eventsA).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+		expect((await eventsB).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
 		expect((await eventsA).at(-1)).toMatchObject({ content: text("from A") });
 	});
 });

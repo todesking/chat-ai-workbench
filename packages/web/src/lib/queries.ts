@@ -40,8 +40,8 @@ export const queryKeys = {
 		["generations", "list", filters] as const,
 	generation: (id: string) => ["generations", id] as const,
 	search: (q: string) => ["search", q] as const,
-	generationRaw: (id: string, step: number) =>
-		["generations", id, "raw", step] as const,
+	generationRaw: (id: string, call: number) =>
+		["generations", id, "raw", call] as const,
 	generationInput: (id: string) => ["generations", id, "input"] as const,
 	providers: ["providers"] as const,
 	providerModels: (id: string) => ["providers", id, "models"] as const,
@@ -212,13 +212,13 @@ export function generationQuery(id: string) {
 	});
 }
 
-export function generationRawQuery(id: string, step: number) {
+export function generationRawQuery(id: string, call: number) {
 	return queryOptions({
-		queryKey: queryKeys.generationRaw(id, step),
+		queryKey: queryKeys.generationRaw(id, call),
 		queryFn: () =>
 			apiCall(
-				client.api.generations[":id"].steps[":step"].raw.$get({
-					param: { id, step: String(step) },
+				client.api.generations[":id"].calls[":call"].raw.$get({
+					param: { id, call: String(call) },
 				}),
 			),
 	});

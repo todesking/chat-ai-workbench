@@ -828,7 +828,8 @@ describe("POST /api/conversations/:id/title-generations", () => {
 			error: null,
 			finishedAt: null,
 			output: null,
-			steps: [],
+			llmCalls: [],
+			toolRuns: [],
 		});
 		const events = await t.request(`/api/generations/${generation.id}/events`);
 		expect(

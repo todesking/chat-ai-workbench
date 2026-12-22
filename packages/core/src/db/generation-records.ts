@@ -1,16 +1,14 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import * as z from "zod";
 import { type ModelContext, ModelContextSchema } from "../shared/context.ts";
 import {
 	type GenerationAttempt,
 	GenerationAttemptSchema,
-	type GenerationStep,
 	type GenerationUsage,
 	GenerationUsageSchema,
 	type ResponseChunk,
 	ResponseChunksSchema,
-	type ToolRun,
 } from "../shared/generation.ts";
 import { type JsonValue, JsonValueSchema } from "../shared/json-value.ts";
 import type { Db } from "./database.ts";
@@ -19,7 +17,6 @@ import {
 	generationLlmCalls,
 	generationRequests,
 	generationResponseChunks,
-	generations,
 	generationToolRuns,
 } from "./schema.ts";
 
@@ -136,7 +133,7 @@ export type StepTotals = {
 	finishReason: string | null;
 };
 
-// Takes the LLM calls in order (or the steps, whose LLM steps they are).
+// Takes the LLM calls in order.
 export function stepTotals(
 	calls: readonly Pick<LlmCallRecord, "usage" | "finishReason">[],
 ): StepTotals {
@@ -392,6 +389,26 @@ export function getToolRuns(db: Db, generationId: string): StoredToolRun[] {
 		}));
 }
 
+// The context of the LLM call as saved, undefined when the call does not
+// exist.
+export function getLlmCallContext(
+	db: Db,
+	generationId: string,
+	call: number,
+): ModelContext | undefined {
+	const row = db
+		.select({ context: generationLlmCalls.context })
+		.from(generationLlmCalls)
+		.where(
+			and(
+				eq(generationLlmCalls.generationId, generationId),
+				eq(generationLlmCalls.call, call),
+			),
+		)
+		.get();
+	return row === undefined ? undefined : ModelContextSchema.parse(row.context);
+}
+
 export type LlmCallRaw = {
 	// Unset until recorded.
 	requestBody: string | undefined;
@@ -468,139 +485,5 @@ export function getLlmCallRaw(
 				.filter((row) => row.attempt === attempt.attempt)
 				.flatMap((row) => row.chunks),
 		})),
-	};
-}
-
-// When a step whose parts end at `ends` ended: with its last part, or with the
-// generation when some tool run never ended (undefined while it runs).
-function stepEnd(
-	ends: readonly (number | undefined)[],
-	generationEnd: number | undefined,
-): number | undefined {
-	let result: number | undefined;
-	for (const end of ends) {
-		if (end === undefined) return generationEnd;
-		if (result === undefined || end > result) result = end;
-	}
-	return result;
-}
-
-function toolRunView(run: ToolRunRecord): ToolRun {
-	return {
-		toolCallId: run.toolCallId,
-		toolName: run.toolName,
-		startedAt: run.startedAt,
-		finishedAt: run.finishedAt,
-		isError: run.isError,
-	};
-}
-
-// The steps of a generation as the API gives them: a prefetch step for the
-// tool runs of the application, when there are some, then a step per LLM
-// call with the tool runs it asked for.
-export function generationSteps(
-	calls: readonly LlmCall[],
-	toolRuns: readonly StoredToolRun[],
-	// When the generation finished (undefined while it runs).
-	generationEnd: number | undefined,
-): GenerationStep[] {
-	const steps: GenerationStep[] = [];
-	const appRuns = toolRuns.filter((run) => run.call === null);
-	const first = appRuns[0];
-	if (first !== undefined) {
-		steps.push({
-			kind: "prefetch",
-			startedAt: first.startedAt,
-			finishedAt: stepEnd(
-				appRuns.map((run) => run.finishedAt),
-				generationEnd,
-			),
-			attempts: [],
-			toolRuns: appRuns.map(toolRunView),
-		});
-	}
-	for (const call of calls) {
-		const runs = toolRuns.filter((run) => run.call === call.call);
-		steps.push({
-			kind: "llm",
-			startedAt: call.startedAt,
-			finishedAt:
-				call.finishedAt === undefined
-					? undefined
-					: stepEnd(
-							[call.finishedAt, ...runs.map((run) => run.finishedAt)],
-							generationEnd,
-						),
-			attempts: call.attempts,
-			usage: call.usage,
-			...(call.providerUsage === undefined
-				? {}
-				: { providerUsage: call.providerUsage }),
-			finishReason: call.finishReason,
-			toolRuns: runs.map(toolRunView),
-		});
-	}
-	return steps;
-}
-
-export function getGenerationSteps(
-	db: Db,
-	generationId: string,
-): GenerationStep[] {
-	const generation = db
-		.select({ finishedAt: generations.finishedAt })
-		.from(generations)
-		.where(eq(generations.id, generationId))
-		.get();
-	return generationSteps(
-		getLlmCalls(db, generationId),
-		getToolRuns(db, generationId),
-		optional(generation?.finishedAt ?? null),
-	);
-}
-
-export type StepRaw =
-	| { kind: "prefetch" }
-	| {
-			kind: "llm";
-			requestBody: string | undefined;
-			// `t` from the step's start.
-			responseChunks: ResponseChunk[];
-	  };
-
-// The raw data of a step of `generationSteps`, undefined when the step does
-// not exist: the request body and the chunks of the LLM call's last attempt.
-export function getGenerationStepRaw(
-	db: Db,
-	generationId: string,
-	step: number,
-): StepRaw | undefined {
-	const hasPrefetch =
-		db
-			.select({ seq: generationToolRuns.seq })
-			.from(generationToolRuns)
-			.where(
-				and(
-					eq(generationToolRuns.generationId, generationId),
-					isNull(generationToolRuns.call),
-				),
-			)
-			.limit(1)
-			.get() !== undefined;
-	if (hasPrefetch && step === 0) return { kind: "prefetch" };
-	const raw = getLlmCallRaw(db, generationId, hasPrefetch ? step - 1 : step);
-	if (raw === undefined) return undefined;
-	const start = raw.attempts[0]?.startedAt ?? 0;
-	const last = raw.attempts.at(-1);
-	return {
-		kind: "llm",
-		requestBody: raw.requestBody,
-		responseChunks:
-			last === undefined
-				? []
-				: last.responseChunks.map((chunk) => ({
-						...chunk,
-						t: chunk.t + last.startedAt - start,
-					})),
 	};
 }

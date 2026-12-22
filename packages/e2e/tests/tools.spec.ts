@@ -165,7 +165,7 @@ test("shows the tool call running, then done, grouped with the reasoning", async
 	await expect(toolCall(reply)).toBeHidden();
 });
 
-test("records the tool result in the raw request of the second step", async ({
+test("records the tool result in the raw request of the second LLM call", async ({
 	page,
 	api,
 	llm,
@@ -174,8 +174,8 @@ test("records the tool result in the raw request of the second step", async ({
 	const { reply } = await openFetchedReply(page, api, llm, site);
 	const details = await openGenerationDetails(page, reply);
 	await details.getByRole("tab", { name: "Raw data" }).click();
-	await details.getByLabel("Step", { exact: true }).click();
-	await page.getByRole("option", { name: "Step 2 of 2" }).click();
+	await details.getByLabel("LLM call", { exact: true }).click();
+	await page.getByRole("option", { name: "Call 2 of 2" }).click();
 
 	const body = details.getByRole("region", { name: "Request body" });
 	await expect(body).toContainText('"role": "tool"');

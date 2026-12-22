@@ -1,64 +1,102 @@
 import { describe, expect, it } from "vitest";
 import {
 	GenerationErrorInfoSchema,
-	GenerationStepSchema,
+	GenerationLlmCallSchema,
+	GenerationToolRunSchema,
 	GenerationUsageSchema,
 } from "./generation.ts";
 
-describe("GenerationStepSchema", () => {
-	it("accepts a running and a finished step", () => {
+describe("GenerationLlmCallSchema", () => {
+	it("accepts a running and a finished call", () => {
 		const running = {
-			kind: "llm",
+			call: 0,
 			startedAt: 1,
+			finishedAt: null,
 			attempts: [{ startedAt: 1 }],
-			toolRuns: [],
+			usage: null,
+			finishReason: null,
+			outputStart: 0,
+			outputEnd: null,
 		};
-		expect(GenerationStepSchema.parse(running)).toEqual(running);
+		expect(GenerationLlmCallSchema.parse(running)).toEqual(running);
 		const finished = {
-			kind: "llm",
+			call: 1,
 			startedAt: 1,
 			finishedAt: 5,
 			attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
 			usage: { inputTokens: 10, outputTokens: 3 },
 			providerUsage: { input_tokens: 10, details: [null, "a"] },
 			finishReason: "tool-calls",
-			toolRuns: [
-				{ toolCallId: "call_1", toolName: "web_fetch", startedAt: 2 },
-				{
-					toolCallId: "call_2",
-					toolName: "web_fetch",
-					startedAt: 2,
-					finishedAt: 4,
-					isError: true,
-				},
-			],
+			outputStart: 2,
+			outputEnd: 4,
 		};
-		expect(GenerationStepSchema.parse(finished)).toEqual(finished);
+		expect(GenerationLlmCallSchema.parse(finished)).toEqual(finished);
 	});
 
 	it.each([
-		{ attempts: [], toolRuns: [] },
-		{ startedAt: 1, attempts: [], toolRuns: [] },
-		{ kind: "tool", startedAt: 1, attempts: [], toolRuns: [] },
-		{ startedAt: 1, toolRuns: [] },
-		{ kind: "llm", startedAt: 1, attempts: [] },
-		{ kind: "llm", startedAt: 1.5, attempts: [], toolRuns: [] },
+		{ call: 0, startedAt: 1, attempts: [] },
 		{
-			kind: "llm",
-			startedAt: 1,
+			call: 0,
+			startedAt: 1.5,
+			finishedAt: null,
 			attempts: [],
-			toolRuns: [{ toolCallId: "c" }],
+			usage: null,
+			finishReason: null,
+			outputStart: 0,
+			outputEnd: null,
 		},
-		{ kind: "llm", startedAt: 1, attempts: [], toolRuns: [], extra: 1 },
 		{
-			kind: "llm",
+			call: 0,
 			startedAt: 1,
+			finishedAt: null,
 			attempts: [],
-			toolRuns: [],
 			usage: { raw: {} },
+			finishReason: null,
+			outputStart: 0,
+			outputEnd: null,
 		},
-	])("rejects %j", (step) => {
-		expect(GenerationStepSchema.safeParse(step).success).toBe(false);
+	])("rejects %j", (call) => {
+		expect(GenerationLlmCallSchema.safeParse(call).success).toBe(false);
+	});
+});
+
+describe("GenerationToolRunSchema", () => {
+	it("accepts a running and a finished tool run", () => {
+		const running = {
+			call: null,
+			toolCallId: "app_1",
+			toolName: "web_fetch",
+			callPart: 0,
+			resultPart: null,
+			startedAt: 2,
+			finishedAt: null,
+			isError: null,
+		};
+		expect(GenerationToolRunSchema.parse(running)).toEqual(running);
+		const finished = {
+			...running,
+			call: 0,
+			resultPart: 3,
+			finishedAt: 4,
+			isError: true,
+		};
+		expect(GenerationToolRunSchema.parse(finished)).toEqual(finished);
+	});
+
+	it.each([
+		{ toolCallId: "c", toolName: "t", callPart: 0, startedAt: 1 },
+		{
+			call: "0",
+			toolCallId: "c",
+			toolName: "t",
+			callPart: 0,
+			resultPart: null,
+			startedAt: 1,
+			finishedAt: null,
+			isError: null,
+		},
+	])("rejects %j", (run) => {
+		expect(GenerationToolRunSchema.safeParse(run).success).toBe(false);
 	});
 });
 

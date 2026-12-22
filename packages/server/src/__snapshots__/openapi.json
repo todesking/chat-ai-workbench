@@ -2099,23 +2099,23 @@
 						],
 						"description": "What the reply generation was given of its conversation's project (null outside projects and for title generations)"
 					},
-					"steps": {
+					"llmCalls": {
 						"type": "array",
 						"items": {
 							"type": "object",
 							"properties": {
-								"kind": {
-									"type": "string",
-									"enum": [
-										"llm",
-										"prefetch"
-									]
+								"call": {
+									"type": "integer",
+									"description": "The number of the call in the generation, from 0"
 								},
 								"startedAt": {
-									"type": "integer"
+									"type": "integer",
+									"description": "Unix time (ms)"
 								},
 								"finishedAt": {
-									"type": "integer"
+									"type": "integer",
+									"nullable": true,
+									"description": "Unix time (ms)"
 								},
 								"attempts": {
 									"type": "array",
@@ -2139,10 +2139,12 @@
 											"startedAt"
 										],
 										"additionalProperties": false
-									}
+									},
+									"description": "The HTTP requests of the call, retries included"
 								},
 								"usage": {
 									"type": "object",
+									"nullable": true,
 									"properties": {
 										"inputTokens": {
 											"type": "number"
@@ -2166,50 +2168,113 @@
 									"additionalProperties": false
 								},
 								"providerUsage": {
-									"$ref": "#/components/schemas/JsonValue"
-								},
-								"finishReason": {
-									"type": "string"
-								},
-								"toolRuns": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"toolCallId": {
-												"type": "string"
-											},
-											"toolName": {
-												"type": "string"
-											},
-											"startedAt": {
-												"type": "integer"
-											},
-											"finishedAt": {
-												"type": "integer"
-											},
-											"isError": {
-												"type": "boolean"
+									"anyOf": [
+										{
+											"type": "string"
+										},
+										{
+											"type": "number"
+										},
+										{
+											"type": "boolean"
+										},
+										{
+											"nullable": true
+										},
+										{
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/JsonValue"
 											}
 										},
-										"required": [
-											"toolCallId",
-											"toolName",
-											"startedAt"
-										],
-										"additionalProperties": false
-									}
+										{
+											"type": "object",
+											"additionalProperties": {
+												"$ref": "#/components/schemas/JsonValue"
+											}
+										}
+									],
+									"description": "The usage as the provider returned it"
+								},
+								"finishReason": {
+									"type": "string",
+									"nullable": true
+								},
+								"outputStart": {
+									"type": "integer",
+									"description": "The position in the generation's output of the first part the call wrote"
+								},
+								"outputEnd": {
+									"type": "integer",
+									"nullable": true,
+									"description": "The position in the generation's output after the last part the call wrote (null until the call ends)"
 								}
 							},
 							"required": [
-								"kind",
+								"call",
 								"startedAt",
+								"finishedAt",
 								"attempts",
-								"toolRuns"
-							],
-							"additionalProperties": false
+								"usage",
+								"finishReason",
+								"outputStart",
+								"outputEnd"
+							]
 						},
-						"description": "The steps in order: one per LLM call, after the URL prefetch when there was one (empty when the generation ended before the first step)"
+						"description": "The LLM calls in order (empty when the generation ended before the first one)"
+					},
+					"toolRuns": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"call": {
+									"type": "integer",
+									"nullable": true,
+									"description": "The LLM call that asked for the tool (null for the tools the application ran, the URL prefetch)"
+								},
+								"toolCallId": {
+									"type": "string"
+								},
+								"toolName": {
+									"type": "string"
+								},
+								"callPart": {
+									"type": "integer",
+									"description": "The position of the tool-call part in the generation's output"
+								},
+								"resultPart": {
+									"type": "integer",
+									"nullable": true,
+									"description": "The position of the tool-result part in the generation's output (null until the result is added)"
+								},
+								"startedAt": {
+									"type": "integer",
+									"description": "Unix time (ms)"
+								},
+								"finishedAt": {
+									"type": "integer",
+									"nullable": true,
+									"description": "Unix time (ms)"
+								},
+								"isError": {
+									"type": "boolean",
+									"nullable": true,
+									"description": "Whether the tool failed (null until it finishes)"
+								}
+							},
+							"required": [
+								"call",
+								"toolCallId",
+								"toolName",
+								"callPart",
+								"resultPart",
+								"startedAt",
+								"finishedAt",
+								"isError"
+							]
+						},
+						"description": "The tool runs in the order they started: those of the URL prefetch (`call` null) before those the LLM calls asked for"
 					}
 				},
 				"required": [
@@ -2234,7 +2299,8 @@
 					"output",
 					"toolOptions",
 					"projectContext",
-					"steps"
+					"llmCalls",
+					"toolRuns"
 				]
 			},
 			"ProjectContext": {
@@ -3318,42 +3384,714 @@
 					"outputPreview"
 				]
 			},
-			"GenerationRaw": {
+			"LlmCallRaw": {
 				"type": "object",
 				"properties": {
 					"generationId": {
 						"type": "string"
+					},
+					"call": {
+						"type": "integer"
 					},
 					"requestBody": {
 						"type": "string",
 						"nullable": true,
 						"description": "The request body as sent (null until recorded)"
 					},
-					"responseChunks": {
+					"attempts": {
 						"type": "array",
 						"items": {
 							"type": "object",
 							"properties": {
-								"t": {
-									"type": "number"
+								"startedAt": {
+									"type": "integer",
+									"description": "Unix time (ms)"
 								},
-								"data": {
-									"type": "string"
+								"responseChunks": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"t": {
+												"type": "number"
+											},
+											"data": {
+												"type": "string"
+											}
+										},
+										"required": [
+											"t",
+											"data"
+										],
+										"additionalProperties": false
+									},
+									"description": "The response chunks of the attempt, `t` in ms from the attempt's start"
 								}
 							},
 							"required": [
-								"t",
-								"data"
-							],
-							"additionalProperties": false
-						}
+								"startedAt",
+								"responseChunks"
+							]
+						},
+						"description": "The call's attempts in order"
 					}
 				},
 				"required": [
 					"generationId",
+					"call",
 					"requestBody",
-					"responseChunks"
+					"attempts"
 				]
+			},
+			"ResolvedModelContext": {
+				"type": "object",
+				"properties": {
+					"system": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"source": {
+									"type": "string",
+									"enum": [
+										"settings",
+										"project_instructions",
+										"project_documents",
+										"app"
+									]
+								},
+								"text": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"source",
+								"text"
+							],
+							"additionalProperties": false
+						},
+						"description": "The sections of the system prompt, as composed"
+					},
+					"tools": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"description": {
+									"type": "string"
+								},
+								"inputSchema": {
+									"type": "object",
+									"additionalProperties": {
+										"$ref": "#/components/schemas/JsonValue"
+									}
+								}
+							},
+							"required": [
+								"name",
+								"description",
+								"inputSchema"
+							],
+							"additionalProperties": false
+						}
+					},
+					"toolChoice": {
+						"type": "string",
+						"enum": [
+							"auto",
+							"none"
+						],
+						"description": "Set only when there are tools"
+					},
+					"messages": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"role": {
+									"type": "string",
+									"enum": [
+										"user",
+										"assistant"
+									]
+								},
+								"messageId": {
+									"type": "string",
+									"nullable": true,
+									"description": "The conversation message whose parts the message refers to (null when it refers to none: the generation's own output, or parts the application added)"
+								},
+								"parts": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"ref": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"message": {
+																"type": "string"
+															},
+															"part": {
+																"type": "integer",
+																"minimum": 0
+															}
+														},
+														"required": [
+															"message",
+															"part"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"output": {
+																"type": "integer",
+																"minimum": 0
+															}
+														},
+														"required": [
+															"output"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"inline": {
+																"oneOf": [
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"text"
+																				]
+																			},
+																			"text": {
+																				"type": "string"
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"text"
+																		],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"reasoning"
+																				]
+																			},
+																			"text": {
+																				"type": "string"
+																			},
+																			"providerMetadata": {
+																				"type": "object",
+																				"additionalProperties": {
+																					"type": "object",
+																					"additionalProperties": {
+																						"$ref": "#/components/schemas/JsonValue"
+																					}
+																				}
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"text"
+																		],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"file"
+																				]
+																			},
+																			"blobHash": {
+																				"type": "string",
+																				"pattern": "^[0-9a-f]{64}$"
+																			},
+																			"mediaType": {
+																				"type": "string",
+																				"minLength": 1
+																			},
+																			"filename": {
+																				"type": "string"
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"blobHash",
+																			"mediaType"
+																		],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"tool-call"
+																				]
+																			},
+																			"toolCallId": {
+																				"type": "string",
+																				"minLength": 1
+																			},
+																			"toolName": {
+																				"type": "string",
+																				"minLength": 1
+																			},
+																			"input": {
+																				"$ref": "#/components/schemas/JsonValue"
+																			},
+																			"providerMetadata": {
+																				"type": "object",
+																				"additionalProperties": {
+																					"type": "object",
+																					"additionalProperties": {
+																						"$ref": "#/components/schemas/JsonValue"
+																					}
+																				}
+																			},
+																			"origin": {
+																				"type": "string",
+																				"enum": [
+																					"app"
+																				]
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"toolCallId",
+																			"toolName",
+																			"input"
+																		],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"tool-result"
+																				]
+																			},
+																			"toolCallId": {
+																				"type": "string",
+																				"minLength": 1
+																			},
+																			"toolName": {
+																				"type": "string",
+																				"minLength": 1
+																			},
+																			"isError": {
+																				"type": "boolean"
+																			},
+																			"output": {
+																				"$ref": "#/components/schemas/JsonValue"
+																			},
+																			"body": {
+																				"type": "object",
+																				"properties": {
+																					"blobHash": {
+																						"type": "string",
+																						"pattern": "^[0-9a-f]{64}$"
+																					},
+																					"mediaType": {
+																						"type": "string",
+																						"minLength": 1
+																					}
+																				},
+																				"required": [
+																					"blobHash",
+																					"mediaType"
+																				],
+																				"additionalProperties": false
+																			},
+																			"raw": {
+																				"type": "object",
+																				"properties": {
+																					"blobHash": {
+																						"type": "string",
+																						"pattern": "^[0-9a-f]{64}$"
+																					},
+																					"mediaType": {
+																						"type": "string",
+																						"minLength": 1
+																					}
+																				},
+																				"required": [
+																					"blobHash",
+																					"mediaType"
+																				],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"toolCallId",
+																			"toolName",
+																			"isError",
+																			"output"
+																		],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"source"
+																				]
+																			},
+																			"sourceId": {
+																				"type": "string",
+																				"pattern": "^[A-Za-z0-9_-]+$"
+																			},
+																			"url": {
+																				"type": "string"
+																			},
+																			"title": {
+																				"type": "string"
+																			},
+																			"snippet": {
+																				"type": "string"
+																			},
+																			"attribution": {
+																				"type": "string"
+																			},
+																			"publishedAt": {
+																				"type": "integer",
+																				"description": "Unix time (ms)"
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"sourceId"
+																		],
+																		"additionalProperties": false
+																	}
+																]
+															}
+														},
+														"required": [
+															"inline"
+														],
+														"additionalProperties": false
+													}
+												]
+											},
+											"treatment": {
+												"oneOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"elided"
+																]
+															},
+															"placeholder": {
+																"type": "string"
+															}
+														},
+														"required": [
+															"type",
+															"placeholder"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"omitted"
+																]
+															}
+														},
+														"required": [
+															"type"
+														],
+														"additionalProperties": false
+													}
+												],
+												"description": "How the part was sent (unset: as it is)"
+											},
+											"part": {
+												"oneOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"text"
+																]
+															},
+															"text": {
+																"type": "string"
+															}
+														},
+														"required": [
+															"type",
+															"text"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"reasoning"
+																]
+															},
+															"text": {
+																"type": "string"
+															},
+															"providerMetadata": {
+																"type": "object",
+																"additionalProperties": {
+																	"type": "object",
+																	"additionalProperties": {
+																		"$ref": "#/components/schemas/JsonValue"
+																	}
+																}
+															}
+														},
+														"required": [
+															"type",
+															"text"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"file"
+																]
+															},
+															"blobHash": {
+																"type": "string",
+																"pattern": "^[0-9a-f]{64}$"
+															},
+															"mediaType": {
+																"type": "string",
+																"minLength": 1
+															},
+															"filename": {
+																"type": "string"
+															}
+														},
+														"required": [
+															"type",
+															"blobHash",
+															"mediaType"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"tool-call"
+																]
+															},
+															"toolCallId": {
+																"type": "string",
+																"minLength": 1
+															},
+															"toolName": {
+																"type": "string",
+																"minLength": 1
+															},
+															"input": {
+																"$ref": "#/components/schemas/JsonValue"
+															},
+															"providerMetadata": {
+																"type": "object",
+																"additionalProperties": {
+																	"type": "object",
+																	"additionalProperties": {
+																		"$ref": "#/components/schemas/JsonValue"
+																	}
+																}
+															},
+															"origin": {
+																"type": "string",
+																"enum": [
+																	"app"
+																]
+															}
+														},
+														"required": [
+															"type",
+															"toolCallId",
+															"toolName",
+															"input"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"tool-result"
+																]
+															},
+															"toolCallId": {
+																"type": "string",
+																"minLength": 1
+															},
+															"toolName": {
+																"type": "string",
+																"minLength": 1
+															},
+															"isError": {
+																"type": "boolean"
+															},
+															"output": {
+																"$ref": "#/components/schemas/JsonValue"
+															},
+															"body": {
+																"type": "object",
+																"properties": {
+																	"blobHash": {
+																		"type": "string",
+																		"pattern": "^[0-9a-f]{64}$"
+																	},
+																	"mediaType": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": [
+																	"blobHash",
+																	"mediaType"
+																],
+																"additionalProperties": false
+															},
+															"raw": {
+																"type": "object",
+																"properties": {
+																	"blobHash": {
+																		"type": "string",
+																		"pattern": "^[0-9a-f]{64}$"
+																	},
+																	"mediaType": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": [
+																	"blobHash",
+																	"mediaType"
+																],
+																"additionalProperties": false
+															}
+														},
+														"required": [
+															"type",
+															"toolCallId",
+															"toolName",
+															"isError",
+															"output"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"source"
+																]
+															},
+															"sourceId": {
+																"type": "string",
+																"pattern": "^[A-Za-z0-9_-]+$"
+															},
+															"url": {
+																"type": "string"
+															},
+															"title": {
+																"type": "string"
+															},
+															"snippet": {
+																"type": "string"
+															},
+															"attribution": {
+																"type": "string"
+															},
+															"publishedAt": {
+																"type": "integer",
+																"description": "Unix time (ms)"
+															}
+														},
+														"required": [
+															"type",
+															"sourceId"
+														],
+														"additionalProperties": false
+													},
+													{
+														"nullable": true
+													}
+												],
+												"description": "The part the reference resolves to, whatever its treatment (null when it is not found)"
+											}
+										},
+										"required": [
+											"ref",
+											"part"
+										]
+									}
+								}
+							},
+							"required": [
+								"role",
+								"messageId",
+								"parts"
+							]
+						}
+					}
+				},
+				"required": [
+					"system",
+					"tools",
+					"messages"
+				],
+				"description": "What an LLM call gave the model, with the references to conversation messages and to the generation's output resolved"
 			},
 			"GenerationInput": {
 				"type": "object",
@@ -9968,7 +10706,7 @@
 				"tags": [
 					"generations"
 				],
-				"summary": "Get a generation snapshot (settings, input, usage, steps)",
+				"summary": "Get a generation snapshot (settings, input, usage, LLM calls, tool runs)",
 				"parameters": [
 					{
 						"schema": {
@@ -10139,13 +10877,13 @@
 				}
 			}
 		},
-		"/api/generations/{id}/steps/{step}/raw": {
+		"/api/generations/{id}/calls/{call}/raw": {
 			"get": {
 				"tags": [
 					"generations"
 				],
-				"summary": "Get the request body and raw response chunks of a step",
-				"description": "Each LLM step of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call, as does a prefetch step, which makes no LLM call.",
+				"summary": "Get the request body and raw response chunks of an LLM call",
+				"description": "The request body (one per call, as retries send the same body) and, per attempt in order, its response chunks with `t` in ms from the attempt's start. A call whose data is not recorded yet returns a null request body and no attempts. A generation or call that does not exist returns 404, also call 0 of a generation that ended before its first LLM call.",
 				"parameters": [
 					{
 						"schema": {
@@ -10161,11 +10899,11 @@
 							"type": "integer",
 							"nullable": true,
 							"minimum": 0,
-							"description": "The step (LLM call) of the generation, from 0"
+							"description": "The LLM call of the generation, from 0"
 						},
 						"required": false,
-						"description": "The step (LLM call) of the generation, from 0",
-						"name": "step",
+						"description": "The LLM call of the generation, from 0",
+						"name": "call",
 						"in": "path"
 					}
 				],
@@ -10175,7 +10913,196 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/GenerationRaw"
+									"$ref": "#/components/schemas/LlmCallRaw"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid request",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"validation_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Rejected Host or Origin",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"forbidden_host",
+														"forbidden_origin"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"not_found"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string",
+													"enum": [
+														"internal_error"
+													]
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/generations/{id}/calls/{call}/context": {
+			"get": {
+				"tags": [
+					"generations"
+				],
+				"summary": "Get what an LLM call gave the model",
+				"description": "The context saved when the LLM call started, with each part's reference resolved: `system`, `tools` and `toolChoice` as saved, and each message's parts with their `ref`, `treatment` and the `part` it resolves to (null when the message or the part is not found). Output parts come from the generation's `output` or, while it has none, from the content of the message it writes. A generation or call that does not exist returns 404.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "integer",
+							"nullable": true,
+							"minimum": 0,
+							"description": "The LLM call of the generation, from 0"
+						},
+						"required": false,
+						"description": "The LLM call of the generation, from 0",
+						"name": "call",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The LLM call's context",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ResolvedModelContext"
 								}
 							}
 						}
@@ -10511,7 +11438,7 @@
 					"generations"
 				],
 				"summary": "Subscribe to generation progress (Server-Sent Events)",
-				"description": "Each event has `id` = seq, `event` = the event type and `data` = the event as JSON. Events: started, step-start, part-start, delta, part-end, part, usage, retrying, then one of finished / error / aborted, after which the stream ends. `step-start` (`step`) is sent before each step of a generation with tools, including the first: each LLM call, and the URL prefetch before them (a step whose tool calls and results the application adds as `part` events, the calls with `origin: \"app\"`). Part indices are positions in the reply's content across steps: text and reasoning parts stream as part-start / delta / part-end, while tool calls and tool results arrive complete in a single `part` event (`index`, `part`). `usage` carries the generation's usage so far, summed over its steps. The terminal event's `content` holds the whole reply, tool parts included. With `Last-Event-ID`, only later events are sent. Once the live events are gone, a single event (seq 0) describing the stored final state is sent.",
+				"description": "Each event has `id` = seq, `event` = the event type and `data` = the event as JSON. Events: started, llm-call-start, part-start, delta, part-end, part, usage, retrying, then one of finished / error / aborted, after which the stream ends. `llm-call-start` (`call`: the number of the LLM call, from 0) is sent before each LLM call, with or without tools, and never before the URL prefetch, whose tool calls (with `origin: \"app\"`) and results the application adds as `part` events before the first LLM call. Part indices are positions in the reply's content across LLM calls: text and reasoning parts stream as part-start / delta / part-end, while tool calls and tool results arrive complete in a single `part` event (`index`, `part`). `usage` carries the generation's usage so far, summed over its LLM calls. The terminal event's `content` holds the whole reply, tool parts included. With `Last-Event-ID`, only later events are sent. Once the live events are gone, a single event (seq 0) describing the stored final state is sent.",
 				"parameters": [
 					{
 						"schema": {

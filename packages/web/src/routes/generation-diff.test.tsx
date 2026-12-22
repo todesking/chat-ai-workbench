@@ -39,7 +39,8 @@ function snapshot(
 		output: [],
 		toolOptions: null,
 		projectContext: null,
-		steps: [],
+		llmCalls: [],
+		toolRuns: [],
 		...overrides,
 	};
 }

@@ -41,7 +41,7 @@ export type GenerationListQuery = InferRequestType<
 >["query"];
 export type GenerationSnapshot = InferResponseType<GenerationApi["$get"], 200>;
 export type GenerationRaw = InferResponseType<
-	GenerationApi["steps"][":step"]["raw"]["$get"],
+	GenerationApi["calls"][":call"]["raw"]["$get"],
 	200
 >;
 export type GenerationInput = InferResponseType<
@@ -74,8 +74,8 @@ export type ConfigStatus = InferResponseType<
 export type AppSettingsPatch = InferRequestType<
 	typeof client.api.config.app.$patch
 >["json"];
-export type GenerationStep = GenerationSnapshot["steps"][number];
-export type ToolRun = GenerationStep["toolRuns"][number];
+export type LlmCall = GenerationSnapshot["llmCalls"][number];
+export type ToolRun = GenerationSnapshot["toolRuns"][number];
 export type SearchPage = InferResponseType<typeof client.api.search.$get, 200>;
 export type SearchItem = SearchPage["items"][number];
 export type SearchHit = SearchItem["hits"][number];

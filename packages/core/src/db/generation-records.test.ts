@@ -1,19 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ModelContext } from "../shared/context.ts";
-import type { GenerationStep, ResponseChunk } from "../shared/generation.ts";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import {
 	appendResponseChunks,
-	generationSteps,
-	getGenerationStepRaw,
-	getGenerationSteps,
+	getLlmCallContext,
 	getLlmCallRaw,
 	getLlmCalls,
 	getToolRuns,
 	type LlmCall,
 	type LlmCallRecord,
-	type StoredToolRun,
 	saveAttempt,
 	saveLlmCall,
 	saveRequestBody,
@@ -23,7 +19,7 @@ import {
 	type ToolRunRecord,
 	withStepTotals,
 } from "./generation-records.ts";
-import { createGeneration, updateGeneration } from "./generations.ts";
+import { createGeneration } from "./generations.ts";
 import { saveTestLlmCall, saveTestToolRuns } from "./test-helpers.ts";
 
 let db: Db;
@@ -495,259 +491,14 @@ describe("raw data", () => {
 	});
 });
 
-describe("generationSteps", () => {
-	const call = (overrides: Partial<LlmCall> & { call: number }): LlmCall => ({
-		startedAt: 10,
-		outputStart: 0,
-		context,
-		attempts: [],
-		...overrides,
-	});
-	const run = (
-		overrides: Partial<StoredToolRun> & Pick<StoredToolRun, "seq" | "call">,
-	): StoredToolRun => ({
-		toolCallId: `call_${overrides.seq}`,
-		toolName: "web_fetch",
-		callPart: overrides.seq,
-		startedAt: 10,
-		...overrides,
-	});
-
-	it("gives a step per LLM call with the tool runs it asked for", () => {
-		const steps = generationSteps(
-			[
-				call({
-					call: 0,
-					startedAt: 1,
-					finishedAt: 5,
-					attempts: [{ startedAt: 1, finishedAt: 5, status: 200 }],
-					usage: { inputTokens: 3 },
-					providerUsage: { a: 1 },
-					finishReason: "tool-calls",
-					outputEnd: 2,
-				}),
-				call({ call: 1, startedAt: 9, attempts: [{ startedAt: 9 }] }),
-			],
-			[
-				run({
-					seq: 0,
-					call: 0,
-					startedAt: 6,
-					finishedAt: 8,
-					isError: false,
-					resultPart: 3,
-				}),
-				run({ seq: 1, call: 0, startedAt: 6, finishedAt: 7, isError: true }),
-			],
-			undefined,
-		);
-		expect(steps).toEqual([
-			{
-				kind: "llm",
-				startedAt: 1,
-				finishedAt: 8,
-				attempts: [{ startedAt: 1, finishedAt: 5, status: 200 }],
-				usage: { inputTokens: 3 },
-				providerUsage: { a: 1 },
-				finishReason: "tool-calls",
-				toolRuns: [
-					{
-						toolCallId: "call_0",
-						toolName: "web_fetch",
-						startedAt: 6,
-						finishedAt: 8,
-						isError: false,
-					},
-					{
-						toolCallId: "call_1",
-						toolName: "web_fetch",
-						startedAt: 6,
-						finishedAt: 7,
-						isError: true,
-					},
-				],
-			},
-			{ kind: "llm", startedAt: 9, attempts: [{ startedAt: 9 }], toolRuns: [] },
-		] satisfies GenerationStep[]);
-		expect(JSON.parse(JSON.stringify(steps))).toEqual(
-			JSON.parse(
-				JSON.stringify([
-					{
-						kind: "llm",
-						startedAt: 1,
-						finishedAt: 8,
-						attempts: [{ startedAt: 1, finishedAt: 5, status: 200 }],
-						usage: { inputTokens: 3 },
-						providerUsage: { a: 1 },
-						finishReason: "tool-calls",
-						toolRuns: steps[0]?.toolRuns,
-					},
-					{
-						kind: "llm",
-						startedAt: 9,
-						attempts: [{ startedAt: 9 }],
-						toolRuns: [],
-					},
-				]),
-			),
-		);
-	});
-
-	it("puts the tool runs of the application first in a prefetch step", () => {
-		const steps = generationSteps(
-			[call({ call: 0, startedAt: 20, finishedAt: 30, outputStart: 4 })],
-			[
-				run({ seq: 0, call: null, startedAt: 10, finishedAt: 15 }),
-				run({ seq: 1, call: null, startedAt: 11, finishedAt: 18 }),
-			],
-			undefined,
-		);
-		expect(steps.map((step) => step.kind)).toEqual(["prefetch", "llm"]);
-		expect(steps[0]).toEqual({
-			kind: "prefetch",
-			startedAt: 10,
-			finishedAt: 18,
-			attempts: [],
-			toolRuns: [
-				expect.objectContaining({ toolCallId: "call_0" }),
-				expect.objectContaining({ toolCallId: "call_1" }),
-			],
-		});
-		expect(steps[1]).toMatchObject({ startedAt: 20, finishedAt: 30 });
-	});
-
-	it("ends a step with an unfinished tool run when the generation ends", () => {
-		const calls = [call({ call: 0, startedAt: 20, finishedAt: 30 })];
-		const runs = [
-			run({ seq: 0, call: null, startedAt: 10, finishedAt: 15 }),
-			run({ seq: 1, call: null, startedAt: 11 }),
-			run({ seq: 2, call: 0, startedAt: 31 }),
-		];
-		expect(
-			generationSteps(calls, runs, undefined).map((step) => step.finishedAt),
-		).toEqual([undefined, undefined]);
-		expect(
-			generationSteps(calls, runs, 40).map((step) => step.finishedAt),
-		).toEqual([40, 40]);
-		// An LLM call keeps the end it was saved with.
-		expect(
-			generationSteps([call({ call: 0 })], [], 40)[0]?.finishedAt,
-		).toBeUndefined();
-	});
-
-	it("gives no steps without LLM calls nor tool runs", () => {
-		expect(generationSteps([], [], 1)).toEqual([]);
-	});
-
-	it("are read from the records of a generation", () => {
+describe("getLlmCallContext", () => {
+	it("gives the context the call was saved with", () => {
 		const id = create();
-		expect(getGenerationSteps(db, id)).toEqual([]);
-		saveTestLlmCall(db, id, 0, {
-			startedAt: 5,
-			finishedAt: 6,
-			finishReason: "stop",
-			attempts: [{ startedAt: 5, finishedAt: 6, status: 200 }],
-		});
-		saveTestToolRuns(db, id, [
-			{ call: null, toolCallId: "app_1", toolName: "web_fetch", startedAt: 1 },
-		]);
-		expect(getGenerationSteps(db, id)).toEqual([
-			{
-				kind: "prefetch",
-				startedAt: 1,
-				attempts: [],
-				toolRuns: [
-					{ toolCallId: "app_1", toolName: "web_fetch", startedAt: 1 },
-				],
-			},
-			{
-				kind: "llm",
-				startedAt: 5,
-				finishedAt: 6,
-				attempts: [{ startedAt: 5, finishedAt: 6, status: 200 }],
-				finishReason: "stop",
-				toolRuns: [],
-			},
-		]);
-		updateGeneration(db, id, { status: "aborted", finishedAt: 9 });
-		expect(getGenerationSteps(db, id)[0]?.finishedAt).toBe(9);
-	});
-});
-
-describe("getGenerationStepRaw", () => {
-	function saveRaw(
-		id: string,
-		call: number,
-		requestBody: string,
-		attempts: { startedAt: number; chunks: ResponseChunk[] }[],
-	) {
-		saveTestLlmCall(db, id, call, {
-			startedAt: attempts[0]?.startedAt ?? 0,
-			attempts: attempts.map(({ startedAt }) => ({ startedAt })),
-		});
-		saveRequestBody(db, id, { call, requestBody });
-		attempts.forEach(({ chunks }, attempt) => {
-			appendResponseChunks(db, id, { call, attempt, seq: 0, chunks });
-		});
-	}
-
-	it("gives the request body and the chunks of the last attempt from the step's start", () => {
-		const id = create();
-		saveRaw(id, 0, "first", [
-			{ startedAt: 100, chunks: [{ t: 2, data: "busy" }] },
-			{
-				startedAt: 110,
-				chunks: [
-					{ t: 0, data: "a" },
-					{ t: 5, data: "b" },
-				],
-			},
-		]);
-		saveRaw(id, 1, "second", [
-			{ startedAt: 200, chunks: [{ t: 1, data: "c" }] },
-		]);
-		expect(getGenerationStepRaw(db, id, 0)).toEqual({
-			kind: "llm",
-			requestBody: "first",
-			responseChunks: [
-				{ t: 10, data: "a" },
-				{ t: 15, data: "b" },
-			],
-		});
-		expect(getGenerationStepRaw(db, id, 1)).toEqual({
-			kind: "llm",
-			requestBody: "second",
-			responseChunks: [{ t: 1, data: "c" }],
-		});
-		expect(getGenerationStepRaw(db, id, 2)).toBeUndefined();
-		expect(getGenerationStepRaw(db, "missing", 0)).toBeUndefined();
-	});
-
-	it("gives the prefetch step as step 0 and the LLM calls after it", () => {
-		const id = create();
-		saveRaw(id, 0, "first", [
-			{ startedAt: 100, chunks: [{ t: 0, data: "x" }] },
-		]);
-		saveTestToolRuns(db, id, [
-			{ call: null, toolCallId: "app_1", toolName: "web_fetch", startedAt: 1 },
-		]);
-		expect(getGenerationStepRaw(db, id, 0)).toEqual({ kind: "prefetch" });
-		expect(getGenerationStepRaw(db, id, 1)).toEqual({
-			kind: "llm",
-			requestBody: "first",
-			responseChunks: [{ t: 0, data: "x" }],
-		});
-		expect(getGenerationStepRaw(db, id, 2)).toBeUndefined();
-	});
-
-	it("gives empty raw data for a call not recorded yet", () => {
-		const id = create();
-		saveTestLlmCall(db, id, 0, { startedAt: 1 });
-		expect(getGenerationStepRaw(db, id, 0)).toEqual({
-			kind: "llm",
-			requestBody: undefined,
-			responseChunks: [],
-		});
+		expect(getLlmCallContext(db, id, 0)).toBeUndefined();
+		saveTestLlmCall(db, id, 0, { startedAt: 1, context });
+		expect(getLlmCallContext(db, id, 0)).toEqual(context);
+		expect(getLlmCallContext(db, id, 1)).toBeUndefined();
+		expect(getLlmCallContext(db, "missing", 0)).toBeUndefined();
 	});
 });
 
@@ -825,10 +576,6 @@ describe("withStepTotals", () => {
 			{ id, usage: null, finishReason: null },
 		]);
 		expect(stepTotals(getLlmCalls(db, id))).toEqual({
-			usage: null,
-			finishReason: null,
-		});
-		expect(stepTotals(getGenerationSteps(db, id))).toEqual({
 			usage: null,
 			finishReason: null,
 		});

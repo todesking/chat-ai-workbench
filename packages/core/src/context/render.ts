@@ -29,7 +29,7 @@ export function renderSystem(
 		: sections.map((section) => section.text).join("\n\n");
 }
 
-function resolvePart(
+export function resolveContextPart(
 	part: ContextPart,
 	reader: ContextPartReader,
 ): ContentPart | undefined {
@@ -45,7 +45,7 @@ function renderPart(
 ): ContentPart | undefined {
 	const { treatment } = part;
 	if (treatment?.type === "omitted") return undefined;
-	const resolved = resolvePart(part, reader);
+	const resolved = resolveContextPart(part, reader);
 	if (resolved === undefined || treatment === undefined) return resolved;
 	if (resolved.type === "tool-result") {
 		const { body: _body, raw: _raw, ...rest } = resolved;

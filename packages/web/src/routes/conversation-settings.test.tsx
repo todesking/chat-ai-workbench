@@ -162,27 +162,36 @@ function routes(): ApiRoute[] {
 				output: null,
 				toolOptions: null,
 				projectContext: null,
-				steps: [
+				llmCalls: [
 					{
-						kind: "llm",
+						call: 0,
 						startedAt: 1,
 						finishedAt: 2,
 						attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
+						usage: null,
 						finishReason: "stop",
-						toolRuns: [],
+						outputStart: 0,
+						outputEnd: 1,
 					},
 				],
+				toolRuns: [],
 			}),
 		],
 		[
 			"GET",
-			/^\/api\/generations\/g-a2\/steps\/0\/raw$/,
+			/^\/api\/generations\/g-a2\/calls\/0\/raw$/,
 			() => ({
 				generationId: "g-a2",
+				call: 0,
 				requestBody: '{"model":"model-a2","extra":true}',
-				responseChunks: [
-					{ t: 5, data: "data: one\n\n" },
-					{ t: 9, data: "data: two\n\n" },
+				attempts: [
+					{
+						startedAt: 1,
+						responseChunks: [
+							{ t: 5, data: "data: one\n\n" },
+							{ t: 9, data: "data: two\n\n" },
+						],
+					},
 				],
 			}),
 		],
@@ -537,7 +546,7 @@ describe("generation settings in a conversation", () => {
 			"/c/c1?m=a2",
 		);
 		const rawRequested = () =>
-			api.requests.some((r) => r.path === "/api/generations/g-a2/steps/0/raw");
+			api.requests.some((r) => r.path === "/api/generations/g-a2/calls/0/raw");
 		expect(rawRequested()).toBe(false);
 
 		await userEvent.click(sheet.getByRole("tab", { name: "Raw data" }));

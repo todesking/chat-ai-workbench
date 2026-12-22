@@ -74,3 +74,46 @@ export const ModelContextSchema = z.strictObject({
 	messages: z.array(ContextMessageSchema),
 });
 export type ModelContext = z.infer<typeof ModelContextSchema>;
+
+// A context part as the API gives it: with the part its reference resolves to.
+export const ResolvedContextPartSchema = z.object({
+	ref: ContextPartRefSchema,
+	treatment: ContextPartTreatmentSchema.optional().meta({
+		description: "How the part was sent (unset: as it is)",
+	}),
+	part: ContentPartSchema.nullable().meta({
+		description:
+			"The part the reference resolves to, whatever its treatment (null when it is not found)",
+	}),
+});
+export type ResolvedContextPart = z.infer<typeof ResolvedContextPartSchema>;
+
+export const ResolvedContextMessageSchema = z.object({
+	role: z.enum(["user", "assistant"]),
+	messageId: z.string().nullable().meta({
+		description:
+			"The conversation message whose parts the message refers to (null when it refers to none: the generation's own output, or parts the application added)",
+	}),
+	parts: z.array(ResolvedContextPartSchema),
+});
+export type ResolvedContextMessage = z.infer<
+	typeof ResolvedContextMessageSchema
+>;
+
+export const ResolvedModelContextSchema = z
+	.object({
+		system: z.array(SystemSectionSchema).meta({
+			description: "The sections of the system prompt, as composed",
+		}),
+		tools: z.array(ContextToolSchema),
+		toolChoice: ContextToolChoiceSchema.optional().meta({
+			description: "Set only when there are tools",
+		}),
+		messages: z.array(ResolvedContextMessageSchema),
+	})
+	.meta({
+		id: "ResolvedModelContext",
+		description:
+			"What an LLM call gave the model, with the references to conversation messages and to the generation's output resolved",
+	});
+export type ResolvedModelContext = z.infer<typeof ResolvedModelContextSchema>;

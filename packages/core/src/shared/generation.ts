@@ -48,34 +48,53 @@ export const GenerationUsageSchema = z.strictObject({
 });
 export type GenerationUsage = z.infer<typeof GenerationUsageSchema>;
 
-export const ToolRunSchema = z.strictObject({
+export const GenerationLlmCallSchema = z.object({
+	call: z.number().int().meta({
+		description: "The number of the call in the generation, from 0",
+	}),
+	startedAt: TimestampSchema,
+	finishedAt: TimestampSchema.nullable(),
+	attempts: z.array(GenerationAttemptSchema).meta({
+		description: "The HTTP requests of the call, retries included",
+	}),
+	usage: GenerationUsageSchema.nullable(),
+	providerUsage: JsonValueSchema.optional().meta({
+		description: "The usage as the provider returned it",
+	}),
+	finishReason: z.string().nullable(),
+	outputStart: z.number().int().meta({
+		description:
+			"The position in the generation's output of the first part the call wrote",
+	}),
+	outputEnd: z.number().int().nullable().meta({
+		description:
+			"The position in the generation's output after the last part the call wrote (null until the call ends)",
+	}),
+});
+export type GenerationLlmCall = z.infer<typeof GenerationLlmCallSchema>;
+
+export const GenerationToolRunSchema = z.object({
+	call: z.number().int().nullable().meta({
+		description:
+			"The LLM call that asked for the tool (null for the tools the application ran, the URL prefetch)",
+	}),
 	toolCallId: z.string(),
 	toolName: z.string(),
-	startedAt: z.number().int(),
-	finishedAt: z.number().int().optional(),
-	isError: z.boolean().optional(),
+	callPart: z.number().int().meta({
+		description:
+			"The position of the tool-call part in the generation's output",
+	}),
+	resultPart: z.number().int().nullable().meta({
+		description:
+			"The position of the tool-result part in the generation's output (null until the result is added)",
+	}),
+	startedAt: TimestampSchema,
+	finishedAt: TimestampSchema.nullable(),
+	isError: z.boolean().nullable().meta({
+		description: "Whether the tool failed (null until it finishes)",
+	}),
 });
-export type ToolRun = z.infer<typeof ToolRunSchema>;
-
-// "llm": one LLM call and the tools run after it. "prefetch": the tools the
-// application runs before the first LLM call (no attempts, usage, finish
-// reason or raw data).
-export const GENERATION_STEP_KINDS = ["llm", "prefetch"] as const;
-export const GenerationStepKindSchema = z.enum(GENERATION_STEP_KINDS);
-export type GenerationStepKind = z.infer<typeof GenerationStepKindSchema>;
-
-export const GenerationStepSchema = z.strictObject({
-	kind: GenerationStepKindSchema,
-	startedAt: z.number().int(),
-	finishedAt: z.number().int().optional(),
-	attempts: z.array(GenerationAttemptSchema),
-	usage: GenerationUsageSchema.optional(),
-	// The usage as the provider returned it.
-	providerUsage: JsonValueSchema.optional(),
-	finishReason: z.string().optional(),
-	toolRuns: z.array(ToolRunSchema),
-});
-export type GenerationStep = z.infer<typeof GenerationStepSchema>;
+export type GenerationToolRun = z.infer<typeof GenerationToolRunSchema>;
 
 export const ResponseChunkSchema = z.strictObject({
 	t: z.number(),
@@ -137,9 +156,13 @@ export const GenerationSchema = z
 			description:
 				"What the reply generation was given of its conversation's project (null outside projects and for title generations)",
 		}),
-		steps: z.array(GenerationStepSchema).meta({
+		llmCalls: z.array(GenerationLlmCallSchema).meta({
 			description:
-				"The steps in order: one per LLM call, after the URL prefetch when there was one (empty when the generation ended before the first step)",
+				"The LLM calls in order (empty when the generation ended before the first one)",
+		}),
+		toolRuns: z.array(GenerationToolRunSchema).meta({
+			description:
+				"The tool runs in the order they started: those of the URL prefetch (`call` null) before those the LLM calls asked for",
 		}),
 	})
 	.meta({ id: "Generation" });
@@ -188,12 +211,23 @@ export const GenerationPageSchema = z
 	})
 	.meta({ id: "GenerationPage" });
 
-export const GenerationRawSchema = z
+export const LlmCallRawSchema = z
 	.object({
 		generationId: z.string(),
+		call: z.number().int(),
 		requestBody: z.string().nullable().meta({
 			description: "The request body as sent (null until recorded)",
 		}),
-		responseChunks: z.array(ResponseChunkSchema),
+		attempts: z
+			.array(
+				z.object({
+					startedAt: TimestampSchema,
+					responseChunks: z.array(ResponseChunkSchema).meta({
+						description:
+							"The response chunks of the attempt, `t` in ms from the attempt's start",
+					}),
+				}),
+			)
+			.meta({ description: "The call's attempts in order" }),
 	})
-	.meta({ id: "GenerationRaw" });
+	.meta({ id: "LlmCallRaw" });

@@ -3,11 +3,50 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
 	GenerationInput,
+	GenerationRaw,
 	GenerationSnapshot,
+	LlmCall,
 	Message,
+	ToolRun,
 } from "../lib/api-types.ts";
 import { RUNNING_REFETCH_MS } from "../lib/generation-details.ts";
 import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
+
+function llmCall(overrides: Partial<LlmCall> = {}): LlmCall {
+	return {
+		call: 0,
+		startedAt: 1000,
+		finishedAt: 2500,
+		attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
+		usage: null,
+		finishReason: "stop",
+		outputStart: 0,
+		outputEnd: 1,
+		...overrides,
+	};
+}
+
+function toolRun(overrides: Partial<ToolRun> = {}): ToolRun {
+	return {
+		call: 0,
+		toolCallId: "t",
+		toolName: "web_fetch",
+		callPart: 0,
+		resultPart: null,
+		startedAt: 1000,
+		finishedAt: null,
+		isError: null,
+		...overrides,
+	};
+}
+
+function raw(
+	call: number,
+	attempts: GenerationRaw["attempts"] = [],
+	requestBody: string | null = null,
+): GenerationRaw {
+	return { generationId: "g1", call, requestBody, attempts };
+}
 
 function snapshot(
 	overrides: Partial<GenerationSnapshot> = {},
@@ -40,17 +79,12 @@ function snapshot(
 		output: [{ type: "text", text: "Second **answer**" }],
 		toolOptions: null,
 		projectContext: null,
-		steps: [
-			{
-				kind: "llm",
-				startedAt: 1000,
-				finishedAt: 2500,
-				attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
+		llmCalls: [
+			llmCall({
 				usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
-				finishReason: "stop",
-				toolRuns: [],
-			},
+			}),
 		],
+		toolRuns: [],
 		...overrides,
 	};
 }
@@ -90,8 +124,8 @@ function routes(
 		["GET", /^\/api\/generations\/[^/]+\/input$/, () => generationInput],
 		[
 			"GET",
-			/^\/api\/generations\/[^/]+\/steps\/\d+\/raw$/,
-			() => ({ generationId: "g1", requestBody: null, responseChunks: [] }),
+			/^\/api\/generations\/[^/]+\/calls\/(\d+)\/raw$/,
+			({ params: [n] }) => raw(Number(n)),
 		],
 		[
 			"GET",
@@ -357,10 +391,8 @@ describe("generation page", () => {
 						status: 429,
 						details: { retryAfter: 3 },
 					},
-					steps: [
-						{
-							kind: "llm",
-							startedAt: 1000,
+					llmCalls: [
+						llmCall({
 							finishedAt: 2400,
 							attempts: [
 								{
@@ -371,8 +403,8 @@ describe("generation page", () => {
 								},
 								{ startedAt: 2000, finishedAt: 2400, status: 429 },
 							],
-							toolRuns: [],
-						},
+							finishReason: null,
+						}),
 					],
 				}),
 			),
@@ -419,7 +451,7 @@ describe("generation page", () => {
 	});
 
 	it("leaves out the attempts table of a generation that failed before the first LLM call", async () => {
-		mockApi(routes(() => snapshot({ steps: [] })));
+		mockApi(routes(() => snapshot({ llmCalls: [] })));
 		await renderApp("/generations/g1");
 		const panel = await overview();
 		expect(panel.queryByRole("table")).toBeNull();
@@ -431,32 +463,16 @@ describe("generation page", () => {
 			routes(() =>
 				snapshot({
 					finishedAt: 4000,
-					steps: [
-						{
-							kind: "llm",
-							startedAt: 1000,
+					llmCalls: [
+						llmCall({
 							finishedAt: 1500,
 							attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
 							usage: { inputTokens: 1200, outputTokens: 30 },
 							finishReason: "tool-calls",
-							toolRuns: [
-								{
-									toolCallId: "t1",
-									toolName: "web_fetch",
-									startedAt: 1500,
-									finishedAt: 2700,
-								},
-								{
-									toolCallId: "t2",
-									toolName: "web_fetch",
-									startedAt: 1500,
-									finishedAt: 1600,
-									isError: true,
-								},
-							],
-						},
-						{
-							kind: "llm",
+							outputEnd: 2,
+						}),
+						llmCall({
+							call: 1,
 							startedAt: 2800,
 							finishedAt: 4000,
 							attempts: [
@@ -464,9 +480,27 @@ describe("generation page", () => {
 								{ startedAt: 3000, finishedAt: 4000, status: 200 },
 							],
 							usage: { inputTokens: 3000, outputTokens: 200 },
-							finishReason: "stop",
-							toolRuns: [],
-						},
+							outputStart: 4,
+							outputEnd: 5,
+						}),
+					],
+					toolRuns: [
+						toolRun({
+							toolCallId: "t1",
+							callPart: 0,
+							resultPart: 2,
+							startedAt: 1500,
+							finishedAt: 2700,
+							isError: false,
+						}),
+						toolRun({
+							toolCallId: "t2",
+							callPart: 1,
+							resultPart: 3,
+							startedAt: 1500,
+							finishedAt: 1600,
+							isError: true,
+						}),
 					],
 				}),
 			),
@@ -498,7 +532,8 @@ describe("generation page", () => {
 		expect(cells(first).slice(0, 6)).toEqual([
 			"1",
 			"+0 ms",
-			"500 ms",
+			// Until the last of its tool runs ended.
+			"1.7 s",
 			"tool-calls",
 			"1,200 / 30",
 			"1",
@@ -520,7 +555,7 @@ describe("generation page", () => {
 			"-",
 		]);
 
-		// The attempts of all steps, numbered through.
+		// The attempts of all LLM calls, numbered through.
 		const attempts = within(panel.getByRole("table", { name: "Attempts" }))
 			.getAllByRole("row")
 			.slice(1);
@@ -536,20 +571,98 @@ describe("generation page", () => {
 		]);
 	});
 
+	it("shows the URL prefetch as the first step of the table", async () => {
+		mockApi(
+			routes(() =>
+				snapshot({
+					finishedAt: 3000,
+					llmCalls: [
+						llmCall({
+							startedAt: 1600,
+							finishedAt: 3000,
+							usage: { inputTokens: 500, outputTokens: 20 },
+							outputStart: 4,
+							outputEnd: 5,
+						}),
+					],
+					toolRuns: [
+						toolRun({
+							call: null,
+							toolCallId: "app_1",
+							callPart: 0,
+							resultPart: 2,
+							startedAt: 1000,
+							finishedAt: 1400,
+							isError: false,
+						}),
+						toolRun({
+							call: null,
+							toolCallId: "app_2",
+							callPart: 1,
+							resultPart: 3,
+							startedAt: 1000,
+							finishedAt: 1500,
+							isError: true,
+						}),
+					],
+					error: {
+						code: "prefetch_failed",
+						message: "Failed to fetch https://b.test/ (http_error)",
+						details: {
+							failures: [
+								{ url: "https://b.test/", code: "http_error", message: "" },
+							],
+						},
+					},
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		const panel = await overview();
+		const table = panel.getByRole("table", { name: "Steps" });
+		const rows = within(table).getAllByRole("row").slice(1);
+		expect(rows).toHaveLength(2);
+		const cells = (row: HTMLElement) =>
+			within(row)
+				.getAllByRole("cell")
+				.map((cell) => cell.textContent);
+		const [prefetch, call] = rows;
+		if (!prefetch || !call) throw new Error("missing rows");
+		// No finish reason, tokens nor attempts for the prefetch.
+		expect(cells(prefetch).slice(0, 6)).toEqual([
+			"1URL prefetch",
+			"+0 ms",
+			"500 ms",
+			"",
+			"",
+			"",
+		]);
+		expect(
+			within(within(prefetch).getByRole("list", { name: "Tools of step 1" }))
+				.getAllByRole("listitem")
+				.map((tool) => tool.textContent),
+		).toEqual(["web_fetch400 ms", "web_fetchError500 ms"]);
+		expect(cells(call)).toEqual([
+			"2",
+			"+600 ms",
+			"1.4 s",
+			"stop",
+			"500 / 20",
+			"1",
+			"-",
+		]);
+		expect(
+			within(panel.getByRole("list", { name: "Failed URLs" })).getByText(
+				"https://b.test/",
+			),
+		).toBeInTheDocument();
+	});
+
 	it("leaves out the step table for one step", async () => {
 		mockApi(
 			routes(() =>
 				snapshot({
-					steps: [
-						{
-							kind: "llm",
-							startedAt: 1000,
-							finishedAt: 2500,
-							attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
-							finishReason: "stop",
-							toolRuns: [],
-						},
-					],
+					llmCalls: [llmCall()],
 				}),
 			),
 		);
@@ -783,13 +896,13 @@ describe("generation page", () => {
 			usage: null,
 			finishReason: null,
 			finishedAt: null,
-			steps: [
-				{
-					kind: "llm",
-					startedAt: 1000,
+			llmCalls: [
+				llmCall({
+					finishedAt: null,
 					attempts: [{ startedAt: 1000 }],
-					toolRuns: [],
-				},
+					finishReason: null,
+					outputEnd: null,
+				}),
 			],
 		});
 		const api = mockApi(routes(() => current));
@@ -823,24 +936,22 @@ describe("generation page", () => {
 
 	it("adds steps to the table as a running generation is fetched again", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
-		const step = (
-			startedAt: number,
-			finished: boolean,
-		): GenerationSnapshot["steps"][number] => ({
-			kind: "llm",
-			startedAt,
-			...(finished ? { finishedAt: startedAt + 500 } : {}),
-			attempts: [{ startedAt }],
-			...(finished ? { finishReason: "tool-calls" } : {}),
-			toolRuns: [],
-		});
-		const running = (steps: GenerationSnapshot["steps"]) =>
+		const step = (startedAt: number, finished: boolean): LlmCall =>
+			llmCall({
+				call: startedAt / 1000 - 1,
+				startedAt,
+				finishedAt: finished ? startedAt + 500 : null,
+				attempts: [{ startedAt }],
+				finishReason: finished ? "tool-calls" : null,
+				outputEnd: finished ? 1 : null,
+			});
+		const running = (llmCalls: LlmCall[]) =>
 			snapshot({
 				status: "running",
 				usage: null,
 				finishReason: null,
 				finishedAt: null,
-				steps,
+				llmCalls,
 			});
 		let current = running([step(1000, true), step(2000, false)]);
 		mockApi(routes(() => current));
@@ -871,97 +982,132 @@ describe("generation page", () => {
 		).toHaveLength(1);
 	});
 
-	it("fetches the raw data of the step chosen in the raw data tab", async () => {
-		const step = (startedAt: number): GenerationSnapshot["steps"][number] => ({
-			kind: "llm",
-			startedAt,
-			finishedAt: startedAt + 500,
-			attempts: [{ startedAt, finishedAt: startedAt + 500, status: 200 }],
-			toolRuns: [],
-		});
+	it("fetches the raw data of the LLM call chosen in the raw data tab", async () => {
+		const call = (n: number) =>
+			llmCall({ call: n, startedAt: 1000 * (n + 1), finishedAt: null });
 		const api = mockApi([
-			...routes(() => snapshot({ steps: [step(1000), step(2000)] })),
+			...routes(() => snapshot({ llmCalls: [call(0), call(1)] })),
 			[
 				"GET",
-				/^\/api\/generations\/g1\/steps\/(\d+)\/raw$/,
-				({ params: [n] }) => ({
-					generationId: "g1",
-					requestBody: JSON.stringify({ step: Number(n) }),
-					responseChunks: [{ t: 5, data: `data: step ${n}\n\n` }],
-				}),
+				/^\/api\/generations\/g1\/calls\/(\d+)\/raw$/,
+				({ params: [n] }) =>
+					raw(
+						Number(n),
+						[
+							{
+								startedAt: 1000,
+								responseChunks: [{ t: 5, data: `data: call ${n}\n\n` }],
+							},
+						],
+						JSON.stringify({ call: Number(n) }),
+					),
 			],
 		]);
 		await renderApp("/generations/g1");
 		await overview();
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
 		const body = await screen.findByRole("region", { name: "Request body" });
-		expect(body.textContent).toBe(JSON.stringify({ step: 0 }, null, 2));
+		expect(body.textContent).toBe(JSON.stringify({ call: 0 }, null, 2));
 		expect(screen.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
-			"data: step 0\n\n",
+			"data: call 0\n\n",
 		);
-		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/0/raw"]);
-		const select = screen.getByRole("combobox", { name: "Step" });
-		expect(select).toHaveTextContent("Step 1 of 2");
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
+		const select = screen.getByRole("combobox", { name: "LLM call" });
+		expect(select).toHaveTextContent("Call 1 of 2");
 
 		await userEvent.click(select);
 		await userEvent.click(
-			await screen.findByRole("option", { name: "Step 2 of 2" }),
+			await screen.findByRole("option", { name: "Call 2 of 2" }),
 		);
 		await waitFor(() =>
 			expect(screen.getByRole("region", { name: "Chunk 1" }).textContent).toBe(
-				"data: step 1\n\n",
+				"data: call 1\n\n",
 			),
 		);
 		expect(
 			screen.getByRole("region", { name: "Request body" }).textContent,
-		).toBe(JSON.stringify({ step: 1 }, null, 2));
+		).toBe(JSON.stringify({ call: 1 }, null, 2));
 		expect(rawPaths(api)).toEqual([
-			"/api/generations/g1/steps/0/raw",
-			"/api/generations/g1/steps/1/raw",
+			"/api/generations/g1/calls/0/raw",
+			"/api/generations/g1/calls/1/raw",
 		]);
 	});
 
-	it("leaves prefetch steps out of the raw data tab", async () => {
-		const step = (
-			kind: "llm" | "prefetch",
-			startedAt: number,
-		): GenerationSnapshot["steps"][number] => ({
-			kind,
-			startedAt,
-			finishedAt: startedAt + 500,
-			attempts: [],
-			toolRuns: [],
-		});
-		const api = mockApi([
-			...routes(() =>
-				snapshot({ steps: [step("prefetch", 1000), step("llm", 2000)] }),
-			),
-			[
-				"GET",
-				/^\/api\/generations\/g1\/steps\/(\d+)\/raw$/,
-				({ params: [n] }) => ({
-					generationId: "g1",
-					requestBody: JSON.stringify({ step: Number(n) }),
-					responseChunks: [],
+	it("has no call choice in the raw data tab after a prefetch", async () => {
+		const api = mockApi(
+			routes(() =>
+				snapshot({
+					llmCalls: [
+						llmCall({ startedAt: 2000, outputStart: 2, outputEnd: 3 }),
+					],
+					toolRuns: [toolRun({ call: null, resultPart: 1, finishedAt: 1500 })],
 				}),
-			],
-		]);
+			),
+		);
 		await renderApp("/generations/g1");
 		await overview();
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
-		await screen.findByRole("region", { name: "Request body" });
-		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
-		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/1/raw"]);
+		await screen.findByText("Not recorded.");
+		expect(screen.queryByRole("combobox", { name: "LLM call" })).toBeNull();
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
 	});
 
-	it("has no step choice in the raw data tab for a single step", async () => {
+	it("has no call choice in the raw data tab for a single LLM call", async () => {
 		const api = mockApi(routes(() => snapshot()));
 		await renderApp("/generations/g1");
 		await overview();
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
 		await screen.findByText("Not recorded.");
-		expect(screen.queryByRole("combobox", { name: "Step" })).toBeNull();
-		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/0/raw"]);
+		expect(screen.queryByRole("combobox", { name: "LLM call" })).toBeNull();
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
+	});
+
+	it("lists the response chunks of each attempt under a heading", async () => {
+		mockApi([
+			...routes(() => snapshot()),
+			[
+				"GET",
+				/^\/api\/generations\/g1\/calls\/0\/raw$/,
+				() =>
+					raw(0, [
+						{ startedAt: 1000, responseChunks: [{ t: 2, data: "busy" }] },
+						{
+							startedAt: 1500,
+							responseChunks: [
+								{ t: 0, data: "chunk-a" },
+								{ t: 4, data: "chunk-b" },
+							],
+						},
+					]),
+			],
+		]);
+		await renderApp("/generations/g1");
+		await overview();
+		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));
+		expect(
+			await screen.findByRole("heading", {
+				name: "Attempt 1 of 2: response chunks (1)",
+			}),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", {
+				name: "Attempt 2 of 2: response chunks (2)",
+			}),
+		).toBeInTheDocument();
+		const first = screen.getByRole("list", {
+			name: "Response chunks of attempt 1",
+		});
+		expect(within(first).getAllByRole("listitem")).toHaveLength(1);
+		expect(first).toHaveTextContent("#1 · 2 ms");
+		const second = screen.getByRole("list", {
+			name: "Response chunks of attempt 2",
+		});
+		expect(within(second).getAllByRole("listitem")).toHaveLength(2);
+		expect(second).toHaveTextContent("#2 · 4 ms");
+		expect(
+			screen.getByRole("region", { name: "Attempt 2 chunk 1" }).textContent,
+		).toBe("chunk-a");
+		expect(screen.queryByRole("list", { name: "Response chunks" })).toBeNull();
 	});
 
 	it("does not fetch raw data for a generation without steps", async () => {
@@ -973,7 +1119,7 @@ describe("generation page", () => {
 					usage: null,
 					finishReason: null,
 					output: [],
-					steps: [],
+					llmCalls: [],
 				}),
 			),
 		);
@@ -989,14 +1135,14 @@ describe("generation page", () => {
 
 	it("fetches the raw data once the first step of a running generation appears", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
-		const running = (steps: GenerationSnapshot["steps"]) =>
+		const running = (llmCalls: LlmCall[]) =>
 			snapshot({
 				status: "running",
 				usage: null,
 				finishReason: null,
 				finishedAt: null,
 				output: null,
-				steps,
+				llmCalls,
 			});
 		let current = running([]);
 		const api = mockApi(routes(() => current));
@@ -1008,19 +1154,19 @@ describe("generation page", () => {
 		expect(rawPaths(api)).toEqual([]);
 
 		current = running([
-			{
-				kind: "llm",
-				startedAt: 1000,
+			llmCall({
+				finishedAt: null,
 				attempts: [{ startedAt: 1000 }],
-				toolRuns: [],
-			},
+				finishReason: null,
+				outputEnd: null,
+			}),
 		]);
 		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
 		expect(
 			await screen.findByRole("heading", { name: "Request body" }),
 		).toBeInTheDocument();
 		expect(screen.queryByText("No LLM calls recorded.")).toBeNull();
-		expect(rawPaths(api)).toEqual(["/api/generations/g1/steps/0/raw"]);
+		expect(rawPaths(api)).toEqual(["/api/generations/g1/calls/0/raw"]);
 	});
 
 	it("lists the response chunks without a joined view", async () => {
@@ -1028,15 +1174,17 @@ describe("generation page", () => {
 			...routes(() => snapshot()),
 			[
 				"GET",
-				/^\/api\/generations\/[^/]+\/steps\/\d+\/raw$/,
-				() => ({
-					generationId: "g1",
-					requestBody: null,
-					responseChunks: [
-						{ t: 5, data: "chunk-a" },
-						{ t: 9, data: "chunk-b" },
-					],
-				}),
+				/^\/api\/generations\/[^/]+\/calls\/\d+\/raw$/,
+				() =>
+					raw(0, [
+						{
+							startedAt: 1000,
+							responseChunks: [
+								{ t: 5, data: "chunk-a" },
+								{ t: 9, data: "chunk-b" },
+							],
+						},
+					]),
 			],
 		]);
 		await renderApp("/generations/g1");

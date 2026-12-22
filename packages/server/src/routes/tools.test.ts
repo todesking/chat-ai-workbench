@@ -265,7 +265,7 @@ describe("GET /api/blobs/:hash", () => {
 });
 
 describe("generations with tools", () => {
-	it("streams the steps and tool parts, and serves the result body", async () => {
+	it("streams the LLM calls and tool parts, and serves the result body", async () => {
 		const ctx = createTestContext({ tools: createToolRegistry([echoTool]) });
 		t = ctx;
 		const conversationId = createConversation(ctx.db, { title: "Chat" }).id;
@@ -296,11 +296,11 @@ describe("generations with tools", () => {
 		}
 		expect(events.map((e) => e.event)).toEqual([
 			"started",
-			"step-start",
+			"llm-call-start",
 			"part",
 			"usage",
 			"part",
-			"step-start",
+			"llm-call-start",
 			"part-start",
 			"delta",
 			"part-end",
@@ -326,10 +326,18 @@ describe("generations with tools", () => {
 		);
 		expect(generation.toolOptions).toEqual({ echo: {} });
 
-		const step1 = await ctx.request(`/api/generations/${id}/steps/1/raw`);
-		expect(step1.status).toBe(200);
+		expect(generation.toolRuns).toEqual([
+			expect.objectContaining({
+				call: 0,
+				toolCallId: "call_1",
+				callPart: 0,
+				resultPart: 1,
+			}),
+		]);
+		const call1 = await ctx.request(`/api/generations/${id}/calls/1/raw`);
+		expect(call1.status).toBe(200);
 		expect(
-			(await ctx.request(`/api/generations/${id}/steps/2/raw`)).status,
+			(await ctx.request(`/api/generations/${id}/calls/2/raw`)).status,
 		).toBe(404);
 	});
 });

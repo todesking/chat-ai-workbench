@@ -2,18 +2,20 @@ import {
 	GenerationInputSchema,
 	GenerationPageSchema,
 	GenerationPurposeSchema,
-	GenerationRawSchema,
 	GenerationSchema,
 	GenerationStatusSchema,
 	getGeneration,
-	getGenerationStepRaw,
+	getLlmCallRaw,
 	getMessages,
+	getResolvedLlmCallContext,
+	LlmCallRawSchema,
 	listGenerations,
+	ResolvedModelContextSchema,
 } from "@caw/core";
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
-import { GenerationStepParamSchema, IdParamSchema } from "../params.ts";
+import { GenerationCallParamSchema, IdParamSchema } from "../params.ts";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
 import {
 	generationSummaryView,
@@ -58,7 +60,8 @@ const getRoute = createRoute({
 	method: "get",
 	path: "/generations/{id}",
 	tags,
-	summary: "Get a generation snapshot (settings, input, usage, steps)",
+	summary:
+		"Get a generation snapshot (settings, input, usage, LLM calls, tool runs)",
 	request: { params: IdParamSchema },
 	responses: {
 		200: {
@@ -71,16 +74,35 @@ const getRoute = createRoute({
 
 const rawRoute = createRoute({
 	method: "get",
-	path: "/generations/{id}/steps/{step}/raw",
+	path: "/generations/{id}/calls/{call}/raw",
 	tags,
-	summary: "Get the request body and raw response chunks of a step",
+	summary: "Get the request body and raw response chunks of an LLM call",
 	description:
-		"Each LLM step of a generation has its own raw data; a step whose data is not recorded yet returns a null request body and no chunks. A step that does not exist returns 404, also step 0 of a generation that failed before its first call, as does a prefetch step, which makes no LLM call.",
-	request: { params: GenerationStepParamSchema },
+		"The request body (one per call, as retries send the same body) and, per attempt in order, its response chunks with `t` in ms from the attempt's start. A call whose data is not recorded yet returns a null request body and no attempts. A generation or call that does not exist returns 404, also call 0 of a generation that ended before its first LLM call.",
+	request: { params: GenerationCallParamSchema },
 	responses: {
 		200: {
 			description: "The raw data recorded so far",
-			content: { "application/json": { schema: GenerationRawSchema } },
+			content: { "application/json": { schema: LlmCallRawSchema } },
+		},
+		...errorResponses({ 404: ["not_found"] }),
+	},
+});
+
+const contextRoute = createRoute({
+	method: "get",
+	path: "/generations/{id}/calls/{call}/context",
+	tags,
+	summary: "Get what an LLM call gave the model",
+	description:
+		"The context saved when the LLM call started, with each part's reference resolved: `system`, `tools` and `toolChoice` as saved, and each message's parts with their `ref`, `treatment` and the `part` it resolves to (null when the message or the part is not found). Output parts come from the generation's `output` or, while it has none, from the content of the message it writes. A generation or call that does not exist returns 404.",
+	request: { params: GenerationCallParamSchema },
+	responses: {
+		200: {
+			description: "The LLM call's context",
+			content: {
+				"application/json": { schema: ResolvedModelContextSchema },
+			},
 		},
 		...errorResponses({ 404: ["not_found"] }),
 	},
@@ -109,7 +131,7 @@ const eventsRoute = createRoute({
 	tags,
 	summary: "Subscribe to generation progress (Server-Sent Events)",
 	description:
-		"Each event has `id` = seq, `event` = the event type and `data` = the event as JSON. Events: started, step-start, part-start, delta, part-end, part, usage, retrying, then one of finished / error / aborted, after which the stream ends. `step-start` (`step`) is sent before each step of a generation with tools, including the first: each LLM call, and the URL prefetch before them (a step whose tool calls and results the application adds as `part` events, the calls with `origin: \"app\"`). Part indices are positions in the reply's content across steps: text and reasoning parts stream as part-start / delta / part-end, while tool calls and tool results arrive complete in a single `part` event (`index`, `part`). `usage` carries the generation's usage so far, summed over its steps. The terminal event's `content` holds the whole reply, tool parts included. With `Last-Event-ID`, only later events are sent. Once the live events are gone, a single event (seq 0) describing the stored final state is sent.",
+		"Each event has `id` = seq, `event` = the event type and `data` = the event as JSON. Events: started, llm-call-start, part-start, delta, part-end, part, usage, retrying, then one of finished / error / aborted, after which the stream ends. `llm-call-start` (`call`: the number of the LLM call, from 0) is sent before each LLM call, with or without tools, and never before the URL prefetch, whose tool calls (with `origin: \"app\"`) and results the application adds as `part` events before the first LLM call. Part indices are positions in the reply's content across LLM calls: text and reasoning parts stream as part-start / delta / part-end, while tool calls and tool results arrive complete in a single `part` event (`index`, `part`). `usage` carries the generation's usage so far, summed over its LLM calls. The terminal event's `content` holds the whole reply, tool parts included. With `Last-Event-ID`, only later events are sent. Once the live events are gone, a single event (seq 0) describing the stored final state is sent.",
 	request: {
 		params: IdParamSchema,
 		headers: z.object({
@@ -168,25 +190,30 @@ export function generationRoutes(deps: AppDeps) {
 			return c.json(storedGenerationView(db, id), 200);
 		})
 		.openapi(rawRoute, (c) => {
-			const { id, step } = c.req.valid("param");
+			const { id, call } = c.req.valid("param");
 			requireGeneration(id);
-			const raw = getGenerationStepRaw(db, id, step);
+			const raw = getLlmCallRaw(db, id, call);
 			if (raw === undefined) {
-				throw notFound(`step ${step} of generation ${id} not found`);
-			}
-			if (raw.kind !== "llm") {
-				throw notFound(
-					`step ${step} of generation ${id} has no raw data (${raw.kind} step)`,
-				);
+				throw notFound(`LLM call ${call} of generation ${id} not found`);
 			}
 			return c.json(
 				{
 					generationId: id,
+					call,
 					requestBody: raw.requestBody ?? null,
-					responseChunks: raw.responseChunks,
+					attempts: raw.attempts,
 				},
 				200,
 			);
+		})
+		.openapi(contextRoute, (c) => {
+			const { id, call } = c.req.valid("param");
+			requireGeneration(id);
+			const context = getResolvedLlmCallContext(db, id, call);
+			if (context === undefined) {
+				throw notFound(`LLM call ${call} of generation ${id} not found`);
+			}
+			return c.json(context, 200);
 		})
 		.openapi(inputRoute, (c) => {
 			const { id } = c.req.valid("param");

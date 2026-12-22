@@ -135,9 +135,6 @@ export class GenerationExecution implements GenerationProgress {
 	readonly parts: ContentPart[] = [];
 	readonly llmCalls: RecordedLlmCall[] = [];
 	readonly toolRuns: ToolRunRecord[] = [];
-	// The steps of the API's `steps` begun so far (the prefetch, when there
-	// was one, and the LLM calls), which `step-start` events count.
-	#steps = 0;
 	readonly #env: ExecutionEnvironment;
 	readonly #generation: Generation;
 	readonly #buffer: GenerationEventBuffer;
@@ -306,7 +303,6 @@ export class GenerationExecution implements GenerationProgress {
 		);
 		if (urls.length === 0) return undefined;
 		if (this.#signal.aborted) return { status: "aborted" };
-		this.#buffer.push({ type: "step-start", step: this.#steps++ });
 		const calls = urls.map((url): PlacedCall => {
 			const part: ToolCallPart = {
 				type: "tool-call",
@@ -379,9 +375,8 @@ export class GenerationExecution implements GenerationProgress {
 		const call: RecordedLlmCall = { record, stream: undefined };
 		this.llmCalls.push(call);
 		recorder.llmCallChanged(index);
-		const step = this.#steps++;
 		const push = (event: GenerationEventData) => this.#buffer.push(event);
-		if (request.tools !== undefined) push({ type: "step-start", step });
+		push({ type: "llm-call-start", call: index });
 		const stream = this.#env.streamLlm(request);
 		call.stream = stream;
 		const totalUsage = () =>
