@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ModelContext, ModelContextPart } from "./api-types.ts";
 import {
 	contextSegments,
-	isOutputMessage,
 	missingPartCount,
 	partTypesLabel,
 	sentResults,
@@ -93,28 +92,6 @@ describe("missingPartCount", () => {
 			],
 		};
 		expect(missingPartCount(context)).toBe(3);
-	});
-});
-
-describe("isOutputMessage", () => {
-	it("tells a message made of the generation's output", () => {
-		expect(
-			isOutputMessage({
-				role: "assistant",
-				messageId: null,
-				parts: [{ ref: { output: 0 }, part: text("a") }],
-			}),
-		).toBe(true);
-		expect(
-			isOutputMessage({
-				role: "user",
-				messageId: null,
-				parts: [{ ref: { inline: text("a") }, part: text("a") }],
-			}),
-		).toBe(false);
-		expect(
-			isOutputMessage({ role: "assistant", messageId: null, parts: [] }),
-		).toBe(false);
 	});
 });
 

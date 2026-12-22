@@ -1686,7 +1686,7 @@ describe("generation steps", () => {
 			"System: same as step 1",
 			"Tools: same as step 1",
 			"Same as step 1 (1 message)",
-			"Assistant (this generation's output)",
+			"Assistant",
 		]);
 		expect(input).not.toHaveTextContent("Look these up");
 		expect(input).not.toHaveTextContent("Fetch a web page");
@@ -1721,7 +1721,7 @@ describe("generation steps", () => {
 				"System: same as step 2",
 				"Tools: same as step 2",
 				"Same as step 2 (1 message, 2 parts)",
-				"Assistant (this generation's output) (continued)",
+				"Assistant (continued)",
 			]),
 		);
 		const added = within(input).getAllByRole("listitem").at(-1);
@@ -1739,10 +1739,7 @@ describe("generation steps", () => {
 		const folded = within(input).getByRole("list", {
 			name: "Same as step 2 (1 message, 2 parts)",
 		});
-		expect(headings(folded)).toEqual([
-			"User",
-			"Assistant (this generation's output)",
-		]);
+		expect(headings(folded)).toEqual(["User", "Assistant"]);
 		expect(
 			within(folded).getByRole("button", { name: /web_fetch/ }),
 		).toHaveTextContent("https://example.com/a");

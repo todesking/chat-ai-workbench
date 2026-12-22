@@ -77,14 +77,6 @@ export function missingPartCount(context: ModelContext): number {
 	);
 }
 
-// Whether every part of the message is the generation's own output so far.
-export function isOutputMessage(message: ModelContextMessage): boolean {
-	return (
-		message.parts.length > 0 &&
-		message.parts.every(({ ref }) => "output" in ref)
-	);
-}
-
 const PART_TYPE_LABELS: Record<ContentPart["type"], string> = {
 	text: "text",
 	reasoning: "reasoning",

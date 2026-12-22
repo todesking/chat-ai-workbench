@@ -15,7 +15,6 @@ import {
 import {
 	type ContextSegment,
 	contextSegments,
-	isOutputMessage,
 	missingPartCount,
 	partTypesLabel,
 	SYSTEM_SOURCE_LABELS,
@@ -225,10 +224,7 @@ function MessageItem({
 	end?: number;
 }) {
 	const role = ROLE_LABELS[message.role];
-	const name = isOutputMessage(message)
-		? `${role} (this generation's output)`
-		: role;
-	const heading = start > 0 ? `${name} (continued)` : name;
+	const heading = start > 0 ? `${role} (continued)` : role;
 	const parts = message.parts.slice(start, end);
 	const results = sentResults(message.parts);
 	return (
