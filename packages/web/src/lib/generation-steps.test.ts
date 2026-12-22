@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { LlmCall, ToolRun } from "./api-types.ts";
+import type { LlmCall, ModelContext, ToolRun } from "./api-types.ts";
 import {
+	contextOverlap,
 	type GenerationStep,
 	generationSteps,
 	stepLabel,
@@ -185,5 +186,222 @@ describe("stepLabel", () => {
 		expect(stepLabel(llmStep({ finishReason: null, finishedAt: 1500 }))).toBe(
 			"Step 2",
 		);
+	});
+});
+
+describe("contextOverlap", () => {
+	const text = (value: string) => ({ type: "text" as const, text: value });
+	const call = {
+		type: "tool-call" as const,
+		toolCallId: "t1",
+		toolName: "web_fetch",
+		input: { url: "https://example.com/" },
+	};
+	const result = {
+		type: "tool-result" as const,
+		toolCallId: "t1",
+		toolName: "web_fetch",
+		isError: false,
+		output: { title: "A" },
+	};
+	const tool = {
+		name: "web_fetch",
+		description: "Fetches a URL",
+		inputSchema: { type: "object", properties: { url: { type: "string" } } },
+	};
+	const first: ModelContext = {
+		system: [{ source: "settings", text: "Be brief." }],
+		tools: [tool],
+		toolChoice: "auto",
+		messages: [
+			{
+				role: "user",
+				messageId: "m1",
+				parts: [{ ref: { message: "m1", part: 0 }, part: text("Hi") }],
+			},
+			{
+				role: "assistant",
+				messageId: "m2",
+				parts: [{ ref: { message: "m2", part: 0 }, part: text("Hello") }],
+			},
+			{
+				role: "user",
+				messageId: "m3",
+				parts: [
+					{ ref: { message: "m3", part: 0 }, part: text("Fetch it") },
+					{ ref: { inline: text("note") }, part: text("note") },
+				],
+			},
+		],
+	};
+	// The second call of the generation: the first call's input with the
+	// output so far added as the last assistant message.
+	const second: ModelContext = {
+		...first,
+		messages: [
+			...first.messages,
+			{
+				role: "assistant",
+				messageId: null,
+				parts: [
+					{ ref: { output: 0 }, part: call },
+					{ ref: { output: 1 }, part: result },
+				],
+			},
+		],
+	};
+	const third: ModelContext = {
+		...second,
+		messages: [
+			...first.messages,
+			{
+				role: "assistant",
+				messageId: null,
+				parts: [
+					{ ref: { output: 0 }, part: call },
+					{ ref: { output: 1 }, part: result },
+					{ ref: { output: 2 }, part: text("Done") },
+				],
+			},
+		],
+	};
+
+	it("finds the input messages and the output so far again", () => {
+		expect(contextOverlap(first, second)).toEqual({
+			sameSystem: true,
+			sameTools: true,
+			sameMessages: 3,
+			sameParts: 0,
+		});
+		expect(contextOverlap(second, third)).toEqual({
+			sameSystem: true,
+			sameTools: true,
+			sameMessages: 3,
+			sameParts: 2,
+		});
+	});
+
+	it("compares the references, not what they resolve to", () => {
+		const resolvedOtherwise: ModelContext = {
+			...second,
+			messages: second.messages.map((message) => ({
+				...message,
+				parts: message.parts.map((part) => ({ ...part, part: null })),
+			})),
+		};
+		expect(contextOverlap(second, resolvedOtherwise)).toMatchObject({
+			sameMessages: 4,
+			sameParts: 0,
+		});
+	});
+
+	it("tells when the system prompt or the tools differ", () => {
+		expect(
+			contextOverlap(first, {
+				...first,
+				system: [{ source: "app", text: "Be brief." }],
+			}),
+		).toMatchObject({ sameSystem: false, sameTools: true });
+		expect(
+			contextOverlap(first, {
+				...first,
+				system: [...first.system, { source: "app", text: "More." }],
+			}),
+		).toMatchObject({ sameSystem: false });
+		expect(
+			contextOverlap(first, {
+				...first,
+				tools: [{ ...tool, description: "Reads a URL" }],
+			}),
+		).toMatchObject({ sameSystem: true, sameTools: false });
+		expect(
+			contextOverlap(first, {
+				...first,
+				tools: [{ ...tool, inputSchema: { type: "object" } }],
+			}),
+		).toMatchObject({ sameTools: false });
+		expect(contextOverlap(first, { ...first, tools: [] })).toMatchObject({
+			sameTools: false,
+		});
+	});
+
+	it("stops at a part whose treatment alone changed", () => {
+		const [m1, m2, m3] = first.messages;
+		if (m1 === undefined || m2 === undefined || m3 === undefined) {
+			throw new Error("missing messages");
+		}
+		const elided: ModelContext = {
+			...first,
+			messages: [
+				m1,
+				m2,
+				{
+					...m3,
+					parts: m3.parts.map((part, index) =>
+						index === 1
+							? { ...part, treatment: { type: "omitted" as const } }
+							: part,
+					),
+				},
+			],
+		};
+		expect(contextOverlap(first, elided)).toMatchObject({
+			sameMessages: 2,
+			sameParts: 1,
+		});
+		const placeholderChanged: ModelContext = {
+			...elided,
+			messages: [
+				m1,
+				m2,
+				{
+					...m3,
+					parts: m3.parts.map((part, index) =>
+						index === 1
+							? {
+									...part,
+									treatment: { type: "elided" as const, placeholder: "x" },
+								}
+							: part,
+					),
+				},
+			],
+		};
+		expect(contextOverlap(elided, placeholderChanged)).toMatchObject({
+			sameMessages: 2,
+			sameParts: 1,
+		});
+	});
+
+	it("counts no parts of a next message with another message ID or role", () => {
+		const [m1, m2] = first.messages;
+		if (m1 === undefined || m2 === undefined) {
+			throw new Error("missing messages");
+		}
+		expect(
+			contextOverlap(first, {
+				...first,
+				messages: [m1, { ...m2, messageId: "other" }],
+			}),
+		).toMatchObject({ sameMessages: 1, sameParts: 0 });
+		expect(
+			contextOverlap(first, {
+				...first,
+				messages: [m1, { ...m2, role: "user" }],
+			}),
+		).toMatchObject({ sameMessages: 1, sameParts: 0 });
+	});
+
+	it("counts a message with fewer parts as the next message", () => {
+		const [m1, m2, m3] = first.messages;
+		if (m1 === undefined || m2 === undefined || m3 === undefined) {
+			throw new Error("missing messages");
+		}
+		expect(
+			contextOverlap(first, {
+				...first,
+				messages: [m1, m2, { ...m3, parts: m3.parts.slice(0, 1) }],
+			}),
+		).toMatchObject({ sameMessages: 2, sameParts: 1 });
 	});
 });
