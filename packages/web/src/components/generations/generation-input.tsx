@@ -89,13 +89,7 @@ function ContextView({ context }: { context: ModelContext }) {
 						{context.system.map((section, index) => (
 							// Sections never change order.
 							// biome-ignore lint/suspicious/noArrayIndexKey: see above
-							<ContentItem
-								key={index}
-								nested
-								heading={SYSTEM_SOURCE_LABELS[section.source]}
-							>
-								<PlainText text={section.text} />
-							</ContentItem>
+							<SystemSectionItem key={index} section={section} />
 						))}
 					</ContentItem>
 				)}
@@ -125,6 +119,18 @@ function ContextView({ context }: { context: ModelContext }) {
 				))}
 			</ol>
 		</div>
+	);
+}
+
+function SystemSectionItem({
+	section,
+}: {
+	section: ModelContext["system"][number];
+}) {
+	return (
+		<ContentItem nested heading={SYSTEM_SOURCE_LABELS[section.source]}>
+			<PlainText text={section.text} />
+		</ContentItem>
 	);
 }
 
