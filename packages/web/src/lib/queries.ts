@@ -10,7 +10,7 @@ import {
 	queryOptions,
 } from "@tanstack/react-query";
 import { ApiError, apiCall, client } from "./api.ts";
-import type { SubmitKey } from "./api-types.ts";
+import type { LlmCall, SubmitKey } from "./api-types.ts";
 import {
 	type GenerationListSearch,
 	generationListParams,
@@ -44,6 +44,12 @@ export const queryKeys = {
 		["generations", id, "raw", call] as const,
 	generationContext: (id: string, call: number) =>
 		["generations", id, "context", call] as const,
+	generationTokens: (
+		id: string,
+		call: number,
+		ended: boolean,
+		reported: boolean,
+	) => ["generations", id, "tokens", call, ended, reported] as const,
 	providers: ["providers"] as const,
 	providerModels: (id: string) => ["providers", id, "models"] as const,
 	chatgptStatus: (id: string) => ["providers", id, "chatgpt"] as const,
@@ -231,6 +237,29 @@ export function generationContextQuery(id: string, call: number) {
 		queryFn: () =>
 			apiCall(
 				client.api.generations[":id"].calls[":call"].context.$get({
+					param: { id, call: String(call) },
+				}),
+			),
+	});
+}
+
+// Fetched again once the call ends and once it reports its usage, when the
+// estimates change (scaled to the reported counts, with the output).
+export function generationTokensQuery(
+	id: string,
+	llmCall: Pick<LlmCall, "call" | "outputEnd" | "usage">,
+) {
+	const { call } = llmCall;
+	return queryOptions({
+		queryKey: queryKeys.generationTokens(
+			id,
+			call,
+			llmCall.outputEnd !== null,
+			llmCall.usage !== null,
+		),
+		queryFn: () =>
+			apiCall(
+				client.api.generations[":id"].calls[":call"].tokens.$get({
 					param: { id, call: String(call) },
 				}),
 			),

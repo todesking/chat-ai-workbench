@@ -1,0 +1,313 @@
+import { describe, expect, it } from "vitest";
+import type {
+	ContentPart,
+	LlmCall,
+	LlmCallTokens,
+	ModelContextMessage,
+	TokenEstimate,
+} from "./api-types.ts";
+import type { GenerationStep } from "./generation-steps.ts";
+import {
+	cacheMark,
+	foldedMessageTokens,
+	formatTokenEstimate,
+	inputTokenSummary,
+	messagePartTokens,
+	outputTokenSummary,
+	slicePartTokens,
+	stepOutputTokens,
+	sumTokens,
+} from "./token-estimates.ts";
+
+const t = (tokens: number, cachedTokens = 0): TokenEstimate => ({
+	tokens,
+	cachedTokens,
+});
+
+const llmCall = (overrides: Partial<LlmCall> = {}): LlmCall => ({
+	call: 0,
+	startedAt: 1000,
+	finishedAt: 1500,
+	attempts: [],
+	usage: null,
+	finishReason: "stop",
+	outputStart: 0,
+	outputEnd: 1,
+	...overrides,
+});
+
+const input = (
+	overrides: Partial<LlmCallTokens["input"]> = {},
+): LlmCallTokens["input"] => ({
+	scaled: true,
+	unattributed: 0,
+	system: [],
+	tools: [],
+	messages: [],
+	...overrides,
+});
+
+const output = (
+	overrides: Partial<NonNullable<LlmCallTokens["output"]>> = {},
+): NonNullable<LlmCallTokens["output"]> => ({
+	scaled: true,
+	unattributed: 0,
+	start: 0,
+	parts: [],
+	...overrides,
+});
+
+describe("sumTokens", () => {
+	it("adds the counted estimates, skipping those not counted", () => {
+		expect(sumTokens([t(3, 1), null, t(4, 2), undefined])).toEqual(t(7, 3));
+	});
+
+	it("is null when nothing is counted", () => {
+		expect(sumTokens([])).toBeNull();
+		expect(sumTokens([null, undefined])).toBeNull();
+	});
+
+	it("counts estimates of 0 tokens", () => {
+		expect(sumTokens([t(0)])).toEqual(t(0));
+	});
+});
+
+describe("cacheMark", () => {
+	it("marks an element read from the cache whole", () => {
+		expect(cacheMark(t(5, 5))).toEqual({ kind: "all" });
+	});
+
+	it("gives the cached tokens of an element read from the cache in part", () => {
+		expect(cacheMark(t(5, 2))).toEqual({ kind: "some", cachedTokens: 2 });
+	});
+
+	it("marks nothing without cached tokens", () => {
+		expect(cacheMark(t(5))).toBeNull();
+		expect(cacheMark(t(0))).toBeNull();
+	});
+});
+
+describe("formatTokenEstimate", () => {
+	it("names the count with its cache mark", () => {
+		expect(formatTokenEstimate(t(1))).toBe("1 token");
+		expect(formatTokenEstimate(t(1234))).toBe("1,234 tokens");
+		expect(formatTokenEstimate(t(12, 12))).toBe("12 tokens · cached");
+		expect(formatTokenEstimate(t(1234, 200))).toBe("1,234 tokens · 200 cached");
+	});
+});
+
+const toolCall: ContentPart = {
+	type: "tool-call",
+	toolCallId: "c1",
+	toolName: "web_fetch",
+	input: {},
+};
+const toolResult = (output: string): ContentPart => ({
+	type: "tool-result",
+	toolCallId: "c1",
+	toolName: "web_fetch",
+	isError: false,
+	output,
+});
+
+const message: ModelContextMessage = {
+	role: "assistant",
+	messageId: "a1",
+	parts: [
+		{ ref: { message: "a1", part: 0 }, part: { type: "text", text: "Hi" } },
+		{ ref: { message: "a1", part: 1 }, part: toolCall },
+		{ ref: { message: "a1", part: 2 }, part: toolResult("first") },
+		{ ref: { message: "a1", part: 3 }, part: null },
+		{ ref: { message: "a1", part: 4 }, part: toolResult("again") },
+	],
+};
+
+describe("messagePartTokens", () => {
+	it("gives each part its estimate by position", () => {
+		const tokens = messagePartTokens(message, [t(1), t(2), t(3), null, null]);
+		expect(tokens.parts).toEqual([t(1), t(2), t(3), null, null]);
+	});
+
+	it("finds the estimate of a tool call's first counted result by its ID", () => {
+		const tokens = messagePartTokens(message, [t(1), t(2), null, null, t(4)]);
+		expect(tokens.results).toEqual(new Map([["c1", t(4)]]));
+		expect(
+			messagePartTokens(message, [t(1), t(2), t(3), null, t(4)]).results,
+		).toEqual(new Map([["c1", t(3)]]));
+	});
+
+	it("counts nothing without estimates, or for parts they lack", () => {
+		expect(messagePartTokens(message, undefined)).toEqual({
+			parts: [null, null, null, null, null],
+			results: new Map(),
+		});
+		expect(messagePartTokens(message, [t(1)]).parts).toEqual([
+			t(1),
+			null,
+			null,
+			null,
+			null,
+		]);
+	});
+
+	it("slices the parts of a split message, keeping the results", () => {
+		const tokens = messagePartTokens(message, [t(1), t(2), t(3), null, null]);
+		expect(slicePartTokens(tokens, 1)).toEqual({
+			parts: [t(2), t(3), null, null],
+			results: tokens.results,
+		});
+		expect(slicePartTokens(tokens, 0, 1).parts).toEqual([t(1)]);
+		expect(sumTokens(slicePartTokens(tokens, 1).parts)).toEqual(t(5));
+	});
+});
+
+describe("foldedMessageTokens", () => {
+	const messages = [
+		{ parts: [t(1, 1), null] },
+		{ parts: [t(2, 2)] },
+		{ parts: [t(4, 1), t(8), t(16)] },
+	];
+
+	it("adds the folded messages and the folded parts of the next", () => {
+		expect(foldedMessageTokens(messages, 2, 0)).toEqual(t(3, 3));
+		expect(foldedMessageTokens(messages, 2, 2)).toEqual(t(15, 4));
+		expect(foldedMessageTokens(messages, 0, 1)).toEqual(t(1, 1));
+	});
+
+	it("is null when nothing folded is counted", () => {
+		expect(foldedMessageTokens([{ parts: [null] }], 1, 0)).toBeNull();
+	});
+});
+
+describe("inputTokenSummary", () => {
+	const estimates = input({
+		system: [t(10, 10)],
+		tools: [t(20, 5)],
+		messages: [{ parts: [t(30), null] }],
+	});
+
+	it("gives the reported input tokens and the cached ones", () => {
+		expect(
+			inputTokenSummary(estimates, {
+				inputTokens: 1200,
+				cachedInputTokens: 15,
+			}),
+		).toEqual(["1,200 tokens", "15 cached"]);
+	});
+
+	it("adds the estimates up without a reported count", () => {
+		expect(inputTokenSummary({ ...estimates, scaled: false }, null)).toEqual([
+			"60 tokens",
+			"estimated with a generic tokenizer",
+		]);
+	});
+
+	it("tells how many reported tokens are not broken down", () => {
+		expect(
+			inputTokenSummary(
+				{ ...estimates, scaled: false, unattributed: 300 },
+				{ inputTokens: 360 },
+			),
+		).toEqual([
+			"360 tokens",
+			"estimated with a generic tokenizer",
+			"300 tokens not broken down (files)",
+		]);
+		expect(
+			inputTokenSummary(
+				input({ messages: [{ parts: [t(0)] }], unattributed: 1 }),
+				{ inputTokens: 1 },
+			),
+		).toEqual(["1 token", "1 token not broken down"]);
+	});
+});
+
+describe("outputTokenSummary", () => {
+	const text: ContentPart = { type: "text", text: "Answer" };
+	const reasoning: ContentPart = { type: "reasoning", text: "Thinking" };
+
+	it("gives the reported output and reasoning tokens", () => {
+		expect(
+			outputTokenSummary(
+				output({ parts: [30, 70] }),
+				{ outputTokens: 100, reasoningTokens: 30 },
+				[reasoning, text],
+			),
+		).toEqual(["100 tokens", "30 reasoning"]);
+	});
+
+	it("adds the estimates up without a reported count", () => {
+		expect(
+			outputTokenSummary(
+				output({ scaled: false, unattributed: null, parts: [5, null, 7] }),
+				null,
+				[text],
+			),
+		).toEqual(["12 tokens", "estimated with a generic tokenizer"]);
+	});
+
+	it("tells reasoning tokens reported without reasoning text", () => {
+		expect(
+			outputTokenSummary(
+				output({ unattributed: 40, start: 1, parts: [60] }),
+				{ outputTokens: 100, reasoningTokens: 40 },
+				[reasoning, text],
+			),
+		).toEqual([
+			"100 tokens",
+			"40 reasoning",
+			"40 reasoning tokens without reasoning text",
+		]);
+	});
+
+	it("tells the tokens of parts that cannot be counted", () => {
+		expect(
+			outputTokenSummary(
+				output({ scaled: false, unattributed: 9, parts: [3, null] }),
+				{ outputTokens: 12 },
+				[text, { type: "file", mediaType: "image/png", blobHash: "h" }],
+			),
+		).toEqual([
+			"12 tokens",
+			"estimated with a generic tokenizer",
+			"9 tokens not broken down (files)",
+		]);
+	});
+});
+
+describe("stepOutputTokens", () => {
+	const step: GenerationStep = {
+		kind: "llm",
+		number: 2,
+		llmCall: llmCall({ call: 1, outputStart: 2, outputEnd: 4 }),
+		toolRuns: [
+			{
+				call: 1,
+				toolCallId: "c1",
+				toolName: "web_fetch",
+				callPart: 3,
+				resultPart: 4,
+				startedAt: 1000,
+				finishedAt: 1100,
+				isError: false,
+			},
+		],
+	};
+
+	it("gives the estimates in the order of the step's output, tool results uncounted", () => {
+		expect(
+			stepOutputTokens(step, 5, output({ start: 2, parts: [6, 9] })),
+		).toEqual({ parts: [t(6), t(9), null], results: new Map() });
+	});
+
+	it("counts nothing without estimates of the output", () => {
+		expect(stepOutputTokens(step, 5, null)).toBeUndefined();
+		expect(stepOutputTokens(step, 5, undefined)).toBeUndefined();
+	});
+
+	it("leaves parts not counted without a count", () => {
+		expect(
+			stepOutputTokens(step, 5, output({ start: 2, parts: [null, 9] })),
+		).toEqual({ parts: [null, t(9), null], results: new Map() });
+	});
+});

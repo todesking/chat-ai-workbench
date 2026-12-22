@@ -37,7 +37,10 @@ export function generationSteps(generation: {
 // The output positions a step wrote: an LLM call's range (to the end of the
 // output while it has no end) and the results of the tools it asked for, or
 // the prefetch's tool calls and results.
-function stepOutputPositions(step: GenerationStep, length: number): number[] {
+export function stepOutputPositions(
+	step: GenerationStep,
+	length: number,
+): number[] {
 	const positions: number[] = [];
 	if (step.kind === "llm") {
 		const end = step.llmCall.outputEnd ?? length;
