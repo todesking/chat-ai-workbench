@@ -1,20 +1,25 @@
-import type { GenerationSnapshot } from "../../lib/api-types.ts";
+import type { GenerationSnapshot, LlmCallTokens } from "../../lib/api-types.ts";
 import { type GenerationStep, stepOutput } from "../../lib/generation-steps.ts";
+import { stepOutputTokens } from "../../lib/token-estimates.ts";
 import { Button } from "../ui/button.tsx";
 import { ContentParts } from "./content-parts.tsx";
 import { Status } from "./json-view.tsx";
 
 // The output parts a step wrote, as plain text, cut from those recorded when
 // the generation finished. Until then, or when none were recorded, says so
-// and offers `onOpenRaw` (given for steps with raw data).
+// and offers `onOpenRaw` (given for steps with raw data). With `tokens`, the
+// estimates of the step's LLM call's output, the parts it wrote show their
+// estimated tokens.
 export function StepOutput({
 	generation,
 	step,
 	onOpenRaw,
+	tokens,
 }: {
 	generation: Pick<GenerationSnapshot, "status" | "output">;
 	step: GenerationStep;
 	onOpenRaw?: () => void;
+	tokens?: LlmCallTokens["output"];
 }) {
 	const { output } = generation;
 	if (output === null) {
@@ -42,7 +47,10 @@ export function StepOutput({
 	if (parts.length === 0) return <Status>This step wrote no output.</Status>;
 	return (
 		<ol aria-label="Output" className="flex flex-col gap-2">
-			<ContentParts parts={parts} />
+			<ContentParts
+				parts={parts}
+				tokens={stepOutputTokens(step, output.length, tokens)}
+			/>
 		</ol>
 	);
 }

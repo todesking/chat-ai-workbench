@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useId } from "react";
 import type { GenerationSnapshot } from "../../lib/api-types.ts";
 import {
 	type GenerationStep,
@@ -6,6 +7,11 @@ import {
 	previousCallStep,
 	stepLabel,
 } from "../../lib/generation-steps.ts";
+import { generationTokensQuery } from "../../lib/queries.ts";
+import {
+	inputTokenSummary,
+	outputTokenSummary,
+} from "../../lib/token-estimates.ts";
 import {
 	Select,
 	SelectContent,
@@ -60,9 +66,28 @@ function StepPicker({
 	);
 }
 
-function Heading({ children }: { children: string }) {
+// A part of the step under its heading, with what `summary` tells beside it.
+function Section({
+	heading,
+	summary,
+	children,
+}: {
+	heading: string;
+	summary?: string | null;
+	children: ReactNode;
+}) {
 	return (
-		<h3 className="text-xs font-semibold text-muted-foreground">{children}</h3>
+		<div className="flex flex-col gap-2">
+			<div className="flex flex-wrap items-baseline gap-x-2">
+				<h3 className="text-xs font-semibold text-muted-foreground">
+					{heading}
+				</h3>
+				{summary != null && (
+					<p className="text-xs text-muted-foreground">{summary}</p>
+				)}
+			</div>
+			{children}
+		</div>
 	);
 }
 
@@ -78,36 +103,89 @@ function StepDetails({
 	step: GenerationStep;
 	onOpenRaw: () => void;
 }) {
-	const previous = previousCallStep(steps, step);
+	if (step.kind === "llm") {
+		return (
+			<CallStepDetails
+				generation={generation}
+				steps={steps}
+				step={step}
+				onOpenRaw={onOpenRaw}
+			/>
+		);
+	}
 	return (
 		<div className="flex flex-col gap-4">
-			<div className="flex flex-col gap-2">
-				<Heading>Input</Heading>
-				{step.kind === "llm" ? (
-					<CallInput
-						generationId={generation.id}
-						call={step.llmCall.call}
-						previous={
-							previous === null
-								? null
-								: { call: previous.llmCall.call, stepNumber: previous.number }
-						}
-					/>
-				) : (
-					<Status>
-						No input: the app fetched the URLs in the user message before
-						calling the LLM.
-					</Status>
-				)}
-			</div>
-			<div className="flex flex-col gap-2">
-				<Heading>Output</Heading>
+			<Section heading="Input">
+				<Status>
+					No input: the app fetched the URLs in the user message before calling
+					the LLM.
+				</Status>
+			</Section>
+			<Section heading="Output">
+				<StepOutput generation={generation} step={step} />
+			</Section>
+		</div>
+	);
+}
+
+// An LLM call's step, with the estimated tokens of its elements, fetched
+// next to its context; the step is shown without them when they cannot be
+// loaded.
+function CallStepDetails({
+	generation,
+	steps,
+	step,
+	onOpenRaw,
+}: {
+	generation: StepsGeneration;
+	steps: GenerationStep[];
+	step: Extract<GenerationStep, { kind: "llm" }>;
+	onOpenRaw: () => void;
+}) {
+	const previous = previousCallStep(steps, step);
+	const { llmCall } = step;
+	const tokens = useQuery(generationTokensQuery(generation.id, llmCall));
+	const output = tokens.data?.output;
+	return (
+		<div className="flex flex-col gap-4">
+			<Section
+				heading="Input"
+				summary={
+					tokens.isError
+						? "Token counts could not be loaded."
+						: tokens.data === undefined
+							? null
+							: inputTokenSummary(tokens.data.input, llmCall.usage).join(" · ")
+				}
+			>
+				<CallInput
+					generationId={generation.id}
+					call={llmCall.call}
+					previous={
+						previous === null
+							? null
+							: { call: previous.llmCall.call, stepNumber: previous.number }
+					}
+					tokens={tokens.data?.input}
+				/>
+			</Section>
+			<Section
+				heading="Output"
+				summary={
+					output == null || generation.output === null
+						? null
+						: outputTokenSummary(output, llmCall.usage, generation.output).join(
+								" · ",
+							)
+				}
+			>
 				<StepOutput
 					generation={generation}
 					step={step}
-					onOpenRaw={step.kind === "llm" ? onOpenRaw : undefined}
+					onOpenRaw={onOpenRaw}
+					tokens={output}
 				/>
-			</div>
+			</Section>
 		</div>
 	);
 }
