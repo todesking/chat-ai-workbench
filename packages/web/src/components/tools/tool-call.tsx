@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, ExternalLink, LoaderCircle, Wrench } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
+import type { TokenEstimate } from "../../lib/api-types.ts";
 import { blobTextQuery } from "../../lib/queries.ts";
+import { sumTokens } from "../../lib/token-estimates.ts";
 import {
 	blobUrl,
 	isMarkdownMediaType,
@@ -13,6 +15,7 @@ import {
 	toolSummary,
 } from "../../lib/tool-parts.ts";
 import { JsonView } from "../generations/json-view.tsx";
+import { TokenCount, WithTokens } from "../generations/token-count.tsx";
 import { LazyMarkdown } from "../markdown/lazy.ts";
 import { Button } from "../ui/button.tsx";
 import {
@@ -55,14 +58,20 @@ export function ToolStatusLabel({
 
 function Section({
 	heading,
+	tokens,
 	children,
 }: {
 	heading: string;
+	tokens?: TokenEstimate | null;
 	children: ReactNode;
 }) {
 	return (
 		<div className="flex flex-col gap-1">
-			<h4 className="text-xs font-semibold text-muted-foreground">{heading}</h4>
+			<WithTokens estimate={tokens}>
+				<h4 className="text-xs font-semibold text-muted-foreground">
+					{heading}
+				</h4>
+			</WithTokens>
 			{children}
 		</div>
 	);
@@ -109,14 +118,19 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 
 // A tool call with its result, collapsed to the tool's name, a summary and
 // the status. `generating` tells whether the reply is still being written.
+// `tokens`, the estimated tokens of the call and of the result (null: not
+// counted), are shown, added up, in the collapsed line and each in its
+// section.
 export function ToolCall({
 	call,
 	result,
 	generating,
+	tokens,
 }: {
 	call: ToolCallPart;
 	result: ToolResultPart | undefined;
 	generating: boolean;
+	tokens?: { call: TokenEstimate | null; result: TokenEstimate | null };
 }) {
 	const [open, setOpen] = useState(false);
 	const status = toolStatus(result, generating);
@@ -179,15 +193,22 @@ export function ToolCall({
 							Kagi Extract
 						</span>
 					)}
+					<TokenCount
+						estimate={
+							tokens === undefined
+								? null
+								: sumTokens([tokens.call, tokens.result])
+						}
+					/>
 					<ToolStatusLabel status={status} />
 				</Button>
 			</CollapsibleTrigger>
 			<CollapsibleContent className="flex flex-col gap-3 border-t border-border p-3">
-				<Section heading="Input">
+				<Section heading="Input" tokens={tokens?.call}>
 					<JsonView label="Input" value={call.input} />
 				</Section>
 				{result !== undefined && (
-					<Section heading="Output">
+					<Section heading="Output" tokens={tokens?.result}>
 						<JsonView label="Output" value={result.output} />
 					</Section>
 				)}

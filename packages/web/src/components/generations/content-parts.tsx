@@ -1,25 +1,34 @@
-import type { ContentPart } from "../../lib/api-types.ts";
+import type { ContentPart, TokenEstimate } from "../../lib/api-types.ts";
+import type { PartTokens } from "../../lib/token-estimates.ts";
 import { displayItems } from "../../lib/tool-parts.ts";
 import { ToolCall } from "../tools/tool-call.tsx";
 import { ContentItem, PlainText } from "./content-item.tsx";
 
-function PartBody({ part, nested }: { part: ContentPart; nested: boolean }) {
+function PartBody({
+	part,
+	nested,
+	tokens,
+}: {
+	part: ContentPart;
+	nested: boolean;
+	tokens: TokenEstimate | null;
+}) {
 	switch (part.type) {
 		case "text":
 			return (
-				<ContentItem nested={nested}>
+				<ContentItem nested={nested} tokens={tokens}>
 					<PlainText text={part.text} />
 				</ContentItem>
 			);
 		case "reasoning":
 			return (
-				<ContentItem nested={nested} heading="Reasoning">
+				<ContentItem nested={nested} heading="Reasoning" tokens={tokens}>
 					<PlainText text={part.text} />
 				</ContentItem>
 			);
 		case "file":
 			return (
-				<ContentItem nested={nested} heading="File">
+				<ContentItem nested={nested} heading="File" tokens={tokens}>
 					<p className="text-sm break-words">
 						{part.filename === undefined
 							? part.mediaType
@@ -29,7 +38,7 @@ function PartBody({ part, nested }: { part: ContentPart; nested: boolean }) {
 			);
 		case "source":
 			return (
-				<ContentItem nested={nested} heading="Source">
+				<ContentItem nested={nested} heading="Source" tokens={tokens}>
 					<p className="text-sm break-words">
 						<span className="font-mono">{part.sourceId}</span>{" "}
 						{[part.title, part.url]
@@ -47,25 +56,47 @@ function PartBody({ part, nested }: { part: ContentPart; nested: boolean }) {
 
 // Parts as plain text; `nested` renders them without list items or boxes, for
 // use inside another item. Tool calls are paired with the results among
-// `results` (by default `parts`).
+// `results` (by default `parts`). With `tokens`, each part shows its
+// estimated tokens, and a tool call those of the call and its result.
 export function ContentParts({
 	parts,
 	results,
 	nested = false,
+	tokens,
 }: {
 	parts: readonly ContentPart[];
 	results?: readonly ContentPart[];
 	nested?: boolean;
+	tokens?: PartTokens;
 }) {
 	// Parts never change order, so indices are stable.
 	return displayItems(parts, results).map((item) => {
 		if (item.kind !== "tool") {
-			return <PartBody key={item.index} part={item.part} nested={nested} />;
+			return (
+				<PartBody
+					key={item.index}
+					part={item.part}
+					nested={nested}
+					tokens={tokens?.parts[item.index] ?? null}
+				/>
+			);
 		}
 		const Wrapper = nested ? "div" : "li";
 		return (
 			<Wrapper key={item.index}>
-				<ToolCall call={item.call} result={item.result} generating={false} />
+				<ToolCall
+					call={item.call}
+					result={item.result}
+					generating={false}
+					tokens={
+						tokens === undefined
+							? undefined
+							: {
+									call: tokens.parts[item.index] ?? null,
+									result: tokens.results.get(item.call.toolCallId) ?? null,
+								}
+					}
+				/>
 			</Wrapper>
 		);
 	});

@@ -49,6 +49,11 @@ export type ModelContext = InferResponseType<
 	200
 >;
 export type ModelContextMessage = ModelContext["messages"][number];
+export type LlmCallTokens = InferResponseType<
+	GenerationApi["calls"][":call"]["tokens"]["$get"],
+	200
+>;
+export type TokenEstimate = LlmCallTokens["input"]["system"][number];
 export type ModelContextPart = ModelContextMessage["parts"][number];
 export type Provider = InferResponseType<
 	typeof client.api.providers.$get,

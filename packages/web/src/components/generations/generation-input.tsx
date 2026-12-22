@@ -4,8 +4,10 @@ import { type ReactNode, useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
 import type {
 	ContentPart,
+	LlmCallTokens,
 	ModelContext,
 	ModelContextMessage,
+	TokenEstimate,
 } from "../../lib/api-types.ts";
 import {
 	type ContextOverlap,
@@ -21,6 +23,13 @@ import {
 	sentResults,
 } from "../../lib/model-context.ts";
 import { generationContextQuery } from "../../lib/queries.ts";
+import {
+	foldedMessageTokens,
+	messagePartTokens,
+	type PartTokens,
+	slicePartTokens,
+	sumTokens,
+} from "../../lib/token-estimates.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Collapsible,
@@ -30,6 +39,9 @@ import {
 import { ContentItem, PlainText } from "./content-item.tsx";
 import { ContentParts } from "./content-parts.tsx";
 import { CollapsibleJson, Status } from "./json-view.tsx";
+import { TokenCount, WithTokens } from "./token-count.tsx";
+
+type InputTokens = LlmCallTokens["input"];
 
 const ROLE_LABELS: Record<ModelContextMessage["role"], string> = {
 	user: "User",
@@ -38,15 +50,18 @@ const ROLE_LABELS: Record<ModelContextMessage["role"], string> = {
 
 // What an LLM call gave the model. From the second call on, `previous` is
 // the step of the call before it, whose context is fetched too so that what
-// the two share is folded under "Same as step N".
+// the two share is folded under "Same as step N". With `tokens`, the
+// elements show their estimated tokens.
 export function CallInput({
 	generationId,
 	call,
 	previous,
+	tokens,
 }: {
 	generationId: string;
 	call: number;
 	previous: { call: number; stepNumber: number } | null;
+	tokens?: InputTokens;
 }) {
 	const context = useQuery(generationContextQuery(generationId, call));
 	const previousContext = useQuery({
@@ -69,7 +84,7 @@ export function CallInput({
 					overlap: contextOverlap(previousContext.data, context.data),
 				}
 			: null;
-	return <ContextView context={context.data} fold={fold} />;
+	return <ContextView context={context.data} fold={fold} tokens={tokens} />;
 }
 
 type Fold = { stepNumber: number; overlap: ContextOverlap };
@@ -77,27 +92,38 @@ type Fold = { stepNumber: number; overlap: ContextOverlap };
 function ContextView({
 	context,
 	fold,
+	tokens,
 }: {
 	context: ModelContext;
 	fold: Fold | null;
+	tokens: InputTokens | undefined;
 }) {
 	const missing = missingPartCount(context);
+	const systemTokens = tokens === undefined ? null : sumTokens(tokens.system);
+	const toolsTokens = tokens === undefined ? null : sumTokens(tokens.tools);
 	const system = context.system.length > 0 && (
-		<ContentItem heading="System">
+		<ContentItem heading="System" tokens={systemTokens}>
 			{context.system.map((section, index) => (
-				// Sections never change order.
-				// biome-ignore lint/suspicious/noArrayIndexKey: see above
-				<SystemSectionItem key={index} section={section} />
+				<SystemSectionItem
+					// Sections never change order.
+					// biome-ignore lint/suspicious/noArrayIndexKey: see above
+					key={index}
+					section={section}
+					tokens={tokens?.system[index]}
+				/>
 			))}
 		</ContentItem>
 	);
 	const tools = context.tools.length > 0 && (
-		<ContentItem heading="Tools">
+		<ContentItem heading="Tools" tokens={toolsTokens}>
 			{context.toolChoice === "none" && <Status>Tool choice: none</Status>}
 			<ul className="flex flex-col gap-2">
-				{context.tools.map((tool) => (
+				{context.tools.map((tool, index) => (
 					<li key={tool.name} className="flex flex-col gap-1">
-						<span className="font-mono text-sm">{tool.name}</span>
+						<div className="flex flex-wrap items-baseline gap-x-2">
+							<span className="font-mono text-sm">{tool.name}</span>
+							<TokenCount estimate={tokens?.tools[index]} />
+						</div>
 						<PlainText text={tool.description} />
 						<CollapsibleJson
 							label={`Input schema of ${tool.name}`}
@@ -120,7 +146,10 @@ function ContextView({
 			<ol aria-label="Input" className="flex flex-col gap-2">
 				{system !== false &&
 					(fold?.overlap.sameSystem ? (
-						<Folded label={`System: same as step ${fold.stepNumber}`}>
+						<Folded
+							label={`System: same as step ${fold.stepNumber}`}
+							tokens={systemTokens}
+						>
 							{system}
 						</Folded>
 					) : (
@@ -128,13 +157,20 @@ function ContextView({
 					))}
 				{tools !== false &&
 					(fold?.overlap.sameTools ? (
-						<Folded label={`Tools: same as step ${fold.stepNumber}`}>
+						<Folded
+							label={`Tools: same as step ${fold.stepNumber}`}
+							tokens={toolsTokens}
+						>
 							{tools}
 						</Folded>
 					) : (
 						tools
 					))}
-				<Messages messages={context.messages} fold={fold} />
+				<Messages
+					messages={context.messages}
+					fold={fold}
+					tokens={tokens?.messages}
+				/>
 			</ol>
 		</div>
 	);
@@ -145,50 +181,91 @@ function ContextView({
 function Messages({
 	messages,
 	fold,
+	tokens,
 }: {
 	messages: ModelContextMessage[];
 	fold: Fold | null;
+	tokens: InputTokens["messages"] | undefined;
 }) {
 	const sameMessages = fold?.overlap.sameMessages ?? 0;
 	const sameParts = fold?.overlap.sameParts ?? 0;
 	const split = sameParts > 0 ? messages[sameMessages] : undefined;
-	const rest = messages.slice(sameMessages + (split === undefined ? 0 : 1));
+	const restStart = sameMessages + (split === undefined ? 0 : 1);
+	const partTokens = (message: ModelContextMessage, index: number) =>
+		tokens === undefined
+			? undefined
+			: messagePartTokens(message, tokens[index]?.parts);
 	return (
 		<>
 			{fold !== null && (sameMessages > 0 || split !== undefined) && (
-				<Folded label={sameAsStepLabel(fold.stepNumber, fold.overlap)}>
+				<Folded
+					label={sameAsStepLabel(fold.stepNumber, fold.overlap)}
+					tokens={
+						tokens === undefined
+							? null
+							: foldedMessageTokens(tokens, sameMessages, sameParts)
+					}
+				>
 					{messages.slice(0, sameMessages).map((message, index) => (
-						// Messages never change order.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above
-						<MessageItem key={index} message={message} />
+						<MessageItem
+							// Messages never change order.
+							// biome-ignore lint/suspicious/noArrayIndexKey: see above
+							key={index}
+							message={message}
+							tokens={partTokens(message, index)}
+						/>
 					))}
 					{split !== undefined && (
-						<MessageItem message={split} end={sameParts} />
+						<MessageItem
+							message={split}
+							end={sameParts}
+							tokens={partTokens(split, sameMessages)}
+						/>
 					)}
 				</Folded>
 			)}
-			{split !== undefined && <MessageItem message={split} start={sameParts} />}
-			{rest.map((message, index) => (
-				// Messages never change order.
-				// biome-ignore lint/suspicious/noArrayIndexKey: see above
-				<MessageItem key={index} message={message} />
+			{split !== undefined && (
+				<MessageItem
+					message={split}
+					start={sameParts}
+					tokens={partTokens(split, sameMessages)}
+				/>
+			)}
+			{messages.slice(restStart).map((message, index) => (
+				<MessageItem
+					// Messages never change order.
+					// biome-ignore lint/suspicious/noArrayIndexKey: see above
+					key={index}
+					message={message}
+					tokens={partTokens(message, restStart + index)}
+				/>
 			))}
 		</>
 	);
 }
 
-// Items hidden under one line until expanded.
-function Folded({ label, children }: { label: string; children: ReactNode }) {
+// Items hidden under one line until expanded, with the tokens they add up to.
+function Folded({
+	label,
+	tokens,
+	children,
+}: {
+	label: string;
+	tokens: TokenEstimate | null;
+	children: ReactNode;
+}) {
 	const [open, setOpen] = useState(false);
 	return (
 		<li className="rounded-md border border-dashed border-border p-2">
 			<Collapsible open={open} onOpenChange={setOpen}>
-				<CollapsibleTrigger asChild>
-					<Button type="button" variant="ghost" size="xs">
-						<ChevronRight className={open ? "rotate-90" : undefined} />
-						{label}
-					</Button>
-				</CollapsibleTrigger>
+				<WithTokens estimate={tokens}>
+					<CollapsibleTrigger asChild>
+						<Button type="button" variant="ghost" size="xs">
+							<ChevronRight className={open ? "rotate-90" : undefined} />
+							{label}
+						</Button>
+					</CollapsibleTrigger>
+				</WithTokens>
 				<CollapsibleContent className="pt-2">
 					<ol aria-label={label} className="flex flex-col gap-2">
 						{children}
@@ -201,11 +278,17 @@ function Folded({ label, children }: { label: string; children: ReactNode }) {
 
 function SystemSectionItem({
 	section,
+	tokens,
 }: {
 	section: ModelContext["system"][number];
+	tokens: TokenEstimate | undefined;
 }) {
 	return (
-		<ContentItem nested heading={SYSTEM_SOURCE_LABELS[section.source]}>
+		<ContentItem
+			nested
+			heading={SYSTEM_SOURCE_LABELS[section.source]}
+			tokens={tokens}
+		>
 			<PlainText text={section.text} />
 		</ContentItem>
 	);
@@ -213,66 +296,109 @@ function SystemSectionItem({
 
 // A message, or its parts from `start` to `end` when it is split by a fold
 // (marked "continued" after it). Tool calls find their results among all of
-// the message's parts.
+// the message's parts. `tokens` are the estimates of all of its parts; the
+// heading gives the total of those shown.
 function MessageItem({
 	message,
 	start = 0,
 	end,
+	tokens,
 }: {
 	message: ModelContextMessage;
 	start?: number;
 	end?: number;
+	tokens: PartTokens | undefined;
 }) {
 	const role = ROLE_LABELS[message.role];
 	const heading = start > 0 ? `${role} (continued)` : role;
 	const parts = message.parts.slice(start, end);
 	const results = sentResults(message.parts);
+	const shown =
+		tokens === undefined ? undefined : slicePartTokens(tokens, start, end);
 	return (
-		<ContentItem heading={heading}>
+		<ContentItem
+			heading={heading}
+			tokens={shown === undefined ? null : sumTokens(shown.parts)}
+		>
 			{parts.length === 0 ? (
 				<PlainText text="" />
 			) : (
 				contextSegments(parts).map((segment) => (
-					<Segment key={segment.index} segment={segment} results={results} />
+					<Segment
+						key={segment.index}
+						segment={segment}
+						results={results}
+						tokens={shown}
+					/>
 				))
 			)}
 		</ContentItem>
 	);
 }
 
-function Frame({ label, children }: { label: string; children: ReactNode }) {
+function Frame({
+	label,
+	tokens,
+	children,
+}: {
+	label: string;
+	tokens?: TokenEstimate | null;
+	children: ReactNode;
+}) {
 	return (
 		<section
 			aria-label={label}
 			className="flex flex-col gap-1 rounded-md border border-dashed border-border p-2"
 		>
-			<p className="text-xs font-medium text-muted-foreground">{label}</p>
+			<WithTokens estimate={tokens}>
+				<p className="text-xs font-medium text-muted-foreground">{label}</p>
+			</WithTokens>
 			{children}
 		</section>
 	);
 }
 
+// `tokens`: the estimates of the parts of the message item the segment is
+// in, by their position there.
 function Segment({
 	segment,
 	results,
+	tokens,
 }: {
 	segment: ContextSegment;
 	results: ContentPart[];
+	tokens: PartTokens | undefined;
 }) {
+	const segmentTokens = (count: number) =>
+		tokens === undefined
+			? undefined
+			: slicePartTokens(tokens, segment.index, segment.index + count);
 	switch (segment.kind) {
 		case "sent":
-			return <ContentParts parts={segment.parts} results={results} nested />;
+			return (
+				<ContentParts
+					parts={segment.parts}
+					results={results}
+					nested
+					tokens={segmentTokens(segment.parts.length)}
+				/>
+			);
 		case "inline":
 			return (
 				<Frame label="Added by the app">
-					<ContentParts parts={segment.parts} results={results} nested />
+					<ContentParts
+						parts={segment.parts}
+						results={results}
+						nested
+						tokens={segmentTokens(segment.parts.length)}
+					/>
 				</Frame>
 			);
 		case "omitted":
 			return <OmittedParts parts={segment.parts} results={results} />;
 		case "elided":
 			return (
-				<Frame label="Elided">
+				<Frame label="Elided" tokens={tokens?.parts[segment.index]}>
 					<p className="text-xs text-muted-foreground">Sent instead:</p>
 					<PlainText text={segment.placeholder} />
 					<CollapsibleJson label="Original part" value={segment.part} />

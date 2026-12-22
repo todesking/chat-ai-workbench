@@ -1,7 +1,6 @@
 import type {
 	ContentPart,
 	ModelContext,
-	ModelContextMessage,
 	ModelContextPart,
 } from "./api-types.ts";
 
