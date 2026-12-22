@@ -5,8 +5,10 @@ import {
 	GenerationStatusSchema,
 	getGeneration,
 	getLlmCallRaw,
+	getLlmCallTokens,
 	getResolvedLlmCallContext,
 	LlmCallRawSchema,
+	LlmCallTokensSchema,
 	listGenerations,
 	ResolvedModelContextSchema,
 } from "@caw/core";
@@ -102,6 +104,23 @@ const contextRoute = createRoute({
 	},
 });
 
+const tokensRoute = createRoute({
+	method: "get",
+	path: "/generations/{id}/calls/{call}/tokens",
+	tags,
+	summary: "Estimate the tokens of each element of an LLM call",
+	description:
+		"Computed on each request, nothing is stored. Each element's size is counted with a generic tokenizer (o200k_base) over the text it was sent as; the counts are scaled to the input and output tokens the call reported (`scaled`), except when a part cannot be counted (a file that is not text), when the reported tokens beyond the counts are `unattributed`. The reported cached input tokens fill `cachedTokens` from the start: the tools, the system sections, then the message parts. Reported reasoning tokens go to the reasoning parts, unattributed when there are none. `input` follows the order of the context's `system`, `tools` and message parts (null: not counted); `output` covers the output parts the call wrote from `start`, null until the call ends. A generation or call that does not exist returns 404.",
+	request: { params: GenerationCallParamSchema },
+	responses: {
+		200: {
+			description: "The LLM call's estimated tokens",
+			content: { "application/json": { schema: LlmCallTokensSchema } },
+		},
+		...errorResponses({ 404: ["not_found"] }),
+	},
+});
+
 const eventsRoute = createRoute({
 	method: "get",
 	path: "/generations/{id}/events",
@@ -191,6 +210,15 @@ export function generationRoutes(deps: AppDeps) {
 				throw notFound(`LLM call ${call} of generation ${id} not found`);
 			}
 			return c.json(context, 200);
+		})
+		.openapi(tokensRoute, async (c) => {
+			const { id, call } = c.req.valid("param");
+			requireGeneration(id);
+			const tokens = await getLlmCallTokens(db, id, call);
+			if (tokens === undefined) {
+				throw notFound(`LLM call ${call} of generation ${id} not found`);
+			}
+			return c.json(tokens, 200);
 		})
 		.openapi(eventsRoute, (c) => {
 			const { id } = c.req.valid("param");

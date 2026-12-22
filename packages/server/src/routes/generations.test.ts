@@ -15,8 +15,10 @@ import {
 	getMessage,
 	getMessageByGenerationId,
 	LlmCallRawSchema,
+	LlmCallTokensSchema,
 	type MessageContent,
 	PostMessagesResultSchema,
+	putBlob,
 	ResolvedModelContextSchema,
 	type ResponseChunk,
 	saveRequestBody,
@@ -1278,6 +1280,163 @@ describe("GET /api/generations/:id/calls/:call/context", () => {
 		await expectJson(getContext(id, 0), 200, ResolvedModelContextSchema);
 		await expectError(getContext(id, 1), 404, "not_found");
 		await expectError(getContext(id, "x"), 400, "validation_error");
+	});
+});
+
+describe("GET /api/generations/:id/calls/:call/tokens", () => {
+	function getTokens(id: string, call: number | string) {
+		return t.request(`/api/generations/${id}/calls/${call}/tokens`);
+	}
+
+	function total(estimates: readonly ({ tokens: number } | null)[]) {
+		return estimates.reduce((sum, item) => sum + (item?.tokens ?? 0), 0);
+	}
+
+	it("splits the reported tokens of a call over its elements", async () => {
+		const { generationId, stream } = await send("question");
+		stream.text("answer");
+		stream.finish("stop", {
+			inputTokens: 40,
+			outputTokens: 9,
+			cachedInputTokens: 30,
+		});
+		await t.runner.idle();
+
+		const tokens = await expectJson(
+			getTokens(generationId, 0),
+			200,
+			LlmCallTokensSchema,
+		);
+		const { input, output } = tokens;
+		expect(input.scaled).toBe(true);
+		expect(input.unattributed).toBe(0);
+		expect(input.tools).toEqual([]);
+		expect(input.system).toHaveLength(1);
+		expect(input.messages).toHaveLength(1);
+		const parts = input.messages[0]?.parts ?? [];
+		expect(parts).toHaveLength(1);
+		expect(total([...input.system, ...parts])).toBe(40);
+		// The cached tokens are filled from the system prompt on.
+		const [system] = input.system;
+		expect(system?.cachedTokens).toBe(Math.min(30, system?.tokens ?? 0));
+		expect(
+			[...input.system, ...parts].reduce(
+				(sum, item) => sum + (item?.cachedTokens ?? 0),
+				0,
+			),
+		).toBe(30);
+		expect(output).toEqual({
+			scaled: true,
+			unattributed: 0,
+			start: 0,
+			parts: [9],
+		});
+	});
+
+	it("counts the body of a tool result from its blob", async () => {
+		const user = addMessage(t.db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("question"),
+		});
+		const body = putBlob(t.db, {
+			data: new TextEncoder().encode("lorem ipsum ".repeat(300)),
+			mediaType: "text/markdown",
+		});
+		const id = addGeneration({ status: "complete" });
+		const output: MessageContent = [
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				input: { url: "https://example.com" },
+			},
+			{
+				type: "tool-result",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				isError: false,
+				output: { title: "Example" },
+				body: { blobHash: body, mediaType: "text/markdown" },
+			},
+			{ type: "text", text: "answer" },
+		];
+		updateGeneration(t.db, id, { output });
+		const userParts = [{ ref: { message: user.id, part: 0 } }];
+		saveTestLlmCall(t.db, id, 0, {
+			startedAt: 0,
+			outputEnd: 2,
+			context: {
+				system: [],
+				tools: [],
+				messages: [{ role: "user", parts: userParts }],
+			},
+		});
+		saveTestLlmCall(t.db, id, 1, {
+			startedAt: 1,
+			outputStart: 2,
+			outputEnd: 3,
+			context: {
+				system: [],
+				tools: [],
+				messages: [
+					{ role: "user", parts: userParts },
+					{
+						role: "assistant",
+						parts: [{ ref: { output: 0 } }, { ref: { output: 1 } }],
+					},
+				],
+			},
+		});
+
+		const first = await expectJson(getTokens(id, 0), 200, LlmCallTokensSchema);
+		// Without a reported usage, the tokenizer's counts; the tool result is
+		// the next call's input.
+		expect(first.output?.scaled).toBe(false);
+		expect(first.output?.start).toBe(0);
+		expect(first.output?.parts).toEqual([expect.any(Number), null]);
+
+		const second = await expectJson(getTokens(id, 1), 200, LlmCallTokensSchema);
+		expect(second.input.scaled).toBe(false);
+		expect(second.input.unattributed).toBeNull();
+		const [call, result] = second.input.messages[1]?.parts ?? [];
+		expect(call?.tokens).toBeGreaterThan(0);
+		// About two tokens per repetition of the body, beside the output JSON.
+		expect(result?.tokens).toBeGreaterThan(500);
+		expect(second.output).toEqual({
+			scaled: false,
+			unattributed: null,
+			start: 2,
+			parts: [1],
+		});
+	});
+
+	it("returns a null output while the call runs", async () => {
+		const id = addGeneration({ status: "running" });
+		saveTestLlmCall(t.db, id, 0, { startedAt: 0 });
+		expect(
+			await expectJson(getTokens(id, 0), 200, LlmCallTokensSchema),
+		).toEqual({
+			input: {
+				scaled: false,
+				unattributed: null,
+				system: [],
+				tools: [],
+				messages: [],
+			},
+			output: null,
+		});
+	});
+
+	it("returns 404 for generations and calls that do not exist", async () => {
+		await expectError(getTokens("missing", 0), 404, "not_found");
+		const id = addGeneration({ status: "error" });
+		await expectError(getTokens(id, 0), 404, "not_found");
+		saveTestLlmCall(t.db, id, 0, { startedAt: 0 });
+		await expectJson(getTokens(id, 0), 200, LlmCallTokensSchema);
+		await expectError(getTokens(id, 1), 404, "not_found");
+		await expectError(getTokens(id, "x"), 400, "validation_error");
 	});
 });
 
