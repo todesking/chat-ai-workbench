@@ -42,7 +42,8 @@ export const queryKeys = {
 	search: (q: string) => ["search", q] as const,
 	generationRaw: (id: string, call: number) =>
 		["generations", id, "raw", call] as const,
-	generationInput: (id: string) => ["generations", id, "input"] as const,
+	generationContext: (id: string, call: number) =>
+		["generations", id, "context", call] as const,
 	providers: ["providers"] as const,
 	providerModels: (id: string) => ["providers", id, "models"] as const,
 	chatgptStatus: (id: string) => ["providers", id, "chatgpt"] as const,
@@ -224,11 +225,15 @@ export function generationRawQuery(id: string, call: number) {
 	});
 }
 
-export function generationInputQuery(id: string) {
+export function generationContextQuery(id: string, call: number) {
 	return queryOptions({
-		queryKey: queryKeys.generationInput(id),
+		queryKey: queryKeys.generationContext(id, call),
 		queryFn: () =>
-			apiCall(client.api.generations[":id"].input.$get({ param: { id } })),
+			apiCall(
+				client.api.generations[":id"].calls[":call"].context.$get({
+					param: { id, call: String(call) },
+				}),
+			),
 	});
 }
 

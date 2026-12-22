@@ -46,16 +46,19 @@ function PartBody({ part, nested }: { part: ContentPart; nested: boolean }) {
 }
 
 // Parts as plain text; `nested` renders them without list items or boxes, for
-// use inside another item.
+// use inside another item. Tool calls are paired with the results among
+// `results` (by default `parts`).
 export function ContentParts({
 	parts,
+	results,
 	nested = false,
 }: {
-	parts: ContentPart[];
+	parts: readonly ContentPart[];
+	results?: readonly ContentPart[];
 	nested?: boolean;
 }) {
 	// Parts never change order, so indices are stable.
-	return displayItems(parts).map((item) => {
+	return displayItems(parts, results).map((item) => {
 		if (item.kind !== "tool") {
 			return <PartBody key={item.index} part={item.part} nested={nested} />;
 		}

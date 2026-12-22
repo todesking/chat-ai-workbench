@@ -547,6 +547,13 @@ describe("displayItems", () => {
 			],
 		);
 	});
+
+	it("looks up the results among the given parts", () => {
+		const sent: ToolResultPart = { ...fetchResult, output: "(left out)" };
+		expect(displayItems([fetchCall], [fetchCall, sent])).toEqual([
+			{ kind: "tool", call: fetchCall, result: sent, index: 0 },
+		]);
+	});
 });
 
 describe("displayGroups", () => {
