@@ -1,7 +1,9 @@
+import { renderSystem } from "../context/render.ts";
 import { getConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { getProject, listProjectDocuments } from "../db/projects.ts";
 import type { Generation } from "../db/schema.ts";
+import type { SystemSection } from "../shared/context.ts";
 import type { ProjectContext } from "../shared/projects.ts";
 import {
 	projectDocumentTools,
@@ -59,24 +61,39 @@ function documentCatalog(context: ProjectContext): string | undefined {
 	].join("\n");
 }
 
-// The system prompt sent to the model: the settings' `system`, the project's
-// instructions and the list of its documents, those that are not empty
-// joined by blank lines.
+// The sections of the system prompt sent to the model: the settings'
+// `system`, the project's instructions and the list of its documents, those
+// that are not blank.
+export function projectSystemSections(
+	system: string | undefined,
+	context: ProjectContext | null,
+): SystemSection[] {
+	const sections: { source: SystemSection["source"]; text?: string }[] = [
+		{ source: "settings", text: system },
+		{
+			source: "project_instructions",
+			text:
+				context?.instructions === null || context?.instructions === undefined
+					? undefined
+					: `<project_instructions>\n${context.instructions}\n</project_instructions>`,
+		},
+		{
+			source: "project_documents",
+			text: context === null ? undefined : documentCatalog(context),
+		},
+	];
+	return sections.flatMap(({ source, text }) =>
+		text === undefined || text.trim() === "" ? [] : [{ source, text }],
+	);
+}
+
+// The system prompt sent to the model: the sections of
+// `projectSystemSections` joined by blank lines.
 export function projectSystemPrompt(
 	system: string | undefined,
 	context: ProjectContext | null,
 ): string | undefined {
-	const sections = [
-		system,
-		context?.instructions === null || context?.instructions === undefined
-			? undefined
-			: `<project_instructions>\n${context.instructions}\n</project_instructions>`,
-		context === null ? undefined : documentCatalog(context),
-	].filter(
-		(section): section is string =>
-			section !== undefined && section.trim() !== "",
-	);
-	return sections.length === 0 ? undefined : sections.join("\n\n");
+	return renderSystem(projectSystemSections(system, context));
 }
 
 // The registry of the generation settings' tools and the document tools,
