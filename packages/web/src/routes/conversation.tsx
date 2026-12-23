@@ -3,7 +3,10 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
 import { type ReactNode, Suspense, useRef, useState } from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
-import { AsidePane } from "../components/chat/aside-pane.tsx";
+import {
+	AsideInputProvider,
+	AsidePane,
+} from "../components/chat/aside-pane.tsx";
 import { ConversationToc } from "../components/chat/conversation-toc.tsx";
 import { IconTooltip } from "../components/chat/icon-tooltip.tsx";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
@@ -357,15 +360,16 @@ export function ConversationPage({
 						</Sheet>
 					)}
 					{pane !== null && (
-						<AsideFrame wide={wide} onClose={chat.closeAside}>
-							<AsidePane
-								conversationId={conversationId}
-								pane={pane}
-								{...shared}
-								onShowSource={showOnMain}
-								onClose={chat.closeAside}
-							/>
-						</AsideFrame>
+						<AsideInputProvider conversationId={conversationId} pane={pane}>
+							<AsideFrame wide={wide} onClose={chat.closeAside}>
+								<AsidePane
+									pane={pane}
+									{...shared}
+									onShowSource={showOnMain}
+									onClose={chat.closeAside}
+								/>
+							</AsideFrame>
+						</AsideInputProvider>
 					)}
 					<SelectionAsk />
 					{detailsId !== null && (
