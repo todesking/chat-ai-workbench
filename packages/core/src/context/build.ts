@@ -85,7 +85,7 @@ function unknownTool(name: string): ContextTool {
 	return {
 		name,
 		description: "A tool used earlier in the conversation.",
-		inputSchema: { type: "object" },
+		inputSchema: { type: "object", properties: {} },
 	};
 }
 

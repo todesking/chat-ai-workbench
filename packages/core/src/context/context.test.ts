@@ -281,7 +281,7 @@ describe("buildModelContext", () => {
 				{
 					name: "web.run",
 					description: "A tool used earlier in the conversation.",
-					inputSchema: { type: "object" },
+					inputSchema: { type: "object", properties: {} },
 				},
 				tool,
 			]);
