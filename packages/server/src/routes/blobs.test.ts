@@ -2,6 +2,7 @@ import {
 	createConversation,
 	getBlob,
 	PostMessagesResultSchema,
+	putBlob,
 	UPLOADED_BLOB_GRACE_MS,
 	UploadedBlobSchema,
 } from "@caw/core";
@@ -185,5 +186,38 @@ describe("POST /api/blobs", () => {
 		await t.runner.deleteUnusedBlobs();
 		expect(getBlob(t.db, unsent.hash)).toBeUndefined();
 		expect(getBlob(t.db, sent.hash)).toBeDefined();
+	});
+});
+
+describe("GET /api/blobs/{hash}", () => {
+	async function get(mediaType: string) {
+		const hash = putBlob(t.db, { data: PNG, mediaType });
+		const res = await t.request(`/api/blobs/${hash}`);
+		expect(res.status).toBe(200);
+		expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+		return res;
+	}
+
+	it.each([
+		"application/pdf",
+		"Application/PDF; charset=binary",
+		"application/pdf; a=b, text/html",
+		"application/pdf;, text/html",
+	])("does not sandbox %j, sent as application/pdf", async (mediaType) => {
+		const res = await get(mediaType);
+		expect(res.headers.get("content-security-policy")).toBeNull();
+		expect(res.headers.get("content-type")).toBe("application/pdf");
+	});
+
+	it.each([
+		"text/html; charset=utf-8",
+		"image/png",
+		"text/plain; charset=utf-8",
+		"application/pdf, text/html",
+		"text/html; type=application/pdf",
+	])("sandboxes %j", async (mediaType) => {
+		const res = await get(mediaType);
+		expect(res.headers.get("content-security-policy")).toBe("sandbox");
+		expect(res.headers.get("content-type")).toBe(mediaType);
 	});
 });

@@ -21,6 +21,8 @@ import {
 	errorResponses,
 } from "../router.ts";
 
+const PDF_MEDIA_TYPE = "application/pdf";
+
 // Room for the multipart framing around the largest file accepted.
 export const BLOB_UPLOAD_MAX_BYTES = ATTACHMENT_MAX_BYTES + 1024 * 1024;
 
@@ -67,7 +69,7 @@ const blobRoute = createRoute({
 	tags: ["blobs"],
 	summary: "Get a stored blob (attached files, tool result bodies)",
 	description:
-		"Returns the bytes with the media type they were stored with. Blobs are content-addressed by SHA-256, so a response never changes. Responses are sandboxed (`Content-Security-Policy: sandbox`), since tool results may hold HTML fetched from the web.",
+		"Returns the bytes with the media type they were stored with. Blobs are content-addressed by SHA-256, so a response never changes. Responses are sandboxed (`Content-Security-Policy: sandbox`), since tool results may hold HTML fetched from the web, except PDFs, which browsers do not display in a sandbox. A PDF is sent as `application/pdf` without parameters.",
 	request: { params: BlobHashParamSchema },
 	responses: {
 		200: {
@@ -113,9 +115,14 @@ export function blobRoutes(deps: AppDeps) {
 			const { hash } = c.req.valid("param");
 			const blob = getBlob(db, hash);
 			if (blob === undefined) throw notFound(`blob ${hash} not found`);
+			// The stored type of a fetched page is the remote server's header, where
+			// a browser would let a later comma separated type win. So an unsandboxed
+			// response never repeats it.
+			const isPdf =
+				blob.mediaType.split(";")[0]?.trim().toLowerCase() === PDF_MEDIA_TYPE;
 			return c.body(new Uint8Array(blob.data), 200, {
-				"Content-Type": blob.mediaType,
-				"Content-Security-Policy": "sandbox",
+				"Content-Type": isPdf ? PDF_MEDIA_TYPE : blob.mediaType,
+				...(isPdf ? {} : { "Content-Security-Policy": "sandbox" }),
 				"X-Content-Type-Options": "nosniff",
 				"Cache-Control": "private, max-age=31536000, immutable",
 			});
