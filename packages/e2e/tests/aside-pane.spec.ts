@@ -10,7 +10,7 @@ import {
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { dragSelect } from "../src/selection.ts";
+import { dragSelect, nextFrames } from "../src/selection.ts";
 import {
 	animationsFinished,
 	asideAssistantMessages,
@@ -25,6 +25,7 @@ import {
 	openGenerationDetails,
 	send,
 	sendInAside,
+	userMessages,
 } from "../src/ui.ts";
 
 function paragraphs(prefix: string, count: number): string {
@@ -319,6 +320,73 @@ test("keeps the text and files of a new aside when the width changes", async ({
 	await expect(asideUserMessages(page).first()).toContainText("notes.txt");
 	await expect(box).toHaveValue("");
 	await expect(files).toHaveCount(0);
+});
+
+// Only a new aside's composer takes the focus when it is shown (see above).
+test("does not focus the composer of an existing aside again when the width changes", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { conversation, asideReplyId } = await seedAside(api, llm);
+	await openAside(page, conversation.id, asideReplyId);
+	const wide = page.viewportSize();
+	if (wide === null) throw new Error("No viewport");
+	const box = asideMessageBox(page);
+	await box.click();
+	await page.keyboard.type("Half a question");
+	await expect(box).toBeFocused();
+
+	await page.setViewportSize({ width: 800, height: wide.height });
+	await expect(
+		page.getByRole("dialog", { name: "Aside", exact: true }),
+	).toBeVisible();
+	await animationsFinished(asidePane(page));
+	await expect(box).toHaveValue("Half a question");
+	await expect(box).not.toBeFocused();
+
+	await box.focus();
+	await page.setViewportSize(wide);
+	await expect(
+		page.getByRole("complementary", { name: "Aside" }),
+	).toBeVisible();
+	await nextFrames(page);
+	await expect(box).toHaveValue("Half a question");
+	await expect(box).not.toBeFocused();
+});
+
+test("shows an aside's branch on the main thread when its message is opened from the generations", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { conversation, asideReplyId } = await seedAside(api, llm);
+	const expectOnMain = async () => {
+		await expect(page).toHaveURL(`/c/${conversation.id}?m=${asideReplyId}`);
+		await expect(userMessages(page)).toContainText([
+			"Question",
+			"Tell me more",
+		]);
+		await expect(assistantMessages(page)).toContainText([
+			"Main answer with a quoted part.",
+			"Aside answer with words to ask about.",
+		]);
+		await expect(assistantMessages(page).last()).toBeInViewport();
+		await expect(asidePane(page)).toHaveCount(0);
+	};
+
+	await page.goto(`/generations?conversationId=${conversation.id}`);
+	const row = page
+		.getByRole("row")
+		.filter({ hasText: "Aside answer with words" });
+	await row.getByRole("button", { name: "Asides" }).click();
+	await page.getByRole("menuitem", { name: "Open conversation" }).click();
+	await expectOnMain();
+
+	await page.goBack();
+	await row.getByRole("cell").nth(1).click();
+	await page.getByRole("link", { name: "Open message" }).click();
+	await expectOnMain();
 });
 
 test.describe("on a narrow screen", () => {

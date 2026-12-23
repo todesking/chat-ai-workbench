@@ -418,6 +418,80 @@ async function followInAside(page: Page, api: ApiClient, llm: FakeLlm) {
 	await expectAtEnd(pane);
 }
 
+test("follows the replies streaming on the main thread and in the aside each on its own", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Asides" });
+	llm.reply("Main answer with a quoted part.");
+	const posted = await sendMessage(api, conversation.id, null, "Question");
+	const replyId = postedMessage(posted, "assistant").id;
+	await waitForConversation(api, conversation.id);
+	const asideStream = llm.replyStream();
+	const aside = await sendAside(
+		api,
+		conversation.id,
+		replyId,
+		"quoted part",
+		"Tell me more",
+	);
+	await asideStream.request;
+	await page.goto(
+		`/c/${conversation.id}?aside=${postedMessage(aside, "assistant").id}`,
+	);
+	const mainStream = llm.replyStream();
+	await send(page, "Write a long answer");
+	await mainStream.request;
+	const main = mainThread(page);
+	const pane = asidePane(page);
+	const mainReply = assistantMessages(page).last();
+	const asideReply = asideAssistantMessages(page);
+
+	const pieces = markdownPieces(4);
+	for (const piece of pieces) {
+		await mainStream.send(piece.text);
+		await asideStream.send(piece.text);
+		await expect(mainReply).toContainText(piece.token);
+		await expect(asideReply).toContainText(piece.token);
+		await expectAtEnd(main);
+		await expectAtEnd(pane);
+	}
+
+	// Scrolling one thread up leaves the other following.
+	const scrollUpWhileOtherFollows = async (
+		up: Locator,
+		other: Locator,
+		n: number,
+	) => {
+		const bottom = await settledScrollTop(up);
+		expect(bottom).toBeGreaterThan(500);
+		await wheel(page, up, -400);
+		await expect.poll(() => settledScrollTop(up)).toBeLessThan(bottom - 100);
+		const top = await settledScrollTop(up);
+		await mainStream.send(`${paragraph(n)}\n\n`);
+		await asideStream.send(`${paragraph(n)}\n\n`);
+		await expect(mainReply).toContainText(`Paragraph ${n} `);
+		await expect(asideReply).toContainText(`Paragraph ${n} `);
+		await expectAtEnd(other);
+		expect(await settledScrollTop(up)).toBe(top);
+		await wheel(page, up, 5000);
+		await expectAtEnd(up);
+	};
+	await scrollUpWhileOtherFollows(pane, main, 21);
+	await scrollUpWhileOtherFollows(main, pane, 22);
+
+	await asideStream.finish();
+	await expect(asideReply).toHaveAttribute("aria-busy", "false");
+	await mainStream.send(`${paragraph(23)}\n\n`);
+	await expect(mainReply).toContainText("Paragraph 23 ");
+	await expectAtEnd(main);
+	await expectAtEnd(pane);
+	await mainStream.finish();
+	await expect(mainReply).toHaveAttribute("aria-busy", "false");
+	await expectAtEnd(main);
+});
+
 test("stays at the end of a reply streaming in the aside pane", async ({
 	page,
 	api,
