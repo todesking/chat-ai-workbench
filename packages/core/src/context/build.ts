@@ -16,10 +16,15 @@ export type ContextInputMessage = {
 	id: string;
 	role: MessageRole;
 	content: readonly ContentPart[];
+	// The ID of the provider that wrote the message; null when no generation
+	// did.
+	provider: string | null;
 };
 
 export type BuildContextInput = {
 	purpose: GenerationPurpose;
+	// The ID of the provider the context is sent to.
+	provider: string;
 	// The input messages, in the order of the generation's `inputMessageIds`.
 	messages: readonly ContextInputMessage[];
 	// The settings' own system prompt.
@@ -40,15 +45,33 @@ function titlePart(part: ContentPart, ref: ContextPart["ref"]): ContextPart {
 		: { ref, treatment: { type: "omitted" } };
 }
 
+// Reasoning is encrypted or signed for the account it was made with, so
+// another provider's is not sent.
+function replyPart(
+	part: ContentPart,
+	ref: ContextPart["ref"],
+	fromOtherProvider: boolean,
+): ContextPart {
+	return part.type === "reasoning" && fromOtherProvider
+		? { ref, treatment: { type: "omitted" } }
+		: { ref };
+}
+
 export function buildModelContext(input: BuildContextInput): ModelContext {
 	const isTitle = input.purpose === "title";
-	const messages: ContextMessage[] = input.messages.map((message) => ({
-		role: message.role,
-		parts: message.content.map((part, index) => {
-			const ref = { message: message.id, part: index };
-			return isTitle ? titlePart(part, ref) : { ref };
-		}),
-	}));
+	const messages: ContextMessage[] = input.messages.map((message) => {
+		const fromOtherProvider =
+			message.provider !== null && message.provider !== input.provider;
+		return {
+			role: message.role,
+			parts: message.content.map((part, index) => {
+				const ref = { message: message.id, part: index };
+				return isTitle
+					? titlePart(part, ref)
+					: replyPart(part, ref, fromOtherProvider);
+			}),
+		};
+	});
 	if (input.outputParts > 0) {
 		messages.push({
 			role: "assistant",

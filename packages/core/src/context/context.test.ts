@@ -41,10 +41,12 @@ const messages: ContextInputMessage[] = [
 			{ type: "file", blobHash: HASH, mediaType: "image/png" },
 			{ type: "text", text: "Hi" },
 		],
+		provider: null,
 	},
 	{
 		id: "m2",
 		role: "assistant",
+		provider: "p",
 		content: [
 			{ type: "reasoning", text: "Thinking" },
 			{
@@ -57,7 +59,12 @@ const messages: ContextInputMessage[] = [
 			{ type: "text", text: "Hello" },
 		],
 	},
-	{ id: "m3", role: "user", content: [{ type: "text", text: "More" }] },
+	{
+		id: "m3",
+		role: "user",
+		content: [{ type: "text", text: "More" }],
+		provider: null,
+	},
 ];
 
 const tool: LlmTool = {
@@ -79,6 +86,7 @@ const project: ProjectContext = {
 function input(overrides: Partial<BuildContextInput> = {}): BuildContextInput {
 	return {
 		purpose: "reply",
+		provider: "p",
 		messages,
 		system: "Be brief.",
 		projectContext: null,
@@ -131,6 +139,36 @@ describe("buildModelContext", () => {
 			messages: messages.map(({ role, content }) => ({ role, content })),
 			tools: [],
 		});
+	});
+
+	it("omits the reasoning of messages another provider wrote", () => {
+		const omitted = (context: ModelContext) =>
+			context.messages.flatMap(({ parts }) =>
+				parts.flatMap(({ ref, treatment }) =>
+					treatment === undefined ? [] : [{ ref, treatment }],
+				),
+			);
+		const context = build({ provider: "other", outputParts: 1 });
+		expect(omitted(context)).toEqual([
+			{ ref: { message: "m2", part: 0 }, treatment: { type: "omitted" } },
+		]);
+		const output: ContentPart = { type: "reasoning", text: "Own" };
+		expect(renderModelContext(context, reader([output])).messages).toEqual([
+			{ role: "user", content: messages[0]?.content },
+			{ role: "assistant", content: messages[1]?.content.slice(1) },
+			{ role: "user", content: messages[2]?.content },
+			{ role: "assistant", content: [output] },
+		]);
+
+		expect(omitted(build())).toEqual([]);
+		// Without a generation, e.g. imported.
+		expect(
+			omitted(
+				build({
+					messages: messages.map((message) => ({ ...message, provider: null })),
+				}),
+			),
+		).toEqual([]);
 	});
 
 	it("puts the project's sections after the settings' system prompt", () => {

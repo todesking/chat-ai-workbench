@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
-import { buildModelContext } from "../context/build.ts";
+import {
+	buildModelContext,
+	type ContextInputMessage,
+} from "../context/build.ts";
 import {
 	type ContextPartReader,
 	renderModelContext,
@@ -12,8 +15,9 @@ import {
 	sumUsage,
 	type ToolRunRecord,
 } from "../db/generation-records.ts";
+import { getMessageGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
-import type { Generation, Message } from "../db/schema.ts";
+import type { Generation } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
@@ -259,6 +263,7 @@ export class GenerationExecution implements GenerationProgress {
 			const last = index >= maxSteps - 1;
 			const context = buildModelContext({
 				purpose: generation.purpose,
+				provider: generation.provider,
 				messages: input,
 				system: generation.settings.system,
 				projectContext,
@@ -597,14 +602,27 @@ export class GenerationExecution implements GenerationProgress {
 	}
 
 	// The input messages that still exist.
-	#inputMessages(): Message[] {
-		return this.#generation.inputMessageIds.flatMap((id) => {
-			const message = getMessage(this.#env.db, id);
+	#inputMessages(): ContextInputMessage[] {
+		const { db } = this.#env;
+		const messages = this.#generation.inputMessageIds.flatMap((id) => {
+			const message = getMessage(db, id);
 			return message === undefined ? [] : [message];
 		});
+		const providers = new Map(
+			getMessageGenerations(
+				db,
+				messages.flatMap(({ generationId }) => generationId ?? []),
+			).map((generation) => [generation.id, generation.provider]),
+		);
+		return messages.map(({ id, role, content, generationId }) => ({
+			id,
+			role,
+			content,
+			provider: providers.get(generationId ?? "") ?? null,
+		}));
 	}
 
-	#partReader(input: readonly Message[]): ContextPartReader {
+	#partReader(input: readonly ContextInputMessage[]): ContextPartReader {
 		const contents = new Map(input.map((message) => [message.id, message]));
 		return {
 			messagePart: (id, index) => contents.get(id)?.content[index],
