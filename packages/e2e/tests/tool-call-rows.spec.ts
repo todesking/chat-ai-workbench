@@ -156,7 +156,8 @@ async function isCut(text: Locator): Promise<boolean> {
 async function boxesOf(first: Locator, second: Locator) {
 	const other = await second.elementHandle();
 	return first.evaluate((element, other) => {
-		if (!element.isConnected || !other?.isConnected) {
+		// Elements that are hidden or no longer on the page have no boxes.
+		if (!element.getClientRects().length || !other?.getClientRects().length) {
 			throw new Error("Not shown");
 		}
 		const box = (e: Element) => {
