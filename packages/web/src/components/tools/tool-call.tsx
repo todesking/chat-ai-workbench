@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
 import { ChevronRight, ExternalLink, LoaderCircle, Wrench } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 import { errorMessage } from "../../lib/api.ts";
@@ -149,60 +150,70 @@ export function ToolCall({
 					type="button"
 					variant="ghost"
 					size="sm"
-					className="w-full justify-start font-normal"
+					className="h-auto min-h-7 w-full items-start justify-start py-1.25 text-left font-normal whitespace-normal"
 				>
-					<ChevronRight className={open ? "rotate-90" : undefined} />
-					<Wrench className="text-muted-foreground" />
-					<span className="shrink-0 font-mono">{call.toolName}</span>
-					{summary?.title != null && (
-						<span className="min-w-0 truncate">{summary.title}</span>
-					)}
-					{summary?.url != null && (
-						<span className="min-w-0 truncate text-muted-foreground">
-							{summary.url}
+					<ChevronRight className={cn("mt-px", open && "rotate-90")} />
+					<Wrench className="mt-px text-muted-foreground" />
+					{/* Items that do not fit move to further lines; a narrow row always
+					    starts a second line after the title. */}
+					<span className="@container flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
+						<span className="min-w-0 font-mono break-words">
+							{call.toolName}
 						</span>
-					)}
-					{summary?.detail != null && (
-						<span className="shrink-0 text-muted-foreground">
-							{summary.detail}
+						{summary?.title != null && (
+							<span className="max-w-max min-w-0 grow-999 basis-40 truncate">
+								{summary.title}
+							</span>
+						)}
+						<span aria-hidden="true" className="basis-full @lg:hidden" />
+						{summary?.url != null && (
+							<span className="max-w-max min-w-0 grow basis-24 truncate text-muted-foreground">
+								{summary.url}
+							</span>
+						)}
+						{summary?.detail != null && (
+							<span className="shrink-0 text-muted-foreground">
+								{summary.detail}
+							</span>
+						)}
+						<span className="ml-auto flex max-w-full flex-wrap justify-end gap-x-1">
+							{call.origin === "app" && (
+								<span
+									className="shrink-0 text-xs text-muted-foreground"
+									title="Fetched by the app before the model was called"
+								>
+									Auto-fetched
+								</span>
+							)}
+							{summary?.cached && (
+								<span
+									className="shrink-0 text-xs text-muted-foreground"
+									title={
+										summary.fetchedAt === null
+											? "Used a cached result"
+											: `Used a cached result from ${summary.fetchedAt}`
+									}
+								>
+									Cached
+								</span>
+							)}
+							{summary?.kagiExtract != null && (
+								<span
+									className="shrink-0 text-xs text-muted-foreground"
+									title={summary.kagiExtract}
+								>
+									Kagi Extract
+								</span>
+							)}
+							<TokenCount
+								estimate={
+									tokens === undefined || totalAbove
+										? null
+										: sumTokens([tokens.call, tokens.result])
+								}
+							/>
 						</span>
-					)}
-					<span className="ml-auto" />
-					{call.origin === "app" && (
-						<span
-							className="shrink-0 text-xs text-muted-foreground"
-							title="Fetched by the app before the model was called"
-						>
-							Auto-fetched
-						</span>
-					)}
-					{summary?.cached && (
-						<span
-							className="shrink-0 text-xs text-muted-foreground"
-							title={
-								summary.fetchedAt === null
-									? "Used a cached result"
-									: `Used a cached result from ${summary.fetchedAt}`
-							}
-						>
-							Cached
-						</span>
-					)}
-					{summary?.kagiExtract != null && (
-						<span
-							className="shrink-0 text-xs text-muted-foreground"
-							title={summary.kagiExtract}
-						>
-							Kagi Extract
-						</span>
-					)}
-					<TokenCount
-						estimate={
-							tokens === undefined || totalAbove
-								? null
-								: sumTokens([tokens.call, tokens.result])
-						}
-					/>
+					</span>
 					<ToolStatusLabel status={status} />
 				</Button>
 			</CollapsibleTrigger>
@@ -224,7 +235,12 @@ export function ToolCall({
 					</Section>
 				)}
 				{result?.raw !== undefined && (
-					<Button variant="link" size="xs" className="self-start px-0" asChild>
+					<Button
+						variant="link"
+						size="xs"
+						className="h-auto min-h-6 max-w-full shrink self-start px-0 text-left wrap-anywhere whitespace-normal"
+						asChild
+					>
 						<a
 							href={blobUrl(result.raw.blobHash)}
 							target="_blank"
