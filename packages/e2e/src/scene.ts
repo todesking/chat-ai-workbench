@@ -10,6 +10,7 @@ import {
 import type { FakeLlm } from "./fake-llm.ts";
 import { expect, test, useServerConfig } from "./fixtures.ts";
 import { CHECK_ANNOTATION } from "./scene-reporter.ts";
+import type { TestServer } from "./server.ts";
 import type { TestSite } from "./test-site.ts";
 import { assistantMessages } from "./ui.ts";
 
@@ -57,6 +58,7 @@ export type SceneContext = {
 	page: Page;
 	api: ApiClient;
 	llm: FakeLlm;
+	server: TestServer;
 	site: TestSite;
 	shot: Shot;
 	view: View;
@@ -94,7 +96,7 @@ export function scene(
 							description,
 						})),
 					},
-					async ({ page, api, llm, site }, testInfo) => {
+					async ({ page, api, llm, server, site }, testInfo) => {
 						const pending = trackRequests(page);
 						const taken = new Set<string>();
 						const shot: Shot = async (name = "", options = {}) => {
@@ -106,7 +108,7 @@ export function scene(
 							const body = await takeImage(page, pending, options);
 							await testInfo.attach(name, { body, contentType: "image/png" });
 						};
-						await run({ page, api, llm, site, shot, view });
+						await run({ page, api, llm, server, site, shot, view });
 						if (taken.size === 0) throw new Error("The scene took no image");
 					},
 				);

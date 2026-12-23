@@ -27,7 +27,7 @@ export type FakeToolCall = {
 export type FakeResponse =
 	| { kind: "text"; text: string }
 	| { kind: "tool-calls"; calls: FakeToolCall[]; reasoning?: string }
-	| { kind: "error"; status: number; message: string }
+	| { kind: "error"; status: number; message: string; code?: string }
 	| { kind: "stream"; stream: ReplyStream };
 
 type Connection = {
@@ -232,9 +232,10 @@ export class FakeLlm {
 	}
 
 	// Answers the next reply request with an HTTP error. 429 and 5xx are
-	// retried by the server with backoff, so use 4xx for an immediate failure.
-	replyError(status: number, message: string): void {
-		this.enqueue("reply", { kind: "error", status, message });
+	// retried by the server with backoff, so use 4xx for an immediate failure
+	// (429 with the `code` "insufficient_quota" is not retried either).
+	replyError(status: number, message: string, code?: string): void {
+		this.enqueue("reply", { kind: "error", status, message, code });
 	}
 
 	// Answers the next reply request at once with tool calls (after
@@ -338,7 +339,11 @@ export class FakeLlm {
 		switch (response.kind) {
 			case "error":
 				sendJson(res, response.status, {
-					error: { message: response.message, type: "fake_error" },
+					error: {
+						message: response.message,
+						type: "fake_error",
+						code: response.code,
+					},
 				});
 				return;
 			case "text": {
