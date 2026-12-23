@@ -166,6 +166,71 @@ describe("tools settings page", () => {
 		).toBeDisabled();
 	});
 
+	// Holds the response of the first PUT until `release` is called.
+	function holdFirstPut() {
+		const { promise, resolve: release } = Promise.withResolvers<void>();
+		let held = false;
+		const api = mockApi([
+			["GET", /^\/api\/tools$/, () => tools()],
+			[
+				"PUT",
+				/^\/api\/tools\/([^/]+)\/options$/,
+				async (request) => {
+					if (!held) {
+						held = true;
+						await promise;
+					}
+					return saved(request);
+				},
+			],
+		]);
+		return { api, release };
+	}
+
+	it("keeps the edits made while saving", async () => {
+		const { api, release } = holdFirstPut();
+		await renderApp("/settings/tools");
+		const webFetch = await toolSection("web_fetch");
+		const save = webFetch.getByRole("button", { name: "Save" });
+		const reset = webFetch.getByRole("button", { name: "Reset to defaults" });
+		await userEvent.type(webFetch.getByLabelText("maxChars"), "500");
+		await userEvent.click(save);
+		await waitFor(() => expect(puts(api.requests)).toHaveLength(1));
+		await userEvent.clear(webFetch.getByLabelText("cacheMaxAge"));
+		await userEvent.type(webFetch.getByLabelText("cacheMaxAge"), "30");
+		expect(save).toBeDisabled();
+		expect(reset).toBeDisabled();
+
+		release();
+		await waitFor(() => expect(save).toBeEnabled());
+		expect(webFetch.getByLabelText("cacheMaxAge")).toHaveValue("30");
+		expect(webFetch.queryByRole("status")).toBeNull();
+
+		await userEvent.click(save);
+		expect(await webFetch.findByRole("status")).toHaveTextContent("Saved");
+		expect(puts(api.requests)[1]).toEqual({
+			path: "/api/tools/web_fetch/options",
+			body: { maxChars: 500, cacheMaxAge: 30 },
+		});
+	});
+
+	it("keeps the edits made while resetting", async () => {
+		const { api, release } = holdFirstPut();
+		await renderApp("/settings/tools");
+		const webFetch = await toolSection("web_fetch");
+		const reset = webFetch.getByRole("button", { name: "Reset to defaults" });
+		await userEvent.click(reset);
+		await waitFor(() => expect(puts(api.requests)).toHaveLength(1));
+		await userEvent.type(webFetch.getByLabelText("maxChars"), "500");
+		expect(webFetch.getByRole("button", { name: "Save" })).toBeDisabled();
+		expect(reset).toBeDisabled();
+
+		release();
+		await waitFor(() => expect(reset).toBeEnabled());
+		expect(webFetch.getByLabelText("maxChars")).toHaveValue("500");
+		expect(webFetch.queryByRole("status")).toBeNull();
+	});
+
 	it("shows the options the server rejected on their fields", async () => {
 		mockApi([
 			["GET", /^\/api\/tools$/, () => tools()],
