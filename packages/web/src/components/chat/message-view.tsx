@@ -101,7 +101,7 @@ function UserMessage({
 					{files.length > 0 && (
 						<ul
 							aria-label="Attachments"
-							className="flex max-w-xl flex-wrap justify-end gap-2"
+							className="flex w-full max-w-xl flex-wrap justify-end gap-2"
 						>
 							{files.map((part, index) => (
 								// Files can repeat, and their order never changes.
