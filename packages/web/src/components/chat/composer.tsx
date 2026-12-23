@@ -6,6 +6,7 @@ import {
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -70,6 +71,10 @@ export function Composer({
 			attachments.clear();
 		}
 	}
+	const shownKey = useRef(draftKey);
+	useLayoutEffect(() => {
+		shownKey.current = draftKey;
+	}, [draftKey]);
 	const [submitting, setSubmitting] = useState(false);
 	const textarea = useRef<HTMLTextAreaElement>(null);
 
@@ -108,7 +113,11 @@ export function Composer({
 			await onSubmit({ text: text.trim(), files: attachments.parts });
 			// Also when the composer was unmounted by the send, as on the home
 			// page.
-			if (draftKey !== undefined) writeDraft(draftKey, "");
+			if (draftKey !== undefined) {
+				writeDraft(draftKey, "");
+				// Another draft is shown by now.
+				if (shownKey.current !== draftKey) return;
+			}
 			setText("");
 			attachments.clear();
 		} catch {

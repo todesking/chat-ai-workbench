@@ -1,7 +1,7 @@
 import type { JsonObject } from "@caw/core/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
 	ConversationDetail,
 	Message,
@@ -48,6 +48,7 @@ import {
 	queryKeys,
 } from "../../lib/queries.ts";
 import { generateRequest } from "../../lib/settings-form.ts";
+import { useMounted } from "../../lib/use-mounted.ts";
 import type { SiblingNavigation } from "./message-view.tsx";
 import { useGenerationStreams } from "./use-generation-streams.ts";
 import { useMarkSeen } from "./use-mark-seen.ts";
@@ -58,12 +59,25 @@ function streamingGenerations(path: readonly Message[]): string[] {
 	return path.flatMap((message) => runningGeneration(message)?.id ?? []);
 }
 
+type Post = {
+	body: PostMessagesBody;
+	// The thread's `target` when the post was made. It is a variable of the
+	// mutation, as TanStack Query replaces the callbacks of a running mutation
+	// with those of the latest render.
+	target: string | null;
+	// Whether the body has the unsent settings changes.
+	withSettings: boolean;
+};
+
 type ThreadOptions = {
 	conversationId: string;
 	messages: readonly Message[];
 	children: Map<string | null, Message[]>;
 	path: Message[];
 	live: Readonly<Record<string, LiveGeneration>>;
+	// What the thread shows, null for nothing. A post answered when it is no
+	// longer what it was made in leaves the thread alone.
+	target: string | null;
 	// Where the next message goes (and whose effective settings it starts
 	// from); null for a new root.
 	position: string | null;
@@ -93,6 +107,7 @@ function useThread({
 	children,
 	path,
 	live,
+	target,
 	position,
 	enabled,
 	sendBody,
@@ -108,6 +123,10 @@ function useThread({
 	// that they follow branch switches.
 	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
 	const [editingId, setEditingId] = useState<string | null>(null);
+	const shownTarget = useRef(target);
+	useLayoutEffect(() => {
+		shownTarget.current = target;
+	}, [target]);
 
 	const leaf = path.at(-1);
 	const effective = useQuery({
@@ -125,18 +144,26 @@ function useThread({
 
 	const post = useMutation({
 		scope,
-		mutationFn: (body: PostMessagesBody) => postMessages(conversationId, body),
-		onSuccess: async (result) => {
+		mutationFn: ({ body }: Post) => postMessages(conversationId, body),
+		onSuccess: async (result, post) => {
 			addPostedMessages(queryClient, conversationId, result, {
 				keepActiveLeaf: switchPending(),
 			});
 			void queryClient.invalidateQueries({
 				queryKey: queryKeys.conversationList,
 			});
+			if (shownTarget.current !== post.target) return;
 			setEditingId(null);
 			await onPosted(result);
+			if (post.withSettings) setSettingsPatch({});
 		},
 		onSettled: onPostSettled,
+	});
+
+	const postOf = (body: PostMessagesBody): Post => ({
+		body,
+		target,
+		withSettings: false,
 	});
 
 	const selectSibling = (siblings: readonly Message[], index: number) => {
@@ -172,16 +199,18 @@ function useThread({
 				onSelect: (next: number) => selectSibling(siblings, next),
 			};
 		},
-		send: async (input: MessageInput) => {
-			await post.mutateAsync(sendBody(input, generateRequest(settingsPatch)));
-			setSettingsPatch({});
-		},
+		send: (input: MessageInput) =>
+			post.mutateAsync({
+				body: sendBody(input, generateRequest(settingsPatch)),
+				target,
+				withSettings: true,
+			}),
 		submitEdit: (message: Message, input: MessageInput) =>
-			post.mutateAsync(editMessageBody(message, input)),
-		regenerate: (target: RegenerateTarget) =>
-			post.mutate(regenerateBody(target)),
-		regenerateWithChanges: (target: RegenerateTarget, patch: JsonObject) =>
-			post.mutateAsync(regenerateBody(target, patch)),
+			post.mutateAsync(postOf(editMessageBody(message, input))),
+		regenerate: (reply: RegenerateTarget) =>
+			post.mutate(postOf(regenerateBody(reply))),
+		regenerateWithChanges: (reply: RegenerateTarget, patch: JsonObject) =>
+			post.mutateAsync(postOf(regenerateBody(reply, patch))),
 		stopping: stopMutation.isPending,
 		stop: () => {
 			if (generatingId !== null) stopMutation.mutate(generatingId);
@@ -217,6 +246,7 @@ export function useConversationChat(
 ) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const mounted = useMounted();
 	const [draft, setDraft] = useState<AsideDraft | null>(null);
 	const [session, setSession] = useState(0);
 
@@ -277,16 +307,20 @@ export function useConversationChat(
 		unseen: conversation.data && conversation.data.unseenResult !== null,
 	});
 
-	const setSearch = (
+	// Does nothing once the user has left the conversation, as it would bring
+	// them back.
+	const setSearch = async (
 		update: (search: Record<string, unknown>) => Record<string, unknown>,
 		replace: boolean,
-	) =>
-		navigate({
+	) => {
+		if (!mounted.current) return;
+		await navigate({
 			to: "/c/$conversationId",
 			params: { conversationId },
 			search: (prev) => update(prev),
 			replace,
 		});
+	};
 	const showAside = (leafId: string | undefined, replace = false) =>
 		setSearch((search) => withAside(search, leafId), replace);
 
@@ -339,6 +373,7 @@ export function useConversationChat(
 		children,
 		path,
 		live,
+		target: "main",
 		position: leaf?.id ?? null,
 		enabled: conversation.data !== undefined,
 		sendBody: (input, generate) =>
@@ -353,12 +388,19 @@ export function useConversationChat(
 
 	const asideLeaf = asidePath.at(-1);
 	const asidePosition = draft?.sourceId ?? asideLeaf?.id;
+	const asideTarget =
+		draft !== null
+			? `${session}:draft`
+			: branch === undefined
+				? null
+				: `${session}:${branch.root.id}`;
 	const aside = useThread({
 		conversationId,
 		messages,
 		children,
 		path: asidePath,
 		live,
+		target: asideTarget,
 		position: asidePosition ?? null,
 		enabled: conversation.data !== undefined && asidePosition !== undefined,
 		sendBody: (input, generate) =>
@@ -370,7 +412,8 @@ export function useConversationChat(
 		onPosted: async (result) => {
 			const newLeaf = leafAfterPost(result);
 			if (newLeaf !== undefined) await showAside(newLeaf, true);
-			setDraft(null);
+			// Not a draft opened meanwhile.
+			setDraft((current) => (current === draft ? null : current));
 		},
 		onSwitch: (leafId) => void showAside(leafId, true),
 		onRefresh: refresh,
