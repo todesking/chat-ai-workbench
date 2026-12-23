@@ -151,6 +151,15 @@ export function appEvents() {
 	return { ...handlers, unsubscribe: result.value };
 }
 
+// A promise to hold a mocked response with until `resolve` is called.
+export function deferred() {
+	let resolve = () => {};
+	const promise = new Promise<void>((r) => {
+		resolve = r;
+	});
+	return { promise, resolve };
+}
+
 // Opens a model combobox, searches for `name` and picks it: the listed model
 // with that id, or else "Use "name"".
 export async function chooseModel(field: HTMLElement, name: string) {

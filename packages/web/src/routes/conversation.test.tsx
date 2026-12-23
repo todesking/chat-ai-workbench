@@ -12,6 +12,7 @@ import { queryKeys } from "../lib/queries.ts";
 import {
 	type ApiRoute,
 	appEvents,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -833,14 +834,6 @@ describe("ConversationPage", () => {
 			expect(await screen.findByText("Reply a1b")).toBeInTheDocument();
 			expect(screen.queryByText("Reply a2")).toBeNull();
 		});
-
-		function deferred() {
-			let resolve = () => {};
-			const promise = new Promise<void>((r) => {
-				resolve = r;
-			});
-			return { promise, resolve };
-		}
 
 		// Like `branchedApi("a1b")`, with posts that add `u3` and its reply
 		// `a3` under the given parent and move the active leaf there. Requests
