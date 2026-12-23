@@ -1,5 +1,6 @@
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
+import { isImeKeyEvent } from "../../lib/ime.ts";
 import {
 	filterModels,
 	groupModels,
@@ -29,9 +30,9 @@ function itemValue(id: string): string {
 export function keepsTextEditing(event: {
 	key: string;
 	ctrlKey: boolean;
-	nativeEvent: { isComposing: boolean };
+	nativeEvent: { isComposing: boolean; keyCode?: number };
 }): boolean {
-	if (event.nativeEvent.isComposing) return false;
+	if (isImeKeyEvent(event.nativeEvent)) return false;
 	if (event.key === "Home" || event.key === "End") return true;
 	const key = event.key.toLowerCase();
 	return event.ctrlKey && (key === "k" || key === "j");
