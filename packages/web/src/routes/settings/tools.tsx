@@ -24,7 +24,12 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 	const [issues, setIssues] = useState<ToolOptionErrors | null>(null);
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const save = useMutation({
-		mutationFn: async (options: JsonObject) =>
+		mutationFn: async ({
+			options,
+		}: {
+			options: JsonObject;
+			draft: ToolOptionsDraft | null;
+		}) =>
 			ToolInfoSchema.parse(
 				await apiCall(
 					client.api.tools[":name"].options.$put({
@@ -38,11 +43,14 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 			setIssues(null);
 			setSaveError(null);
 		},
-		onSuccess: (updated) => {
+		onSuccess: (updated, sent) => {
 			queryClient.setQueryData(toolsQuery.queryKey, (tools) =>
 				tools?.map((t) => (t.name === updated.name ? updated : t)),
 			);
-			setDraft(null);
+			// Edits made while saving stay unsaved.
+			setDraft((current) =>
+				JSON.stringify(current) === JSON.stringify(sent.draft) ? null : current,
+			);
 		},
 		onError: (error) => {
 			const apiError = toApiError(error);
@@ -63,7 +71,8 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 		setDraft(next);
 		setIssues(null);
 		setSaveError(null);
-		save.reset();
+		// Resetting while saving would let a second save be sent.
+		if (!save.isPending) save.reset();
 	};
 
 	return (
@@ -80,7 +89,7 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 					type="button"
 					disabled={draft === null || !read.ok || save.isPending}
 					onClick={() => {
-						if (read.ok) save.mutate(read.value);
+						if (read.ok) save.mutate({ options: read.value, draft });
 					}}
 				>
 					Save
@@ -89,11 +98,11 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 					type="button"
 					variant="outline"
 					disabled={(draft === null && !hasDefaults) || save.isPending}
-					onClick={() => save.mutate({})}
+					onClick={() => save.mutate({ options: {}, draft })}
 				>
 					Reset to defaults
 				</Button>
-				{save.isSuccess && (
+				{save.isSuccess && draft === null && (
 					<p role="status" className="text-sm text-muted-foreground">
 						Saved
 					</p>
