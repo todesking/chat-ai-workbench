@@ -40,6 +40,20 @@ export function formatTimestamp(ms: number): string {
 	});
 }
 
+// Longer ago than this, a day needs its year.
+const YEARLESS_MS = 180 * 86_400_000;
+
+// For lists: the day and the time to the minute, or the date alone when that
+// is long ago.
+export function formatShortTimestamp(ms: number, now = Date.now()): string {
+	return new Date(ms).toLocaleString(
+		undefined,
+		Math.abs(now - ms) <= YEARLESS_MS
+			? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+			: { year: "numeric", month: "short", day: "numeric" },
+	);
+}
+
 const USAGE_FIELDS = [
 	["inputTokens", "Input tokens"],
 	["outputTokens", "Output tokens"],
