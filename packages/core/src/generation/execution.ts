@@ -25,6 +25,7 @@ import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
 import type {
 	ContentPart,
+	MessageContent,
 	ReasoningPart,
 	TextPart,
 	ToolCallPart,
@@ -88,6 +89,14 @@ type EnabledTools = {
 };
 
 type StreamedPart = TextPart | ReasoningPart;
+
+// Item IDs and signatures are only known to the account a text was written
+// with, so another provider gets the text alone.
+function withoutTextMetadata(content: MessageContent): MessageContent {
+	return content.map((part) =>
+		part.type === "text" ? { type: "text", text: part.text } : part,
+	);
+}
 
 // A tool call part and its position in the output.
 type PlacedCall = { part: ToolCallPart; position: number };
@@ -428,7 +437,7 @@ export class GenerationExecution implements GenerationProgress {
 				case "part-end": {
 					const target = streamed(event.index);
 					if (target === undefined) break;
-					if (target.part.type === "reasoning" && event.providerMetadata) {
+					if (event.providerMetadata !== undefined) {
 						target.part.providerMetadata = event.providerMetadata;
 						recorder.contentChanged();
 					}
@@ -614,12 +623,18 @@ export class GenerationExecution implements GenerationProgress {
 				messages.flatMap(({ generationId }) => generationId ?? []),
 			).map((generation) => [generation.id, generation.provider]),
 		);
-		return messages.map(({ id, role, content, generationId }) => ({
-			id,
-			role,
-			content,
-			provider: providers.get(generationId ?? "") ?? null,
-		}));
+		return messages.map(({ id, role, content, generationId }) => {
+			const provider = providers.get(generationId ?? "") ?? null;
+			return {
+				id,
+				role,
+				content:
+					provider === null || provider === this.#generation.provider
+						? content
+						: withoutTextMetadata(content),
+				provider,
+			};
+		});
 	}
 
 	#partReader(input: readonly ContextInputMessage[]): ContextPartReader {

@@ -749,6 +749,15 @@
 										},
 										"text": {
 											"type": "string"
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
 										}
 									},
 									"required": [
@@ -1184,6 +1193,15 @@
 										},
 										"text": {
 											"type": "string"
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
 										}
 									},
 									"required": [
@@ -1861,6 +1879,15 @@
 										},
 										"text": {
 											"type": "string"
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
 										}
 									},
 									"required": [
@@ -2396,6 +2423,15 @@
 												},
 												"text": {
 													"type": "string"
+												},
+												"providerMetadata": {
+													"type": "object",
+													"additionalProperties": {
+														"type": "object",
+														"additionalProperties": {
+															"$ref": "#/components/schemas/JsonValue"
+														}
+													}
 												}
 											},
 											"required": [
@@ -3576,6 +3612,15 @@
 																			},
 																			"text": {
 																				"type": "string"
+																			},
+																			"providerMetadata": {
+																				"type": "object",
+																				"additionalProperties": {
+																					"type": "object",
+																					"additionalProperties": {
+																						"$ref": "#/components/schemas/JsonValue"
+																					}
+																				}
 																			}
 																		},
 																		"required": [
@@ -3851,6 +3896,15 @@
 															},
 															"text": {
 																"type": "string"
+															},
+															"providerMetadata": {
+																"type": "object",
+																"additionalProperties": {
+																	"type": "object",
+																	"additionalProperties": {
+																		"$ref": "#/components/schemas/JsonValue"
+																	}
+																}
 															}
 														},
 														"required": [
