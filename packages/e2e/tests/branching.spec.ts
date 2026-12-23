@@ -333,9 +333,10 @@ test("keeps showing the branch switched to while a message is being sent", async
 
 	await reply.getByRole("button", { name: "Previous version" }).click();
 	await expect(reply.getByText("Answer one")).toBeVisible();
+	// The messages alone, as the composer keeps the text until it is posted.
 	const stopRecording = await recordFrames(
 		page,
-		"section[aria-label='Main thread']",
+		"section[aria-label='Main thread'] div:has(> article)",
 	);
 	const switched = page.waitForResponse(
 		(response) => response.request().method() === "PATCH",
