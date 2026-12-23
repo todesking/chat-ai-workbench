@@ -2,8 +2,9 @@
 // would be read as markup is escaped, as the model reads the escaped text. HTML
 // that the text closes and character references are left as they come.
 
+// Micromark ends unquoted values at a `/` after their first character.
 const ATTRIBUTES =
-	"(?:\\s+[a-z_:][a-z0-9_.:-]*(?:\\s*=\\s*(?:[^\\s\"'=<>`]+|\"[^\"]*\"|'[^']*'))?)*";
+	"(?:\\s+[a-z_:][a-z0-9_.:-]*(?:\\s*=\\s*(?:[^\\s\"'=<>`][^\\s\"'=<>`/]*|\"[^\"]*\"|'[^']*'))?)*";
 const HTML = [
 	"<!--(?:-?>|.*?-->)",
 	"<\\?.*?\\?>",
@@ -12,10 +13,14 @@ const HTML = [
 	`<[a-z][a-z0-9-]*${ATTRIBUTES}\\s*/?>`,
 	"</[a-z][a-z0-9-]*\\s*>",
 ].join("|");
-const AUTOLINK = "<[a-z][a-z0-9+.-]+:[^\\s<>]*>";
-// Starts HTML that the text does not end, which would go on in the lines below
-// it, up to whatever ends it there.
-const UNCLOSED_HTML = `(?!${HTML})<(?=${[
+const URL_IN_BRACKETS = "<https?:[^\\s<>]*>";
+// The `<` of what would be a link without its brackets, such as `<std::string>`
+// and `<me@example.com>`, and of HTML that the text does not end, which would go
+// on in the lines below it, up to whatever ends it there.
+const MARKUP_BRACKET = `<(?=${[
+	"(?!https?:)[a-z][a-z0-9+.-]+:[^\\s<>]*>",
+	"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+>",
+].join("|")})|(?!${HTML})<(?=${[
 	"\\?|!--|!\\[CDATA\\[|![a-z]",
 	`[a-z][a-z0-9-]*${ATTRIBUTES}\\s*(?:/|=\\s*(?:"[^"]*|'[^']*)?)?$`,
 	"/[a-z][a-z0-9-]*\\s*$",
@@ -23,9 +28,9 @@ const UNCLOSED_HTML = `(?!${HTML})<(?=${[
 const URL_IN_TEXT = "(?<![a-z])(?:https?://|www\\.)(?=[\\p{L}\\p{N}])[^\\s<]+";
 const TOKEN = new RegExp(
 	[
-		`(?<raw>${HTML}|${AUTOLINK})`,
-		`(?<unclosed>${UNCLOSED_HTML})`,
-		`${URL_IN_TEXT}(?:(?<beforeUnclosed>(?=${UNCLOSED_HTML}))|)`,
+		`(?<bracket>${MARKUP_BRACKET})`,
+		`(?<raw>${HTML}|${URL_IN_BRACKETS})`,
+		`${URL_IN_TEXT}(?:(?<beforeBracket>(?=${MARKUP_BRACKET}))|)`,
 	].join("|"),
 	"giu",
 );
@@ -39,7 +44,8 @@ function escapeMarkup(text: string): string {
 		const before = text.charAt(index - 1);
 		const after = text.charAt(index + markup.length);
 		// Markers between spaces and underscores after a letter open nothing.
-		if (/^[*~_]/.test(markup) && before === " " && after === " ") return markup;
+		if (/^([*~_])\1*$/.test(markup) && before === " " && after === " ")
+			return markup;
 		if (/^_+$/.test(markup) && /[a-z0-9]/i.test(before)) return markup;
 		return markup.replace(/./g, "\\$&");
 	});
@@ -68,8 +74,8 @@ export function escapeInline(text: string): string {
 	for (const { 0: token, index, groups } of text.matchAll(TOKEN)) {
 		escaped += escapeMarkup(text.slice(at, index));
 		if (groups?.raw !== undefined) escaped += token;
-		else if (groups?.unclosed !== undefined) escaped += `\\${token}`;
-		else escaped += escapeUrl(token, groups?.beforeUnclosed === undefined);
+		else if (groups?.bracket !== undefined) escaped += `\\${token}`;
+		else escaped += escapeUrl(token, groups?.beforeBracket === undefined);
 		at = index + token.length;
 	}
 	return escaped + escapeMarkup(text.slice(at));

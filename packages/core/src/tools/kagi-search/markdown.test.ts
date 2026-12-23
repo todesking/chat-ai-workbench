@@ -6,6 +6,7 @@ describe("escapeInline", () => {
 		expect(escapeInline("*a* **b** __init__ ~c~ 5~10")).toBe(
 			"\\*a\\* \\*\\*b\\*\\* \\_\\_init__ \\~c\\~ 5\\~10",
 		);
+		expect(escapeInline("a * ** b _* c")).toBe("a * ** b \\_\\* c");
 		expect(escapeInline("`code` $$x$$ [a](b) ![c](d)")).toBe(
 			"\\`code\\` \\$$x\\$$ [a\\](b) ![c\\](d)",
 		);
@@ -41,7 +42,25 @@ describe("escapeInline", () => {
 			["Close <div class=", "Close \\<div class="],
 			["Close <img src=x", "Close \\<img src=x"],
 			["Close </div", "Close \\</div"],
+			[
+				"<a href=https://example.com/a> <b",
+				"<a href=https://example.com/a> \\<b",
+			],
 			["https://example.com/<?php", "<https://example.com/>\\<?php"],
+		] as const) {
+			expect(escapeInline(text)).toBe(escaped);
+		}
+	});
+
+	it("keeps the brackets of what is not a URL", () => {
+		for (const [text, escaped] of [
+			["std::vector<std::string> v", "std::vector\\<std::string> v"],
+			[
+				"std::map<std::string, std::vector<int>>",
+				"std::map<std::string, std::vector<int>>",
+			],
+			["Ann <me@example.com>", "Ann \\<me@example.com>"],
+			["<https://example.com/a_b>", "<https://example.com/a_b>"],
 		] as const) {
 			expect(escapeInline(text)).toBe(escaped);
 		}

@@ -402,7 +402,12 @@ test.describe("Kagi Search results", () => {
 				title: "The <!DOCTYPE html declaration",
 				snippet: 'Unlike <a href="',
 			},
-			...Array.from({ length: 4 }, (_, i) => ({
+			{
+				url: "https://example.org/vector",
+				title: "std::vector<std::string> v",
+				snippet: "<std::string> by Ann <me@example.com>",
+			},
+			...Array.from({ length: 3 }, (_, i) => ({
 				url: `https://example.org/${i}`,
 				title: `Result ${i}`,
 				snippet: "# Not a heading",
