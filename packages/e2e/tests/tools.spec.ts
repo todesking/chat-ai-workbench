@@ -387,7 +387,22 @@ test.describe("Kagi Search results", () => {
 				title: "*https://example.net/x_y A* and B*",
 				snippet: "1. *one* <table> [^1]: ~~two~~ snake_case_name",
 			},
-			...Array.from({ length: 7 }, (_, i) => ({
+			{
+				url: "https://example.org/php",
+				title: "php - What is the difference between <?php and <?=",
+				snippet: "Use <?= $x ?> to echo a value.",
+			},
+			{
+				url: "https://example.org/comment",
+				title: "html - What does <!-- mean?",
+				snippet: "<!-- starts a comment and --> ends it.",
+			},
+			{
+				url: "https://example.org/doctype",
+				title: "The <!DOCTYPE html declaration",
+				snippet: 'Unlike <a href="',
+			},
+			...Array.from({ length: 4 }, (_, i) => ({
 				url: `https://example.org/${i}`,
 				title: `Result ${i}`,
 				snippet: "# Not a heading",

@@ -20,8 +20,30 @@ describe("escapeInline", () => {
 			"snake_case_name and a__b, 2 * 3 ~ 6, $5 and $10",
 			"C:\\dir 1. first",
 			"<strong>Bold</strong><br>A &amp; B <div>",
+			'Vec<T>, <a title="*x*"> and </b>, a < b, x <y, z> <3',
+			"<!-- *a* --> <?php $$a ?> <!DOCTYPE html> <![CDATA[ *b* ]]>",
+			"<https://example.com/_a_>",
 		]) {
 			expect(escapeInline(text)).toBe(text);
+		}
+	});
+
+	it("escapes HTML that would go on in the lines below", () => {
+		for (const [text, escaped] of [
+			[
+				"php - What is the difference between <?php and <?=",
+				"php - What is the difference between \\<?php and \\<?=",
+			],
+			["html - What does <!-- mean?", "html - What does \\<!-- mean?"],
+			["The <!DOCTYPE html declaration", "The \\<!DOCTYPE html declaration"],
+			["<b>a</b> <![CDATA[ x", "<b>a</b> \\<![CDATA[ x"],
+			['Use <a href="*x> or', 'Use \\<a href="\\*x> or'],
+			["Close <div class=", "Close \\<div class="],
+			["Close <img src=x", "Close \\<img src=x"],
+			["Close </div", "Close \\</div"],
+			["https://example.com/<?php", "<https://example.com/>\\<?php"],
+		] as const) {
+			expect(escapeInline(text)).toBe(escaped);
 		}
 	});
 
@@ -56,6 +78,7 @@ describe("escapeLine", () => {
 			["|---|", "\\|---|"],
 			["<table> a", "\\<table> a"],
 			["<!-- a", "\\<!-- a"],
+			["<!-- *a* --> b", "\\<!-- \\*a\\* --> b"],
 			["[^1]: a", "\\[^1]: a"],
 			["~~~ a", "\\~\\~\\~ a"],
 		] as const) {
