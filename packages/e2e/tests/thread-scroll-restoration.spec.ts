@@ -3,12 +3,20 @@ import {
 	type ApiClient,
 	createConversation,
 	postedMessage,
+	sendAside,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { mainThread, sidebar } from "../src/ui.ts";
+import {
+	asideAssistantMessages,
+	asidePane,
+	assistantMessages,
+	mainThread,
+	send,
+	sidebar,
+} from "../src/ui.ts";
 
 // How far from the very end a thread may be and still count as at its end
 // (sub-pixel layout).
@@ -216,5 +224,50 @@ test.describe("restoring the main thread's position", () => {
 		await expect
 			.poll(() => main.evaluate((e) => e.scrollTop))
 			.toBeLessThanOrEqual(2);
+	});
+
+	test("stays at the quoted reply shown from an aside after coming back", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const sourceId = a.messageIds[1];
+		if (sourceId === undefined) throw new Error("No such message");
+		const quote = "Answer 1, paragraph 1";
+		llm.reply("Aside answer");
+		const aside = await sendAside(api, a.id, sourceId, quote, "Tell me more");
+		await waitForConversation(api, a.id);
+		await page.goto(`/c/${a.id}?aside=${postedMessage(aside, "assistant").id}`);
+		await expect(asideAssistantMessages(page)).toContainText(["Aside answer"]);
+		await expectHighlighted(page, COUNT);
+
+		const stream = llm.replyStream();
+		await send(page, "One more question");
+		await stream.request;
+		const reply = assistantMessages(page).nth(COUNT);
+		await stream.send(`${longReply(COUNT + 1)}\n\n`);
+		await expect(reply).toContainText(`Answer ${COUNT + 1}, paragraph 6`);
+		const middle = message(page, a.messageIds[COUNT]);
+		await middle.evaluate((element) => element.scrollIntoView());
+		await expect(middle).toBeInViewport();
+
+		await openFromSidebar(page, "Conversation B");
+		await page.goBack();
+		await expect(middle).toBeInViewport();
+		const source = message(page, sourceId);
+		await expect(source).not.toBeInViewport();
+
+		await asidePane(page)
+			.getByRole("button", { name: quote, exact: true })
+			.click();
+		await expect(source).toBeInViewport();
+		for (let i = 1; i <= 3; i++) {
+			await stream.send(`More text ${i}.\n\n`);
+			await expect(reply).toContainText(`More text ${i}.`);
+			await expect(source).toBeInViewport();
+		}
+		await stream.finish();
+		await expect(reply).toHaveAttribute("aria-busy", "false");
+		await expect(source).toBeInViewport();
 	});
 });

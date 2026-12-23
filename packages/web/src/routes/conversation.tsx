@@ -234,7 +234,9 @@ export function ConversationPage({
 			mainColumn.current?.querySelectorAll<HTMLElement>("[data-message-id]") ??
 			[];
 		const article = [...articles].find((a) => a.dataset.messageId === id);
-		article?.scrollIntoView({ block: "start", behavior: "smooth" });
+		if (article === undefined) return;
+		end.release();
+		article.scrollIntoView({ block: "start", behavior: "smooth" });
 	};
 
 	const toggleToc = () => {
