@@ -100,7 +100,7 @@ async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 	}
 }
 
-function isJsonObject(value: JsonValue): value is JsonObject {
+export function isJsonObject(value: JsonValue): value is JsonObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

@@ -1189,6 +1189,103 @@ describe("streamLlm mid-stream errors", () => {
 	});
 });
 
+describe("streamLlm Anthropic thinking binding", () => {
+	const BETA = "thinking-binding-controls-2026-08-01";
+	const afterThinking: LlmMessage[] = [
+		...userHi,
+		{
+			role: "assistant",
+			content: [
+				{
+					type: "reasoning",
+					text: "Thought",
+					providerMetadata: { anthropic: { signature: "sig-1" } },
+				},
+				{ type: "text", text: "Hello" },
+			],
+		},
+		{ role: "user", content: [{ type: "text", text: "Again" }] },
+	];
+
+	async function send(settings: Partial<GenerationSettings>) {
+		const { stream, calls } = start(
+			anthropic,
+			settings,
+			[{ kind: "stream", chunks: sseChunks(anthropicTextStream) }],
+			{ messages: afterThinking },
+		);
+		const events = await collect(stream);
+		expect(events.at(-1)).toMatchObject({ type: "finish" });
+		return {
+			body: bodyOf(calls),
+			betas: (calls[0]?.headers["anthropic-beta"] ?? "").split(","),
+		};
+	}
+
+	it.each(["claude-opus-5-6", "claude-sonnet-5-5", "claude-mythos-5-2"])(
+		"has %s drop invalidated thinking and keeps the effort",
+		async (model) => {
+			const { body, betas } = await send({
+				model,
+				params: { reasoning: "high" },
+			});
+			expect(body).toMatchObject({
+				thinking: {
+					type: "adaptive",
+					display: "summarized",
+					block_binding: { prefix_mismatch_behavior: "drop_block" },
+				},
+				output_config: { effort: "high" },
+			});
+			expect(JSON.stringify(body)).toContain("sig-1");
+			expect(betas).toContain(BETA);
+		},
+	);
+
+	it.each(["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"])(
+		"sends %s neither the binding nor past thinking with reasoning none",
+		async (model) => {
+			const { body, betas } = await send({
+				model,
+				params: { reasoning: "none" },
+			});
+			expect(body).toMatchObject({
+				messages: [
+					{ role: "user" },
+					{ role: "assistant", content: [{ type: "text", text: "Hello" }] },
+					{ role: "user" },
+				],
+			});
+			expect(JSON.stringify(body)).not.toContain("block_binding");
+			expect(JSON.stringify(body)).not.toContain("sig-1");
+			expect(betas).not.toContain(BETA);
+		},
+	);
+
+	it("leaves out the binding when the extra body turns thinking off", async () => {
+		const { body, betas } = await send({
+			model: "claude-haiku-5-5",
+			extraBody: { thinking: { type: "disabled" } },
+		});
+		expect(body).toHaveProperty("thinking", { type: "disabled" });
+		expect(JSON.stringify(body)).not.toContain("sig-1");
+		expect(betas).not.toContain(BETA);
+	});
+
+	it("sends other models no binding", async () => {
+		const { body, betas } = await send({
+			model: "claude-opus-5",
+			params: { reasoning: "high" },
+		});
+		expect(body).toHaveProperty("thinking", {
+			type: "adaptive",
+			display: "summarized",
+		});
+		expect(JSON.stringify(body)).toContain("sig-1");
+		expect(betas).not.toContain(BETA);
+	});
+});
+
 describe("streamLlm chatgpt", () => {
 	it("sends store: false and encrypted reasoning without unsupported params", async () => {
 		const { stream, calls } = start(
