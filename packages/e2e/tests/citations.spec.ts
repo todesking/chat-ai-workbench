@@ -4,12 +4,15 @@ import {
 	type ApiClient,
 	createConversation,
 	postedMessage,
+	sendAside,
+	waitForConversation,
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { dragSelect } from "../src/selection.ts";
+import { dragSelect, nextFrames } from "../src/selection.ts";
 import {
 	asideDraftText,
 	asideMessageBox,
+	asidePane,
 	askButton,
 	assistantMessages,
 } from "../src/ui.ts";
@@ -19,8 +22,9 @@ const MARKER =
 const UNKNOWN = "\ue200cite\ue202turn9search9\ue201";
 
 // Adds a question and a reply with sources (as an import would) without
-// generating anything, and opens the conversation.
-async function openCitedReply(page: Page, api: ApiClient) {
+// generating anything, and an aside about `asideQuote` when given, and opens
+// the conversation.
+async function openCitedReply(page: Page, api: ApiClient, asideQuote?: string) {
 	const conversation = await createConversation(api, { title: "Citations" });
 	const question = await parseResponse(
 		api.api.conversations[":id"].messages.$post({
@@ -34,7 +38,7 @@ async function openCitedReply(page: Page, api: ApiClient) {
 			},
 		}),
 	);
-	await parseResponse(
+	const reply = await parseResponse(
 		api.api.conversations[":id"].messages.$post({
 			param: { id: conversation.id },
 			json: {
@@ -65,6 +69,11 @@ async function openCitedReply(page: Page, api: ApiClient) {
 			},
 		}),
 	);
+	if (asideQuote !== undefined) {
+		const { id } = postedMessage(reply, "assistant");
+		await sendAside(api, conversation.id, id, asideQuote, "Tell me more");
+		await waitForConversation(api, conversation.id);
+	}
 	await page.goto(`/c/${conversation.id}`);
 	return assistantMessages(page).first();
 }
@@ -111,4 +120,31 @@ test("quotes a citation whole in a selection across it", async ({
 	await expect(asideMessageBox(page)).toHaveValue(
 		asideDraftText(`fast. ${MARKER} And`),
 	);
+});
+
+test("opens the sources, not the aside, from a citation in an aside's mark", async ({
+	page,
+	api,
+}) => {
+	const message = await openCitedReply(page, api, `fast. ${MARKER} And`);
+	const mark = message.locator("mark").filter({ hasText: "And" });
+	await expect(mark).toBeVisible();
+	const chip = message.locator("mark").getByRole("button", {
+		name: /^Citation: Rust/,
+	});
+	await chip.click();
+	const sources = page.getByRole("list", { name: "Sources" });
+	await expect(
+		sources.getByRole("link", { name: "The Rust Book" }),
+	).toBeVisible();
+	await nextFrames(page);
+	await expect(asidePane(page)).toHaveCount(0);
+	await expect(page).not.toHaveURL(/aside=/);
+	await page.keyboard.press("Escape");
+	await expect(sources).toBeHidden();
+	await expect(asidePane(page)).toHaveCount(0);
+
+	// The text around it opens the aside.
+	await mark.getByText("And").click();
+	await expect(asidePane(page)).toBeVisible();
 });
