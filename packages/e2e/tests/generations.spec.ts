@@ -267,6 +267,31 @@ test.describe("the details panel", () => {
 	});
 });
 
+test("fills a narrow screen with the sheet of the generation details", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await openAnswered(page, api, llm, { title: "Widths" });
+	const sheet = await openGenerationDetails(
+		page,
+		assistantMessages(page).first(),
+	);
+	// The screen's width to the sheet's: the whole of a narrow screen, else
+	// three quarters up to the sheet's widest.
+	for (const [screen, width] of [
+		[390, 390],
+		[700, 525],
+		[1280, 672],
+	] as const) {
+		await page.setViewportSize({ width: screen, height: 844 });
+		await animationsFinished(sheet);
+		await expect
+			.poll(async () => (await sheet.boundingBox())?.width)
+			.toBe(width);
+	}
+});
+
 test("shows the outputs of replies and title generations", async ({
 	page,
 	api,

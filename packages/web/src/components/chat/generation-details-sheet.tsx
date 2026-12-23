@@ -20,7 +20,7 @@ export function GenerationDetailsSheet({
 }) {
 	return (
 		<Sheet open onOpenChange={onOpenChange}>
-			<SheetContent className="w-3/4 sm:max-w-2xl">
+			<SheetContent className="w-full sm:w-3/4 sm:max-w-2xl">
 				<SheetHeader className="pb-0">
 					<SheetTitle>Generation details</SheetTitle>
 					<SheetDescription className="font-mono text-xs">
