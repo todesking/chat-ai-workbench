@@ -12,6 +12,7 @@ import { expect, test, useServerConfig } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
 import { e2eConfig } from "../src/server.ts";
 import {
+	animationsFinished,
 	asideAssistantMessages,
 	asidePane,
 	assistantMessages,
@@ -444,6 +445,38 @@ test.describe("a finished reply with a tool call", () => {
 	});
 });
 
+async function visibleBox(locator: Locator) {
+	const box = await locator.boundingBox();
+	if (box === null) throw new Error("Not visible");
+	return box;
+}
+
+// Opens an aside with a finished reply.
+async function openAsideReply(
+	page: Page,
+	api: ApiClient,
+	llm: FakeLlm,
+	text: string,
+) {
+	const conversation = await createConversation(api, { title: "Asides" });
+	llm.reply("Main answer with a quoted part.");
+	const posted = await sendMessage(api, conversation.id, null, "Question");
+	await waitForConversation(api, conversation.id);
+	llm.reply(text);
+	const aside = await sendAside(
+		api,
+		conversation.id,
+		postedMessage(posted, "assistant").id,
+		"quoted part",
+		"Tell me more",
+	);
+	await waitForConversation(api, conversation.id);
+	await page.goto(
+		`/c/${conversation.id}?aside=${postedMessage(aside, "assistant").id}`,
+	);
+	await expect(asideAssistantMessages(page)).toBeVisible();
+}
+
 // Streams a long reply in the aside pane, checking that the pane stays at
 // its end.
 async function followInAside(page: Page, api: ApiClient, llm: FakeLlm) {
@@ -565,10 +598,7 @@ test("stays at the end of a reply streaming in the aside pane", async ({
 test.describe("on a narrow screen", () => {
 	test.use({ viewport: { width: 600, height: 900 } });
 
-	// The pane's root shrinks to the height of the sheet (a flex column), so
-	// its size does not tell that the content grew, and its sticky header
-	// scrolls away with it.
-	test.fixme("stays at the end of a reply streaming in the aside's sheet", async ({
+	test("stays at the end of a reply streaming in the aside's sheet", async ({
 		page,
 		api,
 		llm,
@@ -577,8 +607,50 @@ test.describe("on a narrow screen", () => {
 		await expect(
 			page.getByRole("dialog", { name: "Aside", exact: true }),
 		).toBeVisible();
-		await expect(
-			asidePane(page).getByRole("button", { name: "Close aside" }),
-		).toBeInViewport();
+	});
+
+	test("keeps the header of the aside's sheet in view down to the end", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const paragraphs = Array.from({ length: 60 }, (_, i) => paragraph(i + 1));
+		await openAsideReply(page, api, llm, paragraphs.join("\n\n"));
+		const pane = asidePane(page);
+		const header = pane.locator("header");
+		const message = asideAssistantMessages(page);
+		await expect(message).toContainText("Paragraph 60 ");
+		await animationsFinished(pane);
+		await expectAtEnd(pane);
+		expect(await pane.evaluate((e) => e.scrollTop)).toBeGreaterThan(2000);
+		expect((await visibleBox(header)).y).toBe(0);
+		const form = await visibleBox(pane.locator("form"));
+		expect(form.y + form.height).toBeLessThanOrEqual(900);
+
+		await pane.evaluate((e) => e.scrollTo({ top: e.scrollHeight / 2 }));
+		expect((await visibleBox(header)).y).toBe(0);
+
+		await pane.evaluate((e) => e.scrollTo({ top: e.scrollHeight }));
+		await expectAtEnd(pane);
+		await pane.getByRole("button", { name: "Close aside" }).click();
+		await expect(pane).toHaveCount(0);
+	});
+
+	test("puts the composer at the bottom of the aside's sheet under a short reply", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await openAsideReply(page, api, llm, "A short answer.");
+		const pane = asidePane(page);
+		await expect(asideAssistantMessages(page)).toContainText("A short answer.");
+		await animationsFinished(pane);
+		expect(await pane.evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
+		expect((await visibleBox(pane.locator("header"))).y).toBe(0);
+		// Only the padding of the composer's box is left below the form.
+		const form = await visibleBox(pane.locator("form"));
+		const below = 900 - (form.y + form.height);
+		expect(below).toBeGreaterThanOrEqual(0);
+		expect(below).toBeLessThan(40);
 	});
 });
