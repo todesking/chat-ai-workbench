@@ -16,6 +16,7 @@ import {
 	queryKeys,
 } from "../../lib/queries.ts";
 import { generateRequest } from "../../lib/settings-form.ts";
+import { useMounted } from "../../lib/use-mounted.ts";
 import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 
@@ -33,6 +34,7 @@ export function NewChatComposer({
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const mounted = useMounted();
 	const settings = useQuery(appSettingsQuery);
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
 	// Reused when the conversation was created but sending the message failed.
@@ -72,6 +74,8 @@ export function NewChatComposer({
 			created.current = null;
 			setSettingsPatch({});
 			seedConversation(queryClient, conversation, result);
+			// The user has gone to another page while it was being sent.
+			if (!mounted.current) return;
 			void navigate({
 				to: "/c/$conversationId",
 				params: { conversationId: conversation.id },

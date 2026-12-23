@@ -14,7 +14,8 @@ import type {
 	Message,
 } from "../lib/api-types.ts";
 import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
-import { type ApiRoute, mockApi, renderApp } from "../test-utils.tsx";
+import { queryKeys } from "../lib/queries.ts";
+import { type ApiRoute, deferred, mockApi, renderApp } from "../test-utils.tsx";
 
 const streams = vi.hoisted(() => ({
 	handlers: new Map<string, GenerationStreamHandlers>(),
@@ -145,6 +146,7 @@ function conversation(messages: Message[]): ConversationDetail {
 function asideApi(
 	messages: Message[],
 	created: Message[] = [],
+	gate?: Promise<void>,
 ): { routes: ApiRoute[]; detail: () => ConversationDetail } {
 	let detail = conversation(messages);
 	return {
@@ -154,7 +156,8 @@ function asideApi(
 			[
 				"POST",
 				/^\/api\/conversations\/c1\/messages$/,
-				() => {
+				async () => {
+					await gate;
 					detail = { ...detail, messages: [...detail.messages, ...created] };
 					const reply = created.find((m) => m.role === "assistant");
 					return {
@@ -596,12 +599,275 @@ describe("aside pane", () => {
 	});
 });
 
-// Lets the queued "selectionchange" event fire.
+// Lets the queued "selectionchange" event fire, and a navigation started by a
+// response take effect.
 async function settle() {
 	await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 }
 
 const askButton = () => screen.queryByRole("button", { name: "Ask" });
+
+describe("while a post is being answered", () => {
+	beforeEach(() => {
+		streams.handlers.clear();
+		stubWidth(true);
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	// The aside x1 with another root x2 for the same quote. Posts add `xu2` and
+	// its reply `xa2` under x1's leaf, or what `created` gives, once `gate` is
+	// resolved.
+	async function setup(
+		path: string,
+		created = [
+			user("xu2", "xa1", "More", 9),
+			assistant("xa2", "xu2", 10, true),
+		],
+	) {
+		const gate = deferred();
+		const messages = [
+			...base(),
+			user("x2", "a1", "Explain x2", 7, "the quote"),
+			assistant("xb1", "x2", 8),
+		];
+		const presets = [
+			{ id: "p1", name: "One", settings: { provider: "p", model: "m1" } },
+			{ id: "p2", name: "Two", settings: { provider: "p", model: "m2" } },
+		];
+		const { requests } = mockApi([
+			...asideApi(messages, created, gate.promise).routes,
+			[
+				"GET",
+				/^\/api\/conversations\/c2$/,
+				() => ({ ...conversation([]), id: "c2", title: "Other chat" }),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/c1\/effective-settings$/,
+				() => ({
+					settings: { provider: "p", model: "m1", presetId: "p1" },
+					source: { type: "default-preset", presetId: "p1" },
+				}),
+			],
+			["GET", /^\/api\/presets$/, () => presets],
+			["GET", /^\/api\/providers$/, () => []],
+		]);
+		const app = await renderApp(path);
+		return {
+			...app,
+			posted: () =>
+				waitFor(() =>
+					expect(requests.some((r) => r.method === "POST")).toBe(true),
+				),
+			// Answers the post and waits until its result has been handled.
+			answer: async () => {
+				gate.resolve();
+				await waitFor(() => expect(app.queryClient.isMutating()).toBe(0));
+				await settle();
+				const leaf = created.at(-1)?.id;
+				const cached = app.queryClient.getQueryData<ConversationDetail>(
+					queryKeys.conversation("c1"),
+				);
+				expect(cached?.messages.some((m) => m.id === leaf)).toBe(true);
+			},
+		};
+	}
+
+	const message = (scope: HTMLElement) =>
+		within(scope).getByRole("textbox", { name: "Message" });
+	const sendIn = async (scope: HTMLElement, text: string) => {
+		await userEvent.type(message(scope), text);
+		await userEvent.click(within(scope).getByRole("button", { name: "Send" }));
+	};
+	const findPane = () => screen.findByRole("complementary", { name: "Aside" });
+	const choosePresetTwo = async () => {
+		await userEvent.click(
+			await within(asidePane()).findByRole("button", { name: "Preset" }),
+		);
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Two" }));
+		expect(presetInPane()).toHaveTextContent("Two");
+	};
+	const presetInPane = () =>
+		within(asidePane()).getByRole("button", { name: "Preset" });
+	const ask = async (id: string, text: string) => {
+		selectText(await findReply(mainThread, id), text);
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+	};
+
+	it("shows the new branch and clears the settings sent when nothing else was opened", async () => {
+		const { router, posted, answer } = await setup("/c/c1?aside=xa1");
+		const pane = await findPane();
+		await choosePresetTwo();
+		await sendIn(pane, "More");
+		await posted();
+		await answer();
+		expect(router.state.location.search).toEqual({ aside: "xa2" });
+		expect(within(asidePane()).getByText("More")).toBeInTheDocument();
+		expect(message(asidePane())).toHaveValue("");
+		expect(presetInPane()).toHaveTextContent("One");
+	});
+
+	it("shows the aside created from a draft and clears the settings sent", async () => {
+		const { router, posted, answer } = await setup("/c/c1", [
+			user("y1", "a2", "Why?", 9, "Reply"),
+			assistant("ya1", "y1", 10, true),
+		]);
+		await ask("a2", "Reply");
+		const pane = await findPane();
+		await choosePresetTwo();
+		await sendIn(pane, " Why?");
+		await posted();
+		await answer();
+		expect(router.state.location.search).toEqual({ aside: "ya1" });
+		expect(within(asidePane()).getByText("Why?")).toBeInTheDocument();
+		expect(message(asidePane())).toHaveValue("");
+		expect(presetInPane()).toHaveTextContent("One");
+	});
+
+	it.each([
+		["an aside", "/c/c1?aside=xa1"],
+		["a draft", "/c/c1"],
+	])(
+		"keeps the text and settings of a draft opened after sending in %s",
+		async (_, path) => {
+			const { router, posted, answer } = await setup(path);
+			await screen.findByRole("region", { name: "Main thread" });
+			if (path === "/c/c1") await ask("a1", "Reply a1");
+			await sendIn(await findPane(), "More");
+			await posted();
+
+			await ask("a2", "Reply a2");
+			await waitFor(() =>
+				expect(message(asidePane())).toHaveValue(
+					"> Reply a2\n\nここについて詳しく説明して",
+				),
+			);
+			await userEvent.clear(message(asidePane()));
+			await userEvent.type(message(asidePane()), "Not sent yet");
+			await choosePresetTwo();
+
+			await answer();
+			expect(router.state.location.search).toEqual({});
+			expect(message(asidePane())).toHaveValue("Not sent yet");
+			expect(presetInPane()).toHaveTextContent("Two");
+			expect(
+				within(asidePane()).getByRole("button", { name: "Reply a2" }),
+			).toBeInTheDocument();
+		},
+	);
+
+	it("keeps the pane closed", async () => {
+		const { router, posted, answer } = await setup("/c/c1?aside=xa1");
+		const pane = await findPane();
+		await sendIn(pane, "More");
+		await posted();
+		await userEvent.click(
+			within(pane).getByRole("button", { name: "Close aside" }),
+		);
+		await answer();
+		expect(router.state.location.search).toEqual({});
+		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
+	});
+
+	it("keeps the pane closed by going back", async () => {
+		const { router, posted, answer } = await setup("/c/c1");
+		await act(() =>
+			router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c1" },
+				search: { aside: "xa1" },
+			}),
+		);
+		await sendIn(await findPane(), "More");
+		await posted();
+		act(() => router.history.back());
+		await waitFor(() =>
+			expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull(),
+		);
+		await answer();
+		expect(router.state.location.search).toEqual({});
+		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
+	});
+
+	it("keeps another version of the aside with its unsent text", async () => {
+		const { router, posted, answer } = await setup("/c/c1?aside=xb1", [
+			user("xu3", "xb1", "More", 9),
+			assistant("xa3", "xu3", 10, true),
+		]);
+		const switchTo = async (name: string, aside: string) => {
+			await userEvent.click(within(asidePane()).getByRole("button", { name }));
+			await waitFor(() =>
+				expect(router.state.location.search).toEqual({ aside }),
+			);
+		};
+		await findPane();
+		await switchTo("Previous version", "xa1");
+		await userEvent.type(message(asidePane()), "About x1");
+		await switchTo("Next version", "xb1");
+		await sendIn(asidePane(), "More");
+		await posted();
+		await switchTo("Previous version", "xa1");
+		await answer();
+		expect(router.state.location.search).toEqual({ aside: "xa1" });
+		expect(message(asidePane())).toHaveValue("About x1");
+	});
+
+	it("keeps the pane closed after regenerating a reply", async () => {
+		const { router, posted, answer } = await setup("/c/c1?aside=xa1", [
+			assistant("xa1b", "x1", 9, true),
+		]);
+		const pane = await findPane();
+		await userEvent.click(
+			within(pane).getByRole("button", { name: "Regenerate" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate" }),
+		);
+		await posted();
+		await userEvent.click(
+			within(pane).getByRole("button", { name: "Close aside" }),
+		);
+		await answer();
+		expect(router.state.location.search).toEqual({});
+		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
+	});
+
+	it.each([
+		["in an aside", "/c/c1?aside=xa1", "Aside", undefined],
+		[
+			"on the main thread with ?m=",
+			"/c/c1?m=a2",
+			"Main thread",
+			[user("u3", "a2", "More", 9), assistant("a3", "u3", 10, true)],
+		],
+	])(
+		"stays on another conversation opened after sending %s",
+		async (_, path, name, created) => {
+			const { router, posted, answer } = await setup(path, created);
+			const scope = await screen.findByRole(
+				name === "Aside" ? "complementary" : "region",
+				{ name },
+			);
+			await sendIn(scope, "More");
+			await posted();
+			await act(() =>
+				router.navigate({
+					to: "/c/$conversationId",
+					params: { conversationId: "c2" },
+				}),
+			);
+			expect(
+				await screen.findByRole("heading", { name: "Other chat" }),
+			).toBeInTheDocument();
+			await answer();
+			expect(router.state.location.pathname).toBe("/c/c2");
+			expect(router.state.location.search).toEqual({});
+		},
+	);
+});
 
 describe("Ask on selections", () => {
 	beforeEach(() => {

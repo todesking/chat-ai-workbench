@@ -1,7 +1,14 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appEvents, mockApi, Reply, renderApp } from "../test-utils.tsx";
+import { queryKeys } from "../lib/queries.ts";
+import {
+	appEvents,
+	deferred,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
@@ -46,6 +53,11 @@ const assistantMessage = {
 		error: null,
 	},
 };
+
+// Lets a navigation started by a response take effect.
+async function settle() {
+	await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+}
 
 describe("HomePage", () => {
 	afterEach(() => {
@@ -104,6 +116,68 @@ describe("HomePage", () => {
 			message: { role: "user", content: [{ type: "text", text: "Hello" }] },
 			generate: {},
 		});
+	});
+
+	it("stays on the conversation opened while the first message is being sent", async () => {
+		const gate = deferred();
+		const other = {
+			...conversation,
+			id: "c2",
+			title: "Other chat",
+			messages: [],
+		};
+		const api = mockApi([
+			["POST", /^\/api\/conversations$/, () => conversation],
+			[
+				"POST",
+				/^\/api\/conversations\/new1\/messages$/,
+				async () => {
+					await gate.promise;
+					return {
+						messages: [userMessage, assistantMessage],
+						generation: { id: "g1", messageId: "a1" },
+					};
+				},
+			],
+			["GET", /^\/api\/conversations\/c2$/, () => other],
+		]);
+		const { router, queryClient } = await renderApp("/");
+		const lists = () =>
+			api.requests.filter(
+				(r) => r.method === "GET" && r.path === "/api/conversations",
+			).length;
+		await userEvent.type(
+			await screen.findByRole("textbox", { name: "Message" }),
+			"Hello{Control>}{Enter}{/Control}",
+		);
+		await waitFor(() =>
+			expect(
+				api.requests.some((r) => r.path === "/api/conversations/new1/messages"),
+			).toBe(true),
+		);
+		await act(() =>
+			router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c2" },
+			}),
+		);
+		expect(
+			await screen.findByRole("heading", { name: "Other chat" }),
+		).toBeInTheDocument();
+		const fetched = lists();
+
+		gate.resolve();
+		await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+		await waitFor(() => expect(lists()).toBeGreaterThan(fetched));
+		await settle();
+		expect(router.state.location.pathname).toBe("/c/c2");
+		expect(
+			screen.getByRole("heading", { name: "Other chat" }),
+		).toBeInTheDocument();
+		// The new conversation is kept for when it is opened.
+		expect(
+			queryClient.getQueryData(queryKeys.conversation("new1")),
+		).toMatchObject({ activeLeafId: "a1" });
 	});
 
 	it("sends the attached files with the first message", async () => {
