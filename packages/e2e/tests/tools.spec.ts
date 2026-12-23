@@ -245,6 +245,121 @@ test("shows the images of a Markdown body as links that open a new tab", async (
 	expect(site.requestsTo("/diagram.png")).toBe(0);
 });
 
+test("renders a Markdown body opened in the generation details once it is loaded", async ({
+	page,
+	api,
+	llm,
+	site,
+}) => {
+	const { reply } = await openFetchedReply(page, api, llm, site);
+	const blobs = Promise.withResolvers<void>();
+	await page.route("**/api/blobs/*", async (route) => {
+		await blobs.promise;
+		await route.continue();
+	});
+	const details = await openGenerationDetails(page, reply);
+	await details.getByRole("button", { name: "Open step 1" }).click();
+	await details
+		.getByRole("list", { name: "Output" })
+		.getByRole("button", { name: /^web_fetch / })
+		.click();
+	const loading = details.getByText("Loading...");
+	const body = details.getByRole("region", { name: "Body" });
+	await expect(loading).toBeVisible();
+	await expect(body).toHaveCount(0);
+
+	blobs.resolve();
+	await expect(body.getByRole("paragraph").first()).toContainText(
+		ARTICLE_SENTENCE,
+	);
+	await expect(body.getByRole("link", { name: IMAGE_ALT })).toBeVisible();
+	await expect(loading).toHaveCount(0);
+});
+
+test("saves the Kagi Extract fallback on the tools settings page", async ({
+	page,
+	server,
+}) => {
+	await page.goto("/settings/tools");
+	const settings = page.getByRole("region", { name: "web_fetch" });
+	const fallback = settings.getByLabel("kagiExtractFallback");
+	await expect(fallback).toHaveText("Default (false)");
+	await fallback.click();
+	await page.getByRole("option", { name: "true", exact: true }).click();
+	await settings.getByRole("button", { name: "Save" }).click();
+	await expect(settings.getByRole("status")).toHaveText("Saved");
+	const config = ConfigSchema.parse(
+		JSON.parse(readFileSync(server.configPath, "utf8")),
+	);
+	expect(config.tools).toEqual({
+		web_fetch: { options: { kagiExtractFallback: true } },
+	});
+	await page.reload();
+	await expect(fallback).toHaveText("true");
+});
+
+test("fetches the page again when regenerating with cacheMaxAge 0", async ({
+	page,
+	api,
+	llm,
+	site,
+}) => {
+	const { reply } = await openFetchedReply(page, api, llm, site);
+	const regenerateWith = async (cacheMaxAge: string, summary: string) => {
+		await chooseRegenerate(page, reply, "Regenerate with changes");
+		const dialog = page.getByRole("dialog", {
+			name: "Regenerate with changes",
+		});
+		await expect(dialog.getByLabel("web_fetch", { exact: true })).toBeChecked();
+		await dialog.getByLabel("cacheMaxAge").fill(cacheMaxAge);
+		replyFetchingArticle(llm, site, summary);
+		await dialog.getByRole("button", { name: "Regenerate" }).click();
+		await expect(reply.getByText(summary)).toBeVisible();
+		await expect(reply).toHaveAttribute("aria-busy", "false");
+		await expandToolCall(reply);
+	};
+	const cached = toolCall(reply).getByText("Cached");
+
+	await regenerateWith("60", "Summary 2");
+	await expect(cached).toBeVisible();
+	expect(site.requestsTo(ARTICLE_PATH)).toBe(1);
+
+	await regenerateWith("0", "Summary 3");
+	await expect(cached).toHaveCount(0);
+	expect(site.requestsTo(ARTICLE_PATH)).toBe(2);
+});
+
+test("tells how to set the API key when Kagi Search has none", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Tools" });
+	llm.replyToolCalls([
+		{ name: "kagi_search", arguments: { query: "e2e tests" } },
+	]);
+	llm.reply("The search failed.");
+	await sendMessage(api, conversation.id, null, "Search", {
+		tools: { kagi_search: {} },
+	});
+	await page.goto(`/c/${conversation.id}`);
+	const reply = assistantMessages(page).first();
+	await expect(reply.getByText("The search failed.")).toBeVisible();
+	await reply.getByRole("button", { name: /^kagi_search ?Error ×1$/ }).click();
+	await reply
+		.getByRole("button", { name: /^kagi_search .*e2e tests.*Error$/ })
+		.click();
+	const output = reply.getByRole("region", { name: "Output" });
+	await expect(output).toContainText('"code": "missing_api_key"');
+	await expect(output).toContainText(
+		"Set tools.kagi_search.apiKey in config.json to",
+	);
+	// The model is told too.
+	expect(JSON.stringify(llm.requestsOf("reply")[1]?.body)).toContain(
+		"Set tools.kagi_search.apiKey in config.json to",
+	);
+});
+
 test("runs the tools with the default options saved on the tools settings page", async ({
 	page,
 	api,
