@@ -1,6 +1,9 @@
 import type { GenerationSnapshot, LlmCallTokens } from "../../lib/api-types.ts";
 import { type GenerationStep, stepOutput } from "../../lib/generation-steps.ts";
-import { stepOutputTokens } from "../../lib/token-estimates.ts";
+import {
+	isSoleOutputItem,
+	stepOutputTokens,
+} from "../../lib/token-estimates.ts";
 import { Button } from "../ui/button.tsx";
 import { ContentParts } from "./content-parts.tsx";
 import { Status } from "./json-view.tsx";
@@ -9,7 +12,7 @@ import { Status } from "./json-view.tsx";
 // the generation finished. Until then, or when none were recorded, says so
 // and offers `onOpenRaw` (given for steps with raw data). With `tokens`, the
 // estimates of the step's LLM call's output, the parts it wrote show their
-// estimated tokens.
+// estimated tokens, but for an only part whose tokens are the step's.
 export function StepOutput({
 	generation,
 	step,
@@ -50,6 +53,7 @@ export function StepOutput({
 			<ContentParts
 				parts={parts}
 				tokens={stepOutputTokens(step, output.length, tokens)}
+				totalAbove={tokens != null && isSoleOutputItem(parts, tokens)}
 			/>
 		</ol>
 	);

@@ -240,7 +240,7 @@ test("shows what the first LLM call of a reply and of a title generation gave th
 	).toHaveText(/^\d+ tokens?/);
 	await expect(
 		details.getByRole("list", { name: "Output" }).getByRole("listitem"),
-	).toHaveText(["1 tokenPrune in winter"]);
+	).toHaveText(["Prune in winter"]);
 	await page.keyboard.press("Escape");
 	await expect(details).toBeHidden();
 

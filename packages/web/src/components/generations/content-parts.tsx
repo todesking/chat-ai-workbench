@@ -57,17 +57,20 @@ function PartBody({
 // Parts as plain text; `nested` renders them without list items or boxes, for
 // use inside another item. Tool calls are paired with the results among
 // `results` (by default `parts`). With `tokens`, each part shows its
-// estimated tokens, and a tool call those of the call and its result.
+// estimated tokens, and a tool call those of the call and its result; with
+// `totalAbove`, the only part's are left to the heading above it.
 export function ContentParts({
 	parts,
 	results,
 	nested = false,
 	tokens,
+	totalAbove = false,
 }: {
 	parts: readonly ContentPart[];
 	results?: readonly ContentPart[];
 	nested?: boolean;
 	tokens?: PartTokens;
+	totalAbove?: boolean;
 }) {
 	// Parts never change order, so indices are stable.
 	return displayItems(parts, results).map((item) => {
@@ -77,7 +80,7 @@ export function ContentParts({
 					key={item.index}
 					part={item.part}
 					nested={nested}
-					tokens={tokens?.parts[item.index] ?? null}
+					tokens={totalAbove ? null : (tokens?.parts[item.index] ?? null)}
 				/>
 			);
 		}
@@ -88,6 +91,7 @@ export function ContentParts({
 					call={item.call}
 					result={item.result}
 					generating={false}
+					totalAbove={totalAbove}
 					tokens={
 						tokens === undefined
 							? undefined

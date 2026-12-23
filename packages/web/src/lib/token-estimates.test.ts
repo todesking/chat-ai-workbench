@@ -270,6 +270,31 @@ describe("outputTokenSummary", () => {
 		]);
 	});
 
+	it("tells reasoning tokens of reasoning parts that are all without text", () => {
+		const empty: ContentPart = { type: "reasoning", text: "" };
+		expect(
+			outputTokenSummary(
+				output({ unattributed: 40, parts: [null, 60, null] }),
+				{ outputTokens: 100, reasoningTokens: 40 },
+				[empty, text, empty],
+			),
+		).toEqual([
+			"100 tokens",
+			"40 reasoning",
+			"40 reasoning tokens without reasoning text",
+		]);
+	});
+
+	it("does not call the rest reasoning when a part without text took the reasoning tokens", () => {
+		expect(
+			outputTokenSummary(
+				output({ unattributed: 40, parts: [960] }),
+				{ outputTokens: 1000, reasoningTokens: 960 },
+				[{ type: "reasoning", text: "" }],
+			),
+		).toEqual(["1,000 tokens", "960 reasoning", "40 tokens not broken down"]);
+	});
+
 	it("tells the tokens of parts that cannot be counted", () => {
 		expect(
 			outputTokenSummary(

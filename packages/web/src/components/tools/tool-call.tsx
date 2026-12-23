@@ -120,18 +120,20 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 // A tool call with its result, collapsed to the tool's name, a summary and
 // the status. `generating` tells whether the reply is still being written.
 // `tokens`, the estimated tokens of the call and of the result (null: not
-// counted), are shown, added up, in the collapsed line and each in its
-// section.
+// counted), are shown, added up, in the collapsed line (unless `totalAbove`:
+// a heading above gives the same total) and each in its section.
 export function ToolCall({
 	call,
 	result,
 	generating,
 	tokens,
+	totalAbove = false,
 }: {
 	call: ToolCallPart;
 	result: ToolResultPart | undefined;
 	generating: boolean;
 	tokens?: { call: TokenEstimate | null; result: TokenEstimate | null };
+	totalAbove?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const status = toolStatus(result, generating);
@@ -196,7 +198,7 @@ export function ToolCall({
 					)}
 					<TokenCount
 						estimate={
-							tokens === undefined
+							tokens === undefined || totalAbove
 								? null
 								: sumTokens([tokens.call, tokens.result])
 						}

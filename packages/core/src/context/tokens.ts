@@ -111,8 +111,10 @@ function messageSizes(
 		if (part === undefined) return null;
 		switch (part.type) {
 			case "text":
-			case "reasoning":
 				return count(part.text);
+			case "reasoning":
+				// Without its text (sent encrypted), its size is not known.
+				return part.text === "" ? null : count(part.text);
 			case "tool-call":
 				return paired.has(part.toolCallId)
 					? count(part.toolName) +
@@ -278,13 +280,18 @@ export function allocateInputTokens(
 
 // Scales the sizes to the reported output tokens. Reported reasoning tokens
 // (part of the output tokens) go to the reasoning parts and the rest to the
-// other parts; without reasoning parts to take them (hidden reasoning), they
-// are unattributed.
+// other parts. The size of a reasoning part without text (hidden reasoning)
+// is not known: it takes the reasoning tokens when it is the only one, else
+// it is not counted. Reasoning tokens no part takes are unattributed.
 export function allocateOutputTokens(
 	sizes: OutputSizes,
 	usage: GenerationUsage | undefined,
 ): Omit<LlmCallOutputTokens, "start"> {
-	const counted = sizes.parts.map((size) => size?.tokens ?? null);
+	const isHidden = (size: OutputPartSize | null) =>
+		size?.reasoning === true && size.tokens === 0;
+	const counted = sizes.parts.map((size) =>
+		size === null || isHidden(size) ? null : size.tokens,
+	);
 	const reported = usage?.outputTokens;
 	if (reported === undefined) {
 		return { scaled: false, unattributed: null, parts: counted };
@@ -296,13 +303,15 @@ export function allocateOutputTokens(
 			parts: counted,
 		};
 	}
-	const parts = sizes.parts.map((size): number | null =>
+	const parts = counted.map((size): number | null =>
 		size === null ? null : 0,
 	);
 	let unattributed = 0;
 	const assign = (total: number, reasoning: boolean | undefined) => {
 		const indices = sizes.parts.flatMap((size, index) =>
-			size !== null && (reasoning === undefined || size.reasoning === reasoning)
+			size !== null &&
+			!isHidden(size) &&
+			(reasoning === undefined || size.reasoning === reasoning)
 				? [index]
 				: [],
 		);
@@ -322,7 +331,20 @@ export function allocateOutputTokens(
 		assign(reported, undefined);
 	} else {
 		const reasoning = Math.min(Math.max(0, usage.reasoningTokens), reported);
-		assign(reasoning, true);
+		const reasoningParts = sizes.parts.flatMap((size, index) =>
+			size?.reasoning ? [{ size, index }] : [],
+		);
+		const [only] = reasoningParts;
+		if (
+			reasoning > 0 &&
+			reasoningParts.length === 1 &&
+			only !== undefined &&
+			isHidden(only.size)
+		) {
+			parts[only.index] = reasoning;
+		} else {
+			assign(reasoning, true);
+		}
 		assign(reported - reasoning, false);
 	}
 	return { scaled: true, unattributed, parts };

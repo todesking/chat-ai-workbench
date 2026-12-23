@@ -2088,15 +2088,15 @@ describe("token counts", () => {
 		expect(
 			tokensBeside(within(tools).getByRole("heading", { name: "Tools" })),
 		).toBe("50 tokens · cached");
-		expect(tokensBeside(within(tools).getByText("web_fetch"))).toBe(
-			"50 tokens · cached",
-		);
+		// The only tool does not repeat the total.
+		expect(tools).toHaveTextContent("web_fetch");
+		expect(within(tools).getAllByText(/tokens/)).toHaveLength(1);
 
 		expect(
 			tokensBeside(within(user).getByRole("heading", { name: "User" })),
 		).toBe("100 tokens");
-		// The text part's own count.
-		expect(within(user).getAllByText("100 tokens")).toHaveLength(2);
+		// The only part does not repeat it.
+		expect(within(user).getAllByText("100 tokens")).toHaveLength(1);
 
 		// The parts shown, not those left out or not found.
 		expect(
@@ -2151,6 +2151,90 @@ describe("token counts", () => {
 				).getByText("Elided"),
 			),
 		).toBe("3 tokens");
+	});
+
+	it("leaves the count of an only item to the heading above it", async () => {
+		mockApi(
+			routes(
+				() => snapshot({ llmCalls: [llmCall()] }),
+				() => ({
+					system: [{ source: "settings", text: "Be brief" }],
+					tools: ["web_fetch", "kagi_search"].map((name) => ({
+						name,
+						description: name,
+						inputSchema: { type: "object" },
+					})),
+					toolChoice: "auto",
+					messages: [
+						{
+							role: "user",
+							messageId: "u1",
+							parts: [
+								{
+									...part("u1", 0, { type: "text", text: "A long paste" }),
+									treatment: { type: "elided", placeholder: "(left out)" },
+								},
+							],
+						},
+						{
+							role: "assistant",
+							messageId: "a1",
+							parts: [
+								{
+									...part("a1", 0, { type: "reasoning", text: "Hidden" }),
+									treatment: { type: "omitted" },
+								},
+								part("a1", 1, fetchCall("t1", "https://example.com/a")),
+								part("a1", 2, fetchResult("t1", "Page A")),
+							],
+						},
+						{
+							role: "user",
+							messageId: "u2",
+							parts: [
+								part("u2", 0, { type: "text", text: "One" }),
+								part("u2", 1, { type: "text", text: "Two" }),
+							],
+						},
+					],
+				}),
+				() =>
+					callTokens({
+						system: [t(10)],
+						tools: [t(20), t(30)],
+						messages: [
+							{ parts: [t(3)] },
+							{ parts: [null, t(11), t(13)] },
+							{ parts: [t(4), t(5)] },
+						],
+					}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		const list = await openInput();
+		await within(list).findByText("10 tokens");
+		const counts = () =>
+			within(list)
+				.getAllByRole("listitem")
+				.filter((item) => item.parentElement === list)
+				.map((item) =>
+					within(item)
+						.getAllByText(/^\d+ tokens$/)
+						.map((count) => count.textContent),
+				);
+		expect(counts()).toEqual([
+			["10 tokens"],
+			["50 tokens", "20 tokens", "30 tokens"],
+			["3 tokens"],
+			["24 tokens"],
+			["9 tokens", "4 tokens", "5 tokens"],
+		]);
+		// The call and its result still have their own.
+		await userEvent.click(
+			within(list).getByRole("button", { name: /web_fetch.*example/ }),
+		);
+		expect(counts()[3]).toEqual(["24 tokens", "11 tokens", "13 tokens"]);
 	});
 
 	it("tells that the counts are not scaled to the provider's and what is not broken down", async () => {
@@ -2286,6 +2370,10 @@ describe("token counts", () => {
 				"30 tokens · 10 reasoning · 10 reasoning tokens without reasoning text",
 			),
 		).toBeInTheDocument();
+		// The only part's count is not the heading's.
+		expect(screen.getByRole("list", { name: "Output" })).toHaveTextContent(
+			"20 tokens",
+		);
 	});
 
 	it("adds up what is folded under the previous step's", async () => {
@@ -2409,8 +2497,8 @@ describe("token counts", () => {
 		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
 		// The reported input tokens, with the estimates scaled to them.
 		expect(await screen.findByText("10 tokens")).toBeInTheDocument();
-		// The output's heading and its text part.
-		expect(await screen.findAllByText("20 tokens")).toHaveLength(2);
+		// The output's heading, not repeated by its only part.
+		expect(await screen.findAllByText("20 tokens")).toHaveLength(1);
 		expect(tokenPaths(api)).toHaveLength(2);
 	});
 });

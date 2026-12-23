@@ -9,6 +9,7 @@ import {
 	type GenerationStep,
 	stepOutputPositions,
 } from "./generation-steps.ts";
+import { displayItems } from "./tool-parts.ts";
 
 type InputTokens = LlmCallTokens["input"];
 type OutputTokens = NonNullable<LlmCallTokens["output"]>;
@@ -85,6 +86,27 @@ export function slicePartTokens(
 	return { parts: tokens.parts.slice(start, end), results: tokens.results };
 }
 
+// Whether a heading's total is that of the only item below it, which then does
+// not repeat it. A tool call and its result are one item, and parts that were
+// not sent are none.
+export function isSoleMessageItem(
+	parts: readonly ModelContextMessage["parts"][number][],
+): boolean {
+	const sent = parts.filter(({ treatment }) => treatment?.type !== "omitted");
+	const found = sent.flatMap(({ part }) => (part === null ? [] : [part]));
+	const missing = sent.length - found.length;
+	return displayItems(found).length + missing === 1;
+}
+
+// The same for a step's output, whose heading gives the reported tokens: not
+// when some of them are not broken down.
+export function isSoleOutputItem(
+	parts: readonly ContentPart[],
+	output: OutputTokens,
+): boolean {
+	return displayItems(parts).length === 1 && (output.unattributed ?? 0) === 0;
+}
+
 // The total of the messages and parts folded under "Same as step N": the
 // first `sameMessages` messages and the first `sameParts` parts of the next.
 export function foldedMessageTokens(
@@ -154,7 +176,10 @@ export function outputTokenSummary(
 		const hiddenReasoning =
 			output.scaled &&
 			(reasoning ?? 0) > 0 &&
-			!written.some((part) => part.type === "reasoning");
+			!written.some(
+				(part, index) =>
+					part.type === "reasoning" && output.parts[index] != null,
+			);
 		items.push(
 			hiddenReasoning
 				? `${tokenCount(unattributed, "reasoning token")} without reasoning text`
