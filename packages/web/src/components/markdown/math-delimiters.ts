@@ -1,7 +1,8 @@
 // remark-math only understands `$$`, so `\(...\)` becomes text math (`$$...$$`)
-// and `\[...\]` becomes flow math (`$$` fences on their own lines) before the
-// Markdown is parsed. Code (fenced and inline) and escaped backslashes (`\\(`)
-// are left alone, as is a delimiter whose closing half has not arrived yet.
+// and `\[...\]` becomes flow math (`$$` fences on their own lines), or text math
+// in a table row, which must stay on one line, before the Markdown is parsed.
+// Code (fenced and inline) and escaped backslashes (`\\(`) are left alone, as is
+// a delimiter whose closing half has not arrived yet.
 
 // \x60 is a backtick, written out so that the style checker does not read a
 // template literal into the pattern.
@@ -13,18 +14,58 @@ const CONTAINERS =
 	/^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]{1,4}(?![ \t]))))*[ \t]*/;
 const LINE_PREFIX = /^((?:[ \t]*>)*[ \t]*)(?:([-*+]|\d{1,9}[.)])([ \t]+))?/;
 
+function width(prefix: string): number {
+	let column = 0;
+	for (const char of prefix) column += char === "\t" ? 4 - (column % 4) : 1;
+	return column;
+}
+
+type Line = {
+	quotes: number;
+	// Whether the line starts a list item.
+	item: boolean;
+	// The column the content starts at.
+	column: number;
+	content: string;
+};
+
+function parseLine(line: string): Line {
+	const prefix = CONTAINERS.exec(line)?.[0] ?? "";
+	return {
+		quotes: prefix.split(">").length - 1,
+		item: /[^ \t>]/.test(prefix.slice(prefix.lastIndexOf(">") + 1)),
+		column: width(prefix),
+		content: line.slice(prefix.length).trim(),
+	};
+}
+
 type Segment = { code: boolean; text: string };
+
+// Whether a line in a code block that started a list item is indented less than
+// the item, which ends both.
+function leavesItem(line: string, opening: Line): boolean {
+	const prefix = QUOTES.exec(line)?.[0] ?? "";
+	return (
+		opening.item &&
+		line.slice(prefix.length).trim() !== "" &&
+		width(prefix) < opening.column
+	);
+}
 
 function splitFences(source: string): Segment[] {
 	const lines = source.split(/(?<=\n)/);
 	const segments: Segment[] = [];
 	let text = "";
-	let fence: { char: string; length: number } | undefined;
+	let fence: { char: string; length: number; line: Line } | undefined;
 	const flush = (code: boolean) => {
 		if (text !== "") segments.push({ code, text });
 		text = "";
 	};
 	for (const line of lines) {
+		if (fence !== undefined && leavesItem(line, fence.line)) {
+			flush(true);
+			fence = undefined;
+		}
 		// Only the opening fence may follow a list marker: one in front of a fence
 		// inside the code is part of the code.
 		const prefix = fence === undefined ? CONTAINERS : QUOTES;
@@ -33,7 +74,11 @@ function splitFences(source: string): Segment[] {
 		if (fence === undefined) {
 			if (marks !== "" && !(marks.startsWith("`") && info.includes("`"))) {
 				flush(false);
-				fence = { char: marks.charAt(0), length: marks.length };
+				fence = {
+					char: marks.charAt(0),
+					length: marks.length,
+					line: parseLine(line),
+				};
 			}
 			text += line;
 		} else {
@@ -50,6 +95,68 @@ function splitFences(source: string): Segment[] {
 	}
 	flush(fence !== undefined);
 	return segments;
+}
+
+const DELIMITER_ROW =
+	/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?$/;
+const HEADING = /^#{1,6}(?:[ \t]|$)/;
+
+function cellCount(row: string): number {
+	const cells = row.replace(/^\|/, "");
+	if (cells === "") return 0;
+	const pipes = [...cells.matchAll(/\\[\\|]|\|/g)].filter(
+		([match]) => match === "|",
+	);
+	const closed = pipes.at(-1)?.index === cells.length - 1;
+	return pipes.length + (closed ? 0 : 1);
+}
+
+function isDelimiterRow(line: Line, header: Line): boolean {
+	return (
+		/[|:]/.test(line.content) &&
+		DELIMITER_ROW.test(line.content) &&
+		cellCount(line.content) === cellCount(header.content)
+	);
+}
+
+// Whether a line below a table's header is in the same blockquote and list
+// item, without starting a block of its own.
+function continuesTable(line: Line, header: Line): boolean {
+	return (
+		line.content !== "" &&
+		!line.item &&
+		line.quotes === header.quotes &&
+		(!header.item || line.column >= header.column) &&
+		!HEADING.test(line.content)
+	);
+}
+
+// The offsets at which the lines of tables start: the header row above each
+// delimiter row, the delimiter row and the rows below it.
+function tableLineStarts(text: string): Set<number> {
+	const starts = new Set<number>();
+	let header: Line | undefined;
+	let previous: { start: number; line: Line } | undefined;
+	let start = 0;
+	for (const source of text.split(/(?<=\n)/)) {
+		const line = parseLine(source);
+		if (header !== undefined && !continuesTable(line, header)) {
+			header = undefined;
+		} else if (
+			header === undefined &&
+			previous !== undefined &&
+			!HEADING.test(previous.line.content) &&
+			continuesTable(line, previous.line) &&
+			isDelimiterRow(line, previous.line)
+		) {
+			header = previous.line;
+			starts.add(previous.start);
+		}
+		if (header !== undefined) starts.add(start);
+		previous = { start, line };
+		start += source.length;
+	}
+	return starts;
 }
 
 // The container prefix (blockquote markers, list indentation) that a line
@@ -144,6 +251,12 @@ function textEdits(text: string, base: number): MathDelimiterEdit[] {
 		if (text.slice(start, end) === replacement) return;
 		edits.push({ start: base + start, end: base + end, text: replacement });
 	};
+	const tableLines = text.includes("\\[")
+		? tableLineStarts(text)
+		: new Set<number>();
+	const inTableRow = (start: number, end: number) =>
+		tableLines.has(text.lastIndexOf("\n", start) + 1) &&
+		!text.slice(start, end).includes("\n");
 	let i = 0;
 	while (i < text.length) {
 		const char = text[i];
@@ -168,6 +281,11 @@ function textEdits(text: string, base: number): MathDelimiterEdit[] {
 			}
 		} else if (next === "[") {
 			const close = findClose(text, i + 2, "]", false);
+			if (close !== -1 && inTableRow(i, close)) {
+				add(i, close + 2, `$$${text.slice(i + 2, close)}$$`);
+				i = close + 2;
+				continue;
+			}
 			if (close !== -1) {
 				const { lead, body, trail, end } = displayMath(text, i, close);
 				add(i, i, lead);
@@ -183,7 +301,8 @@ function textEdits(text: string, base: number): MathDelimiterEdit[] {
 }
 
 // The rewrites `normalizeMathDelimiters` makes, in order. A math is rewritten
-// as one edit (`\[...\]` also gets edits for the line breaks around it).
+// as one edit (`\[...\]` outside tables also gets edits for the line breaks
+// around it).
 export function mathDelimiterEdits(source: string): MathDelimiterEdit[] {
 	if (!source.includes("\\(") && !source.includes("\\[")) return [];
 	const edits: MathDelimiterEdit[] = [];

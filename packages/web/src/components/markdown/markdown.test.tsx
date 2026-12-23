@@ -144,6 +144,31 @@ describe("Markdown math", () => {
 		expect(errors[0]?.getAttribute("style")).toContain("var(--destructive)");
 	});
 
+	it("keeps the rows after a cell with \\[...\\] in the table", () => {
+		const { container } = render(
+			<Markdown
+				source={
+					"| Name | \\[n\\] |\n|---|---|\n| square | \\[a^2\\] |\n| cube | \\[a^3\\] |\n\nAfter"
+				}
+			/>,
+		);
+		const rows = within(screen.getByRole("table")).getAllByRole("row");
+		expect(rows).toHaveLength(3);
+		expect(rows.map((row) => row.querySelectorAll(".katex").length)).toEqual([
+			1, 1, 1,
+		]);
+		expect(rows[2]).toHaveTextContent("cube");
+		expect(container).not.toHaveTextContent("$$");
+	});
+
+	it("does not turn \\( inside a code block of a list item into math", () => {
+		const { container } = render(
+			<Markdown source={"- ```js\n  f(\\(x\\))\n  ```\n\nThen \\(y\\)"} />,
+		);
+		expect(container.querySelector("pre code")).toHaveTextContent("f(\\(x\\))");
+		expect(container.querySelectorAll(".katex")).toHaveLength(1);
+	});
+
 	it("does not turn \\( inside code into math", () => {
 		const { container } = render(
 			<Markdown source={"Write `\\(x\\)`.\n\n```tex\n\\[y\\]\n```\n"} />,
