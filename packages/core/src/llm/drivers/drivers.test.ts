@@ -19,15 +19,17 @@ describe("prepareCall", () => {
 	it.each(ProviderTypeSchema.options.filter((type) => type !== "chatgpt"))(
 		"passes the settings of %s providers through",
 		(type) => {
-			expect(providerDriver(type).prepareCall(structuredClone(call))).toEqual(
-				call,
-			);
+			expect(
+				providerDriver(type).prepareCall(structuredClone(call), { model: "m" }),
+			).toEqual(call);
 		},
 	);
 
 	it("sends chatgpt calls with store: false and encrypted reasoning", () => {
 		expect(
-			providerDriver("chatgpt").prepareCall(structuredClone(call)),
+			providerDriver("chatgpt").prepareCall(structuredClone(call), {
+				model: "m",
+			}),
 		).toEqual({
 			params: { reasoning: "high" },
 			providerOptions: {
@@ -42,10 +44,13 @@ describe("prepareCall", () => {
 
 	it("adds the chatgpt settings when none are set", () => {
 		expect(
-			providerDriver("chatgpt").prepareCall({
-				params: undefined,
-				providerOptions: undefined,
-			}),
+			providerDriver("chatgpt").prepareCall(
+				{
+					params: undefined,
+					providerOptions: undefined,
+				},
+				{ model: "m" },
+			),
 		).toEqual({
 			params: {},
 			providerOptions: {
@@ -56,12 +61,15 @@ describe("prepareCall", () => {
 
 	it("does not repeat the encrypted reasoning for chatgpt", () => {
 		expect(
-			providerDriver("chatgpt").prepareCall({
-				params: { temperature: 1 },
-				providerOptions: {
-					openai: { include: ["reasoning.encrypted_content"] },
+			providerDriver("chatgpt").prepareCall(
+				{
+					params: { temperature: 1 },
+					providerOptions: {
+						openai: { include: ["reasoning.encrypted_content"] },
+					},
 				},
-			}),
+				{ model: "m" },
+			),
 		).toEqual({
 			params: {},
 			providerOptions: {

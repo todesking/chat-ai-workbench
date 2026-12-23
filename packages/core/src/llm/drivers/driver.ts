@@ -8,6 +8,12 @@ export type ProviderCall = {
 	providerOptions: GenerationSettings["providerOptions"];
 };
 
+// The settings a driver may look at to adjust a call.
+export type ProviderCallSettings = Pick<
+	GenerationSettings,
+	"model" | "extraBody"
+>;
+
 // What differs between provider types.
 export type ProviderDriver = {
 	// Used when the provider config has no baseURL.
@@ -22,7 +28,7 @@ export type ProviderDriver = {
 	): LanguageModel;
 	listRemoteModels(client: ModelListClient): Promise<RemoteModel[]>;
 	// Adjusts the params and providerOptions sent to the provider.
-	prepareCall(call: ProviderCall): ProviderCall;
+	prepareCall(call: ProviderCall, settings: ProviderCallSettings): ProviderCall;
 };
 
 export const MAX_MODEL_PAGES = 20;
