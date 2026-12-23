@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import { createConversation, getConversation } from "../src/api.ts";
 import type { LlmRequest } from "../src/fake-llm.ts";
@@ -6,6 +7,7 @@ import { recordFrames } from "../src/frames.ts";
 import { nextFrames } from "../src/selection.ts";
 import { e2eConfig, PROVIDER } from "../src/server.ts";
 import {
+	animationsFinished,
 	assistantMessages,
 	chooseConversationAction,
 	closeMenusSlowly,
@@ -617,3 +619,68 @@ test("restores a project on its page, with its document and the unsent message",
 	);
 	await expect(page.getByRole("textbox", { name: "Text" })).toBeEditable();
 });
+
+for (const { screen, width } of [
+	{ screen: "wide", width: 1280 },
+	{ screen: "narrow", width: 390 },
+]) {
+	test(`cuts long names off within the dialog moving a conversation on a ${screen} screen`, async ({
+		page,
+		api,
+	}) => {
+		const title = "A conversation about the roses in the garden ".repeat(3);
+		const name = "Notes on the ferries of the East African coast ".repeat(3);
+		await api.api.projects.$post({ json: { name } });
+		await createConversation(api, { title: title.trim() });
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto("/");
+		if (screen === "narrow") {
+			await page.getByRole("button", { name: "Open sidebar" }).click();
+		}
+		await chooseConversationAction(page, title.trim(), "Move to project…");
+		const dialog = page.getByRole("dialog", { name: "Move to project" });
+		await expect(dialog.getByRole("option")).toHaveCount(1);
+		await animationsFinished(dialog);
+
+		const parts = [
+			dialog.getByText(title.trim()),
+			dialog.getByRole("combobox", { name: "Search projects" }),
+			dialog.getByRole("option"),
+			dialog.getByText(name.trim()),
+		];
+		const box = await boxOf(dialog);
+		for (const part of parts) {
+			const inner = await boxOf(part);
+			expect(inner.x).toBeGreaterThanOrEqual(box.x);
+			expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width);
+		}
+		for (const text of [title, name]) {
+			const element = dialog.getByText(text.trim());
+			await expect(element).toHaveCSS("text-overflow", "ellipsis");
+			expect(await element.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(
+				true,
+			);
+		}
+	});
+}
+
+test("wraps a project's long unspaced name within the dialog deleting it", async ({
+	page,
+	api,
+}) => {
+	const project = await parseResponse(
+		api.api.projects.$post({ json: { name: "Ferries".repeat(20) } }),
+	);
+	await page.goto(`/p/${project.id}`);
+	await page.getByRole("button", { name: "Project actions" }).click();
+	await page.getByRole("menuitem", { name: "Delete project" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("moved to the trash");
+	expect(await dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+});
+
+async function boxOf(locator: Locator) {
+	const box = await locator.boundingBox();
+	if (box === null) throw new Error("not shown");
+	return box;
+}
