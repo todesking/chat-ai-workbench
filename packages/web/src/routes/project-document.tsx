@@ -54,7 +54,7 @@ function BackLink({ projectId }: { projectId: string }) {
 			search={{ tab: "documents" }}
 			className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
 		>
-			<ArrowLeft className="size-4" />
+			<ArrowLeft className="size-4 shrink-0" />
 			{project.data === undefined
 				? "Back to the project"
 				: `Back to ${project.data.name}`}
@@ -253,7 +253,8 @@ function DocumentEditor({
 						<Textarea
 							id={textId}
 							readOnly
-							className="min-h-96 bg-muted font-mono text-sm md:text-sm"
+							muted
+							className="min-h-96 font-mono text-sm md:text-sm"
 							value={document.text}
 						/>
 					</Field>

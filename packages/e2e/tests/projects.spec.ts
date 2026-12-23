@@ -1,6 +1,11 @@
+import { pdfBytes } from "@caw/core/testing";
 import type { Locator } from "@playwright/test";
 import { parseResponse } from "hono/client";
-import { createConversation, getConversation } from "../src/api.ts";
+import {
+	createConversation,
+	createProject,
+	getConversation,
+} from "../src/api.ts";
 import type { LlmRequest } from "../src/fake-llm.ts";
 import { expect, restartTest, test, useServerConfig } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
@@ -677,6 +682,36 @@ test("wraps a project's long unspaced name within the dialog deleting it", async
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("moved to the trash");
 	expect(await dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+});
+
+test("keeps the back link's arrow and tells a PDF's text from the name field on a narrow dark screen", async ({
+	page,
+	api,
+}) => {
+	const name = "Notes on the ferries of the East African coast ".repeat(3).trim();
+	const { id } = await createProject(api, name);
+	const document = await parseResponse(
+		api.api.projects[":id"].documents.upload.$post({
+			param: { id },
+			form: {
+				file: new File([pdfBytes({ pages: [["Ferries"]] })], "ferries.pdf", {
+					type: "application/pdf",
+				}),
+			},
+		}),
+	);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.emulateMedia({ colorScheme: "dark" });
+	await page.goto(`/p/${id}/documents/${document.id}`);
+	const text = page.getByRole("textbox", { name: "Extracted text" });
+	await expect(text).toHaveValue(/Ferries/);
+	await expect(
+		page.getByRole("link", { name: `Back to ${name}` }).locator("svg"),
+	).toHaveCSS("width", "16px");
+	const nameBackground = await page
+		.getByRole("textbox", { name: "Name" })
+		.evaluate((e) => getComputedStyle(e).backgroundColor);
+	await expect(text).not.toHaveCSS("background-color", nameBackground);
 });
 
 async function boxOf(locator: Locator) {
