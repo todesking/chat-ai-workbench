@@ -117,6 +117,32 @@ scene(
 );
 
 scene(
+	"settings-row-short",
+	{
+		checks: [
+			"In the row under the text box, the name of the preset is followed by a * in another color, and both names are cut off with an ellipsis.",
+			"The buttons of the row (attach, the arrow of the preset, the differences, the settings, discard, Send) are whole and apart from each other and from the names.",
+		],
+		config: longNamesConfig,
+		views: ["light-narrow", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		await dialog.getByRole("textbox", { name: "System prompt" }).fill("Short.");
+		await dialog.getByRole("button", { name: "Apply" }).click();
+		const form = composer(page);
+		await expect(
+			form.getByRole("button", { name: "Discard settings changes" }),
+		).toBeVisible();
+		for (const width of [390, 320]) {
+			await page.setViewportSize({ width, height: 844 });
+			await shot(`${width}px`, { around: [form], margin: 20, zoom: true });
+		}
+	},
+);
+
+scene(
 	"settings-dialog",
 	{
 		checks: [
