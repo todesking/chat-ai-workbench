@@ -5,6 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"e2e": "playwright test",
+		"visual": "playwright test --config playwright.visual.config.ts",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {

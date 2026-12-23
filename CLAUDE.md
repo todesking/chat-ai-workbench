@@ -41,6 +41,37 @@ Tooling lives at the root: `tsconfig.base.json` (extended by every package), `bi
 - A reply that the fake LLM finishes at once is often shown from the conversation's refetch, which drops the page's subscription before the stream's end arrives (the title still shows up, through the application's events); send a chunk and wait for it on the page before `finish()` when a test is about the page receiving the stream's end.
 - Wait with locator assertions (auto-waiting) and `expect.poll`; never use fixed `page.waitForTimeout` sleeps.
 
+## Visual review
+
+`packages/e2e/visual/*.visual.ts` holds scenes: screens brought into a fixed state and photographed for an agent to look at. `pnpm visual` runs them against the built web app (`playwright.visual.config.ts`, launched like the E2E tests; `pnpm e2e` does not run them), and extra arguments go to `playwright test` (`pnpm visual markdown`, `pnpm visual -g "long-math"`). The images are not compared with earlier ones. Each run empties `packages/e2e/visual-results/` (ignored by git) and writes the images and the scenes of that run there: `index.json` for agents (per scene its `checks`, its `images` with absolute paths, and the `failures` of the views that did not finish) and `index.html` for people.
+
+After changing how the web app looks:
+
+1. Add or update the scenes that show the change (`pnpm --filter @caw/web build` first) and run them with `pnpm visual <file>`.
+2. Open every image listed in `index.json` and judge each of the scene's `checks` as pass, fail or cannot tell. A passing run only means that the images were taken.
+3. Fix what fails, or report it as a defect. Leave only the checks you cannot tell (matters of taste, for example) to a person, with the paths of the images. The change is done once this is.
+
+Writing a scene:
+
+```ts
+scene(
+	"table",
+	{ checks: ["The table's borders are visible.", "No cell is cut off."] },
+	async (context) => {
+		const { message } = await openReply(
+			context,
+			"| a | b |\n| --- | --- |\n| 1 | 2 |",
+		);
+		await context.shot("", { of: message });
+	},
+);
+```
+
+- `scene` (`src/scene.ts`) runs its function once per view with a fresh server and the fixtures of `src/fixtures.ts` (`page`, `api`, `llm`, `site`) in `context`. The views are `light-wide`, `dark-wide` (1280x900), `light-narrow` and `dark-narrow` (390x844); give `views` when fewer tell enough, and `config` for another `config.json`. `openReply` opens a conversation with a finished reply, after `prepare` has added to it.
+- Write `checks` as sentences that an image can show to be true or false. What can be measured (overflow, overlap, a position) belongs in an E2E test instead.
+- `shot(name, options)` waits until the page has settled (requests but the event streams, fonts, highlighting, diagrams, scrolling and animations) and takes the current view, with menus and dialogs open and scrolled as it is. Before it, wait with a locator assertion for what an action opens, as settling does not tell that it has appeared.
+- Keep the images few and small: `of` shows one element whole (the view is made higher for it, which loses the scroll position), `around` crops the view as it is to some elements with a `margin`, and `zoom` doubles the resolution for thin lines and small text.
+
 ## Styling (web)
 
 Tailwind CSS v4. Design tokens (colors, radius, fonts, font sizes, spacing) are defined in `packages/web/src/index.css`; the default color palette is disabled.
@@ -60,7 +91,7 @@ Run before considering a change done:
 pnpm lint && pnpm typecheck && pnpm test
 ```
 
-For web changes also run `pnpm --filter @caw/web build`, then `pnpm e2e` where Chromium is installed.
+For web changes also run `pnpm --filter @caw/web build`, then `pnpm e2e` where Chromium is installed, and follow "Visual review" when the look changes.
 
 When something about a change is still not verified automatically, choose the first of these means that can verify it; never pass something down the list that a means above it can check:
 
