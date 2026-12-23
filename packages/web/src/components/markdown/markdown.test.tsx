@@ -125,6 +125,21 @@ describe("Markdown math", () => {
 		expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
 	});
 
+	it("keeps escaped brackets as text without mathDelimiters", () => {
+		const { container } = render(
+			<Markdown
+				source={"a \\[note 2\\] b \\(c\\)\n\n$$x$$"}
+				mathDelimiters={false}
+			/>,
+		);
+		const paragraph = screen.getByText("a [note 2] b (c)");
+		expect(paragraph.tagName).toBe("P");
+		expect(
+			container.querySelector('annotation[encoding="application/x-tex"]'),
+		).toHaveTextContent("x");
+		expect(container.querySelectorAll(".katex")).toHaveLength(1);
+	});
+
 	it("keeps single dollars as text", () => {
 		const { container } = render(
 			<Markdown source={"Use $x^2$ here.\n\nIt costs $5 and $10."} />,

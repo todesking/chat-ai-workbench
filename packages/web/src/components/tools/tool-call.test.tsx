@@ -156,6 +156,17 @@ describe("ToolCall body", () => {
 		expect(body.querySelector("pre")).toBeNull();
 	});
 
+	it("shows escaped brackets in a Markdown body as brackets", async () => {
+		const body = await openBody(
+			"text/markdown",
+			"A claim \\[citation needed\\] here",
+		);
+		expect(
+			await within(body).findByText("A claim [citation needed] here"),
+		).toBeInTheDocument();
+		expect(body.querySelector(".katex")).toBeNull();
+	});
+
 	it("does not load the images of a Markdown body", async () => {
 		const body = await openBody(
 			"text/markdown",

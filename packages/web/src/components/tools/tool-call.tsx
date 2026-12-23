@@ -102,6 +102,8 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 						<LazyMarkdown
 							source={text.data}
 							diagrams={false}
+							// Tool bodies escape plain brackets, such as `\[note 2\]`.
+							mathDelimiters={false}
 							className="markdown-compact"
 						/>
 					</Suspense>
