@@ -142,10 +142,10 @@ async function run(
 		settings.model,
 		recorder.fetch,
 	);
-	const call = driver.prepareCall({
-		params: settings.params,
-		providerOptions: settings.providerOptions,
-	});
+	const call = driver.prepareCall(
+		{ params: settings.params, providerOptions: settings.providerOptions },
+		settings,
+	);
 	const messages = await toModelMessages(request.messages, {
 		loadFile: request.loadFile,
 		loadBlob: request.loadBlob,
