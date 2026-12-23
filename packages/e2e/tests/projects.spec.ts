@@ -688,7 +688,9 @@ test("keeps the back link's arrow and tells a PDF's text from the name field on 
 	page,
 	api,
 }) => {
-	const name = "Notes on the ferries of the East African coast ".repeat(3).trim();
+	const name = "Notes on the ferries of the East African coast "
+		.repeat(3)
+		.trim();
 	const { id } = await createProject(api, name);
 	const document = await parseResponse(
 		api.api.projects[":id"].documents.upload.$post({
