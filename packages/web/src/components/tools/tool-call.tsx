@@ -93,7 +93,6 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 	return (
 		<section aria-label="Body">
 			{isMarkdownMediaType(mediaType) ? (
-				// Images are not loaded: the Markdown may come from the web.
 				<div className="max-h-96 overflow-y-auto rounded-md border border-border p-3">
 					<Suspense
 						fallback={
@@ -102,7 +101,7 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 					>
 						<LazyMarkdown
 							source={text.data}
-							images={false}
+							diagrams={false}
 							className="markdown-compact"
 						/>
 					</Suspense>

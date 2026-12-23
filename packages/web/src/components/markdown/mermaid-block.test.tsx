@@ -129,8 +129,8 @@ describe("Mermaid code blocks", () => {
 		).toBeNull();
 	});
 
-	it("does not draw diagrams in Markdown without images", async () => {
-		const { container } = render(<Markdown source={BLOCK} images={false} />);
+	it("does not draw diagrams in Markdown without diagrams", async () => {
+		const { container } = render(<Markdown source={BLOCK} diagrams={false} />);
 		expect(container.querySelector("pre code")).toHaveTextContent(
 			"flowchart LR A --> B",
 		);

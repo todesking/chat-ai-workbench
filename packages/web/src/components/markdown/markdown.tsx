@@ -60,9 +60,11 @@ const REMARK_PLUGINS = [
 ] satisfies Options["remarkPlugins"];
 
 // rehype-katex replaces the `pre` / `code` elements that hold math, so the
-// code components below never see math.
+// code components below never see math. Images are never loaded: they become
+// links (see `rehypeImagesAsLinks`).
 const REHYPE_PLUGINS = [
 	[rehypeKatex, { errorColor: "var(--destructive)" }],
+	rehypeImagesAsLinks,
 ] satisfies Options["rehypePlugins"];
 
 function textContent(node: ElementContent): string {
@@ -103,9 +105,9 @@ const NO_SOURCES: SourceMap = new Map();
 // What the code blocks and citations of a `Markdown` need to know about it.
 const MarkdownContext = createContext<{
 	streaming: boolean;
-	images: boolean;
+	diagrams: boolean;
 	sources: SourceMap;
-}>({ streaming: false, images: true, sources: NO_SOURCES });
+}>({ streaming: false, diagrams: true, sources: NO_SOURCES });
 
 // The `cite` elements of `remarkCitations`.
 function Citation({ node }: { node: Element | undefined }) {
@@ -122,7 +124,7 @@ function Citation({ node }: { node: Element | undefined }) {
 }
 
 function PreBlock({ node }: { node: Element | undefined }) {
-	const { streaming, images } = useContext(MarkdownContext);
+	const { streaming, diagrams } = useContext(MarkdownContext);
 	const { code, language } = codeOf(node);
 	// Set by `rehypeSourceMarks` on code blocks in a mark.
 	const markId = stringProperty(node, "dataMarkId");
@@ -132,8 +134,7 @@ function PreBlock({ node }: { node: Element | undefined }) {
 			? undefined
 			: { id: markId, label: markLabel };
 	const attributes = sourceAttributes(node);
-	// Diagrams are not drawn from untrusted Markdown, which shows no images.
-	if (images && language === "mermaid") {
+	if (diagrams && language === "mermaid") {
 		return (
 			<MermaidBlock
 				code={code}
@@ -271,7 +272,6 @@ type MarkdownBlockProps = {
 	offset: number | undefined;
 	edits: readonly MathDelimiterEdit[];
 	marks: readonly SourceMark[];
-	images: boolean;
 };
 
 function sameEdits(
@@ -314,15 +314,9 @@ function sameMarks(
 const NO_MARKS: readonly SourceMark[] = [];
 
 const MarkdownBlock = memo(
-	function MarkdownBlock({
-		source,
-		offset,
-		edits,
-		marks,
-		images,
-	}: MarkdownBlockProps) {
-		const rehypePlugins = useMemo((): Options["rehypePlugins"] => {
-			const plugins: NonNullable<Options["rehypePlugins"]> =
+	function MarkdownBlock({ source, offset, edits, marks }: MarkdownBlockProps) {
+		const rehypePlugins = useMemo(
+			(): Options["rehypePlugins"] =>
 				offset === undefined
 					? [[rehypeCodeFences, { source }], ...REHYPE_PLUGINS]
 					: [
@@ -330,9 +324,9 @@ const MarkdownBlock = memo(
 							[rehypeSourcePositions, { source, offset, edits }],
 							[rehypeSourceMarks, { marks, offset }],
 							...REHYPE_PLUGINS,
-						];
-			return images ? plugins : [rehypeImagesAsLinks, ...plugins];
-		}, [source, offset, edits, marks, images]);
+						],
+			[source, offset, edits, marks],
+		);
 		return (
 			<ReactMarkdown
 				remarkPlugins={REMARK_PLUGINS}
@@ -348,7 +342,6 @@ const MarkdownBlock = memo(
 	(previous, next) =>
 		previous.source === next.source &&
 		previous.offset === next.offset &&
-		previous.images === next.images &&
 		sameEdits(previous.edits, next.edits) &&
 		sameMarks(previous.marks, next.marks),
 );
@@ -396,7 +389,7 @@ export function Markdown({
 	sourcePositions = false,
 	marks = NO_MARKS,
 	onOpenMark,
-	images = true,
+	diagrams = true,
 	streaming = false,
 	sources = NO_SOURCES,
 }: {
@@ -411,10 +404,8 @@ export function Markdown({
 	// calls `onOpenMark` with its id.
 	marks?: readonly SourceMark[];
 	onOpenMark?: (id: string) => void;
-	// When false, images are shown as links labelled with their alt text
-	// instead of being loaded (for Markdown from untrusted sources), and
-	// Mermaid code blocks are not drawn.
-	images?: boolean;
+	// When false, Mermaid code blocks are shown as code instead of being drawn.
+	diagrams?: boolean;
 	// While the source is being generated, Mermaid code blocks are drawn only
 	// once their closing fence has arrived, and a citation marker only once it
 	// is closed.
@@ -445,8 +436,8 @@ export function Markdown({
 		[source],
 	);
 	const context = useMemo(
-		() => ({ streaming, images, sources }),
-		[streaming, images, sources],
+		() => ({ streaming, diagrams, sources }),
+		[streaming, diagrams, sources],
 	);
 	return (
 		<MarkdownContext value={context}>
@@ -464,7 +455,6 @@ export function Markdown({
 						offset={sourcePositions ? block.offset : undefined}
 						edits={block.edits}
 						marks={marks}
-						images={images}
 					/>
 				))}
 			</div>
