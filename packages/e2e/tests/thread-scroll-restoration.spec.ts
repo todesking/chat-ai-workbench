@@ -9,6 +9,7 @@ import {
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
+import { recordFrames } from "../src/frames.ts";
 import {
 	asideAssistantMessages,
 	asidePane,
@@ -37,6 +38,12 @@ function longReply(n: number): string {
 	return `${paragraphs.join("\n\n")}\n\n\`\`\`ts\n${code}\n\`\`\``;
 }
 
+// Like `longReply`, with math in the text and in blocks.
+function mathReply(n: number): string {
+	const formula = "$$\n\\sum_{k=1}^{n} \\frac{x_k^2}{1 + \\sqrt{y_k}}\n$$";
+	return `Where $$a_${n}^2 + b_${n}^2 = c_${n}^2$$ holds:\n\n${formula}\n\n${longReply(n)}\n\n${formula}`;
+}
+
 // A conversation of `count` questions with long answers; returns its id and
 // its messages' ids in order.
 async function seedConversation(
@@ -44,12 +51,13 @@ async function seedConversation(
 	llm: FakeLlm,
 	title: string,
 	count: number,
+	replyText = longReply,
 ): Promise<{ id: string; messageIds: string[] }> {
 	const conversation = await createConversation(api, { title });
 	const messageIds: string[] = [];
 	let parentId: string | null = null;
 	for (let n = 1; n <= count; n++) {
-		llm.reply(longReply(n));
+		llm.reply(replyText(n));
 		const posted = await sendMessage(
 			api,
 			conversation.id,
@@ -269,5 +277,92 @@ test.describe("restoring the main thread's position", () => {
 		await stream.finish();
 		await expect(reply).toHaveAttribute("aria-busy", "false");
 		await expect(source).toBeInViewport();
+	});
+
+	test("shows a conversation of math and code where it was left from the first frame", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const c = await seedConversation(
+			api,
+			llm,
+			"Conversation C",
+			COUNT,
+			mathReply,
+		);
+		await page.goto(`/c/${c.id}`);
+		await expectHighlighted(page, COUNT);
+		await expect(mainThread(page).locator(".katex-display")).toHaveCount(
+			COUNT * 2,
+		);
+		const middleId = c.messageIds[COUNT + 1];
+		const middle = message(page, middleId);
+		// Part of the way into a reply.
+		await middle.evaluate((element) => {
+			element.scrollIntoView();
+			const thread = element.closest("section");
+			if (thread !== null) thread.scrollTop += 150;
+		});
+		const before = await middle.boundingBox();
+		if (before === null) throw new Error("Not visible");
+
+		await openFromSidebar(page, "Conversation B");
+		await expect(middle).toHaveCount(0);
+		const stopRecording = await recordFrames(
+			page,
+			`article[data-message-id="${middleId}"]`,
+		);
+		await page.goBack();
+		await expect(middle).toBeVisible();
+		await expectHighlighted(page, COUNT);
+		await page.evaluate(() => document.fonts.ready);
+		const tops = (await stopRecording()).map((frame) => frame.top);
+		expect(tops.length).toBeGreaterThan(0);
+		for (const top of tops) {
+			expect(Math.abs(top - before.y)).toBeLessThanOrEqual(2);
+		}
+	});
+
+	test("puts the thread back where it was before an aside was opened", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const sourceId = a.messageIds[COUNT - 1];
+		if (sourceId === undefined) throw new Error("No such message");
+		llm.reply("Aside answer");
+		await sendAside(
+			api,
+			a.id,
+			sourceId,
+			`Answer ${COUNT / 2}, paragraph 2`,
+			"Tell me more",
+		);
+		await waitForConversation(api, a.id);
+		await page.goto(`/c/${a.id}`);
+		await expectHighlighted(page, COUNT);
+		const source = message(page, sourceId);
+		await source.evaluate((element) => {
+			element.scrollIntoView();
+			const thread = element.closest("section");
+			if (thread !== null) thread.scrollTop += 100;
+		});
+		const before = await offsetInThread(page, source);
+
+		await source.getByRole("button", { name: "1 aside" }).click();
+		await page.getByRole("menuitem", { name: /paragraph 2/ }).click();
+		await expect(asideAssistantMessages(page)).toContainText(["Aside answer"]);
+		// Moved on while the aside was open.
+		await mainThread(page).evaluate((element) => {
+			element.scrollTop = 0;
+		});
+		await expect(source).not.toBeInViewport();
+
+		await page.goBack();
+		await expect(asidePane(page)).toHaveCount(0);
+		await expect
+			.poll(async () => Math.abs((await offsetInThread(page, source)) - before))
+			.toBeLessThanOrEqual(2);
 	});
 });
