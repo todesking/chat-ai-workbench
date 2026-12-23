@@ -1,7 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
+import {
+	type ApiRoute,
+	appEvents,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
@@ -157,6 +163,95 @@ describe("project document page", () => {
 		await user.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() => expect(patches(api)).toHaveLength(1));
 		expect(patches(api)[0]?.body).toEqual({ text: "Hello!" });
+	});
+
+	it.each([
+		{ edited: "Name", other: "Text", key: "name", otherKey: "text" },
+		{ edited: "Text", other: "Name", key: "text", otherKey: "name" },
+	])(
+		"follows changes to the other field while editing the $key",
+		async ({ edited, other, key, otherKey }) => {
+			let current = detail();
+			const api = mockApi([
+				...routes(() => current),
+				[
+					"PATCH",
+					/^\/api\/projects\/pr1\/documents\/d1$/,
+					({ body }) => {
+						current = {
+							...current,
+							name: member(body, "name") ?? current.name,
+							text: member(body, "text") ?? current.text,
+						};
+						const { text: _, ...rest } = current;
+						return rest;
+					},
+				],
+			]);
+			await renderApp("/p/pr1/documents/d1");
+			const user = userEvent.setup();
+			const field = await screen.findByRole("textbox", { name: edited });
+			await user.type(field, "!");
+			current = { ...current, [otherKey]: "Elsewhere" };
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+			const otherField = screen.getByRole("textbox", { name: other });
+			await waitFor(() => expect(otherField).toHaveValue("Elsewhere"));
+			await user.click(screen.getByRole("button", { name: "Save" }));
+			await waitFor(() =>
+				expect(screen.queryByText(/Unsaved changes/)).toBeNull(),
+			);
+			expect(patches(api).map((p) => p.body)).toEqual([
+				{ [key]: key === "name" ? "Memo!" : "Hello!" },
+			]);
+			expect(otherField).toHaveValue("Elsewhere");
+		},
+	);
+
+	it("keeps the edits made while saving", async () => {
+		let current = detail();
+		let release: () => void = () => {};
+		const api = mockApi([
+			...routes(() => current),
+			[
+				"PATCH",
+				/^\/api\/projects\/pr1\/documents\/d1$/,
+				async ({ body }) => {
+					await new Promise<void>((resolve) => {
+						release = resolve;
+					});
+					current = {
+						...current,
+						name: member(body, "name") ?? current.name,
+						text: member(body, "text") ?? current.text,
+					};
+					const { text: _, ...rest } = current;
+					return rest;
+				},
+			],
+		]);
+		await renderApp("/p/pr1/documents/d1");
+		const user = userEvent.setup();
+		const text = await screen.findByRole("textbox", { name: "Text" });
+		const name = screen.getByRole("textbox", { name: "Name" });
+		await user.type(text, "!");
+		await user.click(screen.getByRole("button", { name: "Save" }));
+		await screen.findByRole("button", { name: "Saving..." });
+		// Back to the value before this save, and another field.
+		await user.type(text, "{Backspace}");
+		await user.type(name, "s");
+		release();
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
+		);
+		expect(text).toHaveValue("Hello");
+		expect(name).toHaveValue("Memos");
+		await user.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(patches(api)).toHaveLength(2));
+		expect(patches(api)[1]?.body).toEqual({ name: "Memos", text: "Hello" });
+		release();
+		await waitFor(() =>
+			expect(screen.queryByText(/Unsaved changes/)).toBeNull(),
+		);
 	});
 
 	it("asks before leaving with unsaved changes", async () => {

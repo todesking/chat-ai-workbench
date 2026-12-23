@@ -96,56 +96,69 @@ function UnsavedChangesDialog({
 	);
 }
 
-type Draft = { name: string; text: string };
+// Only the edited fields; the others follow the fetched document.
+type Draft = { name?: string; text?: string };
 
 function DocumentEditor({ document }: { document: ProjectDocumentDetail }) {
 	const formId = useId();
 	const nameId = useId();
 	const textId = useId();
 	const queryClient = useQueryClient();
-	// null while unedited, so that the form follows the fetched document.
-	const [draft, setDraft] = useState<Draft | null>(null);
-	const name = draft?.name ?? document.name;
-	const text = draft?.text ?? document.text;
-	const nameChanged = name.trim() !== document.name;
-	const textChanged = document.editable && text !== document.text;
-	const dirty = nameChanged || textChanged;
+	const [draft, setDraft] = useState<Draft>({});
+	const name = draft.name ?? document.name;
+	const text = draft.text ?? document.text;
+	const changes: Draft = {};
+	if (draft.name !== undefined && draft.name.trim() !== document.name) {
+		changes.name = draft.name.trim();
+	}
+	if (
+		document.editable &&
+		draft.text !== undefined &&
+		draft.text !== document.text
+	) {
+		changes.text = draft.text;
+	}
+	const dirty = Object.keys(changes).length > 0;
 	const nameError = name.trim() === "" ? "Required" : undefined;
 
 	const save = useMutation({
-		mutationFn: (sent: Draft) =>
+		mutationFn: ({ changes }: { draft: Draft; changes: Draft }) =>
 			apiCall(
 				client.api.projects[":id"].documents[":documentId"].$patch({
 					param: { id: document.projectId, documentId: document.id },
-					json: {
-						...(sent.name.trim() === document.name
-							? {}
-							: { name: sent.name.trim() }),
-						...(document.editable && sent.text !== document.text
-							? { text: sent.text }
-							: {}),
-					},
+					json: changes,
 				}),
 			),
 		onSuccess: (updated, sent) => {
-			queryClient.setQueryData(
+			queryClient.setQueryData<ProjectDocumentDetail>(
 				queryKeys.projectDocument(document.projectId, document.id),
-				{ ...updated, text: document.editable ? sent.text : document.text },
+				(current) =>
+					current && { ...updated, text: sent.changes.text ?? current.text },
 			);
 			void queryClient.invalidateQueries({
 				queryKey: queryKeys.projectDocuments(document.projectId),
 				exact: true,
 			});
 			// Edits made while saving stay unsaved.
-			setDraft((current) =>
-				current === null ||
-				(current.name === sent.name && current.text === sent.text)
-					? null
-					: current,
-			);
+			setDraft((current) => {
+				const next = { ...current };
+				if (next.name === sent.draft.name) delete next.name;
+				if (next.text === sent.draft.text) delete next.text;
+				return next;
+			});
 			toast.success("Saved");
 		},
 	});
+
+	// A field put back to the document's value follows the document again, except
+	// while saving, when that value is about to change.
+	const edit = (field: keyof Draft, value: string) => {
+		setDraft((current) => {
+			const next = { ...current, [field]: value };
+			if (value === document[field] && !save.isPending) delete next[field];
+			return next;
+		});
+	};
 
 	const blocker = useBlocker({
 		shouldBlockFn: () => dirty,
@@ -189,7 +202,7 @@ function DocumentEditor({ document }: { document: ProjectDocumentDetail }) {
 				onSubmit={(event) => {
 					event.preventDefault();
 					if (!dirty || nameError !== undefined || save.isPending) return;
-					save.mutate({ name, text });
+					save.mutate({ draft, changes });
 				}}
 			>
 				<Field id={nameId} label="Name" error={nameError}>
@@ -198,7 +211,7 @@ function DocumentEditor({ document }: { document: ProjectDocumentDetail }) {
 						autoComplete="off"
 						maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
 						value={name}
-						onChange={(event) => setDraft({ name: event.target.value, text })}
+						onChange={(event) => edit("name", event.target.value)}
 						{...invalidProps(nameId, nameError)}
 					/>
 				</Field>
@@ -214,7 +227,7 @@ function DocumentEditor({ document }: { document: ProjectDocumentDetail }) {
 							spellCheck={false}
 							className="min-h-96 font-mono text-sm md:text-sm"
 							value={text}
-							onChange={(event) => setDraft({ name, text: event.target.value })}
+							onChange={(event) => edit("text", event.target.value)}
 						/>
 					</Field>
 				) : textless ? (
