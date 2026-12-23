@@ -355,6 +355,52 @@ describe("postMessages", () => {
 		]);
 	});
 
+	it("saves the provider metadata of texts and sends it to their provider only", async () => {
+		const metadata = {
+			openai: { itemId: "msg_1", phase: "final_answer" },
+		};
+		const first = post({
+			parentId: null,
+			message: { role: "user", content: text("Q1") },
+			generate: {},
+		});
+		const stream = await llm.next();
+		stream.emit(
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "A1" },
+			{ type: "part-end", index: 0, providerMetadata: metadata },
+		);
+		stream.finish();
+		await runner.idle();
+		const parentId = first.generation?.assistantMessageId ?? "";
+		const answer = [{ type: "text", text: "A1", providerMetadata: metadata }];
+		expect(getMessage(db, parentId)?.content).toEqual(answer);
+		expect(getGeneration(db, first.generation?.id ?? "")?.output).toEqual(
+			answer,
+		);
+
+		const sentAnswer = async (provider: string) => {
+			post({
+				parentId,
+				message: { role: "user", content: text("Q2") },
+				generate: { patch: { provider } },
+			});
+			const next = await llm.next();
+			next.text("A2");
+			next.finish();
+			await runner.idle();
+			return next.request.messages[1];
+		};
+		expect(await sentAnswer("mock")).toEqual({
+			role: "assistant",
+			content: answer,
+		});
+		expect(await sentAnswer("other")).toEqual({
+			role: "assistant",
+			content: text("A1"),
+		});
+	});
+
 	it("edits a user message by adding a sibling", async () => {
 		const first = await exchange(null, "Original", "Reply");
 		const result = post({
