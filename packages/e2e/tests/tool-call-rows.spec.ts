@@ -150,6 +150,24 @@ async function isCut(text: Locator): Promise<boolean> {
 	return text.evaluate((e) => e.scrollWidth > e.clientWidth);
 }
 
+// The boxes of two elements, read at the same moment. The second is waited for
+// before the first is looked up, as the render that adds the second may replace
+// the first.
+async function boxesOf(first: Locator, second: Locator) {
+	const other = await second.elementHandle();
+	return first.evaluate((element, other) => {
+		// Elements that are hidden or no longer on the page have no boxes.
+		if (!element.getClientRects().length || !other?.getClientRects().length) {
+			throw new Error("Not shown");
+		}
+		const box = (e: Element) => {
+			const { x, y, width, height } = e.getBoundingClientRect();
+			return { x, y, width, height };
+		};
+		return [box(element), box(other)] as const;
+	}, other);
+}
+
 async function openActivity(reply: Locator) {
 	await reply.getByRole("button", { expanded: false }).first().click();
 }
@@ -214,9 +232,10 @@ test("keeps the rows of tool calls readable and whole at any width", async ({
 
 		// A wide row is one line, a narrow one has the URL under the title.
 		const first = rows(reply).first();
-		const title = await first.getByText("Holidays").boundingBox();
-		const url = await first.getByText(LONG_URL).boundingBox();
-		if (title === null || url === null) throw new Error("Not shown");
+		const [title, url] = await boxesOf(
+			first.getByText("Holidays"),
+			first.getByText(LONG_URL),
+		);
 		if (size === WIDE) expect(url.y).toBe(title.y);
 		else expect(url.y).toBeGreaterThan(title.y);
 
@@ -294,9 +313,7 @@ test("keeps a running call and the link to a raw response whole on a narrow scre
 	await openActivity(reply);
 	await rows(reply).first().click();
 	const link = reply.getByRole("link", { name: /^Open the raw response/ });
-	const frame = await link.locator("xpath=..").boundingBox();
-	const box = await link.boundingBox();
-	if (frame === null || box === null) throw new Error("Not shown");
+	const [frame, box] = await boxesOf(link.locator("xpath=.."), link);
 	expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width - 12);
 	expect(await isCut(link)).toBe(false);
 });
@@ -320,11 +337,11 @@ test("aligns the tokens with the heading of a fold", async ({
 	);
 	await details.getByRole("tab", { name: "Steps" }).click();
 	const fold = details.getByRole("button", { name: /^Same as step 1/ });
-	const label = await fold.boundingBox();
-	const tokens = await fold
-		.locator("xpath=following-sibling::span")
-		.boundingBox();
-	if (label === null || tokens === null) throw new Error("Not shown");
+	// The arrival of the tokens replaces the fold's button.
+	const [label, tokens] = await boxesOf(
+		fold,
+		fold.locator("xpath=following-sibling::span"),
+	);
 	expect(
 		Math.abs(label.y + label.height / 2 - (tokens.y + tokens.height / 2)),
 	).toBeLessThan(1);
