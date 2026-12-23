@@ -777,11 +777,12 @@ describe("tool call IDs", () => {
 			const parts = content.flatMap((part) => {
 				if (part.type === "tool-call") return [[part.toolCallId, part.input]];
 				if (part.type !== "tool-result") return [];
-				const [first] = part.output.type === "content" ? part.output.value : [];
 				return [
 					[
 						part.toolCallId,
-						first?.type === "text" ? JSON.parse(first.text) : undefined,
+						part.output.type === "text"
+							? JSON.parse(part.output.value.split("\n\n")[0] ?? "")
+							: undefined,
 					],
 				];
 			});
