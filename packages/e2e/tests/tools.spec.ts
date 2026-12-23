@@ -360,6 +360,103 @@ test("tells how to set the API key when Kagi Search has none", async ({
 	);
 });
 
+test.describe("Kagi Search results", () => {
+	useServerConfig((llmURL) => ({
+		...e2eConfig(llmURL),
+		tools: {
+			kagi_search: { apiKey: { command: ["/bin/echo", "kagi-key"] } },
+		},
+	}));
+
+	test("shows each field on its own line, with the markup in it as text", async ({
+		page,
+		api,
+		llm,
+		server,
+	}) => {
+		const results = [
+			{
+				url: "https://example.com/Foo_(bar)_*x*?a=1&copy=2!",
+				title: "Fares [2026] & *discounts* of __init__ [a](b)",
+				time: "2026-12-01T09:00:00Z",
+				snippet:
+					"- `code` 5~10 and 20~30, $$x$$ https://example.net/*/a_(b), **end** \\",
+			},
+			{
+				url: "https://example.org/b",
+				title: "*https://example.net/x_y A* and B*",
+				snippet: "1. *one* <table> [^1]: ~~two~~ snake_case_name",
+			},
+			{
+				url: "https://example.org/php",
+				title: "php - What is the difference between <?php and <?=",
+				snippet: "Use <?= $x ?> to echo a value.",
+			},
+			{
+				url: "https://example.org/comment",
+				title: "html - What does <!-- mean?",
+				snippet: "<!-- starts a comment and --> ends it.",
+			},
+			{
+				url: "https://example.org/doctype",
+				title: "The <!DOCTYPE html declaration",
+				snippet: 'Unlike <a href="',
+			},
+			{
+				url: "https://example.org/vector",
+				title: "std::vector<std::string> v",
+				snippet: "<std::string> by Ann <me@example.com>",
+			},
+			...Array.from({ length: 3 }, (_, i) => ({
+				url: `https://example.org/${i}`,
+				title: `Result ${i}`,
+				snippet: "# Not a heading",
+			})),
+			{
+				url: "https://example.org/last",
+				title: "Last",
+				snippet: "2026. A year",
+			},
+		];
+		server.toolAnswers.set("https://kagi.com/api/v1/search", {
+			data: { search: results },
+		});
+		const conversation = await createConversation(api, { title: "Search" });
+		llm.replyToolCalls([{ name: "kagi_search", arguments: { query: "q" } }]);
+		llm.reply("Found.");
+		await sendMessage(api, conversation.id, null, "Search", {
+			tools: { kagi_search: {} },
+		});
+		await page.goto(`/c/${conversation.id}`);
+		const reply = assistantMessages(page).first();
+		await expect(reply.getByText("Found.")).toBeVisible();
+		await reply.getByRole("button", { name: /^kagi_search/ }).click();
+		await reply
+			.getByRole("button", { name: /^kagi_search .*Search: q/ })
+			.click();
+		const body = reply.getByRole("region", { name: "Body" });
+		const items = body.getByRole("listitem");
+		await expect(items).toHaveCount(results.length);
+		for (const [index, { url, title, snippet, ...rest }] of results.entries()) {
+			const item = items.nth(index);
+			const date = "time" in rest ? ["Date: 2026-12-01"] : [];
+			const lines = [title, `URL: ${url}`, ...date, snippet];
+			expect((await item.textContent())?.trim().split("\n")).toEqual(lines);
+			await expect(item.locator("br")).toHaveCount(lines.length - 1);
+			await expect(item.locator("strong")).toHaveText([title]);
+			await expect(
+				item.getByRole("link", { name: url, exact: true }),
+			).toHaveJSProperty("href", new URL(url).href);
+		}
+		await expect(
+			body.locator("em, del, code, h1, h2, table, blockquote, .katex"),
+		).toHaveCount(0);
+		await expect(
+			items.first().getByRole("link", { name: "https://example.net/*/a_(b)" }),
+		).toHaveAttribute("href", "https://example.net/*/a_(b)");
+	});
+});
+
 test("runs the tools with the default options saved on the tools settings page", async ({
 	page,
 	api,

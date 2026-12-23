@@ -21,6 +21,7 @@ import {
 	type ToolResult,
 } from "../types.ts";
 import { findBlockedAddressError } from "../web-fetch/guarded-fetch.ts";
+import { escapeInline, escapeLine } from "./markdown.ts";
 
 export const KAGI_SEARCH_URL = "https://kagi.com/api/v1/search";
 export const KAGI_SEARCH_DEFAULT_LIMIT = 10;
@@ -41,6 +42,8 @@ export const DEFAULT_KAGI_SEARCH_LIMITS: KagiSearchLimits = {
 
 const RAW_MEDIA_TYPE = "application/json";
 const BODY_MEDIA_TYPE = "text/markdown; charset=utf-8";
+// Markdown's line break within a paragraph.
+const HARD_BREAK = "  \n";
 
 export type KagiSearchErrorCode =
 	| "missing_api_key"
@@ -443,6 +446,23 @@ function resultDate(time: string): string {
 	return /^\d{4}-\d{2}-\d{2}/.exec(time)?.[0] ?? time;
 }
 
+// A numbered item with the title in bold and each field on a line of its own.
+function resultMarkdown(item: SearchResult, number: number): string {
+	const marker = `${number}. `;
+	const title = escapeInline(oneLine(item.title)) || "(untitled)";
+	const lines = [
+		`${marker}**${title}**`,
+		// In angle brackets the whole URL is the link, whatever it ends with.
+		`URL: <${item.url.replace(/[\s<>]/g, encodeURIComponent)}>`,
+	];
+	if (item.time != null && item.time !== "") {
+		lines.push(`Date: ${escapeInline(oneLine(resultDate(item.time)))}`);
+	}
+	const snippet = escapeLine(oneLine(item.snippet ?? ""));
+	if (snippet !== "") lines.push(snippet);
+	return lines.join(`${HARD_BREAK}${" ".repeat(marker.length)}`);
+}
+
 function kagiSearchMarkdown(
 	query: string,
 	items: readonly SearchResult[],
@@ -451,23 +471,13 @@ function kagiSearchMarkdown(
 	nextOffset: number | null,
 ): string {
 	if (items.length === 0) {
+		const quoted = escapeInline(oneLine(query));
 		return offset === 0
-			? `No results found for "${oneLine(query)}".`
-			: `No more results for "${oneLine(query)}": the search returned ${total} in all.`;
+			? `No results found for "${quoted}".`
+			: `No more results for "${quoted}": the search returned ${total} in all.`;
 	}
 	const text = items
-		.map((item, i) => {
-			const lines = [
-				`${offset + i + 1}. ${oneLine(item.title) || "(untitled)"}`,
-				`   URL: ${item.url}`,
-			];
-			if (item.time != null && item.time !== "") {
-				lines.push(`   Date: ${resultDate(item.time)}`);
-			}
-			const snippet = item.snippet == null ? "" : oneLine(item.snippet);
-			if (snippet !== "") lines.push(`   ${snippet}`);
-			return lines.join("\n");
-		})
+		.map((item, i) => resultMarkdown(item, offset + i + 1))
 		.join("\n\n");
 	if (nextOffset === null) return text;
 	return `${text}\n\n[More results may be available. To read them, call kagi_search again with the same query and offset: ${nextOffset}.]`;

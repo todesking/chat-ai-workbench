@@ -178,9 +178,10 @@ scene(
 	{
 		checks: [
 			"The rows of the calls read Search: and the query, cut off with an ellipsis when it is long; a short query is whole.",
-			"The number of results, Cached and the status are whole, on one line with the query in wide rows and below it in narrow ones.",
-			"In the body the results are numbered, each with its title, URL, date and snippet on lines or in an order that tells them apart.",
+			"The number of results, Cached and the status are whole. A wide row is one line; a narrow one has the status at the right of the first line, and the number of results and Cached on the line below.",
+			"In the body the results are numbered, each with its title, URL, date and snippet starting on lines of their own.",
 			"The titles stand out from the snippets, the URLs are links, and long URLs wrap within the frame.",
+			"Asterisks, brackets and underscores in titles and snippets are shown as they are, without backslashes, emphasis or links.",
 		],
 		config: withSettings({ tools: { kagi_search: { limit: 4 } } }),
 		views: ["light-wide", "dark-wide", "dark-narrow"],
@@ -207,6 +208,8 @@ scene(
 					{
 						url: "https://example.org/fares",
 						title: "Fares [2026] & *discounts*",
+						snippet:
+							"- *Group* fares: 35~40 dollars, children 10~15; see [the list](fares) and __notes__.",
 					},
 					{
 						url: "https://example.net/pemba",
