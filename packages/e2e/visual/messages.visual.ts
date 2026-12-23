@@ -34,6 +34,11 @@ const FILES = [
 	},
 	{ name: LONG_NAME, mimeType: "text/markdown", buffer: Buffer.from("# Hi") },
 	{
+		name: "港の管理人への聞き取り調査の書き起こしと当日の時刻表の写しをまとめた最終版の資料.txt",
+		mimeType: "text/plain",
+		buffer: Buffer.from("Hi"),
+	},
+	{
 		name: "timetable.pdf",
 		mimeType: "application/pdf",
 		buffer: Buffer.from("%PDF-1.4"),
@@ -55,7 +60,7 @@ scene(
 		const pending = composer(page)
 			.getByRole("list", { name: "Attachments to send" })
 			.getByRole("listitem");
-		await expect(pending).toHaveCount(4);
+		await expect(pending).toHaveCount(5);
 		await expect(page.locator("[aria-label=Uploading]")).toHaveCount(0);
 		await messageBox(page).fill("What do these say?");
 		await shot("composer", { around: [composer(page)] });
