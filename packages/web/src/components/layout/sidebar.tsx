@@ -14,7 +14,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { apiCall, client } from "../../lib/api.ts";
+import { healthQuery } from "../../lib/queries.ts";
 import { validateSearchPageSearch } from "../../lib/search-page.ts";
 import { ConversationList } from "../conversations/conversation-list.tsx";
 import { SidebarProjects } from "../projects/sidebar-projects.tsx";
@@ -40,10 +40,7 @@ function NavLink({
 }
 
 function ServerStatus() {
-	const health = useQuery({
-		queryKey: ["health"],
-		queryFn: () => apiCall(client.api.health.$get()),
-	});
+	const health = useQuery(healthQuery);
 	const label = health.isPending
 		? "Connecting..."
 		: health.isError
