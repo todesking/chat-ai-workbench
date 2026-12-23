@@ -93,6 +93,7 @@ function input(overrides: Partial<BuildContextInput> = {}): BuildContextInput {
 		tools: [],
 		toolChoice: "auto",
 		findTool: (name) => (name === tool.name ? tool : undefined),
+		toolsInExtraBody: false,
 		outputParts: 0,
 		...overrides,
 	};
@@ -309,6 +310,12 @@ describe("buildModelContext", () => {
 			const context = build({ tools: [other] });
 			expect(context.tools).toEqual([other]);
 			expect(context.toolChoice).toBe("auto");
+		});
+
+		it("are left out when extraBody sets the tools", () => {
+			const context = build({ toolsInExtraBody: true });
+			expect(context.tools).toEqual([]);
+			expect(context).not.toHaveProperty("toolChoice");
 		});
 
 		it("are left out for a title", () => {

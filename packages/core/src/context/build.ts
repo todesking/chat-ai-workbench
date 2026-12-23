@@ -37,6 +37,9 @@ export type BuildContextInput = {
 	toolChoice: ContextToolChoice;
 	// The definition of a tool of the application, enabled or not.
 	findTool: (name: string) => ContextTool | undefined;
+	// Whether the settings' `extraBody` sets the request's `tools`, replacing
+	// the definitions.
+	toolsInExtraBody: boolean;
 	// How many parts the generation has output so far.
 	outputParts: number;
 };
@@ -105,8 +108,10 @@ export function buildModelContext(input: BuildContextInput): ModelContext {
 		};
 	});
 	// Some providers refuse a history with calls of tools they were not given.
+	// With the tools of `extraBody`, such as a provider's web search, the
+	// definitions would be lost and the tool choice would turn those off.
 	const historyTools =
-		input.tools.length > 0
+		input.tools.length > 0 || input.toolsInExtraBody
 			? []
 			: sentToolNames(input.messages, messages).map(
 					(name) => input.findTool(name) ?? unknownTool(name),

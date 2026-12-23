@@ -282,6 +282,10 @@ export class GenerationExecution implements GenerationProgress {
 				tools,
 				toolChoice: last ? "none" : "auto",
 				findTool,
+				toolsInExtraBody: Object.hasOwn(
+					generation.settings.extraBody ?? {},
+					"tools",
+				),
 				outputParts: this.parts.length,
 			});
 			const rendered = renderModelContext(context, reader);
