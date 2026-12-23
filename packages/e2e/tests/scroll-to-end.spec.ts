@@ -165,6 +165,65 @@ test("follows content that grows after it is rendered", async ({
 	await reply.finish();
 });
 
+// Once finished, a reply is rendered again with the positions of its source.
+for (const where of ["at its end", "scrolled up"] as const) {
+	test(`shows a long reply the same when it finishes, ${where}`, async ({
+		page,
+		llm,
+	}) => {
+		const reply = llm.replyStream();
+		llm.title("Long answers");
+		await page.goto("/");
+		await send(page, "Write a long answer");
+		const main = mainThread(page);
+		const message = assistantMessages(page);
+		for (let n = 1; n <= 8; n++) {
+			await reply.send(
+				`## Section ${n}\n\n${paragraph(n)} with \\(x_${n}^2\\) in **it**.\n\n$$\n\\sum_{k=1}^{n} \\frac{x_k}{${n}}\n$$\n\n\`\`\`ts\n${codeLines(n, 4)}\`\`\`\n\n`,
+			);
+			await expect(message).toContainText(`value_${n}_4`);
+		}
+		const highlighted = message.locator("pre.shiki:has(span[style])");
+		await expect(highlighted).toHaveCount(8);
+		await expect(message.locator(".katex-display")).toHaveCount(8);
+		await page.evaluate(() => document.fonts.ready);
+		await expectAtEnd(main);
+		if (where === "scrolled up") {
+			const bottom = await settledScrollTop(main);
+			await wheel(page, main, -600);
+			await expect
+				.poll(() => settledScrollTop(main))
+				.toBeLessThan(bottom - 100);
+		}
+
+		const stopRecording = await recordFrames(
+			page,
+			"article[aria-label='Assistant message'] [data-message-text]",
+			{ count: ".katex, pre.shiki span[style]" },
+		);
+		await reply.finish();
+		await expect(message).toHaveAttribute("aria-busy", "false");
+		await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+			"Long answers",
+		);
+		await expect(message.locator("[data-source-leaf]").first()).toBeAttached();
+		const frames = await stopRecording();
+		const [first] = frames;
+		if (first === undefined) throw new Error("No frames");
+		expect(first.count).toBeGreaterThan(50);
+		for (const frame of frames) {
+			expect(frame.text).toBe(first.text);
+			expect(frame.count).toBe(first.count);
+			expect(Math.abs(frame.height - first.height)).toBeLessThanOrEqual(1);
+		}
+		// Following the end, the text moves once, as the row below it goes.
+		const tops = frames.map((frame) => frame.top);
+		expect(
+			tops.filter((top, i) => i > 0 && top !== tops[i - 1]).length,
+		).toBeLessThanOrEqual(where === "scrolled up" ? 0 : 1);
+	});
+}
+
 test("stops following when scrolled up and follows again at the end", async ({
 	page,
 	llm,
@@ -417,6 +476,80 @@ async function followInAside(page: Page, api: ApiClient, llm: FakeLlm) {
 	await expect(message).toHaveAttribute("aria-busy", "false");
 	await expectAtEnd(pane);
 }
+
+test("follows the replies streaming on the main thread and in the aside each on its own", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Asides" });
+	llm.reply("Main answer with a quoted part.");
+	const posted = await sendMessage(api, conversation.id, null, "Question");
+	const replyId = postedMessage(posted, "assistant").id;
+	await waitForConversation(api, conversation.id);
+	const asideStream = llm.replyStream();
+	const aside = await sendAside(
+		api,
+		conversation.id,
+		replyId,
+		"quoted part",
+		"Tell me more",
+	);
+	await asideStream.request;
+	await page.goto(
+		`/c/${conversation.id}?aside=${postedMessage(aside, "assistant").id}`,
+	);
+	const mainStream = llm.replyStream();
+	await send(page, "Write a long answer");
+	await mainStream.request;
+	const main = mainThread(page);
+	const pane = asidePane(page);
+	const mainReply = assistantMessages(page).last();
+	const asideReply = asideAssistantMessages(page);
+
+	const pieces = markdownPieces(4);
+	for (const piece of pieces) {
+		await mainStream.send(piece.text);
+		await asideStream.send(piece.text);
+		await expect(mainReply).toContainText(piece.token);
+		await expect(asideReply).toContainText(piece.token);
+		await expectAtEnd(main);
+		await expectAtEnd(pane);
+	}
+
+	// Scrolling one thread up leaves the other following.
+	const scrollUpWhileOtherFollows = async (
+		up: Locator,
+		other: Locator,
+		n: number,
+	) => {
+		const bottom = await settledScrollTop(up);
+		expect(bottom).toBeGreaterThan(500);
+		await wheel(page, up, -400);
+		await expect.poll(() => settledScrollTop(up)).toBeLessThan(bottom - 100);
+		const top = await settledScrollTop(up);
+		await mainStream.send(`${paragraph(n)}\n\n`);
+		await asideStream.send(`${paragraph(n)}\n\n`);
+		await expect(mainReply).toContainText(`Paragraph ${n} `);
+		await expect(asideReply).toContainText(`Paragraph ${n} `);
+		await expectAtEnd(other);
+		expect(await settledScrollTop(up)).toBe(top);
+		await wheel(page, up, 5000);
+		await expectAtEnd(up);
+	};
+	await scrollUpWhileOtherFollows(pane, main, 21);
+	await scrollUpWhileOtherFollows(main, pane, 22);
+
+	await asideStream.finish();
+	await expect(asideReply).toHaveAttribute("aria-busy", "false");
+	await mainStream.send(`${paragraph(23)}\n\n`);
+	await expect(mainReply).toContainText("Paragraph 23 ");
+	await expectAtEnd(main);
+	await expectAtEnd(pane);
+	await mainStream.finish();
+	await expect(mainReply).toHaveAttribute("aria-busy", "false");
+	await expectAtEnd(main);
+});
 
 test("stays at the end of a reply streaming in the aside pane", async ({
 	page,

@@ -26,6 +26,7 @@ import {
 	askButton,
 	assistantMessages,
 	mainThread,
+	messageBox,
 } from "../src/ui.ts";
 
 const INTRO =
@@ -120,6 +121,20 @@ async function boxOf(locator: Locator) {
 	const box = await locator.boundingBox();
 	if (box === null) throw new Error("Not visible");
 	return box;
+}
+
+// Checks that the Ask button is right above the line at `y`.
+async function expectAskAbove(page: Page, y: number): Promise<void> {
+	await expect(askButton(page)).toBeVisible();
+	await animationsFinished(askPopover(page));
+	const button = await boxOf(askButton(page));
+	const bottom = button.y + button.height;
+	expect(bottom).toBeLessThanOrEqual(y);
+	expect(bottom).toBeGreaterThan(y - 40);
+}
+
+async function clipboardText(page: Page): Promise<string> {
+	return page.evaluate(() => navigator.clipboard.readText());
 }
 
 test("shows Ask next to a dragged selection once the mouse is released", async ({
@@ -325,7 +340,7 @@ for (const { name, reply, click, selected, quote } of LAST_BLOCKS) {
 		const point = await textPoint(message, click, "start", { center: true });
 		await page.mouse.click(point.x, point.y, { clickCount: 3 });
 		await expect.poll(() => selectedText(page)).toMatch(selected);
-		await expect(askButton(page)).toBeVisible();
+		await expectAskAbove(page, point.y);
 		await askAndExpectQuote(page, quote);
 	});
 }
@@ -409,6 +424,173 @@ test("shows Ask for a selection made with the keyboard", async ({
 	for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowLeft");
 	await expect.poll(() => selectedText(page)).toBe("bold words a");
 	await askAndExpectQuote(page, "bold words** a");
+});
+
+// Chromium extends a caret with the keyboard in text that is not editable
+// only while caret browsing, which cannot be turned on here, so the selection
+// API does what the keys would.
+test("shows Ask for a selection extended from a caret without the mouse", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(page, api, llm);
+	const caret = await textPoint(message, "several", "start", { center: true });
+	await page.mouse.click(caret.x, caret.y);
+	await nextFrames(page);
+	expect(await selectedText(page)).toBe("");
+	await expect(askButton(page)).toHaveCount(0);
+
+	const extendByWord = () =>
+		page.evaluate(() =>
+			document.getSelection()?.modify("extend", "forward", "word"),
+		);
+	await extendByWord();
+	await expect.poll(() => selectedText(page)).toMatch(/^several\s?$/);
+	await expectAskAbove(page, caret.y);
+	await extendByWord();
+	await expect.poll(() => selectedText(page)).toMatch(/^several plain\s?$/);
+	await askAndExpectQuote(page, "several plain");
+});
+
+test("quotes a part of a <strong> tag in a table cell", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { message } = await openReply(
+		page,
+		api,
+		llm,
+		[
+			"| Plan | Notes |",
+			"| --- | --- |",
+			"| First | Costs <strong>much less money</strong> now<br>and later |",
+			"",
+			"With \\(a\\) math.",
+		].join("\n"),
+	);
+	const cell = message.getByRole("cell", { name: /^Costs/ });
+	await expect(cell.locator("strong")).toHaveText("much less money");
+
+	await dragSelect(page, cell, "less", "money");
+	await expect.poll(() => selectedText(page)).toBe("less money");
+	await askAndExpectQuote(page, "less money");
+
+	// Reaching out of the tag takes its end along.
+	await dragSelect(page, cell, "less", "now");
+	await expect.poll(() => selectedText(page)).toBe("less money now");
+	await askAndExpectQuote(page, "less money</strong> now");
+});
+
+test.describe("on a small screen", () => {
+	const VIEWPORT = { width: 420, height: 640 };
+	test.use({ viewport: VIEWPORT });
+
+	test("keeps Ask within the view at its left and right edges", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const line = "\u3042".repeat(100);
+		const { message } = await openReply(
+			page,
+			api,
+			llm,
+			`${line}\n\n${line}\n\n${line}\n\n$$y$$`,
+		);
+		const paragraph = message.locator("p").nth(1);
+		await paragraph.evaluate((e) => e.scrollIntoView({ block: "center" }));
+
+		// Selects in the paragraph's first line, `from` to `to` pixels from its
+		// left edge.
+		const selectInLine = async (from: number, to: number) => {
+			await clearSelection(page);
+			const box = await boxOf(paragraph);
+			await page.mouse.move(box.x + from, box.y + 10);
+			await page.mouse.down();
+			await page.mouse.move(box.x + to, box.y + 10, { steps: 4 });
+			await page.mouse.up();
+			await expect(askButton(page)).toBeVisible();
+			await animationsFinished(askPopover(page));
+			const selection = await selectionBox(page);
+			if (selection === null) throw new Error("No selection");
+			const popover = await boxOf(askPopover(page));
+			expect(popover.x).toBeGreaterThanOrEqual(0);
+			expect(popover.x + popover.width).toBeLessThanOrEqual(VIEWPORT.width);
+			expect(popover.y + popover.height).toBeLessThanOrEqual(selection.y);
+			expect(popover.y + popover.height).toBeGreaterThan(selection.y - 40);
+			return { center: selection.x + selection.width / 2, popover };
+		};
+		const width = (await boxOf(paragraph)).width;
+
+		// Centered on these selections, it would leave the view (or its padding).
+		const left = await selectInLine(1, 12);
+		expect(left.center - left.popover.width / 2).toBeLessThan(left.popover.x);
+		const right = await selectInLine(width - 20, width - 1);
+		expect(right.center - right.popover.width / 2).toBeGreaterThan(
+			right.popover.x,
+		);
+	});
+});
+
+test("takes Ask along when its selection is scrolled away", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const paragraphs = Array.from(
+		{ length: 60 },
+		(_, i) => `Paragraph number ${i + 1} of a long reply.`,
+	);
+	const { message } = await openReply(
+		page,
+		api,
+		llm,
+		`${paragraphs.join("\n\n")}\n\n$$y$$`,
+	);
+	const main = mainThread(page);
+	const viewport = page.viewportSize();
+	if (viewport === null) throw new Error("No viewport");
+	await dragSelect(page, message, "number 30", "long reply.");
+	await expect(askButton(page)).toBeVisible();
+	await animationsFinished(askPopover(page));
+	const startTop = await main.evaluate((e) => e.scrollTop);
+	const startY = (await selectionBox(page))?.y ?? 0;
+
+	// Scrolls the selection to `y` and returns how far below its top the
+	// button is (negative above it).
+	const scrollSelectionTo = async (y: number) => {
+		await main.evaluate(
+			(e, top) => {
+				e.scrollTop = top;
+			},
+			startTop + startY - y,
+		);
+		await expect
+			.poll(async () => Math.abs(((await selectionBox(page))?.y ?? 0) - y))
+			.toBeLessThanOrEqual(1);
+		await nextFrames(page);
+		return Math.round((await boxOf(askButton(page))).y - y);
+	};
+	const above = await scrollSelectionTo(startY);
+	expect(above).toBeLessThan(0);
+
+	// Under the header without room above it: below the line, still in view.
+	const header = await boxOf(main.locator("header").first());
+	const below = await scrollSelectionTo(header.height - 25);
+	expect(below).toBeGreaterThan(0);
+	expect(below).toBeLessThan(40);
+	await expect(askButton(page)).toBeInViewport({ ratio: 1 });
+
+	// Out of the view with its selection, rather than left at the edge.
+	await scrollSelectionTo(-200);
+	await expect(askButton(page)).not.toBeInViewport();
+	await scrollSelectionTo(viewport.height + 200);
+	await expect(askButton(page)).not.toBeInViewport();
+
+	expect(await scrollSelectionTo(startY)).toBe(above);
+	await askAndExpectQuote(page, "number 30 of a long reply.");
 });
 
 test("keeps Ask next to the selection while scrolling", async ({
@@ -531,6 +713,70 @@ test.describe("on a narrow screen", () => {
 			asideDraftText("Closing paragraph with several plain words."),
 		);
 		await expectFocusedAtEnd(asideMessageBox(page));
+	});
+});
+
+test.describe("copying", () => {
+	test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+	test("copies a paragraph with inline math chosen with a triple click", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { message } = await openReply(page, api, llm);
+		const intro = await textPoint(message, "Intro", "start", { center: true });
+		await page.mouse.click(intro.x, intro.y, { clickCount: 3 });
+		await expect
+			.poll(() => selectedText(page))
+			.toMatch(/^Intro paragraph with .* here\.$/s);
+		await page.keyboard.press("ControlOrMeta+c");
+		// KaTeX renders math as MathML and as HTML, and the browser copies the
+		// text of both.
+		await expect
+			.poll(async () => (await clipboardText(page)).replace(/\s+/g, " "))
+			.toBe(
+				"Intro paragraph with bold words and inline math x 2 + y 2 x 2 +y 2 here.",
+			);
+
+		await messageBox(page).click();
+		await page.keyboard.press("ControlOrMeta+v");
+		await expect(messageBox(page)).toHaveValue(
+			/^Intro paragraph with .* here\.$/s,
+		);
+	});
+
+	test("copies the text of a reply as if it had no source positions", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { message } = await openReply(page, api, llm);
+		const text = message.locator("[data-message-text]");
+		await expect(text.locator("pre span[style]").first()).toBeVisible();
+		const copyAll = async () => {
+			await page.evaluate(() => navigator.clipboard.writeText(""));
+			await text.evaluate((element) =>
+				document.getSelection()?.selectAllChildren(element),
+			);
+			await page.keyboard.press("ControlOrMeta+c");
+			await expect.poll(() => clipboardText(page)).not.toBe("");
+			return clipboardText(page);
+		};
+		const copied = await copyAll();
+		expect(copied).toContain("Closing paragraph with several plain words.");
+		expect(copied).toContain("Alpha\tOne\nBeta\tTwo");
+		expect(copied).toContain("first item\nsecond emphasis item\nthird item");
+
+		// Without the spans that carry the positions of the text.
+		const unwrapped = await text.evaluate((element) => {
+			const spans = element.querySelectorAll("span[data-source-leaf='text']");
+			for (const span of spans) span.replaceWith(...span.childNodes);
+			element.normalize();
+			return spans.length;
+		});
+		expect(unwrapped).toBeGreaterThan(10);
+		expect(await copyAll()).toBe(copied);
 	});
 });
 

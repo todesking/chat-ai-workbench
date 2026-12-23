@@ -1,7 +1,14 @@
 import type { Page } from "@playwright/test";
 
-// What an element looked like in a frame.
-export type Frame = { text: string; top: number; scrollTop: number };
+// What an element looked like in a frame. `count` is the number of its
+// descendants matching the recording's `count` selector (0 without one).
+export type Frame = {
+	text: string;
+	top: number;
+	height: number;
+	scrollTop: number;
+	count: number;
+};
 
 declare global {
 	interface Window {
@@ -18,44 +25,54 @@ declare global {
 export async function recordFrames(
 	page: Page,
 	selector: string,
+	options: { count?: string } = {},
 ): Promise<() => Promise<Frame[]>> {
-	await page.evaluate(async (selector) => {
-		const record: { stopped: boolean; frames: Frame[] } = {
-			stopped: false,
-			frames: [],
-		};
-		window.e2eFrames = record;
-		// Reads after the frame's layout effects and paint.
-		const channel = new MessageChannel();
-		let started = () => {};
-		const firstRead = new Promise<void>((resolve) => {
-			started = resolve;
-		});
-		channel.port1.onmessage = () => {
-			if (record.stopped) return;
-			const element = document.querySelector(selector);
-			if (element !== null) {
-				const frame = {
-					text: element.textContent ?? "",
-					top: element.getBoundingClientRect().top,
-					scrollTop: element.scrollTop,
-				};
-				const last = record.frames.at(-1);
-				if (
-					last?.text !== frame.text ||
-					last.top !== frame.top ||
-					last.scrollTop !== frame.scrollTop
-				) {
-					record.frames.push(frame);
+	await page.evaluate(
+		async ({ selector, count }) => {
+			const record: { stopped: boolean; frames: Frame[] } = {
+				stopped: false,
+				frames: [],
+			};
+			window.e2eFrames = record;
+			// Reads after the frame's layout effects and paint.
+			const channel = new MessageChannel();
+			let started = () => {};
+			const firstRead = new Promise<void>((resolve) => {
+				started = resolve;
+			});
+			channel.port1.onmessage = () => {
+				if (record.stopped) return;
+				const element = document.querySelector(selector);
+				if (element !== null) {
+					const { top, height } = element.getBoundingClientRect();
+					const frame = {
+						text: element.textContent ?? "",
+						top,
+						height,
+						scrollTop: element.scrollTop,
+						count:
+							count === undefined ? 0 : element.querySelectorAll(count).length,
+					};
+					const last = record.frames.at(-1);
+					if (
+						last?.text !== frame.text ||
+						last.top !== frame.top ||
+						last.height !== frame.height ||
+						last.scrollTop !== frame.scrollTop ||
+						last.count !== frame.count
+					) {
+						record.frames.push(frame);
+					}
 				}
-			}
-			started();
+				started();
+				requestAnimationFrame(next);
+			};
+			const next = () => channel.port2.postMessage(null);
 			requestAnimationFrame(next);
-		};
-		const next = () => channel.port2.postMessage(null);
-		requestAnimationFrame(next);
-		await firstRead;
-	}, selector);
+			await firstRead;
+		},
+		{ selector, count: options.count },
+	);
 	return () =>
 		page.evaluate(
 			() =>
