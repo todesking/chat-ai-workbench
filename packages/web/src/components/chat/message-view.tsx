@@ -308,7 +308,7 @@ function AssistantMessage({
 			)}
 			{status === "running" && (
 				<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-					<LoaderCircle className="size-3 animate-spin" />
+					<LoaderCircle className="size-3 shrink-0 animate-spin" />
 					{retrying === null
 						? "Generating..."
 						: `Retrying in ${Math.ceil(retrying.delayMs / 1000)}s (attempt ${retrying.attempt}): ${retrying.reason}`}
