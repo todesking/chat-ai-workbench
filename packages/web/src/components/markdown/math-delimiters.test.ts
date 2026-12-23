@@ -60,9 +60,123 @@ describe("normalizeMathDelimiters", () => {
 		);
 	});
 
+	it("leaves code blocks starting on the line of a list marker unchanged", () => {
+		for (const [first, rest] of [
+			["- ", "  "],
+			["* ", "  "],
+			["+ ", "  "],
+			["1. ", "   "],
+			["12) ", "    "],
+			["-\t", "\t"],
+			["- - ", "    "],
+			["1. - ", "     "],
+			["> - ", ">   "],
+			["> 1. ", ">    "],
+			["- > ", "  > "],
+		]) {
+			const code = `${first}\`\`\`js\n${rest}\\(x\\) \\[y\\]\n${rest}\`\`\`\n`;
+			expect(normalizeMathDelimiters(`${code}\n\\(a\\)\n\n\\[b\\]`)).toBe(
+				`${code}\n$$a$$\n\n$$\nb\n$$`,
+			);
+		}
+	});
+
+	it("does not close a code block at a fence after a list marker", () => {
+		const code = "- ```md\n  - ```\n  \\(x\\)\n  ```\n";
+		expect(normalizeMathDelimiters(`${code}\n\\(a\\)`)).toBe(`${code}\n$$a$$`);
+		const top = "```md\n- ```\n1. ```\n\\(x\\)\n```\n";
+		expect(normalizeMathDelimiters(`${top}\\(a\\)`)).toBe(`${top}$$a$$`);
+	});
+
+	it("ends a code block without a closing fence with its list item", () => {
+		const code = "- ```js\n  \\(x\\)\n\n";
+		expect(normalizeMathDelimiters(`${code}Then \\(a\\)`)).toBe(
+			`${code}Then $$a$$`,
+		);
+		// The unindented fence starts another code block.
+		const reopened = "1. ```js\n   \\(x\\)\n```\n\\(y\\)\n";
+		expect(normalizeMathDelimiters(reopened)).toBe(reopened);
+	});
+
+	it("does not take a fence in an indented code block of a list item as one", () => {
+		expect(normalizeMathDelimiters("-     ```\n\n\\(a\\)")).toBe(
+			"-     ```\n\n$$a$$",
+		);
+	});
+
 	it("leaves an unterminated fenced code block unchanged", () => {
 		const source = "\\(a\\)\n\n```\n\\(b\\)\n";
 		expect(normalizeMathDelimiters(source)).toBe("$$a$$\n\n```\n\\(b\\)\n");
+	});
+
+	it("keeps \\[...\\] in table rows on one line", () => {
+		for (const [first, rest] of [
+			["", ""],
+			["> ", "> "],
+			["- ", "  "],
+			["1. ", "   "],
+			["> - ", ">   "],
+			["- - ", "    "],
+		]) {
+			const table = (a: string, b: string) =>
+				[
+					`${first}| Name | ${a} |`,
+					`${rest}|---|:-:|`,
+					`${rest}| x | see ${b} here |`,
+					`${rest}| ${b} | ${a} |`,
+				].join("\n");
+			expect(normalizeMathDelimiters(table("\\[a^2\\]", "\\[ b \\]"))).toBe(
+				table("$$a^2$$", "$$ b $$"),
+			);
+		}
+	});
+
+	it("finds tables without outer pipes, with one column and below a paragraph", () => {
+		expect(normalizeMathDelimiters("\\[a\\] | b\n--- | :--\n\\[c\\] | d")).toBe(
+			"$$a$$ | b\n--- | :--\n$$c$$ | d",
+		);
+		expect(normalizeMathDelimiters("| \\[a\\] |\r\n|-|\r\n| \\[b\\] |")).toBe(
+			"| $$a$$ |\r\n|-|\r\n| $$b$$ |",
+		);
+		expect(
+			normalizeMathDelimiters(
+				"Text \\[t\\]\n| a \\| b | c |\n|-|-|\n| \\[x\\]",
+			),
+		).toBe("Text \n$$\nt\n$$\n| a \\| b | c |\n|-|-|\n| $$x$$");
+	});
+
+	it("puts \\[...\\] on its own lines around tables", () => {
+		expect(
+			normalizeMathDelimiters("\\[a\\]\n\n| b |\n|---|\n| c |\n\nd \\[e\\]"),
+		).toBe("$$\na\n$$\n\n| b |\n|---|\n| c |\n\nd \n$$\ne\n$$");
+		const table = "- | b |\n  |---|\n  | c |\n";
+		expect(normalizeMathDelimiters(`${table}- d \\[e\\]`)).toBe(
+			`${table}- d \n  $$\n  e\n  $$`,
+		);
+		expect(normalizeMathDelimiters(`${table}d \\[e\\]`)).toBe(
+			`${table}d \n$$\ne\n$$`,
+		);
+	});
+
+	it("puts \\[...\\] on its own lines where a | makes no table", () => {
+		const rewritten = "| a \n$$\nx\n$$\n|";
+		expect(normalizeMathDelimiters("| a \\[x\\] |")).toBe(rewritten);
+		// A line below that is no delimiter row, or one of another cell count.
+		expect(normalizeMathDelimiters("| a \\[x\\] |\n| b |")).toBe(
+			`${rewritten}\n| b |`,
+		);
+		expect(normalizeMathDelimiters("| a \\[x\\] |\n---")).toBe(
+			`${rewritten}\n---`,
+		);
+		expect(normalizeMathDelimiters("| a \\[x\\] |\n|---|---|")).toBe(
+			`${rewritten}\n|---|---|`,
+		);
+	});
+
+	it("leaves the rewriting of \\[...\\] over several lines of a table as it was", () => {
+		expect(normalizeMathDelimiters("| a |\n|---|\n| \\[x\n| y\\] |")).toBe(
+			"| a |\n|---|\n| \n$$\nx\n| y\n$$\n|",
+		);
 	});
 
 	it("leaves inline code unchanged", () => {
@@ -100,6 +214,12 @@ describe("mathDelimiterEdits", () => {
 		expect(mathDelimiterEdits("\\[\nx\n\\]  \nnext")).toEqual([
 			{ start: 0, end: 7, text: "$$\nx\n$$" },
 			{ start: 7, end: 9, text: "" },
+		]);
+	});
+
+	it("rewrites \\[...\\] in a table row as one edit", () => {
+		expect(mathDelimiterEdits("| a |\n|---|\n| \\[x\\]  |")).toEqual([
+			{ start: 14, end: 19, text: "$$x$$" },
 		]);
 	});
 

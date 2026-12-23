@@ -147,6 +147,20 @@ describe("quoteOfRange", () => {
 		).toBe("\\[\n  a^2 + b^2\n\\]  ho");
 	});
 
+	it("quotes \\[...\\] math in a table as written", () => {
+		const source =
+			"| Name | Area |\n|---|---|\n| square | is \\[a^2\\] here |\n| cube | \\[ 6a^2 \\] |\n| last | row |";
+		expect(
+			quote(source, (c) => select(c, ["is ", "is"], [" here", "he"])),
+		).toBe("is \\[a^2\\] he");
+		expect(
+			quote(source, (c) => select(c, ["square", "square"], ["last", "la"])),
+		).toBe("square | is \\[a^2\\] here |\n| cube | \\[ 6a^2 \\] |\n| la");
+		expect(quote(source, (c) => select(c, ["6a^2", "6"], ["6a^2", "6"]))).toBe(
+			"\\[ 6a^2 \\]",
+		);
+	});
+
 	it("quotes text after rewritten math at its place in the source", () => {
 		const source =
 			"Take \\[x\\] then \\(y\\) and the rest of it.\n\nNext \\(z\\) paragraph here.";
