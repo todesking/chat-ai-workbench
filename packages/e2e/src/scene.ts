@@ -310,3 +310,10 @@ export async function openReply(
 export function generationTab(details: Locator): Locator {
 	return details.getByRole("tabpanel").first().locator("> div");
 }
+
+// Scrolls the container of a table wider than it to the right end.
+export async function scrollToRight(table: Locator): Promise<void> {
+	await table.evaluate((element) => {
+		element.parentElement?.scrollTo({ left: element.scrollWidth });
+	});
+}

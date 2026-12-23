@@ -9,7 +9,7 @@ import {
 	waitForConversation,
 } from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";
-import { generationTab, scene } from "../src/scene.ts";
+import { generationTab, scene, scrollToRight } from "../src/scene.ts";
 import { DEFAULT_PRESET_ID, MODEL, PROVIDER } from "../src/server.ts";
 import { assistantMessages, openGenerationDetails } from "../src/ui.ts";
 
@@ -180,7 +180,10 @@ scene(
 				prompt_tokens: sent,
 				completion_tokens: 143,
 				prompt_tokens_details: { cached_tokens: cached },
-				completion_tokens_details: { reasoning_tokens: 28 },
+				completion_tokens_details: {
+					// The last step answers without reasoning.
+					reasoning_tokens: llm.requestsOf("reply").length < 4 ? 28 : 0,
+				},
 			};
 		};
 		const { conversationId, messageIds } = await importConversation(api, {
@@ -271,5 +274,7 @@ scene(
 		const attempts = details.getByRole("region", { name: "Attempts" });
 		await expect(attempts).toBeVisible();
 		await shot("attempts", { of: attempts });
+		await scrollToRight(attempts.getByRole("table"));
+		await shot("attempts-right-end", { of: attempts });
 	},
 );

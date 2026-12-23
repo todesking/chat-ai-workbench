@@ -1,5 +1,5 @@
 import type { Config } from "@caw/core";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {
 	apiClient,
@@ -10,7 +10,7 @@ import {
 } from "../src/api.ts";
 import { ChildServer } from "../src/child-server.ts";
 import { expect } from "../src/fixtures.ts";
-import { generationTab, scene } from "../src/scene.ts";
+import { generationTab, scene, scrollToRight } from "../src/scene.ts";
 import {
 	DEFAULT_PRESET_ID,
 	e2eConfig,
@@ -70,13 +70,6 @@ function generationIdOf(
 ): string {
 	if (posted.generation === null) throw new Error("No generation");
 	return posted.generation.id;
-}
-
-// Scrolls the container of a table wider than it to the right end.
-async function scrollToRight(table: Locator): Promise<void> {
-	await table.evaluate((element) => {
-		element.parentElement?.scrollTo({ left: element.scrollWidth });
-	});
 }
 
 async function openPanel(page: Page, conversationId: string) {
