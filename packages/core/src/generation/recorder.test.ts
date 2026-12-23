@@ -113,6 +113,24 @@ function expectStored(call: number, stream: MockLlmStream) {
 	});
 }
 
+// Replaces the recorder with one writing the assistant message "reply".
+function recordToReply(): void {
+	db.$client
+		.prepare(
+			"INSERT INTO messages (id, conversation_id, role, content, generation_id, created_at) SELECT 'reply', conversation_id, 'assistant', '[]', id, 1 FROM generations WHERE id = ?",
+		)
+		.run(generationId);
+	const generation = getGeneration(db, generationId);
+	if (generation === undefined) throw new Error("no generation");
+	recorder = new GenerationRecorder({
+		db,
+		generation,
+		messageId: "reply",
+		now: () => 1000,
+		logger: { warn: (message) => warnings.push(message) },
+	});
+}
+
 // Makes writes to the table fail until the returned function is called.
 function failWrites(table: string, operation = "INSERT"): () => void {
 	db.$client.exec(
@@ -138,20 +156,7 @@ function forbidDeletes(): void {
 
 describe("flush", () => {
 	it("leaves nothing of a failed save and writes it all at the next", () => {
-		db.$client
-			.prepare(
-				"INSERT INTO messages (id, conversation_id, role, content, generation_id, created_at) SELECT 'reply', conversation_id, 'assistant', '[]', id, 1 FROM generations WHERE id = ?",
-			)
-			.run(generationId);
-		const generation = getGeneration(db, generationId);
-		if (generation === undefined) throw new Error("no generation");
-		recorder = new GenerationRecorder({
-			db,
-			generation,
-			messageId: "reply",
-			now: () => 1000,
-			logger: { warn: (message) => warnings.push(message) },
-		});
+		recordToReply();
 		const stream = startCall();
 		recorder.llmCallChanged(0);
 		stream.text("a");
@@ -217,6 +222,40 @@ describe("closeLlmCall", () => {
 		recorder.flush(progress);
 		expect(getLlmCalls(db, generationId)).toHaveLength(1);
 		expectStored(0, stream);
+	});
+
+	it("writes the changed content with the call", () => {
+		recordToReply();
+		const stream = startCall();
+		recorder.llmCallChanged(0);
+		stream.text("a");
+		progress.parts.push({ type: "text", text: "a" });
+		recorder.contentChanged();
+		stream.finish("tool-calls");
+		recorder.closeLlmCall(progress, 0);
+		expect(warnings).toEqual([]);
+		expect(getLlmCalls(db, generationId)).toHaveLength(1);
+		expect(getMessage(db, "reply")?.content).toEqual(progress.parts);
+	});
+
+	it("leaves neither the call nor the content when the save fails", () => {
+		recordToReply();
+		const stream = startCall();
+		recorder.llmCallChanged(0);
+		stream.text("a");
+		progress.parts.push({ type: "text", text: "a" });
+		recorder.contentChanged();
+		stream.finish("tool-calls");
+		const restore = failWrites("generation_response_chunks");
+		recorder.closeLlmCall(progress, 0);
+		expect(warnings).toEqual([expect.stringContaining("disk failure")]);
+		expect(getLlmCalls(db, generationId)).toEqual([]);
+		expect(getMessage(db, "reply")?.content).toEqual([]);
+
+		restore();
+		recorder.flush(progress);
+		expect(getLlmCalls(db, generationId)).toHaveLength(1);
+		expect(getMessage(db, "reply")?.content).toEqual(progress.parts);
 	});
 });
 

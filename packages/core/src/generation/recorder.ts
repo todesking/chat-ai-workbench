@@ -144,14 +144,46 @@ export class GenerationRecorder {
 	}
 
 	// Writes the partial content, the changed calls and tool runs and the raw
-	// data of the running calls in one transaction. Nothing is counted as
-	// saved unless it commits, so a failed flush is written again by the next
-	// one.
+	// data of the running calls.
 	flush(progress: GenerationProgress): void {
-		const messageId = this.#contentDirty ? this.#messageId : null;
 		const pendingRaw = this.#pendingRaw(progress);
-		const calls = [...this.#dirtyCalls];
-		const toolRuns = [...this.#dirtyToolRuns];
+		this.#save(
+			progress,
+			[...this.#dirtyCalls],
+			[...this.#dirtyToolRuns],
+			pendingRaw,
+		);
+	}
+
+	// Saves an LLM call that has ended, followed by tool runs, with the content
+	// holding its output and its raw data (the last call is saved by finalize).
+	closeLlmCall(progress: GenerationProgress, index: number): void {
+		const call = progress.llmCalls[index];
+		const state = this.#rawState(index);
+		if (call?.stream === undefined || state.final) return;
+		const pendingRaw = this.#takeRaw(index, call.stream);
+		const calls = this.#dirtyCalls.has(index) ? [index] : [];
+		try {
+			this.#save(progress, calls, [], [pendingRaw]);
+		} catch (error) {
+			this.#logger.warn(
+				`Failed to save generation ${this.#generation.id} call ${index}: ${errorMessage(error)}`,
+			);
+			return;
+		}
+		state.final = true;
+	}
+
+	// Writes the content if it changed, the given records and raw data in one
+	// transaction. Nothing is counted as saved unless it commits, so a failed
+	// save is written again by the next one.
+	#save(
+		progress: GenerationProgress,
+		calls: readonly number[],
+		toolRuns: readonly number[],
+		pendingRaw: readonly PendingRaw[],
+	): void {
+		const messageId = this.#contentDirty ? this.#messageId : null;
 		this.#db.transaction(() => {
 			if (messageId !== null) {
 				updateStreamingMessage(this.#db, messageId, {
@@ -164,30 +196,6 @@ export class GenerationRecorder {
 		this.#contentDirty = false;
 		this.#recordsWritten(calls, toolRuns);
 		for (const { call, raw } of pendingRaw) this.#rawSaved(call, raw);
-	}
-
-	// Saves an LLM call that has ended, followed by tool runs, with its raw
-	// data in one transaction (the last call is saved by finalize).
-	closeLlmCall(progress: GenerationProgress, index: number): void {
-		const call = progress.llmCalls[index];
-		const state = this.#rawState(index);
-		if (call?.stream === undefined || state.final) return;
-		const { raw } = this.#takeRaw(index, call.stream);
-		const calls = this.#dirtyCalls.has(index) ? [index] : [];
-		try {
-			this.#db.transaction(() => {
-				this.#writeRecords(progress, calls, []);
-				this.#writeRaw(index, raw);
-			});
-		} catch (error) {
-			this.#logger.warn(
-				`Failed to save the raw data of generation ${this.#generation.id} call ${index}: ${errorMessage(error)}`,
-			);
-			return;
-		}
-		this.#recordsWritten(calls, []);
-		this.#rawSaved(index, raw);
-		state.final = true;
 	}
 
 	// Saves the result in one transaction and returns the terminal event that
