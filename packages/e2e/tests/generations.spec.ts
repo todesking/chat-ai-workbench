@@ -292,6 +292,53 @@ test("fills a narrow screen with the sheet of the generation details", async ({
 	}
 });
 
+test("wraps a long error message within the attempts table", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { id } = await createConversation(api, { title: "Failed" });
+	llm.replyError(400, `Request failed: req_${"0123456789abcdef".repeat(12)}`);
+	await sendMessage(api, id, null, "Question");
+	await waitForConversation(api, id);
+	await page.goto(`/c/${id}`);
+	const details = await openGenerationDetails(
+		page,
+		assistantMessages(page).first(),
+	);
+	const table = details.getByRole("table", { name: "Attempts" });
+	// The width the table sticks out of its container by.
+	const overflow = () =>
+		table.evaluate(
+			(element) =>
+				element.scrollWidth - (element.parentElement?.clientWidth ?? 0),
+		);
+	await animationsFinished(details);
+	await expect.poll(overflow).toBeLessThanOrEqual(0);
+
+	// On a narrow screen the column keeps a readable width and the table
+	// scrolls instead.
+	await page.setViewportSize({ width: 390, height: 844 });
+	const error = table.getByRole("cell").last();
+	await expect.poll(overflow).toBeGreaterThan(0);
+	await expect
+		.poll(async () => (await error.boundingBox())?.width)
+		.toBeGreaterThanOrEqual(192);
+
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await details.getByRole("link", { name: "Open in page" }).click();
+	await expect(details).toBeHidden();
+	const onPage = page.locator("main").getByRole("table", { name: "Attempts" });
+	await expect
+		.poll(() =>
+			onPage.evaluate(
+				(element) =>
+					element.scrollWidth - (element.parentElement?.clientWidth ?? 0),
+			),
+		)
+		.toBeLessThanOrEqual(0);
+});
+
 test("shows the outputs of replies and title generations", async ({
 	page,
 	api,
