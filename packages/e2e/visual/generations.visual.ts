@@ -10,7 +10,7 @@ import {
 } from "../src/api.ts";
 import { ChildServer } from "../src/child-server.ts";
 import { expect } from "../src/fixtures.ts";
-import { scene } from "../src/scene.ts";
+import { generationTab, scene } from "../src/scene.ts";
 import {
 	DEFAULT_PRESET_ID,
 	e2eConfig,
@@ -70,12 +70,6 @@ function generationIdOf(
 ): string {
 	if (posted.generation === null) throw new Error("No generation");
 	return posted.generation.id;
-}
-
-// What the open tab of the details shows, without the scrolling panel
-// around it.
-function tabContent(details: Locator): Locator {
-	return details.getByRole("tabpanel").first().locator("> div");
 }
 
 // Scrolls the container of a table wider than it to the right end.
@@ -140,7 +134,7 @@ scene(
 		await waitForConversation(api, id);
 
 		const details = await openPanel(page, id);
-		await shot("panel", { of: tabContent(details) });
+		await shot("panel", { of: generationTab(details) });
 		const steps = details.getByRole("table", { name: "Steps" });
 		await steps
 			.getByRole("list", { name: "Tools of step 1" })
@@ -154,7 +148,7 @@ scene(
 		await expect(details.getByRole("list", { name: "Input" })).toContainText(
 			"See http",
 		);
-		await shot("panel-input", { of: tabContent(details) });
+		await shot("panel-input", { of: generationTab(details) });
 
 		await page.goto(`/generations/${generationIdOf(posted)}`);
 		const main = page.locator("main");
@@ -252,7 +246,7 @@ scene(
 			name: "System prompt differences",
 		});
 		await expect(prompt).toBeVisible();
-		await shot("folded", { of: tabContent(details) });
+		await shot("folded", { of: generationTab(details) });
 		await prompt.getByRole("button", { name: /lines unchanged$/ }).click();
 		await expect(prompt.getByText(/^規則 5/)).toBeVisible();
 		await shot("expanded", { of: prompt });
@@ -304,7 +298,7 @@ scene(
 			await expect(
 				details.getByRole("table", { name: "Attempts" }),
 			).toBeVisible();
-			await shot("details", { of: tabContent(details) });
+			await shot("details", { of: generationTab(details) });
 		} finally {
 			await child.close();
 		}

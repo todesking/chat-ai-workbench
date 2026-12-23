@@ -304,3 +304,9 @@ export async function openReply(
 	await expect(message).toHaveAttribute("aria-busy", "false");
 	return { conversationId, replyId, message };
 }
+
+// What the open tab of the generation details shows, whole when given as
+// `of`; `details` is the side panel or the page around it.
+export function generationTab(details: Locator): Locator {
+	return details.getByRole("tabpanel").first().locator("> div");
+}

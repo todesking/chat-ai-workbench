@@ -35,6 +35,7 @@ export type FakeUsage = {
 	prompt_tokens: number;
 	completion_tokens: number;
 	prompt_tokens_details?: { cached_tokens: number };
+	completion_tokens_details?: { reasoning_tokens: number };
 };
 
 type Connection = {
