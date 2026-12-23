@@ -62,7 +62,8 @@ export function MoveToProjectDialog({
 						value={search}
 						onValueChange={setSearch}
 					/>
-					<CommandList label="Projects">
+					{/* Ends in half a row, showing that more follow. */}
+					<CommandList label="Projects" className="max-h-76">
 						<CommandEmpty>{empty}</CommandEmpty>
 						{choices.map((project) => (
 							<CommandItem
