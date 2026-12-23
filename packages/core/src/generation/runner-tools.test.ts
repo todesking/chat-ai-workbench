@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
+import { getLlmCallTokens } from "../context/tokens.ts";
 import { getBlob } from "../db/blobs.ts";
 import {
 	createConversation,
@@ -465,6 +466,22 @@ describe("tool steps", () => {
 		// Both started before either finished; b finished first.
 		expect(runB?.startedAt).toBeLessThan(runA?.finishedAt ?? 0);
 		expect(runB?.finishedAt).toBeLessThan(runA?.finishedAt ?? 0);
+	});
+
+	it("counts the tokens of a call's output while its tools run", async () => {
+		const { id } = post({ tools: { gate: {} } });
+		const first = await llm.next();
+		first.text("Fetching");
+		first.toolCall("call_1", "gate", { id: "a" });
+		first.finish("tool-calls", { inputTokens: 40, outputTokens: 40 });
+		await settle();
+		expect(gateStarts).toEqual(["a"]);
+
+		const tokens = await getLlmCallTokens(db, id, 0);
+		expect(tokens?.output?.parts).toEqual([
+			expect.any(Number),
+			expect.any(Number),
+		]);
 	});
 
 	it("forbids tool calls in the last step", async () => {
