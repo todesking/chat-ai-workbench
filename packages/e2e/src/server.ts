@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Config, resolveDataPaths } from "@caw/core";
 import { startServer } from "@caw/server";
-import { createSiteToolFetch } from "./tool-fetch.ts";
+import { createSiteToolFetch, type ToolAnswers } from "./tool-fetch.ts";
 
 export const WEB_ROOT = fileURLToPath(
 	new URL("../../web/dist", import.meta.url),
@@ -20,6 +20,8 @@ export type TestServer = {
 	// config.json in the data directory.
 	configPath: string;
 	warnings: string[];
+	// Answers of the services tools call, such as Kagi, by URL.
+	toolAnswers: ToolAnswers;
 	close(): Promise<void>;
 };
 
@@ -58,7 +60,8 @@ export async function startTestServer(config: Config): Promise<TestServer> {
 	const dataDir = mkdtempSync(join(tmpdir(), "caw-e2e-"));
 	const warnings: string[] = [];
 	const { configPath } = resolveDataPaths({ dataDir, env: {} });
-	const toolFetch = createSiteToolFetch();
+	const toolAnswers: ToolAnswers = new Map();
+	const toolFetch = createSiteToolFetch(toolAnswers);
 	try {
 		writeFileSync(configPath, configJson(config));
 		const server = await startServer({
@@ -74,6 +77,7 @@ export async function startTestServer(config: Config): Promise<TestServer> {
 			dataDir,
 			configPath,
 			warnings,
+			toolAnswers,
 			async close() {
 				await server.close();
 				await toolFetch.close();
