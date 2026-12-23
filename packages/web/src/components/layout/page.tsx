@@ -21,7 +21,7 @@ export function Page({
 		<div
 			className={cn(
 				"mx-auto flex w-full flex-col gap-4 p-6",
-				wide ? "max-w-6xl" : "max-w-3xl",
+				wide ? "max-w-screen-2xl" : "max-w-3xl",
 			)}
 		>
 			<div className="flex items-start justify-between gap-4">

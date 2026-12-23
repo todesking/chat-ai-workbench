@@ -90,7 +90,8 @@ scene(
 	"long-names",
 	{
 		checks: [
-			"The model column of the generations shows the start of the model's and the provider's names, each cut off with an ellipsis within the column.",
+			"The model column of the generations, on the wide screen, shows the start of the model's and the provider's names, each cut off with an ellipsis within the column.",
+			"On the narrow screen, which has no model column, the conversation's menu shows both names whole above the items filtering by them, within the screen.",
 			"The filter chips show the start of the names with an ellipsis, and their remove buttons.",
 			"The settings editor's closed Provider field cuts the name off with an ellipsis before its arrow.",
 			"The open list of providers shows the long name so that it can be told from the others, within the screen.",
@@ -98,7 +99,7 @@ scene(
 		config: longNameConfig,
 		views: ["light-wide", "dark-narrow"],
 	},
-	async ({ page, api, shot }) => {
+	async ({ page, api, shot, view }) => {
 		const { id } = await createConversation(api, { title: "Long names" });
 		await sendMessage(api, id, null, "Question");
 		await waitForConversation(api, id);
@@ -110,13 +111,18 @@ scene(
 
 		await page.goto("/generations");
 		const table = page.getByRole("table", { name: "Generations" });
-		await table.getByRole("button", { name: LONG_MODEL }).click();
+		if (view === "dark-narrow") {
+			await table.getByRole("button", { name: "Long names" }).first().click();
+			const menu = page.getByRole("menu");
+			await expect(menu).toContainText(LONG_MODEL);
+			await shot("generations-menu", { around: [menu], margin: 60 });
+		} else {
+			await table.getByRole("button", { name: LONG_MODEL }).click();
+		}
 		await page.getByRole("menuitem", { name: "Filter by this model" }).click();
 		const filters = page.getByRole("list", { name: "Filters" });
 		await expect(filters.getByRole("listitem")).toHaveCount(2);
 		await expect(table.getByRole("row")).toHaveCount(2);
-		// The table scrolls sideways on the narrow screen.
-		await table.getByRole("button", { name: LONG_MODEL }).hover();
 		await shot("generations", { around: [filters, table] });
 
 		await page.goto(`/c/${id}`);

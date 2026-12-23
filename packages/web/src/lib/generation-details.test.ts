@@ -5,6 +5,7 @@ import {
 	displayedSettings,
 	formatDuration,
 	formatElapsed,
+	formatShortTimestamp,
 	prefetchFailures,
 	presetLabel,
 	prettyJson,
@@ -32,6 +33,25 @@ describe("formatElapsed", () => {
 		expect(formatElapsed(1000, null)).toBe("running");
 		expect(formatElapsed(1000, undefined)).toBe("running");
 		expect(formatElapsed(1000, 1500)).toBe("500 ms");
+	});
+});
+
+describe("formatShortTimestamp", () => {
+	const at = new Date(2026, 11, 31, 21, 5, 48).getTime();
+	const day = 86_400_000;
+
+	it("gives the time without seconds and year, also after New Year", () => {
+		const text = formatShortTimestamp(at, at + 2 * day);
+		expect(text).toMatch(/31/);
+		expect(text).toMatch(/05/);
+		expect(text).not.toMatch(/48|2026/);
+	});
+
+	it("gives the date with its year when it is long ago", () => {
+		const text = formatShortTimestamp(at, at + 200 * day);
+		expect(text).toMatch(/2026/);
+		expect(text).toMatch(/31/);
+		expect(text).not.toMatch(/05/);
 	});
 });
 
