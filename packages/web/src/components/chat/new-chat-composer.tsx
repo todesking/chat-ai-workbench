@@ -2,9 +2,10 @@ import { type JsonObject, presetToSettings } from "@caw/core/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { errorMessage } from "../../lib/api.ts";
+import { errorMessage, toApiError } from "../../lib/api.ts";
 import {
 	createConversation,
+	fetchConversation,
 	type MessageInput,
 	seedConversation,
 	sendUserMessage,
@@ -21,6 +22,18 @@ import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 
 type CreatedConversation = Awaited<ReturnType<typeof createConversation>>;
+
+// Whether a message can still be sent to the conversation: not once it is in
+// the trash, where the server takes posts but no list shows them, or gone.
+async function isUsable(conversationId: string): Promise<boolean> {
+	try {
+		const { deletedAt } = await fetchConversation(conversationId);
+		return deletedAt === null;
+	} catch (error) {
+		if (toApiError(error).status === 404) return false;
+		throw error;
+	}
+}
 
 // Starts a conversation with its first message, in a project when
 // `project` is given. The composer's settings start from the project's
@@ -60,8 +73,11 @@ export function NewChatComposer({
 
 	const start = useMutation({
 		mutationFn: async (input: MessageInput) => {
-			created.current ??= await createConversation(projectId);
-			const conversation = created.current;
+			let conversation = created.current;
+			if (conversation === null || !(await isUsable(conversation.id))) {
+				conversation = await createConversation(projectId);
+				created.current = conversation;
+			}
 			const result = await sendUserMessage(
 				conversation.id,
 				null,
