@@ -142,6 +142,10 @@ export function createConversation(projectId?: string) {
 	);
 }
 
+export function fetchConversation(id: string) {
+	return apiCall(client.api.conversations[":id"].$get({ param: { id } }));
+}
+
 export function abortGeneration(generationId: string) {
 	return apiCall(
 		client.api.generations[":id"].abort.$post({ param: { id: generationId } }),

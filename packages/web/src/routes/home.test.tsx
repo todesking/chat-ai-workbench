@@ -98,6 +98,9 @@ describe("HomePage", () => {
 		expect(await screen.findByText("Oops")).toBeInTheDocument();
 		expect(router.state.location.pathname).toBe("/");
 		expect(textbox).toHaveValue("Hello");
+		expect(
+			api.requests.filter((r) => r.path === "/api/conversations/new1"),
+		).toEqual([]);
 
 		failMessages = false;
 		await user.click(screen.getByRole("button", { name: "Send" }));
@@ -105,6 +108,13 @@ describe("HomePage", () => {
 		expect(await screen.findByText("Hello")).toBeInTheDocument();
 		expect(screen.getByText("Generating...")).toBeInTheDocument();
 
+		const paths = api.requests.map((r) => `${r.method} ${r.path}`);
+		expect(paths.indexOf("GET /api/conversations/new1")).toBeGreaterThan(
+			paths.indexOf("POST /api/conversations/new1/messages"),
+		);
+		expect(paths.indexOf("GET /api/conversations/new1")).toBeLessThan(
+			paths.lastIndexOf("POST /api/conversations/new1/messages"),
+		);
 		const posts = api.requests.filter((r) => r.method === "POST");
 		expect(posts.map((r) => r.path)).toEqual([
 			"/api/conversations",
@@ -116,6 +126,111 @@ describe("HomePage", () => {
 			message: { role: "user", content: [{ type: "text", text: "Hello" }] },
 			generate: {},
 		});
+	});
+
+	it.each([
+		{
+			state: "in the trash",
+			fetched: () => ({ ...conversation, deletedAt: 3, messages: [] }),
+		},
+		{
+			state: "gone",
+			fetched: () =>
+				new Reply(404, {
+					error: { code: "not_found", message: "No conversation" },
+				}),
+		},
+	])(
+		"sends again to a new conversation when the created one is $state",
+		async ({ fetched }) => {
+			let created = 0;
+			const api = mockApi([
+				[
+					"POST",
+					/^\/api\/conversations$/,
+					() => {
+						created += 1;
+						return { ...conversation, id: `new${created}` };
+					},
+				],
+				[
+					"POST",
+					/^\/api\/conversations\/new1\/messages$/,
+					() =>
+						new Reply(500, { error: { code: "internal", message: "Oops" } }),
+				],
+				[
+					"POST",
+					/^\/api\/conversations\/new2\/messages$/,
+					() => ({
+						messages: [userMessage, assistantMessage],
+						generation: { id: "g1", messageId: "a1" },
+					}),
+				],
+				["GET", /^\/api\/conversations\/new1$/, fetched],
+				[
+					"GET",
+					/^\/api\/conversations\/new2$/,
+					() => ({
+						...conversation,
+						id: "new2",
+						activeLeafId: "a1",
+						messages: [userMessage, assistantMessage],
+					}),
+				],
+			]);
+			const { router } = await renderApp("/");
+			const user = userEvent.setup();
+			await user.type(
+				await screen.findByRole("textbox", { name: "Message" }),
+				"Hello{Control>}{Enter}{/Control}",
+			);
+			expect(await screen.findByText("Oops")).toBeInTheDocument();
+
+			await user.click(screen.getByRole("button", { name: "Send" }));
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe("/c/new2"),
+			);
+			expect(
+				api.requests.filter((r) => r.method === "POST").map((r) => r.path),
+			).toEqual([
+				"/api/conversations",
+				"/api/conversations/new1/messages",
+				"/api/conversations",
+				"/api/conversations/new2/messages",
+			]);
+		},
+	);
+
+	it("fails the send when the created conversation cannot be checked", async () => {
+		const api = mockApi([
+			["POST", /^\/api\/conversations$/, () => conversation],
+			[
+				"POST",
+				/^\/api\/conversations\/new1\/messages$/,
+				() => new Reply(500, { error: { code: "internal", message: "Oops" } }),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/new1$/,
+				() =>
+					new Reply(500, {
+						error: { code: "internal", message: "Cannot check" },
+					}),
+			],
+		]);
+		await renderApp("/");
+		const user = userEvent.setup();
+		const textbox = await screen.findByRole("textbox", { name: "Message" });
+		await user.type(textbox, "Hello{Control>}{Enter}{/Control}");
+		expect(await screen.findByText("Oops")).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		expect(await screen.findByText("Cannot check")).toBeInTheDocument();
+		expect(textbox).toHaveValue("Hello");
+		expect(
+			api.requests.filter((r) => r.method === "POST").map((r) => r.path),
+		).toEqual(["/api/conversations", "/api/conversations/new1/messages"]);
 	});
 
 	it("stays on the conversation opened while the first message is being sent", async () => {
