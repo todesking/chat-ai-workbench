@@ -60,6 +60,17 @@ pnpm lint && pnpm typecheck && pnpm test
 
 For web changes also run `pnpm --filter @caw/web build`, then `pnpm e2e` where Chromium is installed.
 
+When something about a change is still not verified automatically, choose the first of these means that can verify it; never pass something down the list that a means above it can check:
+
+1. Unit tests and jsdom tests.
+2. E2E tests, written in the same change, for behavior that can be judged in Chromium: focus, keyboard, clipboard, history, and layout that can be measured (overlaps, overflow).
+3. `visual`: an agent looks at screenshots, for appearance.
+4. `provider` / `script`: a script, for real providers (`provider`) and for real data or real sites (`script`).
+5. `chrome`: an agent operates a real Chrome, for multiple tabs and the browser's own features.
+6. `human`: only Safari, iOS and touch devices, signing in with the user's own account, and judgments of taste or usability. Add one line saying why it has to be a human.
+
+Start each remaining check you report with the name of its means (`visual`, `provider`, `script`, `chrome` or `human`). Do not report checks that only ask whether something feels off or is bothersome; such things are fixed when someone notices them in use.
+
 `pnpm format` applies Biome formatting. `pnpm exec biome check --write .` also applies safe lint fixes (e.g. import extensions and import sorting).
 
 ## TypeScript rules
