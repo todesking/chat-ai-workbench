@@ -161,9 +161,11 @@ scene(
 		checks: [
 			"Every row is one line high; the long titles, models and outputs are cut off with an ellipsis, before the next column.",
 			"The columns are aligned with their headings.",
-			"The wide list has the columns Purpose, Tokens, Attempts and Output; the narrower ones do not.",
-			"The wide list shows all of its columns without scrolling.",
-			"On the phone the table is cut at the edge of the page, not over it, and scrolls to its last column; the filters above it are whole.",
+			"The columns are, from wide to narrow: on the large screen all with Attempts, in the wide list all but Attempts, in the medium one Started, Status, Purpose, Model, Conversation and Duration, and on the phone Started, Status and Conversation.",
+			"Every table shows its last column whole, within the page.",
+			"The provider's name in parentheses is whole beside a long model name, and of each output there is enough to tell what it is about.",
+			"On the large screen the texts are cut off later than in the wide list, and no column is so wide that its short texts seem lost.",
+			"On the phone the filters above the table are whole.",
 			"The failed generation's status is told apart by its color.",
 		],
 		config: longConfig,
@@ -194,15 +196,17 @@ scene(
 		const table = page.getByRole("table", { name: "Generations" });
 		await expect(table.locator("tbody").getByRole("row")).toHaveCount(4);
 		await shot();
-		await scrollToRight(table);
-		await shot("right-end");
 		if (view === "light-wide") {
-			// Just under `lg`, with the sidebar.
 			await page.setViewportSize({ width: 1000, height: 600 });
 			await expect(
 				table.getByRole("columnheader", { name: "Output" }),
 			).toBeHidden();
 			await shot("medium");
+			await page.setViewportSize({ width: 1920, height: 600 });
+			await expect(
+				table.getByRole("columnheader", { name: "Attempts" }),
+			).toBeVisible();
+			await shot("large");
 		}
 	},
 );
