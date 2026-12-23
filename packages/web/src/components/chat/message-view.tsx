@@ -94,7 +94,7 @@ function UserMessage({
 			aria-label="User message"
 			data-message-id={message.id}
 			data-message-role="user"
-			className="flex scroll-mt-20 flex-col items-end gap-1"
+			className="flex scroll-below-header flex-col items-end gap-1"
 		>
 			{editor ?? (
 				<>
@@ -285,7 +285,7 @@ function AssistantMessage({
 			aria-busy={status === "running"}
 			data-message-id={message.id}
 			data-message-role="assistant"
-			className="flex scroll-mt-20 flex-col gap-2"
+			className="flex scroll-below-header flex-col gap-2"
 		>
 			{/* Parts are only appended while streaming, so indices are stable. */}
 			{displayGroups(displayItems(content)).map((group) =>

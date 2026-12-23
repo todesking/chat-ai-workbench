@@ -9,12 +9,12 @@ import { quotePreview } from "../../lib/message-text.ts";
 import { Button } from "../ui/button.tsx";
 import { ThreadComposer } from "./thread-composer.tsx";
 import { ThreadMessages } from "./thread-messages.tsx";
-import { useComposerHeight } from "./use-composer-height.ts";
 import { type ComposerInput, useComposerInput } from "./use-composer-input.ts";
 import type {
 	AsidePane as AsidePaneState,
 	Thread,
 } from "./use-conversation-chat.ts";
+import { useHeightProperty } from "./use-height-property.ts";
 import { useScrollToEnd } from "./use-scroll-to-end.ts";
 
 const AsideInputContext = createContext<ComposerInput | null>(null);
@@ -89,7 +89,7 @@ export function AsidePane({
 	);
 	// Written on this pane's box, so the replies in it stick above its own
 	// composer.
-	const composer = useComposerHeight();
+	const composer = useHeightProperty("--composer-height");
 
 	// Not shrunk in the narrow screen's sheet, a flex column: this box must be
 	// as high as its content for the header to stick and for `useScrollToEnd`

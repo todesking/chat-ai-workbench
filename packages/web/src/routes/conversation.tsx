@@ -1,7 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
-import { type ReactNode, Suspense, useRef, useState } from "react";
+import {
+	type ReactNode,
+	Suspense,
+	useCallback,
+	useRef,
+	useState,
+} from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
 import {
 	AsideInputProvider,
@@ -12,9 +18,9 @@ import { IconTooltip } from "../components/chat/icon-tooltip.tsx";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
 import { ThreadComposer } from "../components/chat/thread-composer.tsx";
 import { ThreadMessages } from "../components/chat/thread-messages.tsx";
-import { useComposerHeight } from "../components/chat/use-composer-height.ts";
 import { useConversationChat } from "../components/chat/use-conversation-chat.ts";
 import { useConversationToc } from "../components/chat/use-conversation-toc.ts";
+import { useHeightProperty } from "../components/chat/use-height-property.ts";
 import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { useScrollToHit } from "../components/chat/use-scroll-to-hit.ts";
 import { useSearchHighlight } from "../components/chat/use-search-highlight.ts";
@@ -179,6 +185,14 @@ export function ConversationPage({
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
 	const mainColumn = useRef<HTMLElement>(null);
 	const mainHeader = useRef<HTMLElement>(null);
+	const headerHeight = useHeightProperty("--thread-header-height");
+	const headerRef = useCallback(
+		(element: HTMLElement | null) => {
+			mainHeader.current = element;
+			return headerHeight(element);
+		},
+		[headerHeight],
+	);
 	const restore = useThreadScrollRestoration(conversationId, mainColumn);
 	const end = useScrollToEnd(
 		main.path.length,
@@ -189,7 +203,7 @@ export function ConversationPage({
 	useScrollToHit(hitId, loaded);
 	useSearchHighlight(searchQuery);
 	const navigate = useNavigate();
-	const composer = useComposerHeight();
+	const composer = useHeightProperty("--composer-height");
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
 	// Beside the main thread on wide screens (kept across pages), in a sheet
 	// on narrow ones and while an aside takes the column's place.
@@ -283,7 +297,7 @@ export function ConversationPage({
 					>
 						<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
 							<header
-								ref={mainHeader}
+								ref={headerRef}
 								className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3"
 							>
 								<div className="flex min-w-0 flex-1 items-center gap-2">

@@ -364,8 +364,8 @@ describe("ConversationPage", () => {
 		const question = screen.getByRole("article", { name: "User message" });
 		expect(question.querySelector(".sticky-above-composer")).toBeNull();
 
-		const [composer] = observed;
-		expect(composer).toContainElement(screen.getByRole("textbox"));
+		const textbox = screen.getByRole("textbox");
+		const composer = observed.find((element) => element.contains(textbox));
 		const page = composer?.parentElement;
 		expect(page).toContainElement(reply);
 		resize(96);

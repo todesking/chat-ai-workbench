@@ -1,9 +1,9 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useComposerHeight } from "./use-composer-height.ts";
+import { useHeightProperty } from "./use-height-property.ts";
 
 function Page() {
-	const composer = useComposerHeight();
+	const composer = useHeightProperty("--composer-height");
 	return (
 		<div data-testid="page">
 			<div ref={composer} data-testid="composer" />
@@ -44,18 +44,23 @@ class FakeResizeObserver {
 	}
 }
 
-describe("useComposerHeight", () => {
+describe("useHeightProperty", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
 		FakeResizeObserver.instances = [];
 	});
 
-	it("writes the composer height to the page and follows its changes", () => {
+	it("writes the height to the parent at once and follows its changes", () => {
 		vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+		vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(0, 0, 300, 64),
+		);
 		const { unmount } = render(<Page />);
 		const page = screen.getByTestId("page");
 		const [observer] = FakeResizeObserver.instances;
 		expect(observer?.targets).toEqual([screen.getByTestId("composer")]);
+		expect(page.style.getPropertyValue("--composer-height")).toBe("64px");
 
 		observer?.resize(120);
 		expect(page.style.getPropertyValue("--composer-height")).toBe("120px");
@@ -64,6 +69,7 @@ describe("useComposerHeight", () => {
 
 		unmount();
 		expect(observer?.disconnected).toBe(true);
+		expect(page.style.getPropertyValue("--composer-height")).toBe("");
 	});
 
 	it("does nothing without ResizeObserver", () => {
