@@ -92,6 +92,7 @@ function input(overrides: Partial<BuildContextInput> = {}): BuildContextInput {
 		projectContext: null,
 		tools: [],
 		toolChoice: "auto",
+		findTool: (name) => (name === tool.name ? tool : undefined),
 		outputParts: 0,
 		...overrides,
 	};
@@ -116,7 +117,8 @@ describe("buildModelContext", () => {
 		const context = build();
 		expect(context).toEqual({
 			system: [{ source: "settings", text: "Be brief." }],
-			tools: [],
+			tools: [tool],
+			toolChoice: "none",
 			messages: [
 				{
 					role: "user",
@@ -137,7 +139,8 @@ describe("buildModelContext", () => {
 		expect(renderModelContext(context, reader())).toEqual({
 			system: "Be brief.",
 			messages: messages.map(({ role, content }) => ({ role, content })),
-			tools: [],
+			tools: [tool],
+			toolChoice: "none",
 		});
 	});
 
@@ -230,7 +233,89 @@ describe("buildModelContext", () => {
 	});
 
 	it("has no tool choice without tools", () => {
-		expect(build({ toolChoice: "none" })).not.toHaveProperty("toolChoice");
+		const context = build({
+			messages: messages.filter(({ role }) => role === "user"),
+			toolChoice: "none",
+		});
+		expect(context.tools).toEqual([]);
+		expect(context).not.toHaveProperty("toolChoice");
+	});
+
+	describe("tools of earlier calls", () => {
+		const call = (toolCallId: string, toolName: string): ContentPart => ({
+			type: "tool-call",
+			toolCallId,
+			toolName,
+			input: {},
+		});
+		const result = (toolCallId: string, toolName: string): ContentPart => ({
+			type: "tool-result",
+			toolCallId,
+			toolName,
+			isError: false,
+			output: null,
+		});
+		const reply = (
+			id: string,
+			content: ContentPart[],
+		): ContextInputMessage => ({
+			id,
+			role: "assistant",
+			content,
+			provider: "p",
+		});
+
+		it("are defined once each, in the order of the calls, not to be called", () => {
+			const context = build({
+				messages: [
+					reply("a", [call("1", "web.run"), result("1", "web.run")]),
+					reply("b", [
+						call("2", "web_fetch"),
+						call("3", "web.run"),
+						result("2", "web_fetch"),
+						result("3", "web.run"),
+					]),
+				],
+			});
+			expect(context.tools).toEqual([
+				{
+					name: "web.run",
+					description: "A tool used earlier in the conversation.",
+					inputSchema: { type: "object" },
+				},
+				tool,
+			]);
+			expect(context.toolChoice).toBe("none");
+		});
+
+		it("are left out when their calls are not sent", () => {
+			const context = build({
+				messages: [
+					reply("a", [call("1", "web_fetch")]),
+					reply("b", [result("1", "web_fetch")]),
+					// Not sent in user messages.
+					{
+						...reply("c", [call("2", "web_fetch"), result("2", "web_fetch")]),
+						role: "user",
+					},
+				],
+			});
+			expect(context.tools).toEqual([]);
+			expect(context).not.toHaveProperty("toolChoice");
+		});
+
+		it("are left out when the model may call other tools", () => {
+			const other = { ...tool, name: "other" };
+			const context = build({ tools: [other] });
+			expect(context.tools).toEqual([other]);
+			expect(context.toolChoice).toBe("auto");
+		});
+
+		it("are left out for a title", () => {
+			const context = build({ purpose: "title" });
+			expect(context.tools).toEqual([]);
+			expect(context).not.toHaveProperty("toolChoice");
+		});
 	});
 
 	it("omits all but text and files for a title and asks for the title", () => {

@@ -396,6 +396,34 @@ describe("the project document tools", () => {
 		});
 	});
 
+	it("defines the document tools called before the conversation left the project", async () => {
+		addDocument("Notes", "the answer is 42");
+		const conversationId = conversation();
+		const inside = post(conversationId);
+		const first = await llm.next();
+		first.toolCall("call_1", "search_project_documents", { query: "answer" });
+		first.finish("tool-calls");
+		const second = await llm.next();
+		second.text("42");
+		second.finish();
+		await runner.wait(inside.id);
+
+		updateConversation(db, conversationId, { projectId: null });
+		const outside = post(conversationId, {
+			parentId: inside.assistantMessageId,
+		});
+		const stream = await llm.next();
+		expect(stream.request.tools).toEqual(
+			first.request.tools?.filter(
+				(tool) => tool.name === "search_project_documents",
+			),
+		);
+		expect(stream.request.tools).toHaveLength(1);
+		expect(stream.request.toolChoice).toBe("none");
+		stream.finish();
+		await runner.wait(outside.id);
+	});
+
 	it("gives not_found for a document of another project", async () => {
 		addDocument("Notes", "text");
 		const other = createProject(db, { name: "Other" }).id;

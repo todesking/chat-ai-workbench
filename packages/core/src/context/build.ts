@@ -1,5 +1,6 @@
 import { projectSystemSections } from "../generation/project-context.ts";
 import { TITLE_REQUEST } from "../generation/title.ts";
+import { pairedToolCallIds } from "../llm/messages.ts";
 import type { ContentPart } from "../shared/content.ts";
 import type {
 	ContextMessage,
@@ -30,9 +31,12 @@ export type BuildContextInput = {
 	// The settings' own system prompt.
 	system: string | undefined;
 	projectContext: ProjectContext | null;
+	// The tools the model may call.
 	tools: readonly ContextTool[];
 	// Used only when there are tools.
 	toolChoice: ContextToolChoice;
+	// The definition of a tool of the application, enabled or not.
+	findTool: (name: string) => ContextTool | undefined;
 	// How many parts the generation has output so far.
 	outputParts: number;
 };
@@ -57,6 +61,34 @@ function replyPart(
 		: { ref };
 }
 
+// The names of the tools whose calls are sent, in the order they first occur.
+function sentToolNames(
+	inputs: readonly ContextInputMessage[],
+	messages: readonly ContextMessage[],
+): string[] {
+	const names = inputs.flatMap(({ role, content }, index) => {
+		if (role !== "assistant") return [];
+		const parts = messages[index]?.parts;
+		const sent = content.filter((_, i) => parts?.[i]?.treatment === undefined);
+		const paired = pairedToolCallIds(sent);
+		return sent.flatMap((part) =>
+			part.type === "tool-call" && paired.has(part.toolCallId)
+				? [part.toolName]
+				: [],
+		);
+	});
+	return [...new Set(names)];
+}
+
+// For a call of a tool the application does not have, e.g. an imported one.
+function unknownTool(name: string): ContextTool {
+	return {
+		name,
+		description: "A tool used earlier in the conversation.",
+		inputSchema: { type: "object" },
+	};
+}
+
 export function buildModelContext(input: BuildContextInput): ModelContext {
 	const isTitle = input.purpose === "title";
 	const messages: ContextMessage[] = input.messages.map((message) => {
@@ -72,6 +104,13 @@ export function buildModelContext(input: BuildContextInput): ModelContext {
 			}),
 		};
 	});
+	// Some providers refuse a history with calls of tools they were not given.
+	const historyTools =
+		input.tools.length > 0
+			? []
+			: sentToolNames(input.messages, messages).map(
+					(name) => input.findTool(name) ?? unknownTool(name),
+				);
 	if (input.outputParts > 0) {
 		messages.push({
 			role: "assistant",
@@ -86,11 +125,15 @@ export function buildModelContext(input: BuildContextInput): ModelContext {
 			parts: [{ ref: { inline: { type: "text", text: TITLE_REQUEST } } }],
 		});
 	}
-	const tools = input.tools.map((tool) => ({ ...tool }));
+	const tools = [...input.tools, ...historyTools].map((tool) => ({ ...tool }));
 	return {
 		system: projectSystemSections(input.system, input.projectContext),
 		tools,
-		...(tools.length === 0 ? {} : { toolChoice: input.toolChoice }),
+		...(tools.length === 0
+			? {}
+			: {
+					toolChoice: historyTools.length > 0 ? "none" : input.toolChoice,
+				}),
 		messages,
 	};
 }

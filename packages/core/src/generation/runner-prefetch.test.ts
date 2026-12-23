@@ -182,6 +182,55 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
+describe("replies without tools after a reply with web_fetch", () => {
+	it("define web_fetch without letting the model call it", async () => {
+		const first = post("Read https://a.example/", {
+			prefetchUrls: { onError: "fail" },
+		});
+		const firstStream = await llm.next();
+		const definitions = firstStream.request.tools;
+		firstStream.text("Summary");
+		firstStream.finish();
+		await runner.wait(first.id);
+		expect(fetched).toEqual(["https://a.example/"]);
+
+		const { id, assistantMessageId } = post(
+			"More",
+			{ prefetchUrls: null, tools: null },
+			first.assistantMessageId,
+		);
+		const stream = await llm.next();
+		expect(stream.request.settings).not.toHaveProperty("tools");
+		expect(definitions?.map((tool) => tool.name)).toEqual(["web_fetch"]);
+		expect(stream.request.tools).toEqual(definitions);
+		expect(stream.request.toolChoice).toBe("none");
+		// Called all the same.
+		stream.toolCall("call_1", "web_fetch", { url: "https://b.example/" });
+		stream.finish("tool-calls");
+		await runner.wait(id);
+
+		expect(fetched).toEqual(["https://a.example/"]);
+		expect(llm.streams).toHaveLength(2);
+		expect(getToolRuns(db, id)).toEqual([]);
+		expect(getMessage(db, assistantMessageId)?.content).toEqual([
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				input: { url: "https://b.example/" },
+			},
+		]);
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "complete",
+			toolOptions: null,
+		});
+		expect(getLlmCalls(db, id)[0]?.context).toMatchObject({
+			tools: definitions,
+			toolChoice: "none",
+		});
+	});
+});
+
 describe("URL prefetch", () => {
 	it("fetches the URLs of the user message before the first LLM call", async () => {
 		const { id, assistantMessageId } = post(
