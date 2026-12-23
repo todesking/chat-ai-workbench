@@ -30,10 +30,19 @@ export type FakeResponse =
 	| { kind: "error"; status: number; message: string; code?: string }
 	| { kind: "stream"; stream: ReplyStream };
 
+// The token usage reported at the end of a response.
+export type FakeUsage = {
+	prompt_tokens: number;
+	completion_tokens: number;
+	prompt_tokens_details?: { cached_tokens: number };
+	completion_tokens_details?: { reasoning_tokens: number };
+};
+
 type Connection = {
 	request: LlmRequest;
 	res: ServerResponse;
 	model: string;
+	usage: FakeUsage;
 };
 
 const MODEL_FALLBACK = "fake-model";
@@ -76,17 +85,26 @@ function lastUserText(body: Record<string, unknown>): string | undefined {
 	return undefined;
 }
 
-function chunk(model: string, choice: Record<string, unknown> | null): string {
+function chunk(
+	model: string,
+	content: { choice: Record<string, unknown> } | { usage: FakeUsage },
+): string {
 	return `data: ${JSON.stringify({
 		id: "chatcmpl-fake",
 		object: "chat.completion.chunk",
 		created: Math.floor(Date.now() / 1000),
 		model,
-		choices: choice === null ? [] : [{ index: 0, ...choice }],
-		...(choice === null
-			? { usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }
-			: {}),
+		...("choice" in content
+			? { choices: [{ index: 0, ...content.choice }] }
+			: { choices: [], usage: withTotal(content.usage) }),
 	})}\n\n`;
+}
+
+function withTotal(usage: FakeUsage) {
+	return {
+		...usage,
+		total_tokens: usage.prompt_tokens + usage.completion_tokens,
+	};
 }
 
 // A reply whose chunks the test sends by hand. Calls made before the
@@ -109,8 +127,10 @@ export class ReplyStream {
 		});
 		res.write(
 			chunk(model, {
-				delta: { role: "assistant", content: "" },
-				finish_reason: null,
+				choice: {
+					delta: { role: "assistant", content: "" },
+					finish_reason: null,
+				},
 			}),
 		);
 		this.#connection.resolve(connection);
@@ -123,7 +143,7 @@ export class ReplyStream {
 	async #write(delta: Record<string, unknown>): Promise<void> {
 		const { res, model } = await this.#connection.promise;
 		if (this.#finished || res.writableEnded) return;
-		res.write(chunk(model, { delta, finish_reason: null }));
+		res.write(chunk(model, { choice: { delta, finish_reason: null } }));
 	}
 
 	// Sends reasoning text (`reasoning_content`).
@@ -150,11 +170,13 @@ export class ReplyStream {
 	}
 
 	async finish(finishReason = "stop"): Promise<void> {
-		const { res, model } = await this.#connection.promise;
+		const { res, model, usage } = await this.#connection.promise;
 		if (this.#finished || res.writableEnded) return;
 		this.#finished = true;
-		res.write(chunk(model, { delta: {}, finish_reason: finishReason }));
-		res.write(chunk(model, null));
+		res.write(
+			chunk(model, { choice: { delta: {}, finish_reason: finishReason } }),
+		);
+		res.write(chunk(model, { usage }));
 		res.end("data: [DONE]\n\n");
 	}
 
@@ -184,6 +206,11 @@ export class FakeLlm {
 	apiKey: string | undefined;
 	defaultReply: string;
 	defaultTitle: string;
+	// The usage reported for a request, 1 token in and out unless changed.
+	usage: (request: LlmRequest) => FakeUsage = () => ({
+		prompt_tokens: 1,
+		completion_tokens: 1,
+	});
 	readonly #queues: Record<LlmRequestKind, FakeResponse[]> = {
 		reply: [],
 		title: [],
@@ -336,6 +363,7 @@ export class FakeLlm {
 			kind: "text",
 			text: request.kind === "title" ? this.defaultTitle : this.defaultReply,
 		};
+		const usage = this.usage(request);
 		switch (response.kind) {
 			case "error":
 				sendJson(res, response.status, {
@@ -349,7 +377,7 @@ export class FakeLlm {
 			case "text": {
 				const stream = new ReplyStream();
 				this.#track(res);
-				stream.attach({ request, res, model });
+				stream.attach({ request, res, model, usage });
 				await stream.send(response.text);
 				await stream.finish();
 				return;
@@ -357,7 +385,7 @@ export class FakeLlm {
 			case "tool-calls": {
 				const stream = new ReplyStream();
 				this.#track(res);
-				stream.attach({ request, res, model });
+				stream.attach({ request, res, model, usage });
 				if (response.reasoning !== undefined) {
 					await stream.reasoning(response.reasoning);
 				}
@@ -367,7 +395,7 @@ export class FakeLlm {
 			}
 			case "stream":
 				this.#track(res);
-				response.stream.attach({ request, res, model });
+				response.stream.attach({ request, res, model, usage });
 				return;
 		}
 	}

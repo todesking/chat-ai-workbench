@@ -304,3 +304,16 @@ export async function openReply(
 	await expect(message).toHaveAttribute("aria-busy", "false");
 	return { conversationId, replyId, message };
 }
+
+// What the open tab of the generation details shows, whole when given as
+// `of`; `details` is the side panel or the page around it.
+export function generationTab(details: Locator): Locator {
+	return details.getByRole("tabpanel").first().locator("> div");
+}
+
+// Scrolls the container of a table wider than it to the right end.
+export async function scrollToRight(table: Locator): Promise<void> {
+	await table.evaluate((element) => {
+		element.parentElement?.scrollTo({ left: element.scrollWidth });
+	});
+}
