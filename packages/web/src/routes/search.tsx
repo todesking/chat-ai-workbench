@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { LoadError } from "../components/layout/load-error.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { SearchResult } from "../components/search/search-result.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -48,18 +49,13 @@ function Results({ q }: { q: string }) {
 
 	let body: ReactNode;
 	if (results.isPending) body = <Placeholder>Searching...</Placeholder>;
-	else if (results.isError) {
-		body = (
-			<p className="text-sm text-destructive">
-				Could not search: {results.error.message}
-			</p>
-		);
-	} else if (items === undefined || items.length === 0) {
+	else if (items === undefined) body = null;
+	else if (items.length === 0) {
 		body = <Placeholder>No conversations match.</Placeholder>;
 	} else {
 		// The shown results may still be the previous query's while the next
 		// loads; their links carry the query they were found with.
-		const shownQ = results.data.pages[0]?.q ?? q;
+		const shownQ = results.data?.pages[0]?.q ?? q;
 		body = (
 			<ul aria-label="Search results" className="flex flex-col gap-3">
 				{items.map((item) => (
@@ -72,6 +68,7 @@ function Results({ q }: { q: string }) {
 	return (
 		<>
 			{body}
+			<LoadError message="Could not search" error={results.error} />
 			{results.hasNextPage && (
 				<Button
 					type="button"

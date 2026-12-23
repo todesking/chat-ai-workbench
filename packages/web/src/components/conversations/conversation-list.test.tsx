@@ -379,6 +379,104 @@ describe("ConversationList", () => {
 		).toEqual([null, "next"]);
 	});
 
+	describe("failures", () => {
+		const broken = new Reply(400, {
+			error: { code: "bad_request", message: "Broken" },
+		});
+
+		// Two pages, of which those in `failing` (by cursor, "" for the first)
+		// are answered with an error.
+		function failingApi(failing: Set<string>) {
+			const now = Date.now();
+			return mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					({ url }) => {
+						const cursor = url.searchParams.get("cursor") ?? "";
+						if (failing.has(cursor)) return broken;
+						return cursor === "next"
+							? {
+									items: [summary("b", "Second", now - 1000)],
+									nextCursor: null,
+								}
+							: { items: [summary("a", "First", now)], nextCursor: "next" };
+					},
+				],
+			]);
+		}
+
+		it("shows only the error when the first load fails", async () => {
+			failingApi(new Set([""]));
+			await renderApp("/settings/general");
+			expect(
+				await screen.findByText("Failed to load conversations: Broken"),
+			).toBeInTheDocument();
+			expect(screen.queryByText("No conversations yet")).toBeNull();
+			expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+		});
+
+		it("keeps the loaded items when fetching them again fails", async () => {
+			const failing = new Set<string>();
+			failingApi(failing);
+			await renderApp("/settings/general");
+			await screen.findByRole("link", { name: "First" });
+			failing.add("");
+			appEvents().onEvent({ type: "conversation", id: "a", detail: false });
+			expect(
+				await screen.findByText("Failed to load conversations: Broken"),
+			).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
+
+			failing.clear();
+			appEvents().onEvent({ type: "conversation", id: "a", detail: false });
+			await waitFor(() =>
+				expect(screen.queryByText(/Failed to load/)).toBeNull(),
+			);
+			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
+		});
+
+		it("keeps the loaded items when the next page fails, and loads it again only by hand", async () => {
+			// The end of the list is always in view.
+			vi.stubGlobal(
+				"IntersectionObserver",
+				class {
+					readonly callback: (entries: { isIntersecting: boolean }[]) => void;
+					constructor(
+						callback: (entries: { isIntersecting: boolean }[]) => void,
+					) {
+						this.callback = callback;
+					}
+					observe() {
+						queueMicrotask(() => this.callback([{ isIntersecting: true }]));
+					}
+					disconnect() {}
+				},
+			);
+			const failing = new Set(["next"]);
+			const api = failingApi(failing);
+			await renderApp("/settings/general");
+			expect(
+				await screen.findByText("Failed to load conversations: Broken"),
+			).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
+			const more = screen.getByRole("button", { name: "Load more" });
+			await waitFor(() => expect(more).toBeEnabled());
+			await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+			expect(
+				api.requests.filter((r) => r.url.searchParams.has("cursor")),
+			).toHaveLength(1);
+
+			failing.clear();
+			await userEvent.click(more);
+			expect(
+				await screen.findByRole("link", { name: "Second" }),
+			).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
+			expect(screen.queryByText(/Failed to load/)).toBeNull();
+		});
+	});
+
 	it("deletes a conversation and restores it from the toast", async () => {
 		const now = Date.now();
 		let deleted = false;

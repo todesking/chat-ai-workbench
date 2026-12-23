@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
+import { LoadError } from "../../components/layout/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/layout/page.tsx";
 import { Field } from "../../components/settings/field.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -38,35 +39,35 @@ function SubmitKeySetting() {
 			queryClient.setQueryData(queryKeys.appSettings, updated);
 		},
 	});
-	if (settings.isError) {
-		return (
-			<p className="text-sm text-destructive">
-				Could not load the settings: {settings.error.message}
-			</p>
-		);
-	}
-	if (settings.data === undefined) return <Placeholder>Loading...</Placeholder>;
+	if (settings.isPending) return <Placeholder>Loading...</Placeholder>;
+	const loadError = (
+		<LoadError message="Could not load the settings" error={settings.error} />
+	);
+	if (settings.data === undefined) return loadError;
 	return (
-		<Field id={id} label="Send messages with" error={undefined}>
-			<Select
-				value={settings.data.ui.submitKey}
-				disabled={update.isPending}
-				onValueChange={(value) => {
-					if (isSubmitKey(value)) update.mutate(value);
-				}}
-			>
-				<SelectTrigger id={id} className="w-full sm:w-80">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{SUBMIT_KEYS.map((key) => (
-						<SelectItem key={key.value} value={key.value}>
-							{key.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</Field>
+		<>
+			{loadError}
+			<Field id={id} label="Send messages with" error={undefined}>
+				<Select
+					value={settings.data.ui.submitKey}
+					disabled={update.isPending}
+					onValueChange={(value) => {
+						if (isSubmitKey(value)) update.mutate(value);
+					}}
+				>
+					<SelectTrigger id={id} className="w-full sm:w-80">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{SUBMIT_KEYS.map((key) => (
+							<SelectItem key={key.value} value={key.value}>
+								{key.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</Field>
+		</>
 	);
 }
 

@@ -22,6 +22,7 @@ import {
 	queryKeys,
 } from "../../lib/queries.ts";
 import { useLoadMore } from "../../lib/use-load-more.ts";
+import { LoadError } from "../layout/load-error.tsx";
 import { MoveToProjectDialog } from "../projects/move-to-project-dialog.tsx";
 import { Button } from "../ui/button.tsx";
 import {
@@ -237,7 +238,7 @@ export function ConversationList() {
 	const openMatch = matchRoute({ to: "/c/$conversationId" });
 	const openId = openMatch === false ? undefined : openMatch.conversationId;
 	const sentinel = useRef<HTMLDivElement>(null);
-	const { hasNextPage } = list;
+	const { hasNextPage, isError } = list;
 	const { loading: loadingMore, loadMore } = useLoadMore(
 		queryKeys.conversationList,
 		list,
@@ -252,30 +253,38 @@ export function ConversationList() {
 			if (
 				entries.some((entry) => entry.isIntersecting) &&
 				hasNextPage &&
-				!loadingMore
+				!loadingMore &&
+				// Else a page that fails would be requested again without end.
+				!isError
 			) {
 				void loadMore();
 			}
 		});
 		observer.observe(element);
 		return () => observer.disconnect();
-	}, [hasNextPage, loadingMore, loadMore]);
+	}, [hasNextPage, loadingMore, isError, loadMore]);
 
 	if (list.isPending) {
 		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
 	}
-	if (list.isError) {
-		return (
-			<p className="px-2 text-xs text-destructive">
-				Failed to load conversations: {list.error.message}
-			</p>
-		);
-	}
+	const loadError = (
+		<LoadError
+			message="Failed to load conversations"
+			error={list.error}
+			className="px-2 text-xs"
+		/>
+	);
+	if (list.data === undefined) return loadError;
 
 	const items = list.data.pages.flatMap((page) => page.items);
 	if (items.length === 0) {
 		return (
-			<p className="px-2 text-xs text-muted-foreground">No conversations yet</p>
+			<>
+				<p className="px-2 text-xs text-muted-foreground">
+					No conversations yet
+				</p>
+				{loadError}
+			</>
 		);
 	}
 
@@ -312,6 +321,7 @@ export function ConversationList() {
 				</section>
 			))}
 			<div ref={sentinel} />
+			{loadError}
 			{hasNextPage && (
 				<Button
 					variant="ghost"

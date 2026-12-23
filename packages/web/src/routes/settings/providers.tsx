@@ -2,6 +2,7 @@ import { hasConnectionFields } from "@caw/core/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { LoadError } from "../../components/layout/load-error.tsx";
 import { Page, Placeholder } from "../../components/layout/page.tsx";
 import { ChatGptSignIn } from "../../components/settings/chatgpt-sign-in.tsx";
 import { ConfirmDialog } from "../../components/settings/confirm-dialog.tsx";
@@ -252,13 +253,13 @@ export function ProvidersPage() {
 				</Button>
 			}
 		>
+			<LoadError
+				message="Could not load the providers"
+				error={providers.error}
+			/>
 			{providers.isPending ? (
 				<Placeholder>Loading...</Placeholder>
-			) : providers.isError ? (
-				<p className="text-sm text-destructive">
-					Could not load the providers: {providers.error.message}
-				</p>
-			) : list.length === 0 ? (
+			) : providers.data === undefined ? null : list.length === 0 ? (
 				<Placeholder>No providers yet. Add one to start chatting.</Placeholder>
 			) : (
 				<ul aria-label="Providers" className="flex flex-col gap-3">

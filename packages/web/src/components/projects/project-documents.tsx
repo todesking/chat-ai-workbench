@@ -13,6 +13,7 @@ import {
 	hasNoText,
 } from "../../lib/project-documents.ts";
 import { projectDocumentsQuery, queryKeys } from "../../lib/queries.ts";
+import { LoadError } from "../layout/load-error.tsx";
 import { Placeholder } from "../layout/page.tsx";
 import { ConfirmDialog } from "../settings/confirm-dialog.tsx";
 import { Field, invalidProps } from "../settings/field.tsx";
@@ -314,12 +315,8 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
 	let content: ReactNode;
 	if (documents.isPending) {
 		content = <Placeholder>Loading...</Placeholder>;
-	} else if (documents.isError) {
-		content = (
-			<p className="text-sm text-destructive">
-				Could not load the documents: {documents.error.message}
-			</p>
-		);
+	} else if (documents.data === undefined) {
+		content = null;
 	} else if (documents.data.length === 0) {
 		content = (
 			<Placeholder>
@@ -355,6 +352,10 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
 					New text document
 				</Button>
 			</div>
+			<LoadError
+				message="Could not load the documents"
+				error={documents.error}
+			/>
 			{content}
 			{creating && (
 				<NewDocumentDialog projectId={projectId} onOpenChange={setCreating} />

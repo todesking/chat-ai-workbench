@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
+import { LoadError } from "../components/layout/load-error.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -171,17 +172,19 @@ function TrashedProjects() {
 		},
 	});
 
-	if (projects.isError) {
-		return (
-			<p className="text-sm text-destructive">
-				Could not load the deleted projects: {projects.error.message}
-			</p>
-		);
+	const loadError = (
+		<LoadError
+			message="Could not load the deleted projects"
+			error={projects.error}
+		/>
+	);
+	if (projects.data === undefined || projects.data.length === 0) {
+		return loadError;
 	}
-	if (projects.data === undefined || projects.data.length === 0) return null;
 	return (
 		<div className="flex flex-col gap-2">
 			<h2 className="text-sm font-semibold">Projects</h2>
+			{loadError}
 			<ul aria-label="Deleted projects" className="flex flex-col gap-2">
 				{projects.data.map((project) => (
 					<TrashedProjectItem
@@ -276,14 +279,10 @@ export function TrashPage() {
 	const hasProjects = (projects.data?.length ?? 0) > 0;
 
 	let body: ReactNode;
-	if (trash.isPending || projects.isPending) {
+	if (trash.isLoadingError) {
+		body = null;
+	} else if (trash.isPending || !projects.isFetched) {
 		body = <Placeholder>Loading...</Placeholder>;
-	} else if (trash.isError) {
-		body = (
-			<p className="text-sm text-destructive">
-				Could not load the trash: {trash.error.message}
-			</p>
-		);
 	} else if (deleted.length === 0 && !trash.hasNextPage) {
 		body = (
 			<Placeholder>
@@ -317,6 +316,7 @@ export function TrashPage() {
 			<TrashedProjects />
 			{hasProjects && <h2 className="text-sm font-semibold">Conversations</h2>}
 			{body}
+			<LoadError message="Could not load the trash" error={trash.error} />
 			{trash.hasNextPage && (
 				<Button
 					type="button"

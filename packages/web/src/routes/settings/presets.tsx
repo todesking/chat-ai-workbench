@@ -2,6 +2,7 @@ import type { Preset } from "@caw/core/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useId, useState } from "react";
+import { LoadError } from "../../components/layout/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/layout/page.tsx";
 import { ConfirmDialog } from "../../components/settings/confirm-dialog.tsx";
 import { Field } from "../../components/settings/field.tsx";
@@ -225,12 +226,9 @@ export function PresetsPage() {
 				</Button>
 			}
 		>
-			{loadError !== null ? (
-				<p className="text-sm text-destructive">
-					Could not load the presets: {loadError.message}
-				</p>
-			) : presets.data === undefined || settings.data === undefined ? (
-				<Placeholder>Loading...</Placeholder>
+			<LoadError message="Could not load the presets" error={loadError} />
+			{presets.data === undefined || settings.data === undefined ? (
+				loadError === null && <Placeholder>Loading...</Placeholder>
 			) : (
 				<>
 					<Defaults settings={settings.data} presets={list} />

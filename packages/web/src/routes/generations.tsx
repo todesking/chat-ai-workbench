@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { GenerationFilters } from "../components/generations/generation-filters.tsx";
 import { GenerationTable } from "../components/generations/generation-table.tsx";
+import { LoadError } from "../components/layout/load-error.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { Button } from "../components/ui/button.tsx";
 import type { GenerationSummary } from "../lib/api-types.ts";
@@ -68,13 +69,8 @@ export function GenerationsPage() {
 
 	let body: ReactNode;
 	if (list.isPending) body = <Placeholder>Loading...</Placeholder>;
-	else if (list.isError) {
-		body = (
-			<p className="text-sm text-destructive">
-				Could not load the generations: {list.error.message}
-			</p>
-		);
-	} else if (generations === undefined || generations.length === 0) {
+	else if (generations === undefined) body = null;
+	else if (generations.length === 0) {
 		body = <Placeholder>No generations.</Placeholder>;
 	} else {
 		body = (
@@ -107,6 +103,7 @@ export function GenerationsPage() {
 				onChange={change}
 			/>
 			{body}
+			<LoadError message="Could not load the generations" error={list.error} />
 			{list.hasNextPage && (
 				<Button
 					type="button"
