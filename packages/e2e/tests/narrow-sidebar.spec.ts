@@ -92,8 +92,11 @@ test.describe("on a narrow screen", () => {
 
 		await chooseConversationAction(page, "Roses", "Rename…");
 		const rename = page.getByRole("dialog", { name: "Rename conversation" });
-		await expect(rename.getByRole("textbox", { name: "Title" })).toBeFocused();
-		await page.keyboard.type("Pruning roses");
+		const title = rename.getByRole("textbox", { name: "Title" });
+		await expect(title).toBeFocused();
+		// Not typed: the box is focused and its text selected again when the
+		// menu has closed, so keys pressed until then are overwritten.
+		await title.fill("Pruning roses");
 		await rename.getByRole("button", { name: "Save" }).click();
 		await expect(rename).toHaveCount(0);
 		await expect(
@@ -102,8 +105,7 @@ test.describe("on a narrow screen", () => {
 
 		await chooseConversationAction(page, "Pruning roses", "Move to project…");
 		const move = page.getByRole("dialog", { name: "Move to project" });
-		await move.getByRole("combobox", { name: "Search projects" }).click();
-		await page.keyboard.type("gar");
+		await move.getByRole("combobox", { name: "Search projects" }).fill("gar");
 		await expect(move.getByRole("option")).toHaveCount(1);
 		await move.getByRole("option", { name: "Garden" }).click();
 		await expect(move).toHaveCount(0);
