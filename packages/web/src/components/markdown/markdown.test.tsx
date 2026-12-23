@@ -334,6 +334,9 @@ describe("images", () => {
 		const cat = screen.getByRole("link", { name: "A cat" });
 		expect(cat).toHaveAttribute("href", "https://example.com/cat.png");
 		expect(cat).toHaveAttribute("target", "_blank");
+		// Marked as an image for the eye only, not with text.
+		expect(cat).toHaveClass("image-link");
+		expect(cat).toHaveTextContent(/^A cat$/);
 		// Without alt text the link is labelled with the URL.
 		expect(
 			screen.getByRole("link", { name: "https://example.com/dog.png" }),
@@ -343,6 +346,8 @@ describe("images", () => {
 			"href",
 			"https://example.com/project",
 		);
+		// It leads to a page, so it is not marked as an image.
+		expect(container.querySelectorAll(".image-link")).toHaveLength(3);
 		expect(container.querySelectorAll("a a")).toHaveLength(0);
 		// Unsafe URLs are dropped as for any link.
 		expect(screen.getByText("bad").getAttribute("href") ?? "").not.toContain(

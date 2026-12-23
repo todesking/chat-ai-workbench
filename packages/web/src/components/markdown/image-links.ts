@@ -32,7 +32,13 @@ function replaceImage(image: Element, inLink: boolean): ElementContent {
 	return {
 		type: "element",
 		tagName: "a",
-		properties: { href: src, title: `Image: ${src}`, ...position },
+		properties: {
+			// Draws an image icon before the text (see `index.css`).
+			className: ["image-link"],
+			href: src,
+			title: `Image: ${src}`,
+			...position,
+		},
 		children: [text],
 	};
 }
