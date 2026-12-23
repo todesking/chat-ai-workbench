@@ -8,6 +8,7 @@ import {
 	type ApiRoute,
 	appEvents,
 	chooseModel,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -358,6 +359,109 @@ describe("generation settings in a conversation", () => {
 
 		expect(
 			await (await composer()).findByText("model-new"),
+		).toBeInTheDocument();
+	});
+
+	// Opens the editor, then has another tab switch the shown branch to a2b.
+	async function switchBranchUnderEditor() {
+		let activeLeafId = "a2";
+		const api = mockApi([
+			...routes(),
+			[
+				"GET",
+				/^\/api\/conversations\/c1$/,
+				() => ({ ...detail, activeLeafId }),
+			],
+		]);
+		await renderApp("/c/c1");
+		await openComposerSettings();
+		activeLeafId = "a2b";
+		appEvents().onEvent({ type: "conversation", id: "c1", detail: true });
+		return { api, dialog: await dialogShowing("model-a2b") };
+	}
+
+	// The editor once it shows the model, after loading another position.
+	async function dialogShowing(model: string) {
+		await waitFor(() =>
+			expect(
+				within(screen.getByRole("dialog")).getByLabelText("Model"),
+			).toHaveTextContent(model),
+		);
+		return within(screen.getByRole("dialog"));
+	}
+
+	it("takes a model chosen after the position changed under the editor", async () => {
+		const { api, dialog } = await switchBranchUnderEditor();
+		await chooseModel(dialog.getByLabelText("Model"), "model-a2");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		await send("Next");
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(posts(api)[0]).toMatchObject({
+			generate: { patch: { model: "model-a2" } },
+		});
+	});
+
+	it("changes nothing when applied untouched after the position changed", async () => {
+		const { api, dialog } = await switchBranchUnderEditor();
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		expect(
+			(await composer()).queryByRole("button", {
+				name: "Discard settings changes",
+			}),
+		).toBeNull();
+		await send("Next");
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(posts(api)[0]).toHaveProperty("generate", {});
+	});
+
+	it("takes a model chosen in an editor opened while posting", async () => {
+		const response = deferred();
+		mockApi([
+			...routes(),
+			[
+				"GET",
+				/^\/api\/conversations\/c1\/effective-settings$/,
+				({ url }) => ({
+					settings:
+						url.searchParams.get("parentId") === "a3"
+							? { ...a2Settings, model: "model-x" }
+							: a2Settings,
+					source: { type: "generation", generationId: "g", messageId: "m" },
+				}),
+			],
+			[
+				"POST",
+				/^\/api\/conversations\/c1\/messages$/,
+				async () => {
+					await response.promise;
+					return {
+						messages: [user("u3", "a2", "Next"), streamingReply("a3", "u3")],
+						generation: { id: "g-a3", messageId: "a3" },
+					};
+				},
+			],
+		]);
+		await renderApp("/c/c1");
+		const first = await openComposerSettings();
+		await chooseModel(await first.findByLabelText("Model"), "model-x");
+		await userEvent.click(first.getByRole("button", { name: "Apply" }));
+		await send("Next");
+		await openComposerSettings();
+		const shown = screen.getByRole("dialog");
+
+		response.resolve();
+		await waitFor(() => expect(shown).not.toBeInTheDocument());
+		const dialog = await dialogShowing("model-x");
+		await chooseModel(dialog.getByLabelText("Model"), "model-a2");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		expect(await (await composer()).findByText("model-a2")).toBeInTheDocument();
+		expect(
+			(await composer()).getByRole("button", {
+				name: "Discard settings changes",
+			}),
 		).toBeInTheDocument();
 	});
 
