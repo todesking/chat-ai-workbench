@@ -7,6 +7,7 @@ import {
 	presetToSettings,
 } from "@caw/core/shared";
 import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
 import { ChevronDown, FileDiff, SlidersHorizontal, Undo2 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { providerLabel } from "../../lib/provider-names.ts";
@@ -38,6 +39,29 @@ function presetLabel(status: PresetStatus): string {
 		default:
 			return status.preset.name;
 	}
+}
+
+// Shortened where the composer has no room for it next to the names; the
+// button discarding the changes takes some of that room.
+function ModifiedMark({ hasDiscard }: { hasDiscard: boolean }) {
+	return (
+		<>
+			<span
+				className={cn(
+					"hidden text-warning",
+					hasDiscard ? "@sm:inline" : "@xs:inline",
+				)}
+			>
+				(modified)
+			</span>
+			<span
+				aria-hidden="true"
+				className={cn("text-warning", hasDiscard ? "@sm:hidden" : "@xs:hidden")}
+			>
+				*
+			</span>
+		</>
+	);
 }
 
 // The settings the next message is generated with: the effective settings
@@ -104,7 +128,7 @@ export function ComposerSettings({
 					>
 						<span className="truncate">{presetLabel(status)}</span>
 						{status.kind === "modified" && (
-							<span className="text-warning">(modified)</span>
+							<ModifiedMark hasDiscard={changed} />
 						)}
 						<ChevronDown />
 					</Button>
@@ -137,9 +161,9 @@ export function ComposerSettings({
 					</Button>
 				</IconTooltip>
 			)}
-			{/* Keeps up to 4rem of the model name while the preset name shrinks. */}
+			{/* Keeps some of the model name while the preset name shrinks. */}
 			<span
-				className="max-w-fit shrink-0 grow basis-16 truncate text-xs text-muted-foreground"
+				className="max-w-fit shrink-0 grow basis-8 truncate text-xs text-muted-foreground @2xs:basis-16"
 				title={`${providerLabel(settings.provider, providers.data)} / ${settings.model}`}
 			>
 				{settings.model}

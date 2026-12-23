@@ -112,6 +112,8 @@ test.describe("the bottom row", () => {
 				}
 				const element = elements[i];
 				for (const child of element?.children ?? []) {
+					// Not displayed at this width.
+					if (child.getClientRects().length === 0) continue;
 					const box = child.getBoundingClientRect();
 					if (box.left < a.left - 0.5 || box.right > a.right + 0.5) {
 						problems.push(`${names[i]} is too narrow for its contents`);
@@ -215,6 +217,14 @@ test.describe("the bottom row", () => {
 	test.describe("on a narrow screen", () => {
 		test.use({ viewport: { width: 409, height: 800 } });
 
+		async function expectApartAtWidths(page: Page, form: Locator) {
+			for (const width of [460, 409, 390, 360, 340, 320]) {
+				await page.setViewportSize({ width, height: 800 });
+				await test.step(`at ${width}px`, () =>
+					expectBottomRowApart(form, [...MODIFIED_CONTROLS, "Send"]));
+			}
+		}
+
 		test("keeps its controls apart on the main thread", async ({
 			page,
 			api,
@@ -224,10 +234,7 @@ test.describe("the bottom row", () => {
 			const conversation = await createConversation(api, { title: "Narrow" });
 			await page.goto(`/c/${conversation.id}`);
 			await fillAndModify(page, composer(page));
-			await expectBottomRowApart(composer(page), [
-				...MODIFIED_CONTROLS,
-				"Send",
-			]);
+			await expectApartAtWidths(page, composer(page));
 		});
 
 		test("keeps its controls apart in the aside's sheet", async ({
@@ -239,19 +246,24 @@ test.describe("the bottom row", () => {
 			await expectBottomRowApart(asideComposer(page), [...CONTROLS, "Send"]);
 		});
 
-		// The "(modified)" mark of the preset does not shrink, and covers the
-		// attach button and the diff button in the sheet's narrow composer.
-		test.fixme("keeps its controls apart in the aside's sheet with changed settings", async ({
+		test("shows the aside's sheet over the whole width", async ({
+			page,
+			api,
+			llm,
+		}) => {
+			await openSeededAside(page, api, llm);
+			const box = await asidePane(page).boundingBox();
+			expect(box).toMatchObject({ x: 0, width: 409 });
+		});
+
+		test("keeps its controls apart in the aside's sheet with changed settings", async ({
 			page,
 			api,
 			llm,
 		}) => {
 			await openSeededAside(page, api, llm);
 			await fillAndModify(page, asideComposer(page));
-			await expectBottomRowApart(asideComposer(page), [
-				...MODIFIED_CONTROLS,
-				"Send",
-			]);
+			await expectApartAtWidths(page, asideComposer(page));
 		});
 	});
 });
