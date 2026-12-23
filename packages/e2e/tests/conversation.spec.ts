@@ -6,8 +6,10 @@ import {
 	waitForConversation,
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
+import { recordFrames } from "../src/frames.ts";
 import {
 	assistantMessages,
+	chooseConversationAction,
 	composer,
 	mainThread,
 	messageBox,
@@ -129,6 +131,72 @@ test("titles a new conversation whose reply comes at once", async ({
 	).toBeVisible();
 });
 
+test("names the browser tab after the conversation shown", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await createConversation(api, { title: "Old chat" });
+	await page.goto("/");
+	await expect(page).toHaveTitle("Chat AI Workbench");
+	const title = llm.titleStream();
+	await send(page, "Plan a trip to Kyoto");
+	await expect(page).toHaveTitle("New conversation - Chat AI Workbench");
+	await title.send("Trip to Kyoto");
+	await title.finish();
+	await expect(page).toHaveTitle("Trip to Kyoto - Chat AI Workbench");
+
+	await sidebar(page).getByRole("link", { name: "Old chat" }).click();
+	await expect(page).toHaveTitle("Old chat - Chat AI Workbench");
+	await page.goBack();
+	await expect(page).toHaveTitle("Trip to Kyoto - Chat AI Workbench");
+	await page.getByRole("link", { name: "New chat" }).click();
+	await expect(page).toHaveTitle("Chat AI Workbench");
+});
+
+test("does not keep fetching a conversation that got no title", async ({
+	page,
+	api,
+	llm,
+}) => {
+	llm.titleError(400, "The title model refused");
+	const conversation = await createConversation(api);
+	await sendMessage(api, conversation.id, null, "Question");
+	await waitForConversation(api, conversation.id);
+	await expect.poll(() => llm.requestsOf("title").length).toBe(1);
+
+	// The page's timers run only when told to.
+	await page.clock.install();
+	const requests: string[] = [];
+	page.on("request", (request) => {
+		const { pathname } = new URL(request.url());
+		if (pathname.startsWith("/api/")) requests.push(pathname);
+	});
+	await page.goto(`/c/${conversation.id}`);
+	await expect(heading(page, "New conversation")).toBeVisible();
+	await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
+	await expect(
+		composer(page).getByRole("button", { name: "Preset", exact: true }),
+	).toBeVisible();
+	// Lets what the page fetches on opening (and again for the "seen" event)
+	// come to its end.
+	await page.clock.runFor(5000);
+	await page.waitForLoadState("load");
+	await expect
+		.poll(async () => {
+			const before = requests.length;
+			await page.clock.runFor(1000);
+			return requests.length - before;
+		})
+		.toBe(0);
+
+	const before = requests.length;
+	await page.clock.runFor(120_000);
+	// By the time a request made now is answered, earlier ones are recorded.
+	await page.evaluate(() => fetch("/api/health?last"));
+	expect(requests.slice(before)).toEqual(["/api/health"]);
+});
+
 test("marks a reply generated in another conversation in the sidebar", async ({
 	page,
 	api,
@@ -165,6 +233,48 @@ test("marks a reply generated in another conversation in the sidebar", async ({
 	await expect(link("Other chat")).toBeVisible();
 	await expect(link("Long story")).toBeVisible();
 	expect((await getConversation(api, other.id)).unseenResult).toBeNull();
+});
+
+test("shows no unseen mark for the open conversation while its reply ends", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Open chat" });
+	const reply = llm.replyStream();
+	await page.goto(`/c/${conversation.id}`);
+	await send(page, "Tell me a story");
+	await reply.send("Once upon a time.");
+	await expect(page.getByText("Once upon a time.")).toBeVisible();
+	const list = sidebar(page);
+	await expect(
+		list.getByRole("link", { name: "Generating Open chat", exact: true }),
+	).toBeVisible();
+
+	const stopRecording = await recordFrames(
+		page,
+		`a[href="/c/${conversation.id}"]`,
+	);
+	// The list is fetched again when the reply ends, and once more when the
+	// conversation has been marked seen after that.
+	let seen = false;
+	let listedAfterSeen = 0;
+	page.on("response", (response) => {
+		if (response.url().endsWith("/seen")) seen = true;
+		else if (seen && /\/api\/conversations\?/.test(response.url())) {
+			listedAfterSeen++;
+		}
+	});
+	await reply.finish();
+	await expect.poll(() => listedAfterSeen).toBeGreaterThan(0);
+	await expect(
+		list.getByRole("link", { name: "Open chat", exact: true }),
+	).toBeVisible();
+	const shown = (await stopRecording()).map((frame) => frame.text);
+	expect(shown.filter((text, i) => text !== shown[i - 1])).toEqual([
+		"Generating Open chat",
+		"Open chat",
+	]);
 });
 
 test("shows changes made by another client", async ({ page, api, llm }) => {
@@ -253,6 +363,58 @@ test("regenerates a title from the conversation menu", async ({
 	).toBeVisible();
 	await expect(heading(page, "Better title")).toBeVisible();
 	expect(llm.requestsOf("title")).toHaveLength(3);
+});
+
+test("shows a regenerated title when its conversation is not open", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const titled = async (title: string) => {
+		const conversation = await createConversation(api, { title });
+		await sendMessage(api, conversation.id, null, "Question");
+		return waitForConversation(api, conversation.id);
+	};
+	const first = await titled("First chat");
+	await titled("Second chat");
+	const list = sidebar(page);
+	const link = (name: string) => list.getByRole("link", { name, exact: true });
+
+	await test.step("started without opening it", async () => {
+		await page.goto("/");
+		const title = llm.titleStream();
+		await chooseConversationAction(page, "First chat", "Regenerate title");
+		await title.request;
+		await title.send("Better first");
+		await title.finish();
+		await expect(link("New reply Better first")).toBeVisible();
+		await expect(link("New reply First chat")).toHaveCount(0);
+	});
+
+	await test.step("left before it is done", async () => {
+		await link("New reply Better first").click();
+		await expect(heading(page, "Better first")).toBeVisible();
+		const title = llm.titleStream();
+		await chooseConversationAction(page, "Better first", "Regenerate title");
+		await title.request;
+		await link("New reply Second chat").click();
+		await expect(heading(page, "Second chat")).toBeVisible();
+		await title.send("Best first");
+		await title.finish();
+		await expect(link("Best first")).toBeVisible();
+		await expect(heading(page, "Second chat")).toBeVisible();
+		await link("Best first").click();
+		await expect(heading(page, "Best first")).toBeVisible();
+		await expect(page).toHaveURL(`/c/${first.id}`);
+	});
+
+	await test.step("listed among the generations", async () => {
+		await page.getByRole("link", { name: "Generations" }).first().click();
+		const rows = page.getByRole("row").filter({ hasText: "Best first" });
+		await expect(
+			rows.filter({ has: page.getByRole("cell", { name: /^title$/i }) }),
+		).toHaveCount(2);
+	});
 });
 
 test("loads more conversations when the sidebar is scrolled", async ({

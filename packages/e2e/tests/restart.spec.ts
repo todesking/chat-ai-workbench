@@ -3,9 +3,14 @@ import {
 	createConversation,
 	getConversation,
 	sendMessage,
+	waitForConversation,
 } from "../src/api.ts";
 import { expect, restartTest as test } from "../src/fixtures.ts";
-import { assistantMessages, sidebar } from "../src/ui.ts";
+import {
+	assistantMessages,
+	chooseConversationAction,
+	sidebar,
+} from "../src/ui.ts";
 
 // Chromium's EventSource reconnects 3 s after a dropped connection, and the
 // page subscribes again 1 s after a failed subscription at first, so no
@@ -99,6 +104,45 @@ test("shows a reply aborted by a server shutdown once the server is back", async
 	await expect(reply.getByText("Aborted", { exact: true })).toBeVisible();
 	await expect(reply.getByText("Partial answer")).toBeVisible();
 });
+
+for (const [name, signal] of [
+	["crash", "SIGKILL"],
+	["shutdown", "SIGTERM"],
+] as const) {
+	test(`lets a title be regenerated again after a server ${name} stopped it`, async ({
+		page,
+		api,
+		llm,
+		childServer,
+	}) => {
+		const conversation = await createConversation(api, { title: "Old title" });
+		await sendMessage(api, conversation.id, null, "Question");
+		await waitForConversation(api, conversation.id);
+		await page.goto(`/c/${conversation.id}`);
+		await expect(assistantMessages(page)).toBeVisible();
+		const title = llm.titleStream();
+		await chooseConversationAction(page, "Old title", "Regenerate title");
+		await title.request;
+		const menuButton = sidebar(page).getByRole("button", {
+			name: "Actions for Old title",
+		});
+		const item = page.getByRole("menuitem", { name: "Regenerate title" });
+		await menuButton.click();
+		await expect(item).toHaveAttribute("aria-disabled", "true");
+
+		await childServer.stop(signal);
+		await childServer.start();
+		// The open menu follows.
+		await expect(item).not.toHaveAttribute("aria-disabled", {
+			timeout: 15_000,
+		});
+		llm.title("New title");
+		await item.click();
+		await expect(
+			page.getByRole("heading", { level: 1, name: "New title" }),
+		).toBeVisible();
+	});
+}
 
 test("shows in the sidebar whether the server is running", async ({
 	page,

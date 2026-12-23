@@ -9,7 +9,14 @@ import {
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { animationsFinished, asidePane, mainThread } from "../src/ui.ts";
+import { recordFrames } from "../src/frames.ts";
+import {
+	animationsFinished,
+	asidePane,
+	assistantMessages,
+	mainThread,
+	send,
+} from "../src/ui.ts";
 
 const COUNT = 4;
 
@@ -166,6 +173,221 @@ test.describe("the table of contents", () => {
 		await expect(asidePane(page)).toBeVisible();
 	});
 
+	test("gains entries while a reply streams without moving what is shown", async ({
+		page,
+		llm,
+	}) => {
+		await page.goto(`/c/${id}`);
+		await expect(heading(page, `Part ${COUNT}.2`)).toBeAttached();
+		await tocButton(page).click();
+		const stream = llm.replyStream();
+		await send(page, "Write more");
+		await stream.request;
+		const message = assistantMessages(page).last();
+		const section = (n: number) =>
+			`## New ${n}\n\nText ${n}, ${"with enough words to wrap over a few lines of the thread ".repeat(4)}\n\n`;
+		const entry = (name: string) =>
+			toc(page).getByRole("button", { name, exact: true });
+
+		await test.step("reading elsewhere", async () => {
+			await mainThread(page).evaluate((element) => {
+				element.scrollTop = 0;
+			});
+			await expect(entry("Question 1")).toHaveAttribute(
+				"aria-current",
+				"location",
+			);
+			const stopRecording = await recordFrames(
+				page,
+				"nav[aria-label='Table of contents'] ul",
+			);
+			for (let n = 1; n <= 5; n++) {
+				await stream.send(section(n));
+				await expect(message).toContainText(`Text ${n},`);
+				await expect(entry(`New ${n}`)).toBeAttached();
+			}
+			const frames = await stopRecording();
+			expect(new Set(frames.map((frame) => frame.text)).size).toBeGreaterThan(
+				3,
+			);
+			expect(new Set(frames.map((frame) => frame.top)).size).toBe(1);
+			expect(await mainThread(page).evaluate((e) => e.scrollTop)).toBe(0);
+			await expect(entry("Question 1")).toHaveAttribute(
+				"aria-current",
+				"location",
+			);
+		});
+
+		await test.step("following the reply", async () => {
+			await mainThread(page).evaluate((element) => {
+				element.scrollTop = element.scrollHeight;
+			});
+			await expect(entry("Question 1")).not.toHaveAttribute("aria-current");
+			const stopRecording = await recordFrames(
+				page,
+				"nav[aria-label='Table of contents']",
+			);
+			for (let n = 6; n <= 12; n++) {
+				await stream.send(section(n));
+				await expect(entry(`New ${n}`)).toBeAttached();
+			}
+			const current = toc(page).locator('[aria-current="location"]');
+			await expect(current).toHaveText(/^New ([6-9]|\d\d)$/);
+			await expect(current).toBeInViewport();
+			// The list only ever moves on to the later entries.
+			const tops = (await stopRecording()).map((frame) => frame.scrollTop);
+			expect(tops.at(-1)).toBeGreaterThan(tops[0] ?? 0);
+			expect(tops).toEqual(tops.toSorted((a, b) => a - b));
+		});
+		await stream.finish();
+	});
+
+	test("stays at the chosen entry while a reply streams", async ({
+		page,
+		llm,
+	}) => {
+		await page.goto(`/c/${id}`);
+		await expect(heading(page, `Part ${COUNT}.2`)).toBeAttached();
+		await tocButton(page).click();
+		const stream = llm.replyStream();
+		await send(page, "Write more");
+		await stream.request;
+		const message = assistantMessages(page).last();
+		const paragraph = (n: number) =>
+			`Text ${n}, ${"with enough words to wrap over a few lines of the thread ".repeat(6)}\n\n`;
+		await stream.send(`## New part\n\n${paragraph(1)}${paragraph(2)}`);
+		await expect(message).toContainText("Text 2,");
+		for (let n = 3; n <= 8; n++) await stream.send(paragraph(n));
+		await expect(message).toContainText("Text 8,");
+
+		// One in the reply being written, then one far above it.
+		let n = 9;
+		for (const name of ["New part", "Part 2.2"]) {
+			await toc(page).getByRole("button", { name, exact: true }).click();
+			await expectJustBelowHeader(page, heading(page, name));
+			const top = await mainThread(page).evaluate((e) => e.scrollTop);
+			for (const last = n + 3; n < last; n++) {
+				await stream.send(paragraph(n));
+				await expect(message).toContainText(`Text ${n},`);
+			}
+			expect(await mainThread(page).evaluate((e) => e.scrollTop)).toBe(top);
+			await expectJustBelowHeader(page, heading(page, name));
+		}
+		await stream.finish();
+		await expect(message).toHaveAttribute("aria-busy", "false");
+		await expectJustBelowHeader(page, heading(page, "Part 2.2"));
+	});
+
+	test("labels a heading with math as it is rendered", async ({
+		page,
+		llm,
+	}) => {
+		await page.goto(`/c/${id}`);
+		await expect(heading(page, `Part ${COUNT}.2`)).toBeAttached();
+		await tocButton(page).click();
+		llm.reply("## Why $$E=mc^2$$ holds\n\nBecause \\(m\\) is mass.");
+		await send(page, "Explain");
+		const message = assistantMessages(page).last();
+		await expect(message.locator("h2 .katex")).toBeVisible();
+		await expect(
+			toc(page).getByRole("button", { name: "Why E=mc2 holds", exact: true }),
+		).toBeVisible();
+		await expect(toc(page)).not.toContainText("mc^2");
+	});
+
+	test("leaves the aside beside it as it is when its sheet opens and closes", async ({
+		api,
+		llm,
+		page,
+	}) => {
+		llm.reply(reply(9));
+		const aside = await sendAside(
+			api,
+			id,
+			replyIds[0] ?? "",
+			"Answer 1, paragraph 1",
+			"Explain this",
+		);
+		await waitForConversation(api, id);
+		await page.goto(`/c/${id}?aside=${postedMessage(aside, "user").id}`);
+		const pane = asidePane(page);
+		await expect(pane.getByRole("heading", { name: "Part 9.2" })).toBeVisible();
+		await pane.evaluate((element) => {
+			element.scrollTop = 150;
+		});
+		const paneState = async () => ({
+			box: await page.locator("aside[aria-label='Aside']").boundingBox(),
+			scrollTop: await page
+				.locator("aside[aria-label='Aside']")
+				.evaluate((element) => element.scrollTop),
+		});
+		const before = await paneState();
+		expect(before.scrollTop).toBe(150);
+
+		const sheet = page.getByRole("dialog", { name: "Table of contents" });
+		for (const close of [
+			() => page.keyboard.press("Escape"),
+			() => sheet.getByRole("button", { name: "Close" }).click(),
+			() =>
+				sheet.getByRole("button", { name: "Part 2.2", exact: true }).click(),
+		]) {
+			await tocButton(page).click();
+			await expect(sheet).toBeVisible();
+			await animationsFinished(sheet);
+			expect(await paneState()).toEqual(before);
+			await close();
+			await expect(sheet).toHaveCount(0);
+			await expect(pane).toBeVisible();
+			expect(await paneState()).toEqual(before);
+		}
+	});
+
+	test("closes its sheet when the width crosses the wide layout's", async ({
+		api,
+		llm,
+		page,
+	}) => {
+		llm.reply("About the first part.");
+		const aside = await sendAside(
+			api,
+			id,
+			replyIds[0] ?? "",
+			"Answer 1, paragraph 1",
+			"Explain this",
+		);
+		await waitForConversation(api, id);
+		await page.goto(`/c/${id}?aside=${postedMessage(aside, "user").id}`);
+		await expect(
+			asidePane(page).getByText("About the first part."),
+		).toBeVisible();
+		const sheet = page.getByRole("dialog", { name: "Table of contents" });
+		await tocButton(page).click();
+		await expect(sheet).toBeVisible();
+
+		await page.setViewportSize({ width: 1023, height: 720 });
+		await expect(sheet).toHaveCount(0);
+		await expect(
+			page.getByRole("dialog", { name: "Aside", exact: true }),
+		).toBeVisible();
+		await page.setViewportSize({ width: 1024, height: 720 });
+		await expect(
+			page.getByRole("complementary", { name: "Aside" }),
+		).toBeVisible();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(tocButton(page)).toHaveAttribute("aria-pressed", "false");
+
+		// Likewise the sheet of a narrow screen without an aside.
+		await page.getByRole("button", { name: "Close aside" }).click();
+		await page.setViewportSize({ width: 1023, height: 720 });
+		await tocButton(page).click();
+		await expect(sheet).toBeVisible();
+		await page.setViewportSize({ width: 1024, height: 720 });
+		await expect(sheet).toHaveCount(0);
+		await page.setViewportSize({ width: 1023, height: 720 });
+		await expect(tocButton(page)).toBeVisible();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+	});
+
 	test.describe("on a narrow screen", () => {
 		test.use({ viewport: { width: 600, height: 900 } });
 
@@ -186,6 +408,34 @@ test.describe("the table of contents", () => {
 
 			await expect(sheet).toHaveCount(0);
 			await expectJustBelowHeader(page, heading(page, "Part 1.2"));
+		});
+
+		test("leaves the thread where it is when its sheet is closed", async ({
+			page,
+		}) => {
+			await page.goto(`/c/${id}`);
+			await expect(heading(page, `Part ${COUNT}.2`)).toBeAttached();
+			await heading(page, "Part 2.2").evaluate((element) =>
+				element.scrollIntoView({ block: "center" }),
+			);
+			const thread = page.locator("section[aria-label='Main thread']");
+			const before = await thread.evaluate((e) => e.scrollTop);
+			expect(before).toBeGreaterThan(100);
+
+			const sheet = page.getByRole("dialog", { name: "Table of contents" });
+			for (const close of [
+				() => page.keyboard.press("Escape"),
+				() => sheet.getByRole("button", { name: "Close" }).click(),
+				// Beside the sheet.
+				() => page.mouse.click(20, 450),
+			]) {
+				await tocButton(page).click();
+				await expect(sheet).toBeVisible();
+				await animationsFinished(sheet);
+				await close();
+				await expect(sheet).toHaveCount(0);
+				expect(await thread.evaluate((e) => e.scrollTop)).toBe(before);
+			}
 		});
 	});
 });

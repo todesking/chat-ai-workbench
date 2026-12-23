@@ -1,16 +1,21 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+	type ApiClient,
 	createConversation,
 	postedMessage,
 	sendAside,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
-import { expect, test } from "../src/fixtures.ts";
+import type { FakeLlm } from "../src/fake-llm.ts";
+import { expect, test, useServerConfig } from "../src/fixtures.ts";
+import { recordFrames } from "../src/frames.ts";
+import { e2eConfig } from "../src/server.ts";
 import {
 	asideAssistantMessages,
 	asidePane,
 	assistantMessages,
+	composer,
 	mainThread,
 	send,
 } from "../src/ui.ts";
@@ -234,11 +239,155 @@ test("leaves a part opened by hand where it is at the end of the thread", async 
 	expect(await distanceFromEnd(main)).toBeGreaterThan(100);
 });
 
-test("stays at the end of a reply streaming in the aside pane", async ({
+test("keeps the reply's last row between its text and the composer while following", async ({
 	page,
-	api,
 	llm,
 }) => {
+	const reply = llm.replyStream();
+	await page.goto("/");
+	await send(page, "Write a long answer");
+	const main = mainThread(page);
+	const message = assistantMessages(page);
+	const copy = message.getByRole("button", { name: "Copy", exact: true });
+	const boxOf = async (locator: Locator) => {
+		const box = await locator.boundingBox();
+		if (box === null) throw new Error("Not visible");
+		return { top: box.y, bottom: box.y + box.height };
+	};
+	const expectAboveComposer = async () => {
+		await expect(copy).toBeInViewport({ ratio: 1 });
+		expect((await boxOf(copy)).bottom).toBeLessThanOrEqual(
+			(await boxOf(composer(page))).top,
+		);
+	};
+
+	await reply.send(`${paragraph(1)}\n\n`);
+	await expect(message).toContainText("Paragraph 1 ");
+	const stopRecording = await recordFrames(
+		page,
+		"section[aria-label='Main thread']",
+	);
+	for (let n = 2; n <= 12; n++) {
+		await reply.send(`${paragraph(n)}\n\n`);
+		await expect(message).toContainText(`Paragraph ${n} `);
+		await expectAtEnd(main);
+		// The end of the text is not under the row.
+		await expectAboveComposer();
+		expect(
+			(await boxOf(message.locator("[data-message-text]"))).bottom,
+		).toBeLessThanOrEqual((await boxOf(copy)).top);
+	}
+	// The thread only ever moved down.
+	const tops = (await stopRecording()).map((frame) => frame.scrollTop);
+	expect(tops.at(-1)).toBeGreaterThan(500);
+	expect(tops).toEqual(tops.toSorted((a, b) => a - b));
+
+	// Stuck above the composer once scrolled up, where new text moves nothing.
+	await wheel(page, main, -400);
+	await expect.poll(() => distanceFromEnd(main)).toBeGreaterThan(100);
+	const top = await settledScrollTop(main);
+	const row = await boxOf(copy);
+	await expectAboveComposer();
+	await reply.send(`${paragraph(13)}\n\n`);
+	await expect(message).toContainText("Paragraph 13 ");
+	expect(await settledScrollTop(main)).toBe(top);
+	expect(await boxOf(copy)).toEqual(row);
+	await reply.finish();
+	await expect(message).toHaveAttribute("aria-busy", "false");
+	expect(await settledScrollTop(main)).toBe(top);
+	await expectAboveComposer();
+});
+
+test.describe("a finished reply with a tool call", () => {
+	useServerConfig((llmURL) => {
+		const config = e2eConfig(llmURL);
+		return {
+			...config,
+			presets: config.presets.map((preset) => ({
+				...preset,
+				settings: { ...preset.settings, tools: { web_fetch: {} } },
+			})),
+		};
+	});
+
+	test("leaves the parts opened at the end of the thread where they are", async ({
+		page,
+		api,
+		llm,
+		site,
+	}) => {
+		site.page(
+			"/long",
+			Array.from({ length: 60 }, (_, i) => `Fetched line ${i + 1}`).join("\n"),
+			"text/plain",
+		);
+		const conversation = await createConversation(api, { title: "Tools" });
+		llm.replyToolCalls(
+			[{ name: "web_fetch", arguments: { url: site.url("/long") } }],
+			{
+				reasoning: Array.from({ length: 6 }, (_, i) => `Thought ${i}.`).join(
+					"\n\n",
+				),
+			},
+		);
+		llm.reply(
+			Array.from({ length: 8 }, (_, i) => paragraph(i + 1)).join("\n\n"),
+		);
+		await sendMessage(api, conversation.id, null, "Read the page");
+		const saved = await waitForConversation(
+			api,
+			conversation.id,
+			(c) => c.messages.length === 2,
+		);
+		const replyId = saved.messages.at(-1)?.id ?? "";
+		llm.replyToolCalls(
+			[{ name: "web_fetch", arguments: { url: site.url("/long") } }],
+			{ reasoning: "Thinking again." },
+		);
+		llm.reply("Short answer.");
+		await sendMessage(api, conversation.id, replyId, "Read it again");
+		await waitForConversation(
+			api,
+			conversation.id,
+			(c) => c.messages.length === 4,
+		);
+
+		await page.goto(`/c/${conversation.id}`);
+		const main = mainThread(page);
+		const message = assistantMessages(page).last();
+		await expect(message.getByText("Short answer.")).toBeVisible();
+		await expectAtEnd(main);
+
+		// Opens the trigger at the end of the thread and checks that it is
+		// where it was once `content` is shown below it.
+		const openInPlace = async (trigger: Locator, content: Locator) => {
+			await expect(trigger).toBeInViewport({ ratio: 1 });
+			await expect(trigger).toHaveAttribute("aria-expanded", "false");
+			const before = await trigger.boundingBox();
+			await trigger.click();
+			await expect(content).toBeVisible();
+			await settledScrollTop(main);
+			const after = await trigger.boundingBox();
+			if (before === null || after === null) throw new Error("Not visible");
+			expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
+			expect(await distanceFromEnd(main)).toBeGreaterThan(20);
+		};
+		await openInPlace(
+			message.getByRole("button", { name: /^Reasoning · / }),
+			message.getByText("Thinking again."),
+		);
+		await wheel(page, main, 5000);
+		await expectAtEnd(main);
+		await openInPlace(
+			message.getByRole("button", { name: /^web_fetch / }),
+			message.getByText("Fetched line 1", { exact: false }).first(),
+		);
+	});
+});
+
+// Streams a long reply in the aside pane, checking that the pane stays at
+// its end.
+async function followInAside(page: Page, api: ApiClient, llm: FakeLlm) {
 	const conversation = await createConversation(api, { title: "Asides" });
 	llm.reply("Main answer with a quoted part.");
 	const posted = await sendMessage(api, conversation.id, null, "Question");
@@ -263,7 +412,40 @@ test("stays at the end of a reply streaming in the aside pane", async ({
 		await expect(message).toContainText(piece.token);
 		await expectAtEnd(pane);
 	}
+	expect(await pane.evaluate((e) => e.scrollTop)).toBeGreaterThan(500);
 	await reply.finish();
 	await expect(message).toHaveAttribute("aria-busy", "false");
 	await expectAtEnd(pane);
+}
+
+test("stays at the end of a reply streaming in the aside pane", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await followInAside(page, api, llm);
+	await expect(
+		page.getByRole("complementary", { name: "Aside" }),
+	).toBeVisible();
+});
+
+test.describe("on a narrow screen", () => {
+	test.use({ viewport: { width: 600, height: 900 } });
+
+	// The pane's root shrinks to the height of the sheet (a flex column), so
+	// its size does not tell that the content grew, and its sticky header
+	// scrolls away with it.
+	test.fixme("stays at the end of a reply streaming in the aside's sheet", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await followInAside(page, api, llm);
+		await expect(
+			page.getByRole("dialog", { name: "Aside", exact: true }),
+		).toBeVisible();
+		await expect(
+			asidePane(page).getByRole("button", { name: "Close aside" }),
+		).toBeInViewport();
+	});
 });
