@@ -303,3 +303,82 @@ for (const [name, viewport] of [
 		});
 	});
 }
+
+// The characters of the texts in `locator`: where each is within it, and its
+// weight, slant and strike.
+async function charactersOf(locator: Locator) {
+	return locator.evaluate((root) => {
+		const origin = root.getBoundingClientRect();
+		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		const range = document.createRange();
+		const characters: string[] = [];
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			const parent = node.parentElement;
+			if (!(node instanceof Text) || parent === null) continue;
+			const { fontWeight, fontStyle } = getComputedStyle(parent);
+			const struck = parent.closest("del") !== null;
+			for (let i = 0; i < node.length; i++) {
+				range.setStart(node, i);
+				range.setEnd(node, i + 1);
+				const box = range.getBoundingClientRect();
+				if (box.width === 0) continue;
+				const x = Math.round(box.x - origin.x);
+				const y = Math.round(box.y - origin.y);
+				characters.push(
+					`${node.data[i]} at ${x},${y} ${fontWeight} ${fontStyle}${struck ? " struck" : ""}`,
+				);
+			}
+		}
+		return characters;
+	});
+}
+
+const MIXED_REPLY = `# 船の時刻
+
+日本語の文では、**干潮のとき**に船が遅れることがあり、*強い風*の日は~~すべて~~ほとんどの便が欠航になります。時刻表は**「毎月」**変わるので、出発の前に港の窓口で確かめてください。
+
+The ferries leave **in the morning** and *at noon*, and the ${"`departure(day)`"} of a [timetable](https://example.com/) may be late when the tide is low.
+
+- 一つ目の項目は、折り返しの起きる長さの文で、**太字の部分**が行の途中から次の行へ続くことがあります。
+- A second item with **strong words** in it, long enough to go on in the next line on a narrow screen.
+
+| 船 | 車 |
+| --- | --- |
+| Kilimanjaro | **載せられない**ので、荷物だけ |`;
+
+for (const [screen, viewport] of [
+	["wide", { width: 1280, height: 900 }],
+	["narrow", { width: 390, height: 844 }],
+] as const) {
+	test.describe(`on a ${screen} screen`, () => {
+		test.use({ viewport });
+
+		// The texts are wrapped in spans when the reply finishes.
+		test("keeps the lines and the emphasis of a reply when it finishes", async ({
+			page,
+			api,
+			llm,
+		}) => {
+			const { id } = await createConversation(api, { title: "Ferries" });
+			const reply = llm.replyStream();
+			await sendMessage(api, id, null, "Question");
+			await page.goto(`/c/${id}`);
+			await reply.send(MIXED_REPLY);
+			const message = assistantMessages(page);
+			const text = message.locator("[data-message-text]");
+			await expect(text).toContainText("荷物だけ");
+			await expect(text.locator("[data-source-leaf]")).toHaveCount(0);
+			const before = await charactersOf(text);
+			expect(before.length).toBeGreaterThan(300);
+			expect(before.filter((c) => c.endsWith(" struck"))).toHaveLength(3);
+			expect(before.some((c) => c.startsWith("干") && / [67]00 /.test(c))).toBe(
+				true,
+			);
+
+			await reply.finish();
+			await expect(message).toHaveAttribute("aria-busy", "false");
+			await expect(text.locator("[data-source-leaf]").first()).toBeAttached();
+			expect(await charactersOf(text)).toEqual(before);
+		});
+	});
+}
