@@ -456,12 +456,40 @@ describe("providers page", () => {
 		expect(await chat.findByText("Not signed in")).toBeInTheDocument();
 		expect(chat.queryByText(/API key/)).toBeNull();
 		// Not signed in yet, so the connection is not checked.
+		expect(chat.getByText("Connection not checked")).toBeInTheDocument();
 		expect(mutations(api)).toEqual([
 			{
 				method: "PUT",
 				path: "/api/providers/chat",
 				body: { name: "chat", type: "chatgpt", models: ["gpt-x"] },
 			},
+		]);
+	});
+
+	it("checks the connection after saving the models of a signed-in ChatGPT provider", async () => {
+		const api = providerApi(
+			[{ id: "chat", name: null, type: "chatgpt" }],
+			new Map([["chat", SIGNED_IN]]),
+		);
+		await renderApp("/settings/providers");
+		const chat = await item("chat");
+		expect(
+			await chat.findByText("Signed in as me@example.com"),
+		).toBeInTheDocument();
+		expect(chat.getByText("Connection not checked")).toBeInTheDocument();
+		const dialog = await openDialog("Edit", chat);
+		await userEvent.type(dialog.getByLabelText("Models"), "gpt-x");
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+		expect(
+			await chat.findByText("Connected: 2 models available"),
+		).toBeInTheDocument();
+		expect(mutations(api)).toEqual([
+			{
+				method: "PUT",
+				path: "/api/providers/chat",
+				body: { type: "chatgpt", models: ["gpt-x"] },
+			},
+			{ method: "GET", path: "/api/providers/chat/models", body: undefined },
 		]);
 	});
 

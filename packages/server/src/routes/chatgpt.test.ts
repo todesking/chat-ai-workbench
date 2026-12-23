@@ -99,7 +99,13 @@ const chatgptFetch: typeof fetch = async (input, init) => {
 	if (url === CHATGPT_REVOKE_URL) {
 		return revokeStatus === 200
 			? new Response(null, { status: 200 })
-			: jsonResponse({ error: "server_error" }, revokeStatus);
+			: jsonResponse(
+					{
+						error: "server_error",
+						error_description: `Cannot revoke ${form.get("token")}`,
+					},
+					revokeStatus,
+				);
 	}
 	throw new Error(`unexpected request to ${url}`);
 };
@@ -256,6 +262,18 @@ describe("POST /api/providers/:name/chatgpt/logout", () => {
 			),
 		).toMatchObject({ status: "signed-out" });
 		expectNoSecrets(readFileSync(authFile(), "utf8"));
+	});
+
+	it("logs a failed revocation without tokens and codes", async () => {
+		await signIn();
+		revokeStatus = 500;
+		await t.request("/api/providers/g/chatgpt/logout", { method: "POST" });
+		expect(t.warnings).toEqual([
+			expect.stringContaining(
+				'Failed to revoke the ChatGPT refresh token for provider "g"',
+			),
+		]);
+		expectNoSecrets(t.warnings.join("\n"));
 	});
 });
 
