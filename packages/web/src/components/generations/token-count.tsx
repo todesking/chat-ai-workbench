@@ -28,7 +28,7 @@ export function WithTokens({
 }) {
 	if (estimate == null) return children;
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-2">
+		<div className="flex flex-wrap items-center gap-x-2">
 			{children}
 			<TokenCount estimate={estimate} />
 		</div>
