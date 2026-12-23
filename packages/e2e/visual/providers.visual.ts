@@ -72,9 +72,6 @@ scene(
 			.click();
 		const edit = page.getByRole("dialog", { name: `Edit ${LONG_NAME}` });
 		await expect(edit).toBeVisible();
-		// Drops the selection of the focused name, which the headless browser
-		// draws in other colors than Chrome.
-		await page.keyboard.press("Home");
 		await shot("edit");
 		await edit.getByRole("button", { name: "Cancel" }).click();
 		await expect(edit).toBeHidden();

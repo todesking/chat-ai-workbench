@@ -34,6 +34,11 @@ const MAX_GROWTH = 6000;
 // Shown around the elements, so that what sticks out of them is seen.
 const DEFAULT_MARGIN = 12;
 
+// About what Chrome draws selections in on macOS; the headless browser has a
+// near-black of its own that hides dark text.
+const SELECTION_STYLE =
+	"::selection { background-color: light-dark(#b3d7ff, #3f638b); }";
+
 type ShotOptions = {
 	// Shows only this element, all of it: the view is made higher while the
 	// element is in a scrolling container with more to scroll, which loses the
@@ -98,6 +103,7 @@ export function scene(
 					},
 					async ({ page, api, llm, server, site }, testInfo) => {
 						const pending = trackRequests(page);
+						await styleSelections(page);
 						const taken = new Set<string>();
 						const shot: Shot = async (name = "", options = {}) => {
 							if (taken.has(name)) {
@@ -115,6 +121,16 @@ export function scene(
 			});
 		}
 	});
+}
+
+async function styleSelections(page: Page): Promise<void> {
+	await page.addInitScript((css) => {
+		document.addEventListener("DOMContentLoaded", () => {
+			const style = document.createElement("style");
+			style.textContent = css;
+			document.head.append(style);
+		});
+	}, SELECTION_STYLE);
 }
 
 // The URLs the page is loading (event streams, which stay open, left out).

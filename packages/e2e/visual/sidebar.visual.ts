@@ -1,0 +1,231 @@
+import type { Page } from "@playwright/test";
+import {
+	createConversation,
+	createProject,
+	importConversation,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
+import { expect } from "../src/fixtures.ts";
+import { type SceneContext, scene } from "../src/scene.ts";
+import {
+	chooseConversationAction,
+	mainThread,
+	projectsSection,
+	sidebar,
+} from "../src/ui.ts";
+
+const LONG_TITLE =
+	"How do the ferries between Dar es Salaam and Zanzibar run in the rainy season?";
+const LONG_PROJECT =
+	"Field notes and source documents of the East African coast survey";
+
+function isNarrow({ view }: SceneContext): boolean {
+	return view.endsWith("narrow");
+}
+
+// The box of the sidebar with everything in it: beside the page, or in the
+// sheet, which this opens on narrow screens.
+async function showSidebar(context: SceneContext) {
+	const { page } = context;
+	if (!isNarrow(context)) return page.getByRole("complementary").first();
+	await page.getByRole("button", { name: "Open sidebar" }).click();
+	const sheet = page.getByRole("dialog", { name: "Sidebar" });
+	await expect(sheet).toBeVisible();
+	return sheet;
+}
+
+function searchBox(page: Page) {
+	return page.getByRole("searchbox", { name: "Search conversations" });
+}
+
+scene(
+	"list",
+	{
+		checks: [
+			"The sidebar's parts (New chat, the search box, projects, conversations, the links at the bottom) are told apart by space, and the links' icons and labels are aligned.",
+			"The search box has a magnifying glass at its left and, with text in it, a clear button at its right; neither covers the text.",
+			"Each date heading is muted, closer to the conversations under it than to those above it.",
+			"The spinner of a running reply and the blue and red dots of unseen replies are before the titles, told apart and aligned with each other.",
+			"Long titles and project names are cut off with an ellipsis before the project label and the menu button, and the menu buttons are in one column.",
+			"The labels of conversations in a project are set off from the titles by their background.",
+			"The open conversation and its project are highlighted; the Projects heading is not.",
+		],
+	},
+	async (context) => {
+		const { api, llm, page, shot } = context;
+		const project = await createProject(api, LONG_PROJECT);
+		await createProject(api, "Garden");
+		await importConversation(api, {
+			title: "An old conversation from spring",
+			at: new Date(2024, 4, 10, 12).getTime(),
+			messages: [{ key: "question", role: "user", content: "Question" }],
+		});
+		await importConversation(api, {
+			title: "Another one of that day, in a project",
+			at: new Date(2024, 4, 10, 11).getTime(),
+			projectId: project.id,
+			messages: [{ key: "question", role: "user", content: "Question" }],
+		});
+
+		const failed = await createConversation(api, {
+			title: `Failed: ${LONG_TITLE}`,
+		});
+		llm.replyError(400, "Refused");
+		await sendMessage(api, failed.id, null, "Question");
+		await waitForConversation(api, failed.id);
+		const done = await createConversation(api, {
+			title: LONG_TITLE,
+			projectId: project.id,
+		});
+		await sendMessage(api, done.id, null, "Question");
+		await waitForConversation(api, done.id);
+		await createConversation(api, { title: "Short title" });
+		const open = await createConversation(api, {
+			title: "The open conversation",
+			projectId: project.id,
+		});
+		const running = await createConversation(api, {
+			title: `Running: ${LONG_TITLE}`,
+		});
+		const reply = llm.replyStream();
+		await sendMessage(api, running.id, null, "Question");
+		await reply.send("Once upon a time");
+
+		await page.goto(`/c/${open.id}`);
+		const box = await showSidebar(context);
+		await searchBox(page).fill("ferries in the rainy season from Zanzibar");
+		await expect(
+			sidebar(page).getByRole("link", { name: /^Generating Running/ }),
+		).toBeVisible();
+		await expect(
+			sidebar(page).getByRole("link", { name: /^New reply/ }),
+		).toBeVisible();
+		await expect(
+			sidebar(page).getByRole("link", { name: /^Reply failed/ }),
+		).toBeVisible();
+		await expect(
+			projectsSection(page).getByRole("link", { name: LONG_PROJECT }),
+		).toHaveAttribute("aria-current", "location");
+		// Chromium shows the clear button while the box is focused or hovered.
+		await searchBox(page).hover();
+		await shot("", isNarrow(context) ? {} : { around: [box], margin: 0 });
+		await reply.finish();
+	},
+);
+
+scene(
+	"projects-heading",
+	{
+		checks: [
+			"The Projects heading has a background while the pointer is on it, its text is readable on it, and its arrow points down while the list is open.",
+		],
+		views: ["light-wide", "dark-wide"],
+	},
+	async ({ api, page, shot }) => {
+		await createProject(api, "Garden");
+		await page.goto("/");
+		const section = projectsSection(page);
+		await expect(section.getByRole("link", { name: "Garden" })).toBeVisible();
+		await section.getByRole("button", { name: "Projects" }).hover();
+		await shot("", { around: [section], zoom: true });
+	},
+);
+
+scene(
+	"settings-links",
+	{
+		checks: [
+			"The links between the settings pages are in a row over a line, with their icons and labels aligned, and the current page's is highlighted.",
+			"On the wide screen the list of presets fills the page below them without touching its edges.",
+		],
+		views: ["light-wide", "dark-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/settings/presets");
+		await expect(
+			page.getByRole("list", { name: "Presets" }).getByRole("listitem"),
+		).toHaveCount(1);
+		await shot();
+	},
+);
+
+scene(
+	"conversation-header",
+	{
+		checks: [
+			"The project's name is before the conversation's title, muted, smaller and parted from it by an arrow.",
+			"Both are cut off with an ellipsis, enough of each being left to recognize it.",
+			"The buttons at the right are whole, on the same line.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		const project = await createProject(api, LONG_PROJECT);
+		const { id } = await createConversation(api, {
+			title: LONG_TITLE,
+			projectId: project.id,
+		});
+		await page.goto(`/c/${id}`);
+		await expect(
+			mainThread(page).getByRole("link", { name: LONG_PROJECT }),
+		).toBeVisible();
+		await shot("", {
+			around: [
+				mainThread(page).getByRole("heading", { level: 1 }),
+				mainThread(page).getByRole("link", { name: LONG_PROJECT }),
+				mainThread(page).getByRole("link", { name: "Generations" }),
+			],
+			margin: 16,
+		});
+	},
+);
+
+scene(
+	"rename-dialog",
+	{
+		checks: [
+			"The field's text is selected and readable.",
+			"The dialog's title, text, field and buttons are within it, and the long title of the conversation does not make it wider.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		await createConversation(api, { title: LONG_TITLE });
+		await page.goto("/");
+		await showSidebar(context);
+		await chooseConversationAction(page, LONG_TITLE, "Rename…");
+		const dialog = page.getByRole("dialog", { name: "Rename conversation" });
+		await expect(dialog.getByRole("textbox")).toHaveValue(LONG_TITLE);
+		await shot();
+	},
+);
+
+scene(
+	"move-dialog",
+	{
+		checks: [
+			"The list of projects is cut at its bottom edge within the dialog, showing that there are more, and the project under the pointer is highlighted.",
+			"The conversation's long title and the long project names are cut off with an ellipsis within the dialog, clear of its close button.",
+			"The folder icons and the names are aligned.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		for (let i = 1; i <= 30; i++) {
+			await createProject(api, i % 4 === 0 ? `${LONG_PROJECT} ${i}` : `P${i}`);
+		}
+		await createConversation(api, { title: LONG_TITLE });
+		await page.goto("/");
+		await showSidebar(context);
+		await chooseConversationAction(page, LONG_TITLE, "Move to project…");
+		const dialog = page.getByRole("dialog", { name: "Move to project" });
+		await dialog.getByRole("option").nth(4).hover();
+		await shot("top", { around: [dialog] });
+		await dialog.getByRole("option").last().scrollIntoViewIfNeeded();
+		await dialog.getByRole("option").nth(27).hover();
+		await shot("scrolled", { around: [dialog] });
+	},
+);

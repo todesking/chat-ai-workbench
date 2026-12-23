@@ -1,4 +1,4 @@
-import type { JsonObject } from "@caw/core";
+import type { ContentPart, JsonObject } from "@caw/core";
 import type { AppType } from "@caw/server";
 import { expect } from "@playwright/test";
 import { hc, parseResponse } from "hono/client";
@@ -124,4 +124,66 @@ export function postedMessage(
 	const message = result.messages.find((m) => m.role === role);
 	if (message === undefined) throw new Error(`No ${role} message posted`);
 	return message;
+}
+
+// A message of an imported conversation; without a `parentKey` it follows the
+// message before it.
+type ImportedMessage = {
+	key: string;
+	parentKey?: string | null;
+	role: "user" | "assistant";
+	content: ContentPart[] | string;
+	aside?: { quote: string };
+	model?: string;
+};
+
+// Adds a conversation last updated at `at` (now by default) without
+// generating anything, showing the branch that ends with `activeLeafKey`
+// (the last message by default). Gives the conversation's and, by key, the
+// messages' ids.
+export async function importConversation(
+	api: ApiClient,
+	{
+		title,
+		at = Date.now(),
+		projectId,
+		messages,
+		activeLeafKey = messages.at(-1)?.key,
+	}: {
+		title: string;
+		at?: number;
+		projectId?: string;
+		messages: readonly ImportedMessage[];
+		activeLeafKey?: string;
+	},
+) {
+	const result = await parseResponse(
+		api.api.conversations.import.$post({
+			json: {
+				title,
+				projectId,
+				createdAt: at,
+				updatedAt: at,
+				source: { service: "e2e", id: title, updatedAt: at },
+				activeLeafKey: activeLeafKey ?? null,
+				messages: messages.map(({ content, ...message }, index) => ({
+					parentKey: messages[index - 1]?.key ?? null,
+					...message,
+					content:
+						typeof content === "string"
+							? [{ type: "text", text: content }]
+							: content,
+					createdAt: at,
+				})),
+			},
+		}),
+	);
+	return {
+		conversationId: result.conversation.id,
+		messageIds: result.messageIds,
+	};
+}
+
+export async function createProject(api: ApiClient, name: string) {
+	return parseResponse(api.api.projects.$post({ json: { name } }));
 }
