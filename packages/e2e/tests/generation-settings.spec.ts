@@ -423,6 +423,153 @@ test.describe("the model field", () => {
 		).toBeVisible();
 	});
 
+	// Presses `key` with the caret before the last word of `text`; returns what
+	// the box then holds and where its caret is.
+	async function editWith(
+		page: Page,
+		box: Locator,
+		text: string,
+		key: string,
+	): Promise<{ value: string; selection: (number | null)[] }> {
+		await box.fill(text);
+		await box.evaluate((element, caret) => {
+			if (!(element instanceof HTMLInputElement)) throw new Error("No input");
+			element.setSelectionRange(caret, caret);
+		}, text.lastIndexOf(" "));
+		await page.keyboard.press(key);
+		return box.evaluate((element) => {
+			if (!(element instanceof HTMLInputElement)) throw new Error("No input");
+			return {
+				value: element.value,
+				selection: [element.selectionStart, element.selectionEnd],
+			};
+		});
+	}
+
+	test("edits the search text with the keys of an ordinary text box", async ({
+		page,
+		llm,
+	}) => {
+		llm.models = [MODEL, "alpha-1", "alpha-2", "alpha-3"];
+		await page.goto("/");
+		const keys = [
+			"Control+k",
+			"Control+a",
+			"Control+e",
+			"Home",
+			"End",
+			"Meta+ArrowLeft",
+			"Meta+ArrowRight",
+		];
+		const text = "alpha - 3";
+		// The sidebar's search box: like the model list, nothing around it
+		// scrolls, which Home and End would do instead of moving the caret.
+		const sidebarSearch = page.getByRole("searchbox");
+		const ordinary = new Map<string, Awaited<ReturnType<typeof editWith>>>();
+		for (const key of keys) {
+			ordinary.set(key, await editWith(page, sidebarSearch, text, key));
+		}
+		if (process.platform === "darwin") {
+			// The keys do something, so comparing with them means something.
+			expect(ordinary.get("Control+k")?.value).toBe("alpha -");
+			for (const key of ["Control+a", "Home", "Meta+ArrowLeft"]) {
+				expect(ordinary.get(key)?.selection, key).toEqual([0, 0]);
+			}
+			for (const key of ["Control+e", "End", "Meta+ArrowRight"]) {
+				expect(ordinary.get(key)?.selection, key).toEqual([9, 9]);
+			}
+		}
+
+		const dialog = await openComposerSettings(page);
+		await modelField(dialog).click();
+		await expect(modelOptions(page)).toHaveCount(4);
+		const search = modelSearch(page);
+		for (const key of keys) {
+			expect(await editWith(page, search, text, key), key).toEqual(
+				ordinary.get(key),
+			);
+		}
+
+		// The keys that only move the caret leave the highlighted model alone.
+		await search.fill("alpha");
+		await expect(modelOptions(page)).toHaveCount(3);
+		const selected = listbox(page).locator("[aria-selected=true]");
+		for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+		await expect(selected).toHaveText("alpha-2");
+		for (const key of keys.filter((key) => key !== "Control+k")) {
+			await page.keyboard.press(key);
+			await expect(selected).toHaveText("alpha-2");
+		}
+		await expect(search).toHaveValue("alpha");
+	});
+
+	test.describe("during an IME conversion", () => {
+		// Opens the model list and starts converting text in its search box.
+		async function startConversion(page: Page, llm: FakeLlm) {
+			llm.models = [MODEL, "alpha-1", "alpha-2"];
+			await page.goto("/");
+			const dialog = await openComposerSettings(page);
+			await modelField(dialog).click();
+			await expect(modelOptions(page)).toHaveCount(3);
+			const search = modelSearch(page);
+			await search.fill("alpha");
+			await expect(modelOptions(page)).toHaveCount(2);
+			const cdp = await page.context().newCDPSession(page);
+			await cdp.send("Input.imeSetComposition", {
+				text: "-1",
+				selectionStart: 2,
+				selectionEnd: 2,
+			});
+			await expect(search).toHaveValue("alpha-1");
+			await expect(modelOptions(page)).toHaveText(["alpha-1"]);
+			// A key that goes to the IME.
+			const press = (key: string, init: { ctrlKey?: boolean } = {}) =>
+				search.dispatchEvent("keydown", {
+					key,
+					code: key,
+					isComposing: true,
+					...init,
+				});
+			return { dialog, search, cdp, press };
+		}
+
+		test("leaves the list to the conversion's keys", async ({ page, llm }) => {
+			const { dialog, search, cdp, press } = await startConversion(page, llm);
+			const selected = listbox(page).locator("[aria-selected=true]");
+			await expect(selected).toHaveCount(1);
+			const before = await selected.textContent();
+			for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Enter"]) {
+				await press(key);
+				await expect(listbox(page)).toBeVisible();
+				await expect(selected).toHaveText(before ?? "");
+			}
+			for (const key of ["n", "p"]) {
+				await press(key, { ctrlKey: true });
+				await expect(selected).toHaveText(before ?? "");
+			}
+
+			// Committing the conversion leaves the text to search and choose with.
+			await cdp.send("Input.insertText", { text: "-2" });
+			await expect(search).toHaveValue("alpha-2");
+			await expect(modelOptions(page)).toHaveText(["alpha-2"]);
+			await page.getByRole("option", { name: "alpha-2" }).click();
+			await expect(modelField(dialog)).toHaveText("alpha-2");
+		});
+
+		// Escape closes the list whether or not it is pressed to cancel the
+		// conversion (likewise the dialogs with text boxes).
+		test.fixme("keeps the list open when Escape cancels the conversion", async ({
+			page,
+			llm,
+		}) => {
+			const { search, press } = await startConversion(page, llm);
+			await press("Escape");
+			await animationsFinished(page.locator("body"));
+			await expect(listbox(page)).toBeVisible();
+			await expect(search).toBeFocused();
+		});
+	});
+
 	// The model list opened from the field in `scope` lies within the
 	// viewport, is in front at its center and scrolls with the wheel.
 	async function expectModelListUsable(page: Page, scope: Locator) {
@@ -577,6 +724,31 @@ test.describe("the model field", () => {
 			await expect(modelField(dialog)).toHaveText("manual-model");
 		});
 	});
+});
+
+// A menu opened again takes the first click outside it, once it is shown (it
+// listens for outside clicks some milliseconds after it appears).
+test("closes the preset menu with the first click outside each time", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const button = composer(page).getByRole("button", {
+		name: "Preset",
+		exact: true,
+	});
+	await expect(button).toHaveText("Fake");
+	const menu = page.getByRole("menu");
+	const heading = await page
+		.getByRole("heading", { name: "New chat", level: 1 })
+		.boundingBox();
+	if (heading === null) throw new Error("No heading box");
+	for (let i = 0; i < 4; i++) {
+		await button.click();
+		await expect(menu).toBeVisible();
+		await animationsFinished(menu);
+		await page.mouse.click(heading.x + 5, heading.y + 5);
+		await expect(menu).toBeHidden();
+	}
 });
 
 const LONG_PRESET = "A preset with a rather long name for narrow composers";
