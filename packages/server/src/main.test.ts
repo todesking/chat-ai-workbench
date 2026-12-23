@@ -4,6 +4,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { lockDataDir } from "@caw/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -135,7 +136,8 @@ function startMain(): Promise<string> {
 		};
 		started.stdout?.on("data", onData);
 		started.stderr?.on("data", onData);
-		started.once("exit", (code) =>
+		// "close" comes once all the output has been read.
+		started.once("close", (code) =>
 			reject(new Error(`main.ts exited with ${code}:\n${output}`)),
 		);
 	});
@@ -191,5 +193,18 @@ describe("main", () => {
 			code: 0,
 			signal: null,
 		});
+	}, 30_000);
+
+	it("exits with a readable message when the data directory is in use", async () => {
+		const lock = lockDataDir(dataDir);
+		try {
+			await expect(
+				withTimeout(startMain(), 15_000, "main.ts to exit"),
+			).rejects.toThrow(
+				`main.ts exited with 1:\nAnother server is already using the data directory ${dataDir}\n`,
+			);
+		} finally {
+			lock.release();
+		}
 	}, 30_000);
 });
