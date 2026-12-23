@@ -7,6 +7,7 @@ import type {
 	GenerationSummary,
 } from "../lib/api-types.ts";
 import { REFRESH_DELAY_MS } from "../lib/app-event-refresh.ts";
+import { formatTimestamp } from "../lib/generation-details.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
@@ -140,6 +141,10 @@ describe("generation list page", () => {
 			within(complete).getByText("Day one: Kyoto. Day two: Nara…"),
 		).toHaveAttribute("title", "Day one: Kyoto. Day two: Nara…");
 		expect(within(complete).queryByLabelText("In the trash")).toBeNull();
+		expect(within(complete).getAllByRole("link")[0]).toHaveAttribute(
+			"title",
+			formatTimestamp(1000),
+		);
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 	});
 
@@ -328,6 +333,30 @@ describe("generation list page", () => {
 		);
 		await waitFor(() =>
 			expect(lastQuery(api.requests)).toEqual({ provider: "openai" }),
+		);
+	});
+
+	it("filters by the model from the conversation's menu on a narrow screen", async () => {
+		vi.stubGlobal("matchMedia", (query: string) =>
+			Object.assign(new EventTarget(), { matches: false, media: query }),
+		);
+		const api = mockApi([listRoute(() => page([summary()]))]);
+		await renderApp("/generations");
+		await table();
+		await userEvent.click(screen.getByRole("button", { name: "Trip plans" }));
+		const menu = within(await screen.findByRole("menu"));
+		expect(menu.getByText("gpt-x (openai)")).toBeInTheDocument();
+		expect(
+			menu.getByRole("menuitem", { name: "Filter by provider openai" }),
+		).toBeInTheDocument();
+		await userEvent.click(
+			menu.getByRole("menuitem", { name: "Filter by this model" }),
+		);
+		await waitFor(() =>
+			expect(lastQuery(api.requests)).toEqual({
+				provider: "openai",
+				model: "gpt-x",
+			}),
 		);
 	});
 

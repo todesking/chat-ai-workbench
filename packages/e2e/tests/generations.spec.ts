@@ -591,6 +591,94 @@ test("shows only what was changed since the previous version of a reply", async 
 	await expect(prompt.locator("ins")).toHaveText(["Answer in Japanese."]);
 });
 
+test.describe("with long names in the list", () => {
+	const LONG_MODEL =
+		"vendor/a-model-with-an-extremely-long-name-2026-12-01-preview";
+
+	test("shows the columns there is room for without scrolling sideways", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		llm.usage = () => ({ prompt_tokens: 1_234_567, completion_tokens: 98_765 });
+		const { id } = await createConversation(api, {
+			title: "How do the ferries run in the rainy season? ".repeat(3),
+		});
+		llm.reply("The ferries leave at seven in the morning. ".repeat(6));
+		await sendMessage(api, id, null, "Question", { model: LONG_MODEL });
+		await waitForConversation(api, id);
+		await page.goto("/generations");
+		const table = generationTable(page);
+		const row = generationRows(page).first();
+		const model = row.getByRole("button", { name: LONG_MODEL });
+
+		const phone = ["Started", "Status", "Conversation"];
+		const small = ["Started", "Status", "Model", "Conversation"];
+		const medium = [
+			"Started",
+			"Status",
+			"Purpose",
+			"Model",
+			"Conversation",
+			"Duration",
+		];
+		const wide = [
+			"Started",
+			"Status",
+			"Purpose",
+			"Model",
+			"Conversation",
+			"Tokens",
+			"Duration",
+			"Output",
+		];
+		const all = [...wide.slice(0, -1), "Attempts", "Output"];
+		for (const [width, columns] of [
+			[390, phone],
+			[768, small],
+			[1000, medium],
+			[1280, wide],
+			[1920, all],
+		] as const) {
+			await test.step(`${width}px`, async () => {
+				await page.setViewportSize({ width, height: 900 });
+				await expect(table.getByRole("columnheader")).toHaveText(columns);
+				await expect(row.getByRole("cell")).toHaveCount(columns.length);
+				await expect
+					.poll(() =>
+						table.evaluate(
+							(element) =>
+								element.scrollWidth - (element.parentElement?.clientWidth ?? 0),
+						),
+					)
+					.toBeLessThanOrEqual(0);
+				// One line of text.
+				expect((await row.boundingBox())?.height).toBeLessThan(48);
+				if (width === 390) return;
+				// The provider's short name is whole beside the model's.
+				const [name, provider] = await model
+					.locator("span")
+					.evaluateAll((spans) =>
+						spans.map((span) => span.scrollWidth <= span.clientWidth),
+					);
+				expect(name).toBe(false);
+				expect(provider).toBe(true);
+			});
+		}
+
+		// Enough of the output to tell what it is about, and more of all the
+		// names on a large screen.
+		const output = row.getByRole("cell").last();
+		const widthOf = async (cell: Locator) =>
+			(await cell.boundingBox())?.width ?? 0;
+		expect(await widthOf(output)).toBeGreaterThan(320);
+		expect(await widthOf(model)).toBeGreaterThan(256);
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await expect(table.getByRole("columnheader")).toHaveText(wide);
+		expect(await widthOf(output)).toBeGreaterThan(160);
+	});
+});
+
 test("changes a listed generation's status when it finishes", async ({
 	page,
 	api,
