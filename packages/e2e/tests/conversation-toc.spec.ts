@@ -119,6 +119,27 @@ test.describe("the table of contents", () => {
 		await expectJustBelowHeader(page, question);
 	});
 
+	for (const colorScheme of ["light", "dark"] as const) {
+		test(`shows its button as pressed in the ${colorScheme} scheme`, async ({
+			page,
+		}) => {
+			await page.emulateMedia({ colorScheme });
+			await page.goto(`/c/${id}`);
+			await expect(tocButton(page)).toHaveAttribute("aria-pressed", "false");
+			const background = () =>
+				tocButton(page).evaluate(
+					(element) => getComputedStyle(element).backgroundColor,
+				);
+			const released = await background();
+
+			await tocButton(page).click();
+			// Away from the button, as hovering has a background of its own.
+			await page.mouse.move(0, 0);
+			await expect(tocButton(page)).toHaveAttribute("aria-pressed", "true");
+			await expect.poll(background).not.toBe(released);
+		});
+	}
+
 	test("marks the entry being read as the thread scrolls", async ({ page }) => {
 		await page.goto(`/c/${id}`);
 		await expect(heading(page, `Part ${COUNT}.2`)).toBeAttached();

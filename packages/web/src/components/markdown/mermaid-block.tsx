@@ -1,4 +1,3 @@
-import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	type ColorScheme,
@@ -28,7 +27,6 @@ function ViewToggle({
 			variant="ghost"
 			size="xs"
 			aria-pressed={view === value}
-			className={cn(view === value && "bg-muted text-foreground")}
 			onClick={() => onChange(value)}
 		>
 			{label}
