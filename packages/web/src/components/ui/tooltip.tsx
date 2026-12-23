@@ -2,6 +2,24 @@ import { cn } from "cn";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import type * as React from "react";
 
+// Whether the last input was a press rather than a key. `:focus-visible` does
+// not tell: it matches a button that a menu closed by a press gives the focus.
+let lastInputWasPress = false;
+window.addEventListener(
+	"pointerdown",
+	() => {
+		lastInputWasPress = true;
+	},
+	{ capture: true },
+);
+window.addEventListener(
+	"keydown",
+	() => {
+		lastInputWasPress = false;
+	},
+	{ capture: true },
+);
+
 function TooltipProvider({
 	delayDuration = 0,
 	...props
@@ -21,10 +39,24 @@ function Tooltip({
 	return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
 }
 
+// Focus opens the tooltip only when it comes from the keyboard: a menu or
+// dialog closed by a press gives its button the focus back with the pointer
+// elsewhere, and the tooltip would stay until the focus moves on.
 function TooltipTrigger({
+	onFocus,
 	...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-	return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
+	return (
+		<TooltipPrimitive.Trigger
+			data-slot="tooltip-trigger"
+			onFocus={(event) => {
+				onFocus?.(event);
+				// Keeps Radix's own handler from opening the tooltip.
+				if (lastInputWasPress) event.preventDefault();
+			}}
+			{...props}
+		/>
+	);
 }
 
 function TooltipContent({
