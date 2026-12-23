@@ -180,6 +180,8 @@ export class FakeLlm {
 	models: string[] = [MODEL_FALLBACK];
 	// When set, `/v1/models` answers with this HTTP error.
 	modelsError: { status: number; message: string } | undefined;
+	// When set, chat requests with another API key are answered with 401.
+	apiKey: string | undefined;
 	defaultReply: string;
 	defaultTitle: string;
 	readonly #queues: Record<LlmRequestKind, FakeResponse[]> = {
@@ -319,6 +321,15 @@ export class FakeLlm {
 			lastUserText: userText,
 		};
 		this.requests.push(request);
+		if (
+			this.apiKey !== undefined &&
+			req.headers.authorization !== `Bearer ${this.apiKey}`
+		) {
+			sendJson(res, 401, {
+				error: { message: "Expired API key", type: "fake_error" },
+			});
+			return;
+		}
 		const model = typeof body.model === "string" ? body.model : MODEL_FALLBACK;
 		const response = this.#queues[request.kind].shift() ?? {
 			kind: "text",

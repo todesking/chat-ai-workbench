@@ -1,3 +1,6 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { TITLE_REQUEST } from "@caw/core";
 import type { Locator, Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
@@ -9,8 +12,15 @@ import {
 	waitForConversation,
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
-import { expect, test } from "../src/fixtures.ts";
-import { assistantMessages, openGenerationDetails } from "../src/ui.ts";
+import { expect, test, useServerConfig } from "../src/fixtures.ts";
+import { e2eConfig, MODEL, PROVIDER } from "../src/server.ts";
+import {
+	animationsFinished,
+	assistantMessages,
+	chooseModel,
+	chooseRegenerate,
+	openGenerationDetails,
+} from "../src/ui.ts";
 
 // The value of a field (`dt` / `dd` pair) of the generation overview.
 function field(scope: Locator, label: string): Locator {
@@ -104,6 +114,120 @@ test("updates the details of a running generation", async ({
 	const usage = details.getByRole("region", { name: "Usage" });
 	await expect(field(usage, "Input tokens")).toHaveText("1");
 	await expect(field(usage, "Output tokens")).toHaveText("1");
+});
+
+test.describe("with an API key that takes time", () => {
+	// The key command waits for this file, which holds the generation before
+	// its first LLM call.
+	const keyPath = join(tmpdir(), `caw-e2e-key-${process.pid}`);
+
+	test.afterEach(() => rmSync(keyPath, { force: true }));
+
+	useServerConfig((llmURL) => {
+		const config = e2eConfig(llmURL);
+		return {
+			...config,
+			providers: {
+				[PROVIDER]: {
+					type: "openai-compatible",
+					baseURL: llmURL,
+					apiKey: {
+						command: [
+							"/bin/sh",
+							"-c",
+							'until [ -s "$0" ]; do sleep 0.05; done; cat "$0"',
+							keyPath,
+						],
+					},
+				},
+			},
+			presets: config.presets.map((preset) => ({
+				...preset,
+				settings: { ...preset.settings, tools: { web_fetch: {} } },
+			})),
+		};
+	});
+
+	test("follows a running generation's steps from before the first LLM call", async ({
+		page,
+		api,
+		llm,
+		site,
+	}) => {
+		site.page("/notes.txt", "Page text", "text/plain");
+		const conversation = await createConversation(api, { title: "Steps" });
+		const first = llm.replyStream();
+		const second = llm.replyStream();
+		await sendMessage(api, conversation.id, null, "Question");
+		await page.goto(`/c/${conversation.id}`);
+		const details = await openGenerationDetails(
+			page,
+			assistantMessages(page).first(),
+		);
+		await details.getByRole("tab", { name: "Steps" }).click();
+		const waiting = details.getByText(
+			"The first LLM call has not started yet.",
+		);
+		await expect(waiting).toBeVisible();
+		await expect(details.getByRole("tab", { name: "Raw data" })).toHaveCount(0);
+		expect(llm.requestsOf("reply")).toHaveLength(0);
+
+		writeFileSync(keyPath, "key\n");
+		await first.request;
+		const input = details.getByRole("list", { name: "Input" });
+		await expect(input).toContainText("Question");
+		await expect(waiting).toHaveCount(0);
+
+		// The raw data has the chunks saved so far each time it is opened.
+		const chunks = details
+			.getByRole("list", { name: "Response chunks" })
+			.getByRole("listitem");
+		let count = 0;
+		for (const text of ["one", "two", "three"]) {
+			await first.send(text);
+			await expect(async () => {
+				await details.getByRole("tab", { name: "Step", exact: true }).click();
+				await expect(input).toBeVisible();
+				await details.getByRole("tab", { name: "Raw data" }).click();
+				await expect(chunks.last()).toContainText(`"${text}"`, {
+					timeout: 500,
+				});
+			}).toPass();
+			const shown = await chunks.count();
+			expect(shown).toBeGreaterThan(count);
+			await expect(
+				details.getByRole("heading", { name: `Response chunks (${shown})` }),
+			).toBeVisible();
+			count = shown;
+		}
+
+		// The next call is added to the steps to choose from, and followed.
+		const picker = details.getByRole("combobox", { name: "Step" });
+		await expect(picker).toHaveCount(0);
+		await first.toolCall({
+			name: "web_fetch",
+			arguments: { url: site.url("/notes.txt") },
+		});
+		await first.finish("tool_calls");
+		await second.send("Partial answer");
+		await expect(picker).toHaveText("Step 2 · running");
+		await expect(chunks.last()).toContainText('"Partial answer"');
+		await picker.click();
+		await expect(page.getByRole("option")).toHaveText([
+			"Step 1 · tool-calls",
+			"Step 2 · running",
+		]);
+		await page.getByRole("option", { name: "Step 1 · tool-calls" }).click();
+		await expect(chunks.last()).toContainText("[DONE]");
+
+		await second.finish();
+		await expect(picker).toHaveText("Step 1 · tool-calls");
+		await picker.click();
+		await expect(page.getByRole("option")).toHaveText([
+			"Step 1 · tool-calls",
+			"Step 2 · stop",
+		]);
+	});
 });
 
 test.describe("the details panel", () => {
@@ -345,6 +469,56 @@ test("shows the settings diffs against the preset and the previous reply", async
 	await expect(page).toHaveURL(`/generations/${firstReply.generation.id}`);
 });
 
+test("shows only what was changed since the previous version of a reply", async ({
+	page,
+	api,
+	llm,
+}) => {
+	llm.models = [MODEL, "other-model"];
+	const conversation = await createConversation(api, { title: "Versions" });
+	llm.reply("First answer");
+	await sendMessage(api, conversation.id, null, "Question", {
+		system: "Be brief.\nAnswer in English.",
+		params: { temperature: 0.7 },
+	});
+	await waitForConversation(api, conversation.id);
+	await page.goto(`/c/${conversation.id}`);
+	const reply = assistantMessages(page).first();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+
+	await chooseRegenerate(page, reply, "Regenerate with changes");
+	const dialog = page.getByRole("dialog", { name: "Regenerate with changes" });
+	await chooseModel(page, dialog, "other-model");
+	await dialog
+		.getByLabel("System prompt")
+		.fill("Be brief.\nAnswer in Japanese.");
+	llm.reply("Second answer");
+	await dialog.getByRole("button", { name: "Regenerate" }).click();
+	await expect(reply.getByText("Second answer")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+
+	const details = await openGenerationDetails(page, reply);
+	await details.getByRole("tab", { name: "Diff" }).click();
+	await details.getByRole("combobox", { name: "Compare with" }).click();
+	await page.getByRole("option", { name: "Previous version" }).click();
+	const rows = details
+		.getByRole("table", { name: "Settings differences" })
+		.locator("tbody")
+		.getByRole("row");
+	await expect(rows).toHaveCount(1);
+	await expect(rows.getByRole("cell")).toHaveText([
+		"model",
+		"Changed",
+		`"${MODEL}"`,
+		'"other-model"',
+	]);
+	const prompt = details.getByRole("region", {
+		name: "System prompt differences",
+	});
+	await expect(prompt.locator("del")).toHaveText(["Answer in English."]);
+	await expect(prompt.locator("ins")).toHaveText(["Answer in Japanese."]);
+});
+
 test("changes a listed generation's status when it finishes", async ({
 	page,
 	api,
@@ -391,14 +565,13 @@ test("does not open a generation when its menus or text are used", async ({
 	await expect(openConversation).toBeHidden();
 	await expect(page).toHaveURL(listURL);
 
-	// Closing the menu by clicking elsewhere in the row. (A menu opened
-	// again sometimes takes a second click to close here.)
+	// Closing the menu by clicking elsewhere in the row, once it is shown (it
+	// listens for outside clicks some milliseconds after it appears).
 	await menuButton.click();
 	await expect(openConversation).toBeVisible();
-	await expect(async () => {
-		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-		await expect(openConversation).toBeHidden({ timeout: 1000 });
-	}).toPass();
+	await animationsFinished(page.getByRole("menu"));
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+	await expect(openConversation).toBeHidden();
 	await expect(page).toHaveURL(listURL);
 	await expect(generationTable(page)).toBeVisible();
 
@@ -426,6 +599,32 @@ test("does not open a generation when its menus or text are used", async ({
 	await page.evaluate(() => window.getSelection()?.removeAllRanges());
 	await generationRows(page).first().getByRole("cell").nth(1).click();
 	await expect(page).toHaveURL(`/generations/${generationId}`);
+});
+
+// Like the preset menu of the composer (generation-settings.spec.ts).
+test("closes a row's menus with the first click outside each time", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await openAnswered(page, api, llm, { title: "Logs" });
+	await page.goto("/generations?purpose=reply");
+	const heading = await page
+		.getByRole("heading", { name: "Generations", level: 1 })
+		.boundingBox();
+	if (heading === null) throw new Error("No heading box");
+	const menu = page.getByRole("menu");
+	for (const name of ["Logs", MODEL]) {
+		const button = generationRows(page).first().getByRole("button", { name });
+		for (let i = 0; i < 3; i++) {
+			await button.click();
+			await expect(menu).toBeVisible();
+			await animationsFinished(menu);
+			await page.mouse.click(heading.x + 5, heading.y + 5);
+			await expect(menu).toBeHidden();
+		}
+	}
+	await expect(page).toHaveURL(/\/generations\?purpose=reply$/);
 });
 
 // An untitled conversation (so that the list also has a title generation)
@@ -572,4 +771,52 @@ test("starts a new visit to the list at the top", async ({
 	await expect
 		.poll(() => main.evaluate((e) => e.scrollTop))
 		.toBe(LIST_SCROLL_TOP);
+});
+
+test("keeps the list's scroll position and pages after loading more", async ({
+	page,
+	api,
+}) => {
+	// More than a page of 50.
+	for (let i = 0; i < 6; i++) {
+		await Promise.all(
+			Array.from({ length: 10 }, async (_, j) => {
+				const conversation = await createConversation(api, {
+					title: `Log ${i * 10 + j}`,
+				});
+				await sendMessage(api, conversation.id, null, "Question");
+				await waitForConversation(api, conversation.id);
+			}),
+		);
+	}
+	await page.goto("/generations");
+	const rows = generationRows(page);
+	const main = page.locator("main");
+	const more = main.getByRole("button", { name: "Load more" });
+	await expect(rows).toHaveCount(50);
+	await more.click();
+	await expect(rows).toHaveCount(60);
+	await expect(more).toHaveCount(0);
+
+	// A row of the second page.
+	await rows.nth(55).evaluate((e) => e.scrollIntoView({ block: "center" }));
+	const top = await main.evaluate((e) => e.scrollTop);
+	expect(top).toBeGreaterThan(0);
+
+	for (const back of ["link", "browser"]) {
+		await rows.nth(55).getByRole("link").click();
+		await expect(page).toHaveURL(/\/generations\/[^/?]+$/);
+		await expect(
+			page.getByRole("heading", { name: "Generation", level: 1 }),
+		).toBeVisible();
+		await expect.poll(() => main.evaluate((e) => e.scrollTop)).toBe(0);
+		if (back === "link") {
+			await main.getByRole("link", { name: "Generations" }).click();
+		} else {
+			await page.goBack();
+		}
+		await expect(rows).toHaveCount(60);
+		await expect.poll(() => main.evaluate((e) => e.scrollTop)).toBe(top);
+		await expect(rows.nth(55)).toBeInViewport();
+	}
 });

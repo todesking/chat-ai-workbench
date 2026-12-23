@@ -61,6 +61,8 @@ export type TestContext = {
 	chatgptAuth: ChatGptAuth;
 	events: AppEventBus;
 	config: Config;
+	// What was logged so far.
+	warnings: string[];
 	app: ReturnType<typeof createApp>;
 	request(path: string, init?: RequestInit): Promise<Response>;
 	json(method: string, path: string, body?: unknown): Promise<Response>;
@@ -90,10 +92,12 @@ export function createTestContext(
 		join(dataDir, "config.json"),
 		`${JSON.stringify(config, null, 2)}\n`,
 	);
-	const events = new AppEventBus({ logger: { warn: () => {} } });
+	const warnings: string[] = [];
+	const logger = { warn: (message: string) => void warnings.push(message) };
+	const events = new AppEventBus({ logger });
 	const chatgptAuth = new ChatGptAuth({
 		path: resolveDataPaths({ dataDir, env: {} }).chatgptAuthPath,
-		logger: { warn: () => {} },
+		logger,
 		fetch:
 			options.chatgptFetch ??
 			(async (input) => {
@@ -106,7 +110,7 @@ export function createTestContext(
 		dataDir,
 		env: {},
 		watch: false,
-		logger: { warn: () => {} },
+		logger,
 	});
 	store.subscribe(() => events.publish({ type: "config" }));
 	const tokens = options.chatgptAuth;
@@ -122,7 +126,7 @@ export function createTestContext(
 					},
 		events,
 		env: {},
-		logger: { warn: () => {} },
+		logger,
 	});
 	const db = options.db ?? openMemoryDatabase();
 	const answerTitles = options.answerTitles ?? true;
@@ -138,7 +142,7 @@ export function createTestContext(
 		providers,
 		streamLlm: llm.streamLlm,
 		events,
-		logger: { warn: () => {} },
+		logger,
 		...(options.tools === undefined ? {} : { tools: options.tools }),
 		...(options.eventRetentionMs === undefined
 			? {}
@@ -153,7 +157,7 @@ export function createTestContext(
 		events,
 		backup: () => backupDatabase(db, { backupsDir: join(dataDir, "backups") }),
 		port: TEST_PORT,
-		logger: { warn: () => {} },
+		logger,
 		...options.app,
 	});
 	const send = (path: string, init: RequestInit = {}) => {
@@ -195,6 +199,7 @@ export function createTestContext(
 		chatgptAuth,
 		events,
 		config,
+		warnings,
 		app,
 		request,
 		json: (method, path, body) =>

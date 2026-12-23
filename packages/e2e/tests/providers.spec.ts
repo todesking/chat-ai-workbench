@@ -1,5 +1,7 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { ConfigSchema, resolveDataPaths } from "@caw/core";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Config, ConfigSchema, resolveDataPaths } from "@caw/core";
 import type { Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {
@@ -8,9 +10,9 @@ import {
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
-import { expect, test } from "../src/fixtures.ts";
-import { configJson, PROVIDER } from "../src/server.ts";
-import { assistantMessages, send } from "../src/ui.ts";
+import { expect, test, useServerConfig } from "../src/fixtures.ts";
+import { configJson, e2eConfig, PROVIDER } from "../src/server.ts";
+import { assistantMessages, chooseRegenerate, send } from "../src/ui.ts";
 
 const API_KEY = "sk-e2e-direct-key-6c1f0b2e";
 
@@ -163,4 +165,144 @@ test("shows a banner while config.json is broken", async ({
 
 	writeFileSync(server.configPath, configJson(serverConfig(llm.url)));
 	await expect(banner).toBeHidden();
+});
+
+test("lists the schema violations of config.json until they are fixed", async ({
+	page,
+	server,
+	llm,
+	serverConfig,
+}) => {
+	const config = serverConfig(llm.url);
+	const banner = page
+		.getByRole("alert")
+		.filter({ hasText: "The configuration file could not be loaded" });
+	await page.goto("/");
+	await expect(
+		page.getByRole("heading", { name: "New chat", level: 1 }),
+	).toBeVisible();
+
+	const broken = {
+		...config,
+		providers: { ...config.providers, bad: { type: "no-such-type" } },
+		presets: [{ ...config.presets[0], name: 1 }],
+	};
+	writeFileSync(server.configPath, JSON.stringify(broken));
+	await expect(banner.getByRole("listitem")).toHaveText([
+		/^providers\.bad\.type: ./,
+		/^presets\.0\.name: ./,
+	]);
+
+	// Fixing one leaves the other.
+	writeFileSync(
+		server.configPath,
+		JSON.stringify({ ...broken, presets: config.presets }),
+	);
+	await expect(banner.getByRole("listitem")).toHaveText([
+		/^providers\.bad\.type: ./,
+	]);
+
+	writeFileSync(server.configPath, configJson(config));
+	await expect(banner).toBeHidden();
+});
+
+// How editors save a file: in place, by replacing it with a new one, or by
+// moving it away first and writing a new one.
+const saves: { name: string; save: (path: string, text: string) => void }[] = [
+	{ name: "in place", save: writeFileSync },
+	{
+		name: "by replacing the file",
+		save: (path, text) => {
+			writeFileSync(`${path}.tmp`, text);
+			renameSync(`${path}.tmp`, path);
+		},
+	},
+	{
+		name: "with the old file moved away",
+		save: (path, text) => {
+			renameSync(path, `${path}~`);
+			writeFileSync(path, text);
+			rmSync(`${path}~`);
+		},
+	},
+];
+
+for (const { name, save } of saves) {
+	test(`shows config.json as edited when it is saved ${name}`, async ({
+		page,
+		server,
+		llm,
+		serverConfig,
+	}) => {
+		const config = serverConfig(llm.url);
+		const presets = page
+			.getByRole("list", { name: "Presets" })
+			.getByRole("listitem");
+		await page.goto("/settings/presets");
+		await expect(presets).toHaveCount(1);
+		await expect(presets).toContainText("Fake");
+		// Saved twice, as the first save may replace the file being watched.
+		for (const presetName of ["Edited", "Edited again"]) {
+			save(
+				server.configPath,
+				configJson({
+					...config,
+					presets: config.presets.map((p) => ({ ...p, name: presetName })),
+				}),
+			);
+			await expect(
+				presets.getByText(presetName, { exact: true }),
+			).toBeVisible();
+		}
+		await expect(page.getByRole("alert")).toHaveCount(0);
+	});
+}
+
+test.describe("with an API key from a command", () => {
+	// The command prints this file, as one giving out tokens that expire would
+	// print the current one.
+	const tokenPath = join(tmpdir(), `caw-e2e-token-${process.pid}`);
+
+	test.afterEach(() => rmSync(tokenPath, { force: true }));
+
+	useServerConfig(
+		(llmURL): Config => ({
+			...e2eConfig(llmURL),
+			providers: {
+				[PROVIDER]: {
+					type: "openai-compatible",
+					baseURL: llmURL,
+					apiKey: { command: ["/bin/cat", tokenPath] },
+				},
+			},
+		}),
+	);
+
+	test("fails once when the token has expired and then uses a new one", async ({
+		page,
+		llm,
+		api,
+	}) => {
+		const conversation = await createConversation(api, { title: "Token" });
+		writeFileSync(tokenPath, "token-1\n");
+		llm.apiKey = "token-1";
+		llm.reply("First answer");
+		await page.goto(`/c/${conversation.id}`);
+		await send(page, "First question");
+		await expect(assistantMessages(page)).toContainText("First answer");
+
+		writeFileSync(tokenPath, "token-2\n");
+		llm.apiKey = "token-2";
+		await send(page, "Second question");
+		const second = assistantMessages(page).nth(1);
+		await expect(second).toContainText("Expired API key");
+		await expect(second).toHaveAttribute("aria-busy", "false");
+		expect(llm.requestsOf("reply")).toHaveLength(2);
+
+		llm.reply("Second answer");
+		await chooseRegenerate(page, second);
+		await expect(second.getByText("Second answer")).toBeVisible();
+		await expect(second.getByText("2/2")).toBeVisible();
+		expect(llm.requestsOf("reply")).toHaveLength(3);
+	});
 });
