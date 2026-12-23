@@ -59,7 +59,7 @@ function pages(...bodies: unknown[]) {
 		json(bodies[pageOf(init) - 1] ?? { data: { search: [] } })();
 }
 
-type Item = { url: string; title: string };
+type Item = { url: string; title: string; snippet?: string; time?: string };
 
 // Results numbered from `from` to `to`, both included.
 function items(from: number, to: number): Item[] {
@@ -130,7 +130,7 @@ function sentPages(fetch: ReturnType<typeof kagi>): number[] {
 
 // The numbers and URLs of the listed results.
 function listed(text: string): string[] {
-	return [...text.matchAll(/^(\d+)\. .*\n {3}URL: (\S+)$/gm)].map(
+	return [...text.matchAll(/^(\d+)\. .* {2}\n +URL: <(\S+)>(?: {2})?$/gm)].map(
 		(match) => `${match[1]} ${match[2]}`,
 	);
 }
@@ -267,13 +267,13 @@ describe("kagi_search results", () => {
 		expect(result.body?.mediaType).toBe("text/markdown; charset=utf-8");
 		expect(bodyText(ctx, result)).toBe(
 			[
-				"1. First result",
-				"   URL: https://example.com/a",
-				"   Date: 2026-01-01",
+				"1. **First result**  ",
+				"   URL: <https://example.com/a>  ",
+				"   Date: 2026-01-01  ",
 				"   The first snippet.",
 				"",
-				"2. Second result",
-				"   URL: https://example.org/b",
+				"2. **Second result**  ",
+				"   URL: <https://example.org/b>",
 				"",
 				"[More results may be available. To read them, call kagi_search again with the same query and offset: 2.]",
 			].join("\n"),
@@ -281,6 +281,28 @@ describe("kagi_search results", () => {
 		expect(result.raw?.mediaType).toBe("application/json");
 		expect(JSON.parse(ctx.blobText(result.raw?.blobHash ?? ""))).toEqual(
 			SEARCH_RESPONSE,
+		);
+	});
+
+	it("escapes markup in the fields and keeps the lines in their item", async () => {
+		const found = [
+			...items(1, 9),
+			{
+				url: "https://example.com/a b/<c>",
+				title: "Fares [2026] & *discounts*",
+				snippet: "- 35~40 dollars",
+				time: "about 2 days ago",
+			},
+		];
+		const ctx = keyedContext({ fetch: kagi(pages(searchPage(found))) });
+		const text = bodyText(ctx, await run(ctx, "q"));
+		expect(text.split("\n\n")[9]).toBe(
+			[
+				"10. **Fares [2026] & \\*discounts\\***  ",
+				"    URL: <https://example.com/a%20b/%3Cc%3E>  ",
+				"    Date: about 2 days ago  ",
+				"    \\- 35\\~40 dollars",
+			].join("\n"),
 		);
 	});
 
@@ -305,6 +327,13 @@ describe("kagi_search results", () => {
 		}
 	});
 
+	it("escapes markup in the query when nothing is found", async () => {
+		const ctx = keyedContext({ fetch: kagi(pages()) });
+		expect(bodyText(ctx, await run(ctx, "*foo*"))).toBe(
+			'No results found for "\\*foo\\*".',
+		);
+	});
+
 	it("skips results without a URL or title", async () => {
 		const ctx = keyedContext({
 			fetch: kagi(
@@ -321,7 +350,7 @@ describe("kagi_search results", () => {
 		// Page 2 gives the same results, so it adds none.
 		const result = await run(ctx, "q");
 		expect(result.output).toMatchObject({ results: 1 });
-		expect(bodyText(ctx, result)).toContain("1. Kept");
+		expect(bodyText(ctx, result)).toContain("1. **Kept**");
 	});
 });
 
