@@ -195,8 +195,7 @@ export class GenerationExecution implements GenerationProgress {
 		const isTitle = generation.purpose === "title";
 		const prefetch = isTitle ? undefined : generation.settings.prefetchUrls;
 		// Title generations never use tools, whatever their settings. The
-		// prefetch needs web_fetch, which the model gets too, as some providers
-		// refuse a history with calls of tools they were not given. The
+		// prefetch needs web_fetch, which the model may then call too. The
 		// options are resolved once, so that changes to config.json do not
 		// affect a running generation.
 		const resolution = this.#env.tools.resolveOptions(
@@ -259,7 +258,11 @@ export class GenerationExecution implements GenerationProgress {
 			const outcome = await this.#prefetch(prefetch, enabled);
 			if (outcome !== undefined) return outcome;
 		}
+		// The tools the model may call. Without any, the context may still define
+		// the tools of earlier calls (`buildModelContext`), which are never run.
 		const tools = enabled.registry.llmTools(enabled.options);
+		const findTool = (name: string) =>
+			this.#env.toolsWithProjectDocuments.llmTools({ [name]: {} })[0];
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
 		for (const part of input.flatMap((message) => message.content)) {
@@ -278,6 +281,11 @@ export class GenerationExecution implements GenerationProgress {
 				projectContext,
 				tools,
 				toolChoice: last ? "none" : "auto",
+				findTool,
+				toolsInExtraBody: Object.hasOwn(
+					generation.settings.extraBody ?? {},
+					"tools",
+				),
 				outputParts: this.parts.length,
 			});
 			const rendered = renderModelContext(context, reader);
@@ -302,7 +310,7 @@ export class GenerationExecution implements GenerationProgress {
 					? [{ part, position }]
 					: [],
 			);
-			// Calls are not run without tools, nor after the last step (where
+			// Calls are not run without enabled tools, nor after the last step (where
 			// they would get no reply); unanswered calls are not sent back.
 			if (calls.length === 0 || tools.length === 0 || last) {
 				return { status: "complete" };

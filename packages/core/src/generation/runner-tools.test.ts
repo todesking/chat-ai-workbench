@@ -14,13 +14,16 @@ import {
 	stepTotals,
 } from "../db/generation-records.ts";
 import { getGeneration, listGenerations } from "../db/generations.ts";
-import { getMessage } from "../db/messages.ts";
+import { addMessage, getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import { streamLlm } from "../llm/adapter.ts";
 import { toModelMessages } from "../llm/messages.ts";
 import {
+	anthropicTextStream,
 	anthropicToolCallStream,
 	mockFetch,
+	openaiResponsesStream,
+	type SseEvent,
 	sseChunks,
 } from "../llm/test-helpers.ts";
 import type { LlmMessage, LlmRequest } from "../llm/types.ts";
@@ -31,7 +34,7 @@ import type {
 	ToolResultPart,
 } from "../shared/content.ts";
 import type { GenerationEvent } from "../shared/generation-events.ts";
-import type { JsonObject } from "../shared/json-value.ts";
+import { type JsonObject, JsonObjectSchema } from "../shared/json-value.ts";
 import {
 	createKagiSearchTool,
 	KAGI_SEARCH_URL,
@@ -763,6 +766,113 @@ describe("tool steps", () => {
 			{ seq: 2, type: "llm-call-start", call: 0 },
 		]);
 	});
+});
+
+describe("request bodies after a reply with tools, without enabled tools", () => {
+	const googleTextStream: SseEvent[] = [
+		{
+			data: {
+				candidates: [
+					{ content: { parts: [{ text: "Hi" }] }, finishReason: "STOP" },
+				],
+			},
+		},
+	];
+	const providers: {
+		type: "anthropic" | "openai" | "google";
+		response: SseEvent[];
+		webSearch: JsonObject;
+		choice: JsonObject;
+	}[] = [
+		{
+			type: "anthropic",
+			response: anthropicTextStream,
+			webSearch: { type: "web_search_20250305", name: "web_search" },
+			choice: { tool_choice: { type: "none" } },
+		},
+		{
+			type: "openai",
+			response: openaiResponsesStream,
+			webSearch: { type: "web_search" },
+			choice: { tool_choice: "none" },
+		},
+		{
+			type: "google",
+			response: googleTextStream,
+			webSearch: { google_search: {} },
+			choice: { toolConfig: { functionCallingConfig: { mode: "NONE" } } },
+		},
+	];
+
+	// The body sent for a message after a reply that called echo.
+	async function sentBody(
+		{ type, response }: (typeof providers)[number],
+		extraBody: JsonObject,
+	): Promise<JsonObject> {
+		const mock = mockFetch([{ kind: "stream", chunks: sseChunks(response) }]);
+		const current: Config = { ...config, providers: { mock: { type } } };
+		await runner.close();
+		runner = createRunner({
+			config: { getConfig: () => structuredClone(current) },
+			providers: testProviders(() => current),
+			streamLlm: (request) => streamLlm(request, { fetch: mock.fetch }),
+		});
+		const user = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("Q"),
+		});
+		const reply = addMessage(db, {
+			conversationId,
+			parentId: user.id,
+			role: "assistant",
+			content: [
+				{
+					type: "tool-call",
+					toolCallId: "call_1",
+					toolName: "echo",
+					input: { text: "hi" },
+				},
+				{
+					type: "tool-result",
+					toolCallId: "call_1",
+					toolName: "echo",
+					isError: false,
+					output: { echo: "hi" },
+				},
+				{ type: "text", text: "Done" },
+			],
+		});
+		const { id } = post(
+			{ params: { maxOutputTokens: 1024 }, extraBody },
+			reply.id,
+		);
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.status).toBe("complete");
+		expect(mock.calls).toHaveLength(1);
+		return JsonObjectSchema.parse(JSON.parse(mock.calls[0]?.body ?? ""));
+	}
+
+	it.each(providers)(
+		"keep the tools of extraBody usable ($type)",
+		async (provider) => {
+			const body = await sentBody(provider, { tools: [provider.webSearch] });
+			expect(body.tools).toEqual([provider.webSearch]);
+			expect(body).not.toHaveProperty("tool_choice");
+			expect(body).not.toHaveProperty("toolConfig");
+			expect(JSON.stringify(body)).toContain("echo");
+		},
+	);
+
+	it.each(providers)(
+		"define the tools of earlier calls with another extraBody ($type)",
+		async (provider) => {
+			const body = await sentBody(provider, { custom: true });
+			expect(body).toMatchObject({ custom: true, ...provider.choice });
+			expect(JSON.stringify(body.tools)).toContain("Echoes the text.");
+		},
+	);
 });
 
 describe("tool call IDs", () => {
