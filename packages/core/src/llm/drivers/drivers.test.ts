@@ -159,7 +159,6 @@ describe("prepareCall of anthropic", () => {
 		"claude-opus-5",
 		"claude-opus-5-20260401",
 		"claude-opus-5-55",
-		"claude-fable-5",
 		"claude-sonnet-5",
 		"claude-haiku-4-5",
 		"claude-opus-4-8",
@@ -183,20 +182,121 @@ describe("prepareCall of anthropic", () => {
 		});
 	});
 
-	it.each([{ type: "disabled" }, { type: "between_tools" }])(
-		"sends no thinking back with thinking %j",
-		(thinking) => {
-			expect(prepare({ thinking })).toEqual({ thinking, sendReasoning: false });
-			expect(prepare({ thinking }, { reasoning: "high" })).toEqual({
-				thinking,
+	it.each([
+		["claude-haiku-5-5", { type: "disabled" }],
+		["claude-sonnet-5-5", { type: "disabled" }],
+		["claude-sonnet-5-5", { type: "between_tools" }],
+		["claude-opus-5-6", { type: "between_tools" }],
+	])("sends no thinking back to %s with thinking %j", (model, thinking) => {
+		const expected = { thinking, sendReasoning: false };
+		expect(prepare({ thinking }, { model })).toEqual(expected);
+		expect(prepare({ thinking }, { model, reasoning: "high" })).toEqual(
+			expected,
+		);
+		expect(prepare({ thinking }, { model, reasoning: "none" })).toEqual(
+			expected,
+		);
+	});
+
+	it.each(["claude-haiku-5-5", "claude-sonnet-5-5"])(
+		"sends no thinking back to %s with reasoning none",
+		(model) => {
+			expect(prepare(undefined, { model, reasoning: "none" })).toEqual({
 				sendReasoning: false,
 			});
 		},
 	);
 
-	it("sends no thinking back with reasoning none", () => {
-		expect(prepare(undefined, { reasoning: "none" })).toEqual({
-			sendReasoning: false,
+	describe("for models that always think", () => {
+		const binding = { type: "adaptive", blockBinding: dropBlock };
+		const disabled = { type: "disabled" };
+
+		it.each([
+			"claude-fable-5-1",
+			"claude-fable-5-2",
+			"claude-mythos-5-1",
+			"claude-mythos-5-2",
+			"claude-mythos-5-2-20260901",
+			"claude-opus-5-5",
+			"claude-opus-5-6",
+			"claude-opus-5-6-latest",
+			"claude-sonnet-5-6",
+		])("lowers the effort of %s instead, with the binding", (model) => {
+			const expected = { effort: "low", thinking: binding };
+			expect(prepare(undefined, { model, reasoning: "none" })).toEqual(
+				expected,
+			);
+			expect(prepare({ thinking: disabled }, { model })).toEqual(expected);
+			expect(
+				prepare({ thinking: disabled }, { model, reasoning: "high" }),
+			).toEqual(expected);
+		});
+
+		it.each([
+			"claude-fable-5",
+			"claude-fable-5-20260401",
+			"claude-mythos-5",
+			"claude-mythos-5-20260401",
+			"claude-mythos-preview",
+		])("lowers the effort of %s instead, without the binding", (model) => {
+			const expected = { effort: "low" };
+			expect(prepare(undefined, { model, reasoning: "none" })).toEqual(
+				expected,
+			);
+			expect(prepare({ thinking: disabled }, { model })).toEqual(expected);
+			expect(prepare(undefined, { model })).toBeUndefined();
+			expect(prepare(undefined, { model, reasoning: "high" })).toBeUndefined();
+			const betweenTools = { thinking: { type: "between_tools" } };
+			expect(prepare(betweenTools, { model, reasoning: "none" })).toEqual(
+				betweenTools,
+			);
+		});
+
+		it.each(["claude-fable-5-3", "claude-mythos-5-12", "claude-sonnet-5-60"])(
+			"leaves calls to %s as they are",
+			(model) => {
+				expect(
+					prepare(undefined, { model, reasoning: "none" }),
+				).toBeUndefined();
+			},
+		);
+
+		it("prefers the configured effort", () => {
+			const expected = { effort: "medium", thinking: binding };
+			expect(prepare({ effort: "medium" }, { reasoning: "none" })).toEqual(
+				expected,
+			);
+			expect(prepare({ effort: "medium", thinking: disabled })).toEqual(
+				expected,
+			);
+			expect(
+				prepare(
+					{ effort: "medium", thinking: disabled },
+					{ model: "claude-mythos-5" },
+				),
+			).toEqual({ effort: "medium" });
+		});
+
+		it("keeps the other options of thinking with reasoning none", () => {
+			const thinking = { type: "adaptive", display: "summarized" };
+			expect(prepare({ thinking }, { reasoning: "none" })).toEqual({
+				effort: "low",
+				thinking: { ...thinking, blockBinding: dropBlock },
+			});
+			expect(
+				prepare({ thinking }, { model: "claude-fable-5", reasoning: "none" }),
+			).toEqual({ effort: "low", thinking });
+		});
+
+		it("leaves thinking turned off by the extra body to it", () => {
+			const settings = {
+				reasoning: "none",
+				extraBody: { thinking: disabled },
+			} as const;
+			expect(prepare(undefined, settings)).toEqual({ sendReasoning: false });
+			expect(
+				prepare(undefined, { ...settings, model: "claude-mythos-5" }),
+			).toBeUndefined();
 		});
 	});
 
@@ -238,8 +338,16 @@ describe("prepareCall of anthropic", () => {
 			sendReasoning: false,
 			thinking: { type: "adaptive", blockBinding: dropBlock },
 		});
-		expect(prepare({ sendReasoning: true }, { reasoning: "none" })).toEqual({
-			sendReasoning: true,
+		expect(
+			prepare(
+				{ sendReasoning: true },
+				{ model: "claude-haiku-5-5", reasoning: "none" },
+			),
+		).toEqual({ sendReasoning: true });
+		expect(prepare({ sendReasoning: false }, { reasoning: "none" })).toEqual({
+			sendReasoning: false,
+			effort: "low",
+			thinking: { type: "adaptive", blockBinding: dropBlock },
 		});
 	});
 
