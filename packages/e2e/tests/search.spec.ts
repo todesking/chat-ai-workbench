@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
+import { parseResponse } from "hono/client";
 import {
 	type ApiClient,
 	createConversation,
+	getConversation,
 	postedMessage,
 	sendAside,
 	sendMessage,
@@ -9,7 +11,15 @@ import {
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { asidePane, mainThread } from "../src/ui.ts";
+import { recordFrames } from "../src/frames.ts";
+import { pngBytes } from "../src/png.ts";
+import { nextFrames } from "../src/selection.ts";
+import {
+	asidePane,
+	assistantMessages,
+	mainThread,
+	userMessages,
+} from "../src/ui.ts";
 
 // A reply long enough that the end of the thread is far from its start.
 const LONG_REPLY = Array.from(
@@ -20,6 +30,21 @@ const LONG_REPLY = Array.from(
 // The number of ranges highlighted as search terms on the page.
 async function highlightCount(page: Page): Promise<number> {
 	return page.evaluate(() => CSS.highlights.get("search-match")?.size ?? 0);
+}
+
+// The text of those ranges that are still on the page, in document order.
+async function highlightedTexts(page: Page): Promise<string[]> {
+	return page.evaluate(() => {
+		const ranges: Range[] = [];
+		CSS.highlights.get("search-match")?.forEach((range) => {
+			if (range instanceof Range && range.startContainer.isConnected) {
+				ranges.push(range);
+			}
+		});
+		return ranges
+			.toSorted((a, b) => a.compareBoundaryPoints(Range.START_TO_START, b))
+			.map((range) => range.toString());
+	});
 }
 
 // The link of the search result hit showing `text`.
@@ -131,6 +156,247 @@ test("opens a hit on another branch from the search page", async ({
 	await expect(page).not.toHaveURL(/[?&](hit|q)=/);
 	await expect(message).toBeVisible();
 	await expect.poll(() => highlightCount(page)).toBe(0);
+});
+
+test("does not search with the Enter that commits an IME conversion", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const box = page.getByRole("searchbox", { name: "Search conversations" });
+	await box.click();
+	// The keydowns the page gets, to know that they are those of a conversion.
+	await box.evaluate((element) => {
+		element.addEventListener("keydown", (event) => {
+			if (!(event instanceof KeyboardEvent)) return;
+			const { key, isComposing } = event;
+			element.dataset.keys = `${element.dataset.keys ?? ""}${key}:${isComposing} `;
+		});
+	});
+	const cdp = await page.context().newCDPSession(page);
+	const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 229 };
+	await cdp.send("Input.imeSetComposition", {
+		text: "きょうと",
+		selectionStart: 4,
+		selectionEnd: 4,
+	});
+	await expect(box).toHaveValue("きょうと");
+	await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...enter });
+	await cdp.send("Input.insertText", { text: "京都" });
+	await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...enter });
+	await expect(box).toHaveValue("京都");
+	await expect(box).toHaveAttribute("data-keys", "Enter:true ");
+	await nextFrames(page);
+	await expect(page).toHaveURL(/\/$/);
+
+	await page.keyboard.press("Enter");
+	await expect(page).toHaveURL(
+		new RegExp(`/search\\?q=${encodeURIComponent("京都")}$`),
+	);
+});
+
+test("keeps the previous results while the next ones load", async ({
+	page,
+	api,
+}) => {
+	for (const title of ["Kyoto walks", "Kyoto food", "Osaka food"]) {
+		await createConversation(api, { title });
+	}
+	await page.goto("/search?q=kyoto");
+	const titles = page
+		.getByRole("list", { name: "Search results" })
+		.getByRole("heading");
+	await expect(titles).toHaveText(["Kyoto food", "Kyoto walks"]);
+
+	// Answers each search once the test lets it.
+	const waiting: (() => void)[] = [];
+	await page.route(/\/api\/search\?/, async (route) => {
+		await new Promise<void>((resolve) => waiting.push(resolve));
+		await route.continue();
+	});
+	const box = page.getByRole("searchbox", { name: "Search query" });
+	const stopRecording = await recordFrames(page, "main");
+	const type = async (key: string, url: RegExp, shown: string[]) => {
+		await box.press(key);
+		await expect(page).toHaveURL(url);
+		await expect.poll(() => waiting.length).toBe(1);
+		await nextFrames(page);
+		await expect(titles).toHaveText(shown);
+		waiting.shift()?.();
+	};
+	await box.press("End");
+	await type("Space", /q=kyoto(\+|%20)$/, ["Kyoto food", "Kyoto walks"]);
+	await type("f", /q=kyoto(\+|%20)f$/, ["Kyoto food", "Kyoto walks"]);
+	await expect(titles).toHaveText(["Kyoto food"]);
+
+	const frames = await stopRecording();
+	expect(frames.length).toBeGreaterThan(1);
+	for (const { text } of frames) {
+		expect(text).toContain("Kyoto food");
+		expect(text).not.toContain("Searching...");
+	}
+});
+
+test("keeps a hit in view while the content above it grows", async ({
+	page,
+	api,
+	llm,
+}) => {
+	// Content that gets its height after it is first shown: an image, a
+	// diagram, highlighted code and math (its fonts).
+	const image = await parseResponse(
+		api.api.blobs.$post({
+			form: {
+				file: new File([pngBytes(200, 150)], "dot.png", {
+					type: "image/png",
+				}),
+			},
+		}),
+	);
+	const conversation = await createConversation(api, { title: "Islands" });
+	llm.reply(
+		[
+			"Here is a diagram:",
+			"```mermaid\nflowchart TD\n  A --> B\n  B --> C\n  C --> D\n```",
+			"```ts\nconst answer = 42;\n```",
+			"$$\n\\sum_{k=1}^{n} \\frac{x_k^2}{1 + \\sqrt{y_k}}\n$$",
+		].join("\n\n"),
+	);
+	const first = await parseResponse(
+		api.api.conversations[":id"].messages.$post({
+			param: { id: conversation.id },
+			json: {
+				parentId: null,
+				message: {
+					role: "user",
+					content: [
+						{
+							type: "file",
+							blobHash: image.hash,
+							mediaType: "image/png",
+							filename: "dot.png",
+						},
+						{ type: "text", text: "Tell me about islands" },
+					],
+				},
+				generate: {},
+			},
+		}),
+	);
+	await waitForConversation(api, conversation.id);
+	llm.reply(LONG_REPLY);
+	const second = await sendMessage(
+		api,
+		conversation.id,
+		postedMessage(first, "assistant").id,
+		"What is the capital of Zanzibar?",
+	);
+	await waitForConversation(api, conversation.id);
+
+	// Loads the pages' own scripts before the others are held.
+	const other = await createConversation(api, { title: "Other chat" });
+	await page.goto(`/c/${other.id}`);
+	const box = page.getByRole("searchbox", { name: "Search conversations" });
+	await box.fill("zanzibar");
+	await box.press("Enter");
+	const link = hitLink(page, "What is the capital of Zanzibar?");
+	await expect(link).toBeVisible();
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(/\/(assets|api\/blobs)\//, async (route) => {
+		await released;
+		await route.continue();
+	});
+	await link.click();
+
+	const main = mainThread(page);
+	const hit = main.locator(
+		`article[data-message-id="${postedMessage(second, "user").id}"]`,
+	);
+	const reply = assistantMessages(page).first();
+	const belowHeader = async () => {
+		const header = await main.locator("header").first().boundingBox();
+		const message = await hit.boundingBox();
+		if (header === null || message === null) throw new Error("Not visible");
+		return message.y - (header.y + header.height);
+	};
+	const heightAbove = () =>
+		hit.evaluate((element) => {
+			const thread = element.closest("section");
+			if (thread === null) throw new Error("No thread");
+			return thread.scrollTop + element.getBoundingClientRect().top;
+		});
+	await expect(hit).toBeInViewport({ ratio: 1 });
+	await expect(reply.getByText("Drawing the diagram…")).toBeAttached();
+	const thumbnail = userMessages(page).first().getByRole("img");
+	await expect(thumbnail).toHaveJSProperty("naturalWidth", 0);
+	const before = await belowHeader();
+	expect(before).toBeGreaterThanOrEqual(0);
+	expect(before).toBeLessThan(60);
+	const above = await heightAbove();
+
+	const stopRecording = await recordFrames(
+		page,
+		`article[data-message-id="${postedMessage(second, "user").id}"]`,
+	);
+	release();
+	await expect(reply.locator("[data-mermaid-diagram] svg")).toBeAttached();
+	await expect(reply.locator("pre.shiki span[style]").first()).toBeAttached();
+	await expect(thumbnail).not.toHaveJSProperty("naturalWidth", 0);
+	await page.evaluate(() => document.fonts.ready);
+	await nextFrames(page);
+	expect(await heightAbove()).toBeGreaterThan(above + 100);
+	expect(await belowHeader()).toBeGreaterThanOrEqual(0);
+	// Not moved by more than rounding, at any time.
+	const tops = (await stopRecording()).map((frame) => frame.top);
+	expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(8);
+});
+
+test("highlights the terms as a reply opened from the search streams", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Spices" });
+	const stream = llm.replyStream();
+	const posted = await sendMessage(
+		api,
+		conversation.id,
+		null,
+		"What do they grow?",
+	);
+	await stream.request;
+	await stream.send("Zanzibar grows cloves.\n\n");
+	const reply = postedMessage(posted, "assistant");
+	await expect
+		.poll(async () =>
+			JSON.stringify((await getConversation(api, conversation.id)).messages),
+		)
+		.toContain("Zanzibar grows");
+
+	await page.goto("/search?q=zanzibar");
+	await hitLink(page, "Zanzibar grows cloves.").click();
+	await expect(page).toHaveURL(new RegExp(`hit=${reply.id}`));
+	const message = assistantMessages(page).first();
+	await expect(message).toHaveAttribute("aria-busy", "true");
+	await expect.poll(() => highlightCount(page)).toBe(1);
+
+	// Split inside the term, and in text that follows other parts.
+	await stream.send("The market of Zanz");
+	await expect(message).toContainText("The market of Zanz");
+	expect(await highlightCount(page)).toBe(1);
+	await stream.send("ibar is old.\n\n- **Zanzibar** town\n- ZANZIBAR island\n");
+	await expect(message).toContainText("ZANZIBAR island");
+	await expect
+		.poll(() => highlightedTexts(page))
+		.toEqual(["Zanzibar", "Zanzibar", "Zanzibar", "ZANZIBAR"]);
+
+	await stream.finish();
+	await expect(message).toHaveAttribute("aria-busy", "false");
+	await expect
+		.poll(() => highlightedTexts(page))
+		.toEqual(["Zanzibar", "Zanzibar", "Zanzibar", "ZANZIBAR"]);
 });
 
 // Opens a hit in an aside from the search page and checks that the aside
