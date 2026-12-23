@@ -9,6 +9,9 @@ export type AppEventStreamHandlers = {
 	// disconnected are not reported.
 	onOpen: () => void;
 	onEvent: (event: AppEvent) => void;
+	// Disconnected, or failed to reconnect, and trying again. Called on every
+	// failed attempt.
+	onDrop: () => void;
 	// The server refused the connection; no further calls.
 	onFail: () => void;
 };
@@ -46,7 +49,11 @@ export function subscribeAppEvents(
 	};
 	for (const type of APP_EVENT_TYPES) source.addEventListener(type, onMessage);
 	source.onerror = () => {
-		if (closed || source.readyState !== EVENT_SOURCE_CLOSED) return;
+		if (closed) return;
+		if (source.readyState !== EVENT_SOURCE_CLOSED) {
+			handlers.onDrop();
+			return;
+		}
 		close();
 		handlers.onFail();
 	};

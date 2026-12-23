@@ -21,6 +21,7 @@ const PAGE_SIZE = 50;
 const TRASH_PAGE_SIZE = 200;
 
 export const queryKeys = {
+	health: ["health"] as const,
 	conversations: ["conversations"] as const,
 	conversationList: ["conversations", "list"] as const,
 	trash: ["conversations", "trash"] as const,
@@ -67,6 +68,11 @@ export const queryKeys = {
 	projectDocument: (projectId: string, documentId: string) =>
 		["projects", "detail", projectId, "documents", documentId] as const,
 };
+
+export const healthQuery = queryOptions({
+	queryKey: queryKeys.health,
+	queryFn: () => apiCall(client.api.health.$get()),
+});
 
 export const conversationListQuery = infiniteQueryOptions({
 	queryKey: queryKeys.conversationList,

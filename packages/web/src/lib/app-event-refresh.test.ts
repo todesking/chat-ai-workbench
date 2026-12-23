@@ -15,6 +15,7 @@ import { queryKeys } from "./queries.ts";
 import { createQueryClient } from "./query.ts";
 
 const SHOWN = {
+	health: queryKeys.health,
 	list: queryKeys.conversationList,
 	trash: queryKeys.trash,
 	c1: queryKeys.conversation("c1"),
@@ -44,6 +45,7 @@ const SHOWN = {
 } satisfies Record<string, QueryKey>;
 
 const EVERYTHING = [
+	"health",
 	"list",
 	"trash",
 	"c1",

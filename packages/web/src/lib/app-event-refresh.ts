@@ -48,6 +48,8 @@ export type AppEventRefresher = {
 	onEvent: (event: AppEvent) => void;
 	// Fetches again everything that events tell about.
 	refreshAll: () => void;
+	// Checks the server again after the stream was dropped or refused.
+	refreshHealth: () => void;
 	dispose: () => void;
 };
 
@@ -151,6 +153,7 @@ export function createAppEventRefresher(
 		},
 		refreshAll: () => {
 			clearEvents();
+			refetch(queryClient, { queryKey: queryKeys.health });
 			refreshConversationLists();
 			const details = queryClient
 				.getQueryCache()
@@ -166,6 +169,14 @@ export function createAppEventRefresher(
 				queryKey: queryKeys.providers,
 				predicate: ({ queryKey }) => queryKey[2] === "chatgpt",
 			});
+		},
+		refreshHealth: () => {
+			// Called over and over while the server is down: a running check is
+			// left to finish, or it would never give a result.
+			void queryClient.invalidateQueries(
+				{ queryKey: queryKeys.health },
+				{ cancelRefetch: false },
+			);
 		},
 		dispose: () => {
 			clearEvents();

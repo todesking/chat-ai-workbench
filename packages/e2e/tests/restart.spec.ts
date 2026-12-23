@@ -100,6 +100,22 @@ test("shows a reply aborted by a server shutdown once the server is back", async
 	await expect(reply.getByText("Partial answer")).toBeVisible();
 });
 
+test("shows in the sidebar whether the server is running", async ({
+	page,
+	childServer,
+}) => {
+	await page.goto("/");
+	const connected = page.getByText("Server connected");
+	const unavailable = page.getByText("Server unavailable");
+	await expect(connected).toBeVisible();
+
+	await childServer.stop("SIGTERM");
+	await expect(unavailable).toBeVisible({ timeout: 15_000 });
+
+	await childServer.start();
+	await expect(connected).toBeVisible({ timeout: 15_000 });
+});
+
 test("catches up on changes made before it has reconnected to the server", async ({
 	page,
 	api,
