@@ -356,8 +356,11 @@ type Block = { source: string; offset: number; edits: MathDelimiterEdit[] };
 // Splits the source into top-level blocks so that, while a message streams in,
 // only the last block re-renders. Definitions can be referenced from any block,
 // so documents containing them are rendered as a whole.
-export function splitBlockRanges(source: string): Block[] {
-	const edits = mathDelimiterEdits(source);
+export function splitBlockRanges(
+	source: string,
+	{ mathDelimiters = true }: { mathDelimiters?: boolean } = {},
+): Block[] {
+	const edits = mathDelimiters ? mathDelimiterEdits(source) : [];
 	const normalized = applyEdits(source, edits);
 	const whole = [{ source: normalized, offset: 0, edits }];
 	const tree = parser.parse(normalized);
@@ -390,6 +393,7 @@ export function Markdown({
 	marks = NO_MARKS,
 	onOpenMark,
 	diagrams = true,
+	mathDelimiters = true,
 	streaming = false,
 	sources = NO_SOURCES,
 }: {
@@ -406,6 +410,9 @@ export function Markdown({
 	onOpenMark?: (id: string) => void;
 	// When false, Mermaid code blocks are shown as code instead of being drawn.
 	diagrams?: boolean;
+	// When false, `\(...\)` and `\[...\]` are escaped brackets as in standard
+	// Markdown rather than math.
+	mathDelimiters?: boolean;
 	// While the source is being generated, Mermaid code blocks are drawn only
 	// once their closing fence has arrived, and a citation marker only once it
 	// is closed.
@@ -417,7 +424,10 @@ export function Markdown({
 		const open = streaming ? openCitationMarkerStart(source) : null;
 		return open === null ? source : source.slice(0, open);
 	}, [source, streaming]);
-	const blocks = useMemo(() => splitBlockRanges(shown), [shown]);
+	const blocks = useMemo(
+		() => splitBlockRanges(shown, { mathDelimiters }),
+		[shown, mathDelimiters],
+	);
 	const openMark = useRef(onOpenMark);
 	useEffect(() => {
 		openMark.current = onOpenMark;
