@@ -91,8 +91,11 @@ export function AsidePane({
 	// composer.
 	const composer = useComposerHeight();
 
+	// Not shrunk in the narrow screen's sheet, a flex column: this box must be
+	// as high as its content for the header to stick and for `useScrollToEnd`
+	// to see the content grow.
 	return (
-		<div className="flex min-h-full flex-col">
+		<div className="flex min-h-full shrink-0 flex-col">
 			<header className="sticky top-0 z-10 flex items-start gap-1 border-b bg-background px-4 py-3">
 				{outerId !== undefined && (
 					<Button

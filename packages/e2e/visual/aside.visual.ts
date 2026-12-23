@@ -67,6 +67,44 @@ scene(
 	},
 );
 
+scene(
+	"sheet",
+	{
+		checks: [
+			"The heading with the quote and the close button is whole at the top of the aside, at the end of the long reply and scrolled up, with no text showing through or above it.",
+			"The composer is whole at the bottom of the aside, and at the end of the long reply its last row is whole above the composer.",
+			"Under the short reply, the composer is at the bottom of the screen with empty space above it.",
+		],
+		views: ["light-narrow", "dark-narrow"],
+	},
+	async (context) => {
+		const { api, llm, page, shot } = context;
+		const { conversationId, replyId } = await openReply(context, "Hello.", {
+			title: "An aside over the thread",
+		});
+		const open = async (question: string, reply: string, end: string) => {
+			llm.reply(reply);
+			const aside = await sendAside(
+				api,
+				conversationId,
+				replyId,
+				"Hello",
+				question,
+			);
+			await waitForConversation(api, conversationId);
+			const leaf = postedMessage(aside, "assistant").id;
+			await page.goto(`/c/${conversationId}?aside=${leaf}`);
+			await expect(asideAssistantMessages(page)).toContainText(end);
+		};
+		await open("Write a long answer", paragraphs(20), "Paragraph 20");
+		await shot("at-end");
+		await asidePane(page).evaluate((e) => e.scrollBy(0, -600));
+		await shot("scrolled-up");
+		await open("Write a short answer", "Hi.", "Hi.");
+		await shot("short");
+	},
+);
+
 // Scrolls the main thread until the selection is at `y`.
 async function scrollSelectionTo(page: Page, y: number) {
 	await mainThread(page).evaluate((thread, y) => {
