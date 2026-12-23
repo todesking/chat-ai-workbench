@@ -427,6 +427,30 @@ test.describe("on a narrow screen", () => {
 		await expect(assistantMessages(page)).toHaveCount(1);
 	});
 
+	test("paints the sheet like what covers the text in it in the dark scheme", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await page.emulateMedia({ colorScheme: "dark" });
+		const { conversation, asideReplyId } = await seedAside(api, llm);
+		await openAside(page, conversation.id, asideReplyId);
+		const colorsOf = (locator: Locator) =>
+			locator.evaluate((element) => {
+				const style = getComputedStyle(element);
+				return { background: style.backgroundColor, text: style.color };
+			});
+		const colors = await colorsOf(sheet(page));
+		expect(colors).toEqual(await colorsOf(page.locator("body")));
+		for (const covering of [
+			sheet(page).locator("header"),
+			asideAssistantMessages(page).locator(".sticky-above-composer"),
+			sheet(page).locator(".sticky.bottom-0"),
+		]) {
+			expect(await colorsOf(covering)).toEqual(colors);
+		}
+	});
+
 	test("opens the generation details, Regenerate with changes and the aside list from the sheet", async ({
 		page,
 		api,
