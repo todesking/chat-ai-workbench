@@ -9,6 +9,7 @@ export * from "./config/store.ts";
 export * from "./context/resolve.ts";
 export * from "./context/tokens.ts";
 export * from "./conversation-import.ts";
+export * from "./data-dir-lock.ts";
 export * from "./db/index.ts";
 export * from "./error-message.ts";
 export * from "./event-iterator.ts";
