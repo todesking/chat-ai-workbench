@@ -172,19 +172,16 @@ async function toToolResultPart(
 		}
 		bodyText = new TextDecoder().decode(await loadBlob(part.body.blobHash));
 	}
-	const texts = toolResultTexts(part, bodyText);
+	// One text: several content parts become several responses to one call for
+	// Google models before Gemini 3, and escaped JSON for openai-compatible.
+	const value = toolResultTexts(part, bodyText).join("\n\n");
 	return {
 		type: "tool-result",
 		toolCallId: part.toolCallId,
 		toolName: part.toolName,
 		// error-text lets providers flag the result as an error (Anthropic's
-		// is_error); the text is the same as for a successful result.
-		output: part.isError
-			? { type: "error-text", value: texts.join("\n\n") }
-			: {
-					type: "content",
-					value: texts.map((text) => ({ type: "text" as const, text })),
-				},
+		// is_error).
+		output: { type: part.isError ? "error-text" : "text", value },
 	};
 }
 

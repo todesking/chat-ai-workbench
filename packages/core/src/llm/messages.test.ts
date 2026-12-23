@@ -36,10 +36,7 @@ function modelResult(id: string) {
 		type: "tool-result",
 		toolCallId: id,
 		toolName: "web_fetch",
-		output: {
-			type: "content",
-			value: [{ type: "text", text: JSON.stringify({ id }) }],
-		},
+		output: { type: "text", value: JSON.stringify({ id }) },
 	};
 }
 
@@ -195,11 +192,8 @@ describe("toModelMessages", () => {
 					toolCallId: "a",
 					toolName: "web_fetch",
 					output: {
-						type: "content",
-						value: [
-							{ type: "text", text: '{"title":"Example","truncated":false}' },
-							{ type: "text", text: "# 本文" },
-						],
+						type: "text",
+						value: '{"title":"Example","truncated":false}\n\n# 本文',
 					},
 				},
 			],

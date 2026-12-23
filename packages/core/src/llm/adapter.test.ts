@@ -588,10 +588,7 @@ describe("streamLlm tool calls", () => {
 						{
 							type: "tool_result",
 							tool_use_id: "call_1",
-							content: [
-								{ type: "text", text: '{"title":"Example"}' },
-								{ type: "text", text: "# Example body" },
-							],
+							content: '{"title":"Example"}\n\n# Example body',
 						},
 					],
 				},
@@ -632,10 +629,7 @@ describe("streamLlm tool calls", () => {
 				{
 					type: "function_call_output",
 					call_id: "call_1",
-					output: [
-						{ type: "input_text", text: '{"title":"Example"}' },
-						{ type: "input_text", text: "# Example body" },
-					],
+					output: '{"title":"Example"}\n\n# Example body',
 				},
 				{ role: "assistant", content: "Done." },
 				{ role: "user", content: [{ type: "input_text", text: "Again" }] },
@@ -643,6 +637,94 @@ describe("streamLlm tool calls", () => {
 		});
 		expect(blobs.loaded).toEqual([bodyHash]);
 		expect(calls[0]?.body).not.toContain("raw page");
+	});
+
+	it("sends one functionResponse per call to Gemini before 3", async () => {
+		const blobs = loadBlobs();
+		const { stream, calls } = start(
+			{ type: "google", apiKey: "google-key" },
+			{ model: "gemini-2.5-pro" },
+			[
+				{
+					kind: "stream",
+					chunks: sseChunks([
+						{
+							data: {
+								candidates: [
+									{
+										content: { role: "model", parts: [{ text: "Hello" }] },
+										finishReason: "STOP",
+										index: 0,
+									},
+								],
+							},
+						},
+					]),
+				},
+			],
+			{
+				tools: [webFetch],
+				messages: toolConversation,
+				loadBlob: blobs.loadBlob,
+			},
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toHaveProperty("contents", [
+			{ role: "user", parts: [{ text: "Summarize it" }] },
+			{
+				role: "model",
+				parts: [
+					{ text: "Fetching." },
+					expect.objectContaining({
+						functionCall: expect.objectContaining({ name: "web_fetch" }),
+					}),
+				],
+			},
+			{
+				role: "user",
+				parts: [
+					{
+						functionResponse: expect.objectContaining({
+							name: "web_fetch",
+							response: {
+								name: "web_fetch",
+								content: '{"title":"Example"}\n\n# Example body',
+							},
+						}),
+					},
+				],
+			},
+			{ role: "model", parts: [{ text: "Done." }] },
+			{ role: "user", parts: [{ text: "Again" }] },
+		]);
+	});
+
+	it("sends a tool result to openai-compatible as plain text", async () => {
+		const blobs = loadBlobs();
+		const { stream, calls } = start(
+			{ type: "openai-compatible", baseURL: "http://localhost:1234/v1" },
+			{ model: "local-model" },
+			[{ kind: "stream", chunks: sseChunks(openaiCompatibleStream) }],
+			{
+				tools: [webFetch],
+				messages: toolConversation,
+				loadBlob: blobs.loadBlob,
+			},
+		);
+		await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({
+			messages: [
+				{ role: "user" },
+				{ role: "assistant", tool_calls: [{ id: "call_1" }] },
+				{
+					role: "tool",
+					tool_call_id: "call_1",
+					content: '{"title":"Example"}\n\n# Example body',
+				},
+				{ role: "assistant", content: "Done." },
+				{ role: "user" },
+			],
+		});
 	});
 
 	it("flags error results as errors to Anthropic", async () => {
