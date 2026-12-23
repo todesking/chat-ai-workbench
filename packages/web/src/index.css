@@ -169,10 +169,20 @@
 	}
 }
 
-/* Sticks to the top edge of the conversation composer (see useComposerHeight). */
+/* Sticks to the top edge of the conversation composer (see useHeightProperty). */
 @utility sticky-above-composer {
 	position: sticky;
 	bottom: var(--composer-height, 0px);
+}
+
+/* Scrolled to its start, it comes out below the thread's sticky header, whose
+   height changes with its width (see useHeightProperty). */
+@utility scroll-below-header {
+	scroll-margin-top: calc(
+		var(--thread-header-height, calc(var(--spacing) * 16)) +
+		var(--spacing) *
+		4
+	);
 }
 
 /* Smaller Markdown for tool bodies, so that their headings do not read as
