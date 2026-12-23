@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";
+import { keepOpenWhileComposing } from "../../lib/ime.ts";
 import { Button } from "./button.tsx";
 
 function Dialog({
@@ -48,6 +49,7 @@ function DialogContent({
 	className,
 	children,
 	showCloseButton = true,
+	onEscapeKeyDown,
 	...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
 	showCloseButton?: boolean;
@@ -62,6 +64,7 @@ function DialogContent({
 					className,
 				)}
 				{...props}
+				onEscapeKeyDown={keepOpenWhileComposing(onEscapeKeyDown)}
 			>
 				{children}
 				{showCloseButton && (

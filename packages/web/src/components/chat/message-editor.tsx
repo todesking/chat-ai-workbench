@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { type ClipboardEvent, type KeyboardEvent, useState } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import type { MessageInput } from "../../lib/chat-api.ts";
+import { isImeKeyEvent } from "../../lib/ime.ts";
 import { isSubmitKey } from "../../lib/submit-key.ts";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
@@ -61,11 +62,7 @@ export function MessageEditor({
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		const { nativeEvent } = event;
-		if (
-			event.key === "Escape" &&
-			!nativeEvent.isComposing &&
-			nativeEvent.keyCode !== 229
-		) {
+		if (event.key === "Escape" && !isImeKeyEvent(nativeEvent)) {
 			event.preventDefault();
 			onCancel();
 			return;

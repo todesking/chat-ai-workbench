@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import type { MessageInput } from "../../lib/chat-api.ts";
+import { isImeKeyEvent } from "../../lib/ime.ts";
 import {
 	isSubmitKey,
 	submitKeyDescription,
@@ -112,8 +113,7 @@ function ComposerForm({
 				generating &&
 				onStop !== undefined &&
 				!stopping &&
-				!nativeEvent.isComposing &&
-				nativeEvent.keyCode !== 229
+				!isImeKeyEvent(nativeEvent)
 			) {
 				event.preventDefault();
 				onStop();

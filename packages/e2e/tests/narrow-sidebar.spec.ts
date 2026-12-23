@@ -30,6 +30,36 @@ async function openSheet(page: Page): Promise<Locator> {
 test.describe("on a narrow screen", () => {
 	test.use({ viewport: { width: 600, height: 900 } });
 
+	test("keeps the sheet open when Escape cancels a conversion in its search box", async ({
+		page,
+	}) => {
+		await page.goto("/");
+		const sheet = await openSheet(page);
+		const search = sheet.getByRole("searchbox", {
+			name: "Search conversations",
+		});
+		await search.click();
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send("Input.imeSetComposition", {
+			text: "nihongo",
+			selectionStart: 7,
+			selectionEnd: 7,
+		});
+		await expect(search).toHaveValue("nihongo");
+		await search.dispatchEvent("keydown", {
+			key: "Escape",
+			code: "Escape",
+			isComposing: true,
+		});
+		await animationsFinished(page.locator("body"));
+		await expect(sheet).toBeVisible();
+		await expect(search).toHaveValue("nihongo");
+
+		await cdp.send("Input.insertText", { text: "Japanese" });
+		await page.keyboard.press("Escape");
+		await expect(sheet).toBeHidden();
+	});
+
 	test("opens the sidebar from the header and closes it on moving to a conversation", async ({
 		page,
 		api,
