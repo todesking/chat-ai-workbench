@@ -15,7 +15,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "../../components/ui/select.tsx";
-import { apiCall, client } from "../../lib/api.ts";
+import { ApiError, apiCall, client } from "../../lib/api.ts";
 import type { AppSettings, AppSettingsPatch } from "../../lib/api-types.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import {
@@ -195,12 +195,9 @@ export function PresetsPage() {
 	const refreshPresets = () =>
 		queryClient.invalidateQueries({ queryKey: queryKeys.presets });
 
-	// References to the deleted preset are cleared so that they do not point
-	// at nothing.
+	// References to the preset are cleared first: a failure in between leaves
+	// the preset in place and nothing pointing at a missing one.
 	const deletePreset = async (preset: Preset) => {
-		await apiCall(
-			client.api.presets[":id"].$delete({ param: { id: preset.id } }),
-		);
 		const patch: AppSettingsPatch = {};
 		if (defaultPresetId === preset.id) patch.defaultPresetId = null;
 		if (titlePresetId === preset.id) patch.titleGeneration = null;
@@ -209,6 +206,16 @@ export function PresetsPage() {
 				client.api.config.app.$patch({ json: patch }),
 			);
 			queryClient.setQueryData(queryKeys.appSettings, updated);
+		}
+		try {
+			await apiCall(
+				client.api.presets[":id"].$delete({ param: { id: preset.id } }),
+			);
+		} catch (error) {
+			// Already deleted, e.g. by an attempt whose response was lost.
+			if (!(error instanceof ApiError && error.hasCode("not_found"))) {
+				throw error;
+			}
 		}
 		await refreshPresets();
 	};

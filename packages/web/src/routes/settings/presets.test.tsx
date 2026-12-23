@@ -6,6 +6,7 @@ import {
 	type ApiRoute,
 	chooseModel,
 	mockApi,
+	Reply,
 	renderApp,
 } from "../../test-utils.tsx";
 
@@ -35,6 +36,8 @@ function presetApi(
 		ui: { submitKey: "mod+enter" },
 	},
 	extra: ApiRoute[] = [],
+	// Error responses for the first requests, one each.
+	failures: { delete?: Reply[]; patchApp?: Reply[] } = {},
 ) {
 	let presets = structuredClone(PRESETS);
 	let settings = structuredClone(app);
@@ -73,6 +76,8 @@ function presetApi(
 			"DELETE",
 			/^\/api\/presets\/([^/]+)$/,
 			({ params }) => {
+				const failure = failures.delete?.shift();
+				if (failure !== undefined) return failure;
 				presets = presets.filter((p) => p.id !== params[0]);
 				return undefined;
 			},
@@ -82,6 +87,8 @@ function presetApi(
 			"PATCH",
 			/^\/api\/config\/app$/,
 			({ body }) => {
+				const failure = failures.patchApp?.shift();
+				if (failure !== undefined) return failure;
 				const patch = Object(body);
 				settings = { ...settings };
 				if ("defaultPresetId" in patch) {
@@ -227,32 +234,94 @@ describe("presets page", () => {
 		]);
 	});
 
-	it("clears the defaults that referred to a deleted preset", async () => {
-		const api = presetApi({
-			defaultPresetId: "a",
-			titleGeneration: { presetId: "a" },
-			ui: { submitKey: "mod+enter" },
-		});
-		await renderApp("/settings/presets");
+	const failure = () =>
+		new Reply(500, { error: { code: "internal_error", message: "Boom" } });
+
+	async function openDelete(name: string) {
 		await userEvent.click(
-			(await item("Fast")).getByRole("button", { name: "Delete" }),
+			(await item(name)).getByRole("button", { name: "Delete" }),
 		);
-		const dialog = within(await screen.findByRole("dialog"));
-		expect(dialog.getByText(/in use as a default/)).toBeInTheDocument();
+		return within(await screen.findByRole("dialog"));
+	}
+
+	async function confirmDelete(dialog: ReturnType<typeof within>) {
 		await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
-		await waitFor(() =>
-			expect(screen.queryByRole("listitem", { name: "Fast" })).toBeNull(),
-		);
-		expect(changes(api)).toEqual([
-			["DELETE", "/api/presets/a", undefined],
-			[
-				"PATCH",
-				"/api/config/app",
-				{ defaultPresetId: null, titleGeneration: null },
-			],
-		]);
+	}
+
+	const gone = (name: string) =>
+		waitFor(() => {
+			expect(screen.queryByRole("dialog")).toBeNull();
+			expect(screen.queryByRole("listitem", { name })).toBeNull();
+		});
+
+	const usedByBoth: AppSettings = {
+		defaultPresetId: "a",
+		titleGeneration: { presetId: "a" },
+		ui: { submitKey: "mod+enter" },
+	};
+
+	const clearBoth = [
+		"PATCH",
+		"/api/config/app",
+		{ defaultPresetId: null, titleGeneration: null },
+	];
+	const deleteFast = ["DELETE", "/api/presets/a", undefined];
+
+	it("clears the defaults referring to a preset before deleting it", async () => {
+		const api = presetApi(usedByBoth);
+		await renderApp("/settings/presets");
+		const dialog = await openDelete("Fast");
+		expect(dialog.getByText(/in use as a default/)).toBeInTheDocument();
+		await confirmDelete(dialog);
+		await gone("Fast");
+		expect(changes(api)).toEqual([clearBoth, deleteFast]);
 		expect(
 			screen.getByRole("combobox", { name: "Default preset" }),
 		).toHaveTextContent("None");
+	});
+
+	it("keeps the preset when clearing the defaults fails", async () => {
+		const api = presetApi(usedByBoth, [], { patchApp: [failure()] });
+		await renderApp("/settings/presets");
+		const dialog = await openDelete("Fast");
+		await confirmDelete(dialog);
+		expect(await dialog.findByRole("alert")).toHaveTextContent("Boom");
+		expect(changes(api)).toEqual([clearBoth]);
+	});
+
+	it("deletes on retry without clearing the defaults again", async () => {
+		const api = presetApi(usedByBoth, [], { delete: [failure()] });
+		await renderApp("/settings/presets");
+		const dialog = await openDelete("Fast");
+		await confirmDelete(dialog);
+		expect(await dialog.findByRole("alert")).toHaveTextContent("Boom");
+		await confirmDelete(dialog);
+		await gone("Fast");
+		expect(changes(api)).toEqual([clearBoth, deleteFast, deleteFast]);
+	});
+
+	it("treats a preset that is already deleted as deleted", async () => {
+		const notFound = new Reply(404, {
+			error: { code: "not_found", message: "preset a not found" },
+		});
+		const api = presetApi(usedByBoth, [], { delete: [notFound] });
+		await renderApp("/settings/presets");
+		const dialog = await openDelete("Fast");
+		const listed = () =>
+			api.requests.filter(
+				(r) => r.method === "GET" && r.path === "/api/presets",
+			).length;
+		const before = listed();
+		await confirmDelete(dialog);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(listed()).toBeGreaterThan(before);
+	});
+
+	it("leaves the settings alone when deleting a preset not in use", async () => {
+		const api = presetApi();
+		await renderApp("/settings/presets");
+		await confirmDelete(await openDelete("Smart"));
+		await gone("Smart");
+		expect(changes(api)).toEqual([["DELETE", "/api/presets/b", undefined]]);
 	});
 });
