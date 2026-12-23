@@ -306,3 +306,63 @@ test.describe("with an API key from a command", () => {
 		expect(llm.requestsOf("reply")).toHaveLength(3);
 	});
 });
+
+test.describe("with a ChatGPT sign-in on a narrow screen", () => {
+	const email =
+		"a.person.with.a.very.long.name@research.department.example.com";
+
+	test.use({ viewport: { width: 390, height: 844 } });
+
+	useServerConfig(
+		(llmURL): Config => ({
+			...e2eConfig(llmURL),
+			providers: { plan: { type: "chatgpt" } },
+		}),
+	);
+
+	test("shows the whole email address clear of the button", async ({
+		page,
+		server,
+	}) => {
+		const { chatgptAuthPath } = resolveDataPaths({
+			dataDir: server.dataDir,
+			env: {},
+		});
+		const now = Date.now();
+		const signIn = {
+			status: "signed-in",
+			clientId: "client",
+			subject: "subject",
+			email,
+			idToken: "id-token",
+			accessToken: "access-token",
+			refreshToken: "refresh-token",
+			expiresAt: now + 24 * 60 * 60 * 1000,
+			earliestRefreshAt: now + 12 * 60 * 60 * 1000,
+			scopes: [],
+			savedAt: now,
+		};
+		writeFileSync(
+			chatgptAuthPath,
+			JSON.stringify({ providers: { plan: signIn } }),
+			{ mode: 0o600 },
+		);
+		await page.goto("/settings/providers");
+		const item = page.getByRole("listitem", { name: "plan" });
+		const state = item.getByRole("status", {
+			name: "ChatGPT sign-in of plan",
+		});
+		await expect(state).toHaveText(`Signed in as ${email}`);
+		const button = await item
+			.getByRole("button", { name: "Sign out" })
+			.boundingBox();
+		if (button === null) throw new Error("No button");
+		// The text's own boxes, as it may overflow its element's.
+		const right = await state.evaluate((element) => {
+			const range = document.createRange();
+			range.selectNodeContents(element);
+			return Math.max(...[...range.getClientRects()].map((r) => r.right));
+		});
+		expect(right).toBeLessThanOrEqual(button.x);
+	});
+});
