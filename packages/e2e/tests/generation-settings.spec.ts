@@ -898,3 +898,32 @@ test.describe("in a wide composer with a long preset name", () => {
 		expect(await overflows(form)).toBe(false);
 	});
 });
+
+test.describe("with a provider of a long name", () => {
+	const name =
+		"The research department's shared gateway to language models (Tokyo region)";
+	useServerConfig((llmURL) => {
+		const config = e2eConfig(llmURL);
+		return {
+			...config,
+			providers: {
+				[PROVIDER]: { type: "openai-compatible", baseURL: llmURL, name },
+			},
+		};
+	});
+
+	test("cuts the closed provider field off with an ellipsis", async ({
+		page,
+	}) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const value = dialog
+			.getByRole("combobox", { name: "Provider" })
+			.getByText(name);
+		await expect(value).toBeVisible();
+		expect(await overflows(value)).toBe(true);
+		// Text in a flex container gets no ellipsis.
+		await expect(value).toHaveCSS("display", "block");
+		await expect(value).toHaveCSS("text-overflow", "ellipsis");
+	});
+});
