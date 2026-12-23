@@ -9,6 +9,7 @@ export type ApiKeyErrorCode =
 	| "command-failed"
 	| "command-timeout"
 	| "command-empty-output"
+	| "invalid-key"
 	| "chatgpt-unavailable"
 	| "chatgpt-signed-out"
 	| "chatgpt-needs-sign-in"
@@ -35,6 +36,19 @@ export class ApiKeyError extends Error {
 	}
 }
 
+// fetch quotes a header value it refuses in its error message, which ends up in
+// tool results and generation errors. So refuse such keys here, without quoting
+// them.
+function checkedKey(key: string, origin: string): string {
+	if (/[^\x20-\x7e]/.test(key)) {
+		throw new ApiKeyError(
+			"invalid-key",
+			`The API key from ${origin} contains characters that are not printable ASCII, such as a line break`,
+		);
+	}
+	return key;
+}
+
 export type ApiKeyResolverOptions = {
 	readSecret: (name: string) => string | undefined;
 	env?: Record<string, string | undefined>;
@@ -57,24 +71,24 @@ export class ApiKeyResolver {
 	async resolve(source: ApiKeySource | undefined): Promise<string | undefined> {
 		if (source === undefined) return undefined;
 		if ("secret" in source) {
-			const value = this.#readSecret(source.secret);
+			const value = this.#readSecret(source.secret)?.trim();
 			if (value === undefined || value === "") {
 				throw new ApiKeyError(
 					"secret-not-found",
 					`Secret "${source.secret}" is not set`,
 				);
 			}
-			return value;
+			return checkedKey(value, `secret "${source.secret}"`);
 		}
 		if ("env" in source) {
-			const value = this.#env[source.env];
+			const value = this.#env[source.env]?.trim();
 			if (value === undefined || value === "") {
 				throw new ApiKeyError(
 					"env-not-set",
 					`Environment variable ${source.env} is not set`,
 				);
 			}
-			return value;
+			return checkedKey(value, `environment variable ${source.env}`);
 		}
 		return this.#resolveCommand(source.command);
 	}
@@ -145,7 +159,11 @@ export class ApiKeyResolver {
 						);
 						return;
 					}
-					resolve(key);
+					try {
+						resolve(checkedKey(key, `command: ${display}`));
+					} catch (invalid) {
+						reject(invalid);
+					}
 				},
 			);
 		});
