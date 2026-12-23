@@ -10,6 +10,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
+import { LoadError, RefetchNotice } from "../components/layout/load-error.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { ProjectDocuments } from "../components/projects/project-documents.tsx";
 import { ProjectSettingsDialog } from "../components/projects/project-settings-dialog.tsx";
@@ -27,7 +28,7 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "../components/ui/tabs.tsx";
-import { apiCall, client } from "../lib/api.ts";
+import { type ApiError, apiCall, client } from "../lib/api.ts";
 import type { Project } from "../lib/api-types.ts";
 import { projectDraftKey } from "../lib/composer-draft.ts";
 import { countLabel } from "../lib/message-text.ts";
@@ -51,16 +52,18 @@ function ProjectConversations({ projectId }: { projectId: string }) {
 	const list = useInfiniteQuery(projectConversationsQuery(projectId));
 	const more = useLoadMore(queryKeys.projectConversations(projectId), list);
 	if (list.isPending) return <Placeholder>Loading...</Placeholder>;
-	if (list.isError) {
-		return (
-			<p className="text-sm text-destructive">
-				Could not load the conversations: {list.error.message}
-			</p>
-		);
-	}
+	const loadError = (
+		<LoadError message="Could not load the conversations" error={list.error} />
+	);
+	if (list.data === undefined) return loadError;
 	const items = list.data.pages.flatMap((page) => page.items);
 	if (items.length === 0 && !list.hasNextPage) {
-		return <Placeholder>No conversations in this project yet.</Placeholder>;
+		return (
+			<>
+				<Placeholder>No conversations in this project yet.</Placeholder>
+				{loadError}
+			</>
+		);
 	}
 	return (
 		<div className="flex flex-col gap-2">
@@ -83,6 +86,7 @@ function ProjectConversations({ projectId }: { projectId: string }) {
 					);
 				})}
 			</ul>
+			{loadError}
 			{list.hasNextPage && (
 				<Button
 					variant="ghost"
@@ -190,10 +194,17 @@ function useRestoreProject(project: Project) {
 }
 
 // A project in the trash can only be restored.
-function TrashedProjectView({ project }: { project: Project }) {
+function TrashedProjectView({
+	project,
+	refetchError,
+}: {
+	project: Project;
+	refetchError: ApiError | null;
+}) {
 	const restore = useRestoreProject(project);
 	return (
 		<Page title={project.name}>
+			<RefetchNotice name="project" error={refetchError} />
 			<div className="flex flex-col items-start gap-3 rounded-lg border border-border p-4">
 				<p className="text-sm text-muted-foreground">
 					This project is in the trash with its documents and{" "}
@@ -221,11 +232,18 @@ function TrashedProjectView({ project }: { project: Project }) {
 	);
 }
 
-function ProjectView({ project }: { project: Project }) {
+function ProjectView({
+	project,
+	refetchError,
+}: {
+	project: Project;
+	refetchError: ApiError | null;
+}) {
 	const { tab = "chats" } = route.useSearch({ select: validateProjectSearch });
 	const navigate = route.useNavigate();
 	return (
 		<Page title={project.name} actions={<ProjectActions project={project} />}>
+			<RefetchNotice name="project" error={refetchError} />
 			<NewChatComposer
 				project={{ id: project.id, presetId: project.presetId }}
 				draftKey={projectDraftKey(project.id)}
@@ -264,7 +282,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 			</Page>
 		);
 	}
-	if (project.isError) {
+	if (project.data === undefined) {
 		return (
 			<Page title="Project">
 				<Placeholder>
@@ -276,7 +294,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 		);
 	}
 	if (project.data.deletedAt !== null) {
-		return <TrashedProjectView project={project.data} />;
+		return (
+			<TrashedProjectView project={project.data} refetchError={project.error} />
+		);
 	}
-	return <ProjectView project={project.data} />;
+	return <ProjectView project={project.data} refetchError={project.error} />;
 }

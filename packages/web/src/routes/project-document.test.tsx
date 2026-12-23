@@ -360,6 +360,90 @@ describe("project document page", () => {
 		).toHaveAttribute("href", "/p/pr1?tab=documents");
 	});
 
+	it.each([
+		{
+			status: 404,
+			code: "not_found",
+			notice: "This document no longer exists.",
+		},
+		{
+			status: 400,
+			code: "bad_request",
+			notice: "Could not get the latest version of this document: Broken",
+		},
+	])(
+		"keeps the edits when fetching the document again fails with $status",
+		async ({ status, code, notice }) => {
+			let failing = false;
+			mockApi(
+				routes(() =>
+					failing
+						? new Reply(status, { error: { code, message: "Broken" } })
+						: detail(),
+				),
+			);
+			await renderApp("/p/pr1/documents/d1");
+			const user = userEvent.setup();
+			const text = await screen.findByRole("textbox", { name: "Text" });
+			await user.type(text, ", world");
+
+			failing = true;
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+			expect(await screen.findByRole("alert")).toHaveTextContent(notice);
+			// The same element: it was not mounted again.
+			expect(text).toBeInTheDocument();
+			expect(text).toHaveValue("Hello, world");
+			expect(text).toHaveFocus();
+			expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+
+			failing = false;
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+			await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+			expect(text).toBeInTheDocument();
+			expect(text).toHaveValue("Hello, world");
+		},
+	);
+
+	it("keeps the edits while a project that failed to load is fetched again", async () => {
+		let failing = true;
+		let release: () => void = () => {};
+		const api = mockApi([
+			...routes(() => detail()),
+			[
+				"GET",
+				/^\/api\/projects\/pr1$/,
+				async () => {
+					if (failing) {
+						return new Reply(400, {
+							error: { code: "bad_request", message: "Broken" },
+						});
+					}
+					await new Promise<void>((resolve) => {
+						release = resolve;
+					});
+					return project;
+				},
+			],
+		]);
+		await renderApp("/p/pr1/documents/d1");
+		const text = await screen.findByRole("textbox", { name: "Text" });
+		await userEvent.type(text, "!");
+
+		failing = false;
+		const fetches = () =>
+			api.requests.filter((r) => r.path === "/api/projects/pr1").length;
+		const before = fetches();
+		appEvents().onEvent({ type: "project", projectId: "pr1" });
+		await waitFor(() => expect(fetches()).toBe(before + 1));
+		expect(text).toBeInTheDocument();
+		release();
+		expect(
+			await screen.findByRole("link", { name: "Back to Research" }),
+		).toBeInTheDocument();
+		expect(text).toBeInTheDocument();
+		expect(text).toHaveValue("Hello!");
+	});
+
 	it("only links to the project when it is in the trash", async () => {
 		const api = mockApi(routes(() => detail(), { ...project, deletedAt: 5 }));
 		await renderApp("/p/pr1/documents/d1");
