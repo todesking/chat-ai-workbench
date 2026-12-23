@@ -152,7 +152,7 @@ export const LlmCallInputTokensSchema = z.object({
 		.array(z.object({ parts: z.array(orNull(TokenEstimateSchema)) }))
 		.meta({
 			description:
-				"In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, or a file that is not text)",
+				"In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, a file that is not text, or reasoning without its text)",
 		}),
 });
 export type LlmCallInputTokens = z.infer<typeof LlmCallInputTokensSchema>;
@@ -164,14 +164,14 @@ export const LlmCallOutputTokensSchema = z.object({
 	}),
 	unattributed: z.number().int().nonnegative().nullable().meta({
 		description:
-			"The reported output tokens given to no part, such as reasoning tokens without reasoning parts (null without a reported count)",
+			"The reported output tokens given to no part, such as reasoning tokens without a reasoning part to take them (null without a reported count)",
 	}),
 	start: z.number().int().nonnegative().meta({
 		description: "The position of `parts[0]` in the generation's output",
 	}),
 	parts: z.array(z.number().int().nonnegative().nullable()).meta({
 		description:
-			"The output parts the call wrote; null for a part that is not counted (tool results, sources, files)",
+			"The output parts the call wrote; null for a part that is not counted (tool results, sources, files, and reasoning without its text unless it is the only reasoning part and reasoning tokens are reported)",
 	}),
 });
 export type LlmCallOutputTokens = z.infer<typeof LlmCallOutputTokensSchema>;

@@ -4200,7 +4200,7 @@
 										"parts"
 									]
 								},
-								"description": "In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, or a file that is not text)"
+								"description": "In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, a file that is not text, or reasoning without its text)"
 							}
 						},
 						"required": [
@@ -4223,7 +4223,7 @@
 								"type": "integer",
 								"nullable": true,
 								"minimum": 0,
-								"description": "The reported output tokens given to no part, such as reasoning tokens without reasoning parts (null without a reported count)"
+								"description": "The reported output tokens given to no part, such as reasoning tokens without a reasoning part to take them (null without a reported count)"
 							},
 							"start": {
 								"type": "integer",
@@ -4237,7 +4237,7 @@
 									"nullable": true,
 									"minimum": 0
 								},
-								"description": "The output parts the call wrote; null for a part that is not counted (tool results, sources, files)"
+								"description": "The output parts the call wrote; null for a part that is not counted (tool results, sources, files, and reasoning without its text unless it is the only reasoning part and reasoning tokens are reported)"
 							}
 						},
 						"required": [

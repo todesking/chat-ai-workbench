@@ -25,6 +25,7 @@ import {
 import { generationContextQuery } from "../../lib/queries.ts";
 import {
 	foldedMessageTokens,
+	isSoleMessageItem,
 	messagePartTokens,
 	type PartTokens,
 	slicePartTokens,
@@ -109,7 +110,9 @@ function ContextView({
 					// biome-ignore lint/suspicious/noArrayIndexKey: see above
 					key={index}
 					section={section}
-					tokens={tokens?.system[index]}
+					tokens={
+						context.system.length === 1 ? undefined : tokens?.system[index]
+					}
 				/>
 			))}
 		</ContentItem>
@@ -122,7 +125,9 @@ function ContextView({
 					<li key={tool.name} className="flex flex-col gap-1">
 						<div className="flex flex-wrap items-baseline gap-x-2">
 							<span className="font-mono text-sm">{tool.name}</span>
-							<TokenCount estimate={tokens?.tools[index]} />
+							{context.tools.length > 1 && (
+								<TokenCount estimate={tokens?.tools[index]} />
+							)}
 						</div>
 						<PlainText text={tool.description} />
 						<CollapsibleJson
@@ -297,7 +302,7 @@ function SystemSectionItem({
 // A message, or its parts from `start` to `end` when it is split by a fold
 // (marked "continued" after it). Tool calls find their results among all of
 // the message's parts. `tokens` are the estimates of all of its parts; the
-// heading gives the total of those shown.
+// heading gives the total of those shown, which an only part does not repeat.
 function MessageItem({
 	message,
 	start = 0,
@@ -315,6 +320,7 @@ function MessageItem({
 	const results = sentResults(message.parts);
 	const shown =
 		tokens === undefined ? undefined : slicePartTokens(tokens, start, end);
+	const totalAbove = isSoleMessageItem(parts);
 	return (
 		<ContentItem
 			heading={heading}
@@ -329,6 +335,7 @@ function MessageItem({
 						segment={segment}
 						results={results}
 						tokens={shown}
+						totalAbove={totalAbove}
 					/>
 				))
 			)}
@@ -364,10 +371,12 @@ function Segment({
 	segment,
 	results,
 	tokens,
+	totalAbove,
 }: {
 	segment: ContextSegment;
 	results: ContentPart[];
 	tokens: PartTokens | undefined;
+	totalAbove: boolean;
 }) {
 	const segmentTokens = (count: number) =>
 		tokens === undefined
@@ -381,6 +390,7 @@ function Segment({
 					results={results}
 					nested
 					tokens={segmentTokens(segment.parts.length)}
+					totalAbove={totalAbove}
 				/>
 			);
 		case "inline":
@@ -391,6 +401,7 @@ function Segment({
 						results={results}
 						nested
 						tokens={segmentTokens(segment.parts.length)}
+						totalAbove={totalAbove}
 					/>
 				</Frame>
 			);
@@ -398,7 +409,10 @@ function Segment({
 			return <OmittedParts parts={segment.parts} results={results} />;
 		case "elided":
 			return (
-				<Frame label="Elided" tokens={tokens?.parts[segment.index]}>
+				<Frame
+					label="Elided"
+					tokens={totalAbove ? null : tokens?.parts[segment.index]}
+				>
 					<p className="text-xs text-muted-foreground">Sent instead:</p>
 					<PlainText text={segment.placeholder} />
 					<CollapsibleJson label="Original part" value={segment.part} />

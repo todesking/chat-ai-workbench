@@ -181,6 +181,59 @@ describe("allocateOutputTokens", () => {
 		).toEqual({ scaled: true, unattributed: 60, parts: [40, null] });
 	});
 
+	it("gives the reasoning tokens to the only reasoning part without text", () => {
+		const hidden: OutputSizes = {
+			parts: [
+				{ tokens: 0, reasoning: true },
+				{ tokens: 10, reasoning: false },
+			],
+			uncounted: false,
+		};
+		expect(
+			allocateOutputTokens(hidden, {
+				outputTokens: 6054,
+				reasoningTokens: 123,
+			}),
+		).toEqual({ scaled: true, unattributed: 0, parts: [123, 5931] });
+		// Not known to be 0 when none are reported.
+		for (const usage of [
+			{ outputTokens: 50 },
+			{ outputTokens: 50, reasoningTokens: 0 },
+		]) {
+			expect(allocateOutputTokens(hidden, usage)).toEqual({
+				scaled: true,
+				unattributed: 0,
+				parts: [null, 50],
+			});
+		}
+		expect(allocateOutputTokens(hidden, undefined)).toEqual({
+			scaled: false,
+			unattributed: null,
+			parts: [null, 10],
+		});
+	});
+
+	it("does not count reasoning parts without text among several", () => {
+		const text = { tokens: 10, reasoning: false };
+		const empty = { tokens: 0, reasoning: true };
+		const usage = { outputTokens: 100, reasoningTokens: 60 };
+		expect(
+			allocateOutputTokens(
+				{ parts: [empty, text, empty], uncounted: false },
+				usage,
+			),
+		).toEqual({ scaled: true, unattributed: 60, parts: [null, 40, null] });
+		expect(
+			allocateOutputTokens(
+				{
+					parts: [{ tokens: 5, reasoning: true }, empty, text],
+					uncounted: false,
+				},
+				usage,
+			),
+		).toEqual({ scaled: true, unattributed: 0, parts: [60, null, 40] });
+	});
+
 	it("splits the output over every part without reasoning tokens", () => {
 		expect(allocateOutputTokens(sizes, { outputTokens: 25 })).toEqual({
 			scaled: true,
@@ -328,6 +381,29 @@ describe("inputSizes", () => {
 			],
 			uncounted: false,
 		});
+	});
+
+	it("does not count reasoning without its text", () => {
+		const context: ModelContext = {
+			system: [],
+			tools: [],
+			messages: [
+				{
+					role: "assistant",
+					parts: [
+						{ ref: { inline: { type: "reasoning", text: "" } } },
+						{ ref: { inline: { type: "text", text: "Hi" } } },
+					],
+				},
+			],
+		};
+		const sizes = inputSizes(
+			context,
+			{ messagePart: () => undefined, outputPart: () => undefined },
+			{ count: (text) => text.length, blobText: () => undefined },
+		);
+		expect(sizes.messages).toEqual([[null, 2]]);
+		expect(sizes.uncounted).toBe(false);
 	});
 
 	it("marks files that are not text as uncounted", () => {
