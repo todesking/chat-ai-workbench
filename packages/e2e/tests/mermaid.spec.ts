@@ -2,6 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 import {
 	type ApiClient,
 	createConversation,
+	postedMessage,
+	sendAside,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
@@ -10,6 +12,7 @@ import { expect, test } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
 import { dragSelect } from "../src/selection.ts";
 import {
+	asideAssistantMessages,
 	asideDraftText,
 	asideMessageBox,
 	askButton,
@@ -169,4 +172,187 @@ test("quotes the whole block of a selection in a diagram", async ({
 	await dragSelect(page, diagram, "Start", "Finish");
 	await askButton(page).click();
 	await expect(asideMessageBox(page)).toHaveValue(asideDraftText(FLOWCHART));
+});
+
+function mermaid(...lines: string[]): string {
+	return ["```mermaid", ...lines, "```"].join("\n");
+}
+
+// Nodes side by side, about 200px each.
+function nodesInRow(count: number): string {
+	return mermaid(
+		"flowchart LR",
+		...Array.from(
+			{ length: count - 1 },
+			(_, i) =>
+				`  N${i}[Step ${i + 1} of the work] --> N${i + 1}[Step ${i + 2} of the work]`,
+		),
+	);
+}
+
+const GANTT = mermaid(
+	"gantt",
+	"  title Plan",
+	"  dateFormat YYYY-MM-DD",
+	"  section Build",
+	"  Design the storage :a1, 2026-01-01, 30d",
+	"  Write the server :after a1, 20d",
+);
+
+// How a drawn diagram fits its block: its width, the width it has room for,
+// its natural width, its smallest text as shown and how far it scrolls.
+function fitOf(diagram: Locator) {
+	return diagram.evaluate((block) => {
+		const svg = block.querySelector("svg");
+		if (svg === null) throw new Error("Not drawn");
+		const { width } = svg.getBoundingClientRect();
+		const natural = svg.viewBox.baseVal.width;
+		const sizes = Array.from(svg.querySelectorAll("text, tspan, p, span"))
+			.filter((element) => element.textContent?.trim())
+			.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+		const { paddingLeft, paddingRight } = getComputedStyle(block);
+		return {
+			width,
+			room:
+				block.clientWidth -
+				Number.parseFloat(paddingLeft) -
+				Number.parseFloat(paddingRight),
+			natural,
+			textSize: (Math.min(...sizes) * width) / natural,
+			overflow: block.scrollWidth - block.clientWidth,
+		};
+	});
+}
+
+async function expectScrollsReadably(
+	diagram: Locator,
+	textSize = 11,
+): Promise<void> {
+	await expect
+		.poll(async () => (await fitOf(diagram)).overflow)
+		.toBeGreaterThan(0);
+	const fit = await fitOf(diagram);
+	expect(fit.width).toBeGreaterThan(fit.room);
+	expect(fit.textSize).toBeCloseTo(textSize, 1);
+}
+
+async function expectPageFits(page: Page): Promise<void> {
+	const overflows = await page.evaluate((thread) => {
+		const elements = [
+			document.documentElement,
+			...document.querySelectorAll(`main, ${thread}`),
+		];
+		return elements.map((element) => element.scrollWidth - element.clientWidth);
+	}, MAIN_THREAD);
+	expect(Math.max(...overflows)).toBeLessThanOrEqual(0);
+}
+
+// Opens a finished reply with the diagrams.
+async function openDiagrams(
+	page: Page,
+	api: ApiClient,
+	llm: FakeLlm,
+	diagrams: readonly string[],
+): Promise<{ id: string; replyId: string; blocks: Locator }> {
+	const { id } = await createConversation(api, { title: "Diagrams" });
+	llm.reply(diagrams.join("\n\n"));
+	const posted = await sendMessage(api, id, null, "Draw them");
+	await waitForConversation(api, id);
+	await page.goto(`/c/${id}`);
+	const blocks = mainThread(page).locator("[data-mermaid-diagram]");
+	await expect(blocks.locator("svg")).toHaveCount(diagrams.length);
+	return { id, replyId: postedMessage(posted, "assistant").id, blocks };
+}
+
+test("scrolls a diagram too wide to be read when fitted inside its block", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await page.emulateMedia({ colorScheme: "light" });
+	const { blocks } = await openDiagrams(page, api, llm, [
+		nodesInRow(13),
+		GANTT,
+	]);
+	const wide = blocks.first();
+	await expectScrollsReadably(wide);
+	// The dates of a Gantt chart are 10px, so it is not shrunk at all.
+	await expectScrollsReadably(blocks.last(), 10);
+	await expectPageFits(page);
+
+	await test.step("to its end with the wheel", async () => {
+		const last = wide.locator(".node").filter({ hasText: "13" });
+		await expect(last).toBeAttached();
+		await expect(last).not.toBeInViewport();
+		await wide.hover();
+		await page.mouse.wheel(5000, 0);
+		await expect(last).toBeInViewport({ ratio: 1 });
+	});
+
+	await test.step("after it is drawn again in the other colors", async () => {
+		const id = await wide.locator("svg").getAttribute("id");
+		await page.emulateMedia({ colorScheme: "dark" });
+		await expect(wide.locator("svg")).not.toHaveAttribute("id", id ?? "");
+		await expectScrollsReadably(wide);
+	});
+
+	await test.step("after switching to the source and back", async () => {
+		const message = assistantMessages(page);
+		await message.getByRole("button", { name: "Source" }).first().click();
+		await expect(blocks).toHaveCount(1);
+		await message.getByRole("button", { name: "Diagram" }).first().click();
+		await expect(blocks).toHaveCount(2);
+		await expectScrollsReadably(wide);
+	});
+});
+
+test("fits a diagram to its block while its text stays readable", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { id, replyId, blocks } = await openDiagrams(page, api, llm, [
+		nodesInRow(4),
+		nodesInRow(2),
+	]);
+	const slightlyWide = blocks.first();
+	const small = blocks.last();
+
+	await test.step("shrinking one that is slightly wider", async () => {
+		const fit = await fitOf(slightlyWide);
+		expect(fit.natural).toBeGreaterThan(fit.room);
+		expect(fit.width).toBeCloseTo(fit.room, 0);
+		expect(fit.overflow).toBe(0);
+		expect(fit.textSize).toBeGreaterThanOrEqual(11);
+	});
+
+	await test.step("leaving one that fits at its size", async () => {
+		const fit = await fitOf(small);
+		expect(fit.width).toBeCloseTo(fit.natural, 0);
+		expect(fit.overflow).toBe(0);
+	});
+
+	await test.step("scrolling beside the aside pane and in it", async () => {
+		llm.reply(nodesInRow(4));
+		const aside = await sendAside(api, id, replyId, "Step 1", "Again");
+		await waitForConversation(api, id);
+		await page.goto(`/c/${id}?aside=${postedMessage(aside, "user").id}`);
+		const inPane = asideAssistantMessages(page).locator(
+			"[data-mermaid-diagram]",
+		);
+		await expect(inPane.locator("svg")).toBeVisible();
+		await expectScrollsReadably(inPane);
+		await expectScrollsReadably(slightlyWide);
+		await expectPageFits(page);
+	});
+
+	await test.step("scrolling once the screen gets narrow, and back", async () => {
+		await page.goto(`/c/${id}`);
+		await expect(slightlyWide.locator("svg")).toBeVisible();
+		await page.setViewportSize({ width: 390, height: 844 });
+		await expectScrollsReadably(slightlyWide);
+		await expectPageFits(page);
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await expect.poll(async () => (await fitOf(slightlyWide)).overflow).toBe(0);
+	});
 });

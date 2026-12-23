@@ -43,11 +43,17 @@ async function openDiagrams(
 	return message;
 }
 
+async function scrollToEnds(message: Locator): Promise<void> {
+	for (const diagram of await message.locator("[data-mermaid-diagram]").all()) {
+		await diagram.evaluate((e) => e.scrollTo({ left: e.scrollWidth }));
+	}
+}
+
 scene(
 	"diagrams",
 	{
 		checks: [
-			"Every label of the flowchart and the sequence diagram is readable on what is behind it, those on edges and in the note too, and none is cut off.",
+			"Every label of the flowchart and the sequence diagram is readable on what is behind it, those on edges and in the note too, and none is cut off (in narrow, the sequence diagram is cut at its block's edge, and the end image shows the rest).",
 			"Lines, arrow heads and frames are visible against the background.",
 			"The diagram's colors go with the app's: no bright area in dark, no dark area in light.",
 			"The diagrams stay within their blocks.",
@@ -56,6 +62,10 @@ scene(
 	async (context) => {
 		const message = await openDiagrams(context, [FLOWCHART, SEQUENCE]);
 		await context.shot("", { of: message });
+		if (context.view.endsWith("narrow")) {
+			await scrollToEnds(message);
+			await context.shot("end", { of: message });
+		}
 	},
 );
 
@@ -80,23 +90,33 @@ const LARGE_SEQUENCE = mermaid(
 	].join("\n"),
 );
 
+const LARGE_GANTT = mermaid(`gantt
+  title Release plan
+  dateFormat YYYY-MM-DD
+  section Server
+    Design the storage :a1, 2026-01-01, 30d
+    Write the API      :a2, after a1, 40d
+  section Web
+    Draw the pages     :b1, 2026-01-20, 35d
+    Test the release   :after a2, 20d`);
+
 scene(
 	"large-diagrams",
 	{
 		checks: [
-			"The labels of the wide flowchart and of the wide sequence diagram are large enough to read.",
+			"The labels of the wide flowchart, of the wide sequence diagram and of the Gantt chart are large enough to read.",
 			"A diagram wider than its block is cut at the block's edge, not drawn over it, and its end is shown after scrolling it.",
 		],
 		views: ["light-wide", "dark-narrow"],
 	},
 	async (context) => {
-		const message = await openDiagrams(context, [LARGE, LARGE_SEQUENCE]);
+		const message = await openDiagrams(context, [
+			LARGE,
+			LARGE_SEQUENCE,
+			LARGE_GANTT,
+		]);
 		await context.shot("start", { of: message });
-		for (const diagram of await message
-			.locator("[data-mermaid-diagram]")
-			.all()) {
-			await diagram.evaluate((e) => e.scrollTo({ left: e.scrollWidth }));
-		}
+		await scrollToEnds(message);
 		await context.shot("end", { of: message });
 	},
 );
