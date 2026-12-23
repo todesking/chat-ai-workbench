@@ -155,6 +155,13 @@ test.describe("copying", () => {
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 			markdown,
 		);
+
+		// The code block's own button copies its code alone.
+		await reply.getByRole("button", { name: "Copy code" }).click();
+		await expect(reply.getByRole("button", { name: "Copied" })).toBeVisible();
+		expect(
+			(await page.evaluate(() => navigator.clipboard.readText())).trimEnd(),
+		).toBe("const x = 1;");
 	});
 });
 

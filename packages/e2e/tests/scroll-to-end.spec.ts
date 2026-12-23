@@ -165,6 +165,65 @@ test("follows content that grows after it is rendered", async ({
 	await reply.finish();
 });
 
+// Once finished, a reply is rendered again with the positions of its source.
+for (const where of ["at its end", "scrolled up"] as const) {
+	test(`shows a long reply the same when it finishes, ${where}`, async ({
+		page,
+		llm,
+	}) => {
+		const reply = llm.replyStream();
+		llm.title("Long answers");
+		await page.goto("/");
+		await send(page, "Write a long answer");
+		const main = mainThread(page);
+		const message = assistantMessages(page);
+		for (let n = 1; n <= 8; n++) {
+			await reply.send(
+				`## Section ${n}\n\n${paragraph(n)} with \\(x_${n}^2\\) in **it**.\n\n$$\n\\sum_{k=1}^{n} \\frac{x_k}{${n}}\n$$\n\n\`\`\`ts\n${codeLines(n, 4)}\`\`\`\n\n`,
+			);
+			await expect(message).toContainText(`value_${n}_4`);
+		}
+		const highlighted = message.locator("pre.shiki:has(span[style])");
+		await expect(highlighted).toHaveCount(8);
+		await expect(message.locator(".katex-display")).toHaveCount(8);
+		await page.evaluate(() => document.fonts.ready);
+		await expectAtEnd(main);
+		if (where === "scrolled up") {
+			const bottom = await settledScrollTop(main);
+			await wheel(page, main, -600);
+			await expect
+				.poll(() => settledScrollTop(main))
+				.toBeLessThan(bottom - 100);
+		}
+
+		const stopRecording = await recordFrames(
+			page,
+			"article[aria-label='Assistant message'] [data-message-text]",
+			{ count: ".katex, pre.shiki span[style]" },
+		);
+		await reply.finish();
+		await expect(message).toHaveAttribute("aria-busy", "false");
+		await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+			"Long answers",
+		);
+		await expect(message.locator("[data-source-leaf]").first()).toBeAttached();
+		const frames = await stopRecording();
+		const [first] = frames;
+		if (first === undefined) throw new Error("No frames");
+		expect(first.count).toBeGreaterThan(50);
+		for (const frame of frames) {
+			expect(frame.text).toBe(first.text);
+			expect(frame.count).toBe(first.count);
+			expect(Math.abs(frame.height - first.height)).toBeLessThanOrEqual(1);
+		}
+		// Following the end, the text moves once, as the row below it goes.
+		const tops = frames.map((frame) => frame.top);
+		expect(
+			tops.filter((top, i) => i > 0 && top !== tops[i - 1]).length,
+		).toBeLessThanOrEqual(where === "scrolled up" ? 0 : 1);
+	});
+}
+
 test("stops following when scrolled up and follows again at the end", async ({
 	page,
 	llm,
