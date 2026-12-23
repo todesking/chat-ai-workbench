@@ -4,6 +4,42 @@ import {
 	waitForConversation,
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
+import { sidebar, trashConversations } from "../src/ui.ts";
+
+test("lists deleted conversations among many others and restores one", async ({
+	page,
+	api,
+}) => {
+	const remove = (id: string) =>
+		api.api.conversations[":id"].$delete({ param: { id } });
+	await remove((await createConversation(api, { title: "Gone first" })).id);
+	await remove((await createConversation(api, { title: "Gone next" })).id);
+	// More than a page of conversations that are newer and not deleted.
+	for (let i = 1; i <= 55; i++) {
+		await createConversation(api, { title: `Conversation ${i}` });
+	}
+
+	await page.goto("/trash");
+	const items = trashConversations(page).getByRole("listitem");
+	await expect(items).toHaveCount(2);
+	await expect(items.first()).toHaveAccessibleName("Gone next");
+	await items
+		.filter({ hasText: "Gone first" })
+		.getByRole("button", { name: "Restore" })
+		.click();
+	await expect(items).toHaveCount(1);
+	await expect(items).toHaveAccessibleName("Gone next");
+
+	// Back in the list, below the newer ones.
+	const link = sidebar(page).getByRole("link", { name: "Gone first" });
+	await sidebar(page).hover();
+	await page.mouse.wheel(0, 10_000);
+	await expect(link).toBeVisible();
+	await link.click();
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Gone first" }),
+	).toBeVisible();
+});
 
 test("deletes a conversation in the trash permanently", async ({
 	page,

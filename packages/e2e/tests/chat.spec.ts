@@ -103,6 +103,45 @@ async function expectWithinWidth(scroller: Locator, items: Locator[]) {
 	}
 }
 
+// How many lines the text of `locator` takes up.
+async function lineCount(locator: Locator): Promise<number> {
+	return locator.evaluate((element) =>
+		Math.round(
+			element.clientHeight /
+				Number.parseFloat(getComputedStyle(element).lineHeight),
+		),
+	);
+}
+
+// Prose without anything that needs breaking up.
+const PROSE = `The committee considered several alternative explanations, nevertheless acknowledging considerable uncertainty throughout. 長い文章を画面の幅に合わせて折り返すときも、英語の単語 (internationalization) は途中で切らず、句読点は行の頭に置かない。`;
+
+// Checks that the text of `locator` is wrapped, but only where lines of
+// prose may break: not inside its Latin words, nor before 、 and 。.
+async function expectWrappedAsProse(locator: Locator) {
+	const found = await locator.evaluate((element) => {
+		const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+		const range = document.createRange();
+		const tops = new Set<number>();
+		const broken: string[] = [];
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			const text = node.nodeValue ?? "";
+			for (const match of text.matchAll(/[A-Za-z]+|.[、。]/g)) {
+				range.setStart(node, match.index);
+				range.setEnd(node, match.index + match[0].length);
+				const lines = new Set(
+					[...range.getClientRects()].map((rect) => Math.round(rect.bottom)),
+				);
+				if (lines.size > 1) broken.push(match[0]);
+				for (const line of lines) tops.add(line);
+			}
+		}
+		return { broken, lines: tops.size };
+	});
+	expect(found.lines).toBeGreaterThan(1);
+	expect(found.broken).toEqual([]);
+}
+
 for (const [name, viewport] of [
 	["a wide screen", { width: 1280, height: 720 }],
 	["a narrow screen", { width: 600, height: 900 }],
@@ -156,6 +195,7 @@ for (const [name, viewport] of [
 			await animationsFinished(menu);
 			const listed = menu.getByText(LONG_URL, { exact: true });
 			await expectNotCut(listed);
+			expect(await lineCount(listed)).toBe(2);
 			await expectWithinWidth(menu, [listed]);
 			await page.keyboard.press("Escape");
 			await expect(menu).toHaveCount(0);
@@ -171,6 +211,7 @@ for (const [name, viewport] of [
 				.first();
 			// The quote shows its first two lines rather than one cut-off line.
 			await expectNotCut(quote);
+			expect(await lineCount(quote)).toBe(2);
 			await expectWithinWidth(asidePane(page), [
 				quote,
 				asideUserMessages(page).getByText(LONG_URL, { exact: true }),
@@ -187,18 +228,78 @@ for (const [name, viewport] of [
 			const message = `Refused ${LONG_URL}`;
 			llm.replyError(400, message);
 			const conversation = await createConversation(api, { title: "Error" });
-			await sendMessage(api, conversation.id, null, "Question");
+			const posted = await sendMessage(api, conversation.id, null, "Question");
+			await waitForConversation(api, conversation.id);
+			llm.replyError(400, message);
+			const aside = await sendAside(
+				api,
+				conversation.id,
+				postedMessage(posted, "assistant").id,
+				"Refused",
+				"Why?",
+			);
+			await waitForConversation(api, conversation.id);
+
+			const expectErrorWrapped = async (thread: Locator, reply: Locator) => {
+				const error = reply.getByText(message, { exact: true });
+				await expect(error).toBeVisible();
+				await reply.getByText("Provider response").click();
+				const details = reply.locator("pre");
+				await expect(details).toContainText(LONG_URL);
+				await expectWithinWidth(thread, [error, details]);
+				await expectNotCut(details);
+			};
+			await page.goto(`/c/${conversation.id}`);
+			await expectErrorWrapped(mainThread(page), assistantMessages(page));
+
+			await page.goto(
+				`/c/${conversation.id}?aside=${postedMessage(aside, "assistant").id}`,
+			);
+			await expect(asideAssistantMessages(page)).toBeVisible();
+			await animationsFinished(asidePane(page));
+			await expectErrorWrapped(asidePane(page), asideAssistantMessages(page));
+		});
+
+		test("wraps prose between its words", async ({ page, api, llm }) => {
+			llm.replyError(400, PROSE);
+			const conversation = await createConversation(api, { title: "Prose" });
+			const posted = await sendMessage(api, conversation.id, null, PROSE);
+			await waitForConversation(api, conversation.id);
+			llm.replyError(400, PROSE);
+			const aside = await sendAside(
+				api,
+				conversation.id,
+				postedMessage(posted, "assistant").id,
+				PROSE,
+				PROSE,
+			);
 			await waitForConversation(api, conversation.id);
 
 			await page.goto(`/c/${conversation.id}`);
+			await expectWrappedAsProse(
+				userMessages(page).getByText(PROSE, { exact: true }),
+			);
 			const reply = assistantMessages(page);
-			const error = reply.getByText(message, { exact: true });
-			await expect(error).toBeVisible();
-			await reply.getByText("Provider response").click();
-			const details = reply.locator("pre");
-			await expect(details).toContainText(LONG_URL);
-			await expectWithinWidth(mainThread(page), [error, details]);
-			await expectNotCut(details);
+			await expectWrappedAsProse(reply.getByText(PROSE, { exact: true }));
+			await reply.getByRole("button", { name: "1 aside" }).click();
+			const menu = page.getByRole("menu");
+			await animationsFinished(menu);
+			await expectWrappedAsProse(menu.getByText(PROSE, { exact: true }));
+
+			await page.goto(
+				`/c/${conversation.id}?aside=${postedMessage(aside, "assistant").id}`,
+			);
+			await expect(asideAssistantMessages(page)).toBeVisible();
+			await animationsFinished(asidePane(page));
+			await expectWrappedAsProse(
+				asidePane(page).getByRole("button", { name: PROSE, exact: true }),
+			);
+			await expectWrappedAsProse(
+				asideUserMessages(page).getByText(PROSE, { exact: true }),
+			);
+			await expectWrappedAsProse(
+				asideAssistantMessages(page).getByText(PROSE, { exact: true }),
+			);
 		});
 	});
 }
