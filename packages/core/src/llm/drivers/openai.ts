@@ -1,7 +1,11 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import * as z from "zod";
 import type { ModelListClient, RemoteModel } from "../models.ts";
-import { type ProviderDriver, sdkSettings, unchangedCall } from "./driver.ts";
+import {
+	type ProviderCall,
+	type ProviderDriver,
+	sdkSettings,
+} from "./driver.ts";
 
 const OpenAIModelsSchema = z.looseObject({
 	data: z.array(z.looseObject({ id: z.string() })),
@@ -15,10 +19,24 @@ export async function listOpenAIModels(
 	return body.data.map((model) => ({ id: model.id }));
 }
 
+// With `store` on, the SDK sends earlier output back as references to what
+// OpenAI has stored. With it off, the SDK sends the output itself, and asks
+// reasoning models for encrypted reasoning.
+function prepareOpenAICall(call: ProviderCall): ProviderCall {
+	const openai = call.providerOptions?.openai ?? {};
+	return {
+		...call,
+		providerOptions: {
+			...call.providerOptions,
+			openai: { ...openai, store: openai.store ?? false },
+		},
+	};
+}
+
 export const openaiDriver: ProviderDriver = {
 	defaultBaseURL: "https://api.openai.com/v1",
 	createModel: (provider, modelId, fetch) =>
 		createOpenAI(sdkSettings(provider, fetch))(modelId),
 	listRemoteModels: listOpenAIModels,
-	prepareCall: unchangedCall,
+	prepareCall: prepareOpenAICall,
 };
