@@ -239,6 +239,16 @@ test.describe("the bottom row", () => {
 			await expectBottomRowApart(asideComposer(page), [...CONTROLS, "Send"]);
 		});
 
+		test("shows the aside's sheet over the whole width", async ({
+			page,
+			api,
+			llm,
+		}) => {
+			await openSeededAside(page, api, llm);
+			const box = await asidePane(page).boundingBox();
+			expect(box).toMatchObject({ x: 0, width: 409 });
+		});
+
 		// The "(modified)" mark of the preset does not shrink, and covers the
 		// attach button and the diff button in the sheet's narrow composer.
 		test.fixme("keeps its controls apart in the aside's sheet with changed settings", async ({

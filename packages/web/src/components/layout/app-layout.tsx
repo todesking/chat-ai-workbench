@@ -80,7 +80,7 @@ function NarrowHeader() {
 				<SheetContent
 					side="left"
 					aria-describedby={undefined}
-					className="w-72 gap-0 bg-sidebar p-0"
+					className="gap-0 bg-sidebar p-0"
 					onClick={closeOnLink}
 				>
 					<SheetTitle className="sr-only">Sidebar</SheetTitle>
