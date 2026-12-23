@@ -82,6 +82,14 @@ export function createAppEventRefresher(
 		refetch(queryClient, { queryKey: queryKeys.projectConversationLists });
 	};
 
+	// The presets behind them may have changed, which no conversation tells.
+	const refreshEffectiveSettings = () => {
+		refetch(queryClient, {
+			queryKey: queryKeys.conversationDetails,
+			predicate: ({ queryKey }) => queryKey[3] === "effective-settings",
+		});
+	};
+
 	const refreshConfig = () => {
 		refetch(queryClient, { queryKey: queryKeys.configStatus });
 		// Not the model lists and sign-in states below it.
@@ -129,6 +137,7 @@ export function createAppEventRefresher(
 		for (const id of projects) {
 			refetch(queryClient, { queryKey: queryKeys.project(id) });
 		}
+		if (config || projects.size > 0) refreshEffectiveSettings();
 		for (const id of conversations) refreshConversation(id);
 		if (generations.size > 0) {
 			refetch(queryClient, { queryKey: queryKeys.generationLists });

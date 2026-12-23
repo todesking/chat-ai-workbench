@@ -3,8 +3,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationDetail, Message } from "../lib/api-types.ts";
+import { queryKeys } from "../lib/queries.ts";
 import {
 	type ApiRoute,
+	appEvents,
 	chooseModel,
 	mockApi,
 	Reply,
@@ -296,6 +298,67 @@ describe("generation settings in a conversation", () => {
 		expect(
 			await (await composer()).findByRole("button", { name: "Preset" }),
 		).toHaveTextContent("Preset One(modified)");
+	});
+
+	// The default preset behind the settings, changed in another tab.
+	function changingPreset() {
+		const preset = { model: "model-a2" };
+		const route: ApiRoute = [
+			"GET",
+			/^\/api\/conversations\/c1\/effective-settings$/,
+			() => ({
+				settings: { ...a2Settings, model: preset.model },
+				source: { type: "default-preset", presetId: "p1" },
+			}),
+		];
+		const change = () => {
+			preset.model = "model-new";
+			appEvents().onEvent({ type: "config" });
+		};
+		return { route, change };
+	}
+
+	it("follows a change of the preset and keeps the unsent changes", async () => {
+		const { route, change } = changingPreset();
+		const api = mockApi([...routes(), route]);
+		await renderApp("/c/c1");
+		const dialog = await openComposerSettings();
+		await userEvent.type(await dialog.findByLabelText("Top K"), "40");
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		change();
+
+		const bar = await composer();
+		expect(await bar.findByText("model-new")).toBeInTheDocument();
+		expect(
+			bar.getByRole("button", { name: "Discard settings changes" }),
+		).toBeInTheDocument();
+		await send("Next");
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+		expect(posts(api)[0]).toMatchObject({
+			generate: { patch: { params: { topK: 40 } } },
+		});
+		expect(posts(api)[0]).not.toHaveProperty("generate.patch.model");
+	});
+
+	it("applies only the edits made in an editor opened before the change", async () => {
+		const { route, change } = changingPreset();
+		mockApi([...routes(), route]);
+		const { queryClient } = await renderApp("/c/c1");
+		const dialog = await openComposerSettings();
+		await userEvent.type(await dialog.findByLabelText("Top K"), "40");
+
+		change();
+		await waitFor(() =>
+			expect(
+				queryClient.getQueryData(queryKeys.effectiveSettings("c1", "a2")),
+			).toMatchObject({ settings: { model: "model-new" } }),
+		);
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
+
+		expect(
+			await (await composer()).findByText("model-new"),
+		).toBeInTheDocument();
 	});
 
 	it("sends nothing when the settings are applied unchanged", async () => {

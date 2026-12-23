@@ -55,7 +55,11 @@ export function ComposerSettings({
 	patch: JsonObject;
 	onPatchChange: (patch: JsonObject) => void;
 }) {
-	const [editing, setEditing] = useState(false);
+	// The base when the editor was opened, so that a change of it meanwhile is
+	// not taken as an edit.
+	const [editingBase, setEditingBase] = useState<GenerationSettings | null>(
+		null,
+	);
 	// Taken when opened: the settings cannot change while the dialog is open.
 	const [diff, setDiff] = useState<{
 		preset: Preset;
@@ -150,7 +154,7 @@ export function ComposerSettings({
 					variant="ghost"
 					size="icon-xs"
 					aria-label="Generation settings"
-					onClick={() => setEditing(true)}
+					onClick={() => setEditingBase(base)}
 				>
 					<SlidersHorizontal />
 				</Button>
@@ -167,17 +171,19 @@ export function ComposerSettings({
 					<Undo2 />
 				</Button>
 			)}
-			{editing && (
+			{editingBase !== null && (
 				<Suspense fallback={null}>
 					<LazyGenerationSettingsDialog
 						title="Generation settings"
 						description="Changes apply to the next message you send."
 						submitLabel="Apply"
 						initial={settings}
-						base={base}
+						base={editingBase}
 						presets={presets.data}
 						onSubmit={onPatchChange}
-						onOpenChange={setEditing}
+						onOpenChange={(open) => {
+							if (!open) setEditingBase(null);
+						}}
 					/>
 				</Suspense>
 			)}
