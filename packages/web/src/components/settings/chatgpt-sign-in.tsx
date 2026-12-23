@@ -160,7 +160,7 @@ export function ChatGptSignIn({
 				<span
 					role="status"
 					aria-label={`ChatGPT sign-in of ${label}`}
-					className="min-w-0"
+					className="min-w-0 wrap-anywhere"
 				>
 					{state}
 				</span>
