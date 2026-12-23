@@ -556,18 +556,59 @@ test.describe("the model field", () => {
 			await expect(modelField(dialog)).toHaveText("alpha-2");
 		});
 
-		// Escape closes the list whether or not it is pressed to cancel the
-		// conversion (likewise the dialogs with text boxes).
-		test.fixme("keeps the list open when Escape cancels the conversion", async ({
+		test("keeps the list open when Escape cancels the conversion", async ({
 			page,
 			llm,
 		}) => {
-			const { search, press } = await startConversion(page, llm);
+			const { dialog, search, cdp, press } = await startConversion(page, llm);
 			await press("Escape");
 			await animationsFinished(page.locator("body"));
 			await expect(listbox(page)).toBeVisible();
 			await expect(search).toBeFocused();
+			await expect(search).toHaveValue("alpha-1");
+			// The modal list hides the dialog behind it from role locators.
+			await expect(page.locator("[data-slot=dialog-content]")).toBeVisible();
+
+			// Without a conversion, Escape closes the list, then the dialog.
+			await cdp.send("Input.insertText", { text: "-2" });
+			await page.keyboard.press("Escape");
+			await expect(listbox(page)).toBeHidden();
+			await expect(dialog).toBeVisible();
+			await page.keyboard.press("Escape");
+			await expect(dialog).toBeHidden();
 		});
+	});
+
+	test("keeps the settings dialog and its text when Escape cancels a conversion", async ({
+		page,
+	}) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const prompt = dialog.getByLabel("System prompt");
+		await prompt.fill("Answer in ");
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send("Input.imeSetComposition", {
+			text: "nihongo",
+			selectionStart: 7,
+			selectionEnd: 7,
+		});
+		await expect(prompt).toHaveValue("Answer in nihongo");
+		// Chrome reports the key as composing, Safari only by its key code.
+		for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+			await prompt.dispatchEvent("keydown", {
+				key: "Escape",
+				code: "Escape",
+				...init,
+			});
+			await animationsFinished(page.locator("body"));
+			await expect(dialog).toBeVisible();
+			await expect(prompt).toBeFocused();
+			await expect(prompt).toHaveValue("Answer in nihongo");
+		}
+
+		await cdp.send("Input.insertText", { text: "Japanese" });
+		await page.keyboard.press("Escape");
+		await expect(dialog).toBeHidden();
 	});
 
 	// The model list opened from the field in `scope` lies within the
