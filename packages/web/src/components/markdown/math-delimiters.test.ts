@@ -60,6 +60,40 @@ describe("normalizeMathDelimiters", () => {
 		);
 	});
 
+	it("leaves code blocks starting on the line of a list marker unchanged", () => {
+		for (const [first, rest] of [
+			["- ", "  "],
+			["* ", "  "],
+			["+ ", "  "],
+			["1. ", "   "],
+			["12) ", "    "],
+			["-\t", "\t"],
+			["- - ", "    "],
+			["1. - ", "     "],
+			["> - ", ">   "],
+			["> 1. ", ">    "],
+			["- > ", "  > "],
+		]) {
+			const code = `${first}\`\`\`js\n${rest}\\(x\\) \\[y\\]\n${rest}\`\`\`\n`;
+			expect(normalizeMathDelimiters(`${code}\n\\(a\\)\n\n\\[b\\]`)).toBe(
+				`${code}\n$$a$$\n\n$$\nb\n$$`,
+			);
+		}
+	});
+
+	it("does not close a code block at a fence after a list marker", () => {
+		const code = "- ```md\n  - ```\n  \\(x\\)\n  ```\n";
+		expect(normalizeMathDelimiters(`${code}\n\\(a\\)`)).toBe(`${code}\n$$a$$`);
+		const top = "```md\n- ```\n1. ```\n\\(x\\)\n```\n";
+		expect(normalizeMathDelimiters(`${top}\\(a\\)`)).toBe(`${top}$$a$$`);
+	});
+
+	it("does not take a fence in an indented code block of a list item as one", () => {
+		expect(normalizeMathDelimiters("-     ```\n\n\\(a\\)")).toBe(
+			"-     ```\n\n$$a$$",
+		);
+	});
+
 	it("leaves an unterminated fenced code block unchanged", () => {
 		const source = "\\(a\\)\n\n```\n\\(b\\)\n";
 		expect(normalizeMathDelimiters(source)).toBe("$$a$$\n\n```\n\\(b\\)\n");

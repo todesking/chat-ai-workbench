@@ -5,7 +5,12 @@
 
 // \x60 is a backtick, written out so that the style checker does not read a
 // template literal into the pattern.
-const FENCE = /^((?:[ \t]*>)*[ \t]*)(\x60{3,}|~{3,})(.*)$/;
+const FENCE = /^(\x60{3,}|~{3,})(.*)$/;
+const QUOTES = /^(?:[ \t]*>)*[ \t]*/;
+// Blockquote and list markers. A list marker with five or more spaces after it
+// starts an indented code block.
+const CONTAINERS =
+	/^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]{1,4}(?![ \t]))))*[ \t]*/;
 const LINE_PREFIX = /^((?:[ \t]*>)*[ \t]*)(?:([-*+]|\d{1,9}[.)])([ \t]+))?/;
 
 type Segment = { code: boolean; text: string };
@@ -20,23 +25,23 @@ function splitFences(source: string): Segment[] {
 		text = "";
 	};
 	for (const line of lines) {
-		const match = FENCE.exec(line.replace(/\r?\n$/, ""));
+		// Only the opening fence may follow a list marker: one in front of a fence
+		// inside the code is part of the code.
+		const prefix = fence === undefined ? CONTAINERS : QUOTES;
+		const [, marks = "", info = ""] =
+			FENCE.exec(line.replace(/\r?\n$/, "").replace(prefix, "")) ?? [];
 		if (fence === undefined) {
-			if (
-				match !== null &&
-				!(match[2]?.startsWith("`") && match[3]?.includes("`"))
-			) {
+			if (marks !== "" && !(marks.startsWith("`") && info.includes("`"))) {
 				flush(false);
-				fence = { char: match[2]?.[0] ?? "`", length: match[2]?.length ?? 3 };
+				fence = { char: marks.charAt(0), length: marks.length };
 			}
 			text += line;
 		} else {
 			text += line;
 			if (
-				match !== null &&
-				match[2]?.[0] === fence.char &&
-				(match[2]?.length ?? 0) >= fence.length &&
-				match[3]?.trim() === ""
+				marks.startsWith(fence.char) &&
+				marks.length >= fence.length &&
+				info.trim() === ""
 			) {
 				flush(true);
 				fence = undefined;
