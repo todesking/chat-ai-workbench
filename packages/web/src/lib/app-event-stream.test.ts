@@ -36,7 +36,12 @@ class FakeEventSource extends EventTarget {
 }
 
 function subscribe() {
-	const handlers = { onOpen: vi.fn(), onEvent: vi.fn(), onFail: vi.fn() };
+	const handlers = {
+		onOpen: vi.fn(),
+		onEvent: vi.fn(),
+		onDrop: vi.fn(),
+		onFail: vi.fn(),
+	};
 	const unsubscribe = subscribeAppEvents(handlers);
 	const source = FakeEventSource.instances.at(-1);
 	if (source === undefined) throw new Error("no EventSource");
@@ -79,28 +84,35 @@ describe("subscribeAppEvents", () => {
 		expect(onEvent).toHaveBeenCalledTimes(1);
 	});
 
-	it("reports each connection, and a refused one as failed", () => {
-		const { source, onOpen, onFail } = subscribe();
+	it("reports each connection, each drop and a refused connection", () => {
+		const { source, onOpen, onDrop, onFail } = subscribe();
 		source.open();
-		// Dropped: EventSource reconnects on its own.
+		expect(onDrop).not.toHaveBeenCalled();
+		// Dropped, then an attempt to reconnect fails: EventSource goes on.
 		source.fail(0);
+		source.fail(0);
+		expect(onDrop).toHaveBeenCalledTimes(2);
 		expect(onFail).not.toHaveBeenCalled();
 		source.open();
 		expect(onOpen).toHaveBeenCalledTimes(2);
 
 		source.fail(2);
 		expect(onFail).toHaveBeenCalledTimes(1);
+		expect(onDrop).toHaveBeenCalledTimes(2);
 	});
 
 	it("stops after unsubscribing", () => {
-		const { source, onOpen, onEvent, onFail, unsubscribe } = subscribe();
+		const { source, onOpen, onEvent, onDrop, onFail, unsubscribe } =
+			subscribe();
 		unsubscribe();
 		expect(source.readyState).toBe(2);
 		source.open();
 		source.emit("config", JSON.stringify({ type: "config" }));
+		source.fail(0);
 		source.fail(2);
 		expect(onOpen).not.toHaveBeenCalled();
 		expect(onEvent).not.toHaveBeenCalled();
+		expect(onDrop).not.toHaveBeenCalled();
 		expect(onFail).not.toHaveBeenCalled();
 	});
 });

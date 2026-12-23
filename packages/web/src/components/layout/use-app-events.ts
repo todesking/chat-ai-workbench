@@ -26,7 +26,9 @@ export function useAppEvents() {
 						refresher.refreshAll();
 					},
 					onEvent: refresher.onEvent,
+					onDrop: refresher.refreshHealth,
 					onFail: () => {
+						refresher.refreshHealth();
 						retry = setTimeout(subscribe, delay);
 						delay = Math.min(delay * 2, RECONNECT_MAX_DELAY_MS);
 					},
