@@ -24,6 +24,11 @@ const AnthropicModelsSchema = z.looseObject({
 const PREFIX_CHECKED_MODEL =
 	/^claude-(?:(?:fable|mythos)-5-[12]|(?:opus|sonnet)-5-[56]|haiku-5-5)(?!\d)/;
 
+// The models that reject `thinking: disabled`, and `between_tools` too. The
+// SDK knows only some of them.
+const ALWAYS_THINKING_MODEL =
+	/^claude-(?:(?:fable|mythos)-5(?:-[12])?|mythos-preview|opus-5-[56]|sonnet-5-6)(?!-?\d(?!\d{7}))/;
+
 const THINKING_ON: JsonValue[] = ["adaptive", "enabled"];
 const THINKING_OFF: JsonValue[] = ["disabled", "between_tools"];
 
@@ -36,20 +41,47 @@ function turnsThinkingOff(thinking: JsonValue | undefined): boolean {
 	);
 }
 
+// Asks for as little thinking as possible instead of none. With `effort` set,
+// the SDK does not turn reasoning "none" into `disabled`.
+function withLeastThinking(call: ProviderCall): ProviderCall {
+	const options = call.providerOptions?.anthropic ?? {};
+	const { thinking, ...rest } = options;
+	const disabled =
+		thinking !== undefined &&
+		isJsonObject(thinking) &&
+		thinking.type === "disabled";
+	if (
+		!disabled &&
+		(call.params?.reasoning !== "none" || turnsThinkingOff(thinking))
+	) {
+		return call;
+	}
+	return {
+		...call,
+		providerOptions: {
+			...call.providerOptions,
+			anthropic: { effort: "low", ...(disabled ? rest : options) },
+		},
+	};
+}
+
 // The conversation's settings may change between replies, so the API is told
 // to drop the thinking blocks this invalidates instead of failing. That takes
 // thinking to be on; otherwise no thinking is sent back.
 function prepareAnthropicCall(
-	call: ProviderCall,
+	given: ProviderCall,
 	{ model, extraBody }: ProviderCallSettings,
 ): ProviderCall {
+	const offInBody = turnsThinkingOff(extraBody?.thinking);
+	const alwaysThinks = !offInBody && ALWAYS_THINKING_MODEL.test(model);
+	const call = alwaysThinks ? withLeastThinking(given) : given;
 	if (!PREFIX_CHECKED_MODEL.test(model)) return call;
 	const options = call.providerOptions?.anthropic ?? {};
 	const reasoning = call.params?.reasoning;
 	if (
-		reasoning === "none" ||
+		(reasoning === "none" && !alwaysThinks) ||
 		turnsThinkingOff(options.thinking) ||
-		turnsThinkingOff(extraBody?.thinking)
+		offInBody
 	) {
 		return {
 			...call,

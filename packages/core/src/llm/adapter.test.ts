@@ -1325,13 +1325,69 @@ describe("streamLlm Anthropic thinking binding", () => {
 		},
 	);
 
-	it.each(["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"])(
-		"sends %s neither the binding nor past thinking with reasoning none",
+	it.each([
+		"claude-opus-5-6",
+		"claude-sonnet-5-6",
+		"claude-mythos-5-1",
+		"claude-mythos-5-2",
+		"claude-opus-5-5",
+		"claude-fable-5-2",
+	])(
+		"asks %s for low effort and past thinking with reasoning none",
 		async (model) => {
 			const { body, betas } = await send({
 				model,
 				params: { reasoning: "none" },
 			});
+			expect(body).toMatchObject({
+				thinking: {
+					type: "adaptive",
+					block_binding: { prefix_mismatch_behavior: "drop_block" },
+				},
+				output_config: { effort: "low" },
+			});
+			expect(JSON.stringify(body)).toContain("sig-1");
+			expect(betas).toContain(BETA);
+		},
+	);
+
+	it.each(["claude-fable-5", "claude-mythos-5", "claude-mythos-preview"])(
+		"asks %s for low effort without the binding with reasoning none",
+		async (model) => {
+			const { body, betas } = await send({
+				model,
+				params: { reasoning: "none" },
+			});
+			expect(body).toHaveProperty("output_config", { effort: "low" });
+			expect(body).not.toHaveProperty("thinking");
+			expect(JSON.stringify(body)).toContain("sig-1");
+			expect(betas).not.toContain(BETA);
+		},
+	);
+
+	it.each(["claude-opus-5-6", "claude-mythos-5"])(
+		"does not send %s a configured thinking disabled",
+		async (model) => {
+			const { body } = await send({
+				model,
+				providerOptions: { anthropic: { thinking: { type: "disabled" } } },
+			});
+			expect(body).toHaveProperty("output_config", { effort: "low" });
+			expect(JSON.stringify(body)).not.toContain("disabled");
+		},
+	);
+
+	it.each([
+		["claude-haiku-5-5", "disabled"],
+		["claude-sonnet-5-5", "between_tools"],
+	])(
+		"sends %s thinking %s without past thinking with reasoning none",
+		async (model, type) => {
+			const { body, betas } = await send({
+				model,
+				params: { reasoning: "none" },
+			});
+			expect(body).toHaveProperty("thinking", { type });
 			expect(body).toMatchObject({
 				messages: [
 					{ role: "user" },
