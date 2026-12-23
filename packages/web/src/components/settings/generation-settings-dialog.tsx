@@ -42,10 +42,13 @@ function Body({
 	initial: GenerationSettings;
 }) {
 	const { form, setForm, result } = useSettingsDraft(initial);
+	// Kept from the same time as `initial`, so that a change of the settings
+	// while the editor is open is not taken as an edit.
+	const [openedBase] = useState(base);
 	const [submitting, setSubmitting] = useState(false);
 	const patch =
-		result.ok && base !== undefined
-			? settingsPatch(base, result.settings)
+		result.ok && openedBase !== undefined
+			? settingsPatch(openedBase, result.settings)
 			: undefined;
 	const errors: FieldErrors = !result.ok
 		? result.errors

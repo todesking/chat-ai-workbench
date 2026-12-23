@@ -123,7 +123,14 @@ describe("createAppEventRefresher", () => {
 		[
 			"the project list and the project with its documents",
 			{ type: "project", projectId: "pr1" },
-			["projects", "project trash", "pr1", "pr1 documents", "pr1 d1"],
+			[
+				"projects",
+				"project trash",
+				"pr1",
+				"pr1 documents",
+				"pr1 d1",
+				"c1 settings",
+			],
 		],
 		[
 			"the generation lists and the generation",
@@ -133,7 +140,7 @@ describe("createAppEventRefresher", () => {
 		[
 			"what comes from config.json",
 			{ type: "config" },
-			["status", "settings", "providers", "presets", "tools"],
+			["status", "settings", "providers", "presets", "tools", "c1 settings"],
 		],
 		[
 			"the provider's sign-in",
