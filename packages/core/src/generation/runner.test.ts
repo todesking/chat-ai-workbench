@@ -16,7 +16,7 @@ import {
 	stepTotals,
 } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
-import { getMessage, listMessages } from "../db/messages.ts";
+import { addMessage, getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import type { Config } from "../shared/config.ts";
 import type { GenerationEvent } from "../shared/generation-events.ts";
@@ -277,6 +277,82 @@ describe("postMessages", () => {
 		expect(getConversation(db, conversationId)?.activeLeafId).toBe(
 			assistant?.id,
 		);
+	});
+
+	it("omits the reasoning of replies other providers wrote", async () => {
+		const reasoning = (value: string) => ({
+			type: "reasoning" as const,
+			text: value,
+		});
+		const question = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("Q0"),
+		});
+		// Without a generation, like an imported message.
+		let parentId = addMessage(db, {
+			conversationId,
+			parentId: question.id,
+			role: "assistant",
+			content: [reasoning("R0"), ...text("A0")],
+		}).id;
+		const reply = async (provider: string, n: number) => {
+			const { generation } = post({
+				parentId,
+				message: { role: "user", content: text(`Q${n}`) },
+				generate: { patch: { provider } },
+			});
+			const stream = await llm.next();
+			stream.emit(
+				{ type: "part-start", index: 0, partType: "reasoning" },
+				{ type: "delta", index: 0, text: `R${n}` },
+				{ type: "part-end", index: 0 },
+				{ type: "part-start", index: 1, partType: "text" },
+				{ type: "delta", index: 1, text: `A${n}` },
+				{ type: "part-end", index: 1 },
+			);
+			stream.finish();
+			await runner.idle();
+			parentId = generation?.assistantMessageId ?? "";
+			return { id: generation?.id ?? "", messages: stream.request.messages };
+		};
+		const first = await reply("mock", 1);
+		const second = await reply("other", 2);
+		const third = await reply("mock", 3);
+		const fourth = await reply("mock", 4);
+
+		const user = (n: number) => ({ role: "user", content: text(`Q${n}`) });
+		const full = (n: number) => ({
+			role: "assistant",
+			content: [reasoning(`R${n}`), ...text(`A${n}`)],
+		});
+		const textOnly = (n: number) => ({
+			role: "assistant",
+			content: text(`A${n}`),
+		});
+		const start = [user(0), full(0), user(1)];
+		expect(first.messages).toEqual(start);
+		expect(second.messages).toEqual([...start, textOnly(1), user(2)]);
+		expect(third.messages).toEqual([
+			...start,
+			full(1),
+			user(2),
+			textOnly(2),
+			user(3),
+		]);
+		// What a reply was given is sent the same before its reasoning later,
+		// which providers may check.
+		expect(fourth.messages).toEqual([...third.messages, full(3), user(4)]);
+
+		const context = getLlmCalls(db, second.id)[0]?.context;
+		expect(context?.messages[3]?.parts).toEqual([
+			{
+				ref: { message: expect.any(String), part: 0 },
+				treatment: { type: "omitted" },
+			},
+			{ ref: { message: expect.any(String), part: 1 } },
+		]);
 	});
 
 	it("edits a user message by adding a sibling", async () => {

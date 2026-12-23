@@ -27,6 +27,35 @@ describe("prepareCall", () => {
 		},
 	);
 
+	it("turns store off for openai unless it is set", () => {
+		const prepare = (providerOptions: ProviderCall["providerOptions"]) =>
+			providerDriver("openai").prepareCall(
+				{ params: { temperature: 1 }, providerOptions },
+				{ model: "m" },
+			);
+		expect(prepare(undefined)).toEqual({
+			params: { temperature: 1 },
+			providerOptions: { openai: { store: false } },
+		});
+		expect(
+			prepare({
+				openai: { textVerbosity: "low" },
+				anthropic: { sendReasoning: true },
+			}).providerOptions,
+		).toEqual({
+			openai: { textVerbosity: "low", store: false },
+			anthropic: { sendReasoning: true },
+		});
+		expect(prepare({ openai: { store: null } }).providerOptions).toEqual({
+			openai: { store: false },
+		});
+		for (const store of [true, false]) {
+			expect(prepare({ openai: { store } }).providerOptions).toEqual({
+				openai: { store },
+			});
+		}
+	});
+
 	it("sends chatgpt calls with store: false and encrypted reasoning", () => {
 		expect(
 			providerDriver("chatgpt").prepareCall(structuredClone(call), {

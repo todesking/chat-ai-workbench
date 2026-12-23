@@ -1368,6 +1368,111 @@ describe("streamLlm Anthropic thinking binding", () => {
 	});
 });
 
+describe("streamLlm openai continuations", () => {
+	const encrypted: LlmMessage["content"][number] = {
+		type: "reasoning",
+		text: "Thought",
+		providerMetadata: {
+			openai: { itemId: "rs_1", reasoningEncryptedContent: "enc-1" },
+		},
+	};
+	const unencrypted: LlmMessage["content"][number] = {
+		type: "reasoning",
+		text: "Stored thought",
+		providerMetadata: {
+			openai: { itemId: "rs_0", reasoningEncryptedContent: null },
+		},
+	};
+	const again: LlmMessage = {
+		role: "user",
+		content: [{ type: "text", text: "Again" }],
+	};
+
+	async function send(
+		model: string,
+		content: LlmMessage["content"],
+		options: StartOptions = {},
+	) {
+		const { stream, calls } = start(
+			openai,
+			{ model },
+			[{ kind: "stream", chunks: sseChunks(openaiResponsesStream) }],
+			{
+				messages: [...userHi, { role: "assistant", content }, again],
+				...options,
+			},
+		);
+		const events = await collect(stream);
+		expect(events.at(-1)).toMatchObject({ type: "finish" });
+		expect(calls[0]?.body).not.toContain("item_reference");
+		return bodyOf(calls);
+	}
+
+	it("sends the encrypted reasoning itself", async () => {
+		const body = await send("gpt-5.6-sol", [
+			encrypted,
+			{ type: "text", text: "Hello" },
+		]);
+		expect(body).toMatchObject({
+			store: false,
+			include: ["reasoning.encrypted_content"],
+		});
+		expect(body).toHaveProperty("input", [
+			{ role: "user", content: [{ type: "input_text", text: "Hi" }] },
+			{
+				type: "reasoning",
+				id: "rs_1",
+				encrypted_content: "enc-1",
+				summary: [{ type: "summary_text", text: "Thought" }],
+			},
+			{ role: "assistant", content: "Hello" },
+			{ role: "user", content: [{ type: "input_text", text: "Again" }] },
+		]);
+	});
+
+	it("sends only the text of a reply without encrypted reasoning", async () => {
+		const body = await send("gpt-5.6-sol", [
+			unencrypted,
+			{ type: "text", text: "Hello" },
+		]);
+		expect(body).toHaveProperty("input", [
+			{ role: "user", content: [{ type: "input_text", text: "Hi" }] },
+			{ role: "assistant", content: "Hello" },
+			{ role: "user", content: [{ type: "input_text", text: "Again" }] },
+		]);
+	});
+
+	it("asks other models for no encrypted reasoning", async () => {
+		const body = await send("gpt-4.1", [{ type: "text", text: "Hello" }]);
+		expect(body).toMatchObject({ store: false });
+		expect(body).not.toHaveProperty("include");
+	});
+
+	it("sends the reasoning and tool calls of a reply themselves", async () => {
+		const body = await send(
+			"gpt-5.6-sol",
+			[encrypted, ...(toolConversation[1]?.content ?? [])],
+			{ tools: [webFetch], loadBlob: loadBlobs().loadBlob },
+		);
+		expect(body).toMatchObject({
+			input: [
+				{ role: "user" },
+				{ type: "reasoning", id: "rs_1", encrypted_content: "enc-1" },
+				{ role: "assistant", content: "Fetching." },
+				{
+					type: "function_call",
+					call_id: "call_1",
+					name: "web_fetch",
+					arguments: '{"url":"https://example.com"}',
+				},
+				{ type: "function_call_output", call_id: "call_1" },
+				{ role: "assistant", content: "Done." },
+				{ role: "user" },
+			],
+		});
+	});
+});
+
 describe("streamLlm chatgpt", () => {
 	it("sends store: false and encrypted reasoning without unsupported params", async () => {
 		const { stream, calls } = start(
