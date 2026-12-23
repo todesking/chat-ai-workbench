@@ -1,9 +1,11 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {
 	type ApiClient,
 	createConversation,
+	createProject,
 	getConversation,
+	importConversation,
 	postedMessage,
 	sendAside,
 	sendMessage,
@@ -453,4 +455,246 @@ test.describe("on a narrow screen", () => {
 	test.use({ viewport: { width: 800, height: 900 } });
 
 	test("opens a hit in the aside sheet from the search page", openAsideHit);
+});
+
+test.describe("the header of a conversation opened from the search", () => {
+	const PROJECT = "Field notes of the East African coast survey";
+	const TITLE = "How do the ferries run in the rainy season of the islands?";
+	const JAPANESE =
+		"雨季のダルエスサラームとザンジバルのあいだの連絡船はどのように運航しているのか";
+	const URL = "https://ferries.example.com/timetables/2026/12/dar-es-salaam";
+
+	function header(page: Page) {
+		const box = mainThread(page).locator("header");
+		const clear = box.getByRole("button", { name: "Clear search" });
+		return {
+			box,
+			title: box.getByRole("heading", { level: 1 }),
+			clear,
+			query: box.getByText(/^Search: /),
+			toc: box.getByRole("button", { name: "Table of contents" }),
+			generations: box.getByRole("link", { name: "Generations" }),
+		};
+	}
+
+	async function rect(locator: Locator) {
+		const box = await locator.boundingBox();
+		if (box === null) throw new Error("Not visible");
+		return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+	}
+
+	async function belowHeader(page: Page, target: Locator): Promise<number> {
+		return (await rect(target)).y - (await rect(header(page).box)).bottom;
+	}
+
+	async function expectJustBelowHeader(page: Page, target: Locator) {
+		await expect
+			.poll(() => belowHeader(page, target))
+			.toBeGreaterThanOrEqual(0);
+		await expect.poll(() => belowHeader(page, target)).toBeLessThanOrEqual(40);
+	}
+
+	// A conversation with an aside under its first reply; returns its id and the
+	// messages' ids (`question1`, `answer1`, ... and `aside`).
+	async function importLongChat(api: ApiClient) {
+		return importConversation(api, {
+			title: TITLE,
+			activeLeafKey: "answer4",
+			messages: [
+				...[1, 2, 3, 4].flatMap((n) => [
+					{
+						key: `question${n}`,
+						role: "user" as const,
+						content: `Question ${n} about Zanzibar`,
+					},
+					{
+						key: `answer${n}`,
+						role: "assistant" as const,
+						content: `## Part ${n}\n\n${LONG_REPLY}`,
+					},
+				]),
+				{
+					key: "aside",
+					parentKey: "answer2",
+					role: "user" as const,
+					content: "Which islands?",
+					aside: { quote: "the history of the islands" },
+				},
+			],
+		});
+	}
+
+	function article(page: Page, id: string | undefined): Locator {
+		if (id === undefined) throw new Error("No such message");
+		return mainThread(page).locator(`article[data-message-id="${id}"]`);
+	}
+
+	for (const width of [390, 360, 320]) {
+		test(`leaves room for the title and the search at ${width}px`, async ({
+			page,
+			api,
+		}) => {
+			await page.setViewportSize({ width, height: 800 });
+			const project = await createProject(api, PROJECT);
+			const parts = header(page);
+			for (const title of [TITLE, JAPANESE]) {
+				for (const projectId of [undefined, project.id]) {
+					const { conversationId } = await importConversation(api, {
+						title: projectId === undefined ? title : `${title} (2)`,
+						projectId,
+						messages: [{ key: "question", role: "user", content: "Ferries?" }],
+					});
+					const crumb = parts.box.getByRole("link", { name: PROJECT });
+					const heights: number[] = [];
+					for (const query of [undefined, "ferries", JAPANESE, URL]) {
+						const search =
+							query === undefined ? "" : `?q=${encodeURIComponent(query)}`;
+						await page.goto(`/c/${conversationId}${search}`);
+						await expect(parts.generations).toBeVisible();
+						await expect(crumb).toHaveCount(projectId === undefined ? 0 : 1);
+
+						const box = await rect(parts.box);
+						const heading = await rect(parts.title);
+						const toc = await rect(parts.toc);
+						const generations = await rect(parts.generations);
+						expect(heading.width).toBeGreaterThanOrEqual(
+							projectId === undefined ? 190 : 110,
+						);
+						expect(heading.right).toBeLessThanOrEqual(toc.x);
+						expect(toc.right).toBeLessThanOrEqual(generations.x);
+						expect(generations.right).toBeLessThanOrEqual(box.right);
+						expect(toc.y).toBeLessThan(heading.bottom);
+						expect(generations.y).toBeLessThan(heading.bottom);
+						if (projectId !== undefined) {
+							expect((await rect(crumb)).width).toBeGreaterThanOrEqual(40);
+							expect((await rect(crumb)).right).toBeLessThan(heading.x);
+						}
+						if (query === undefined) {
+							heights.push(box.height);
+							continue;
+						}
+						const text = await rect(parts.query);
+						const clear = await rect(parts.clear);
+						expect(text.y).toBeGreaterThanOrEqual(heading.bottom);
+						expect(text.width).toBeGreaterThanOrEqual(
+							query === "ferries" ? 60 : 200,
+						);
+						expect(text.right).toBeLessThanOrEqual(clear.x);
+						expect(clear.right).toBeLessThanOrEqual(box.right);
+						expect(clear.bottom).toBeLessThanOrEqual(box.bottom);
+					}
+					// One line without a search.
+					expect(heights).toEqual([64]);
+				}
+			}
+		});
+	}
+
+	test("goes to two lines by the width of the thread, not of the screen", async ({
+		page,
+		api,
+	}) => {
+		const { conversationId, messageIds } = await importLongChat(api);
+		const { title, clear, generations } = header(page);
+		await page.goto(`/c/${conversationId}?q=zanzibar`);
+		await expect(clear).toBeVisible();
+		expect((await rect(clear)).y).toBeLessThan((await rect(title)).bottom);
+		expect((await rect(clear)).right).toBeLessThan((await rect(generations)).x);
+
+		await page.goto(
+			`/c/${conversationId}?q=zanzibar&aside=${messageIds.aside ?? ""}`,
+		);
+		await expect(asidePane(page)).toBeVisible();
+		await expect(clear).toBeVisible();
+		expect((await rect(clear)).y).toBeGreaterThan((await rect(title)).bottom);
+	});
+
+	test("names the generations link in a tooltip only while it is an icon", async ({
+		page,
+		api,
+	}) => {
+		const { conversationId } = await importLongChat(api);
+		const { title, toc, generations } = header(page);
+		const tooltip = page.getByRole("tooltip");
+		await page.goto(`/c/${conversationId}`);
+		await generations.hover();
+		await nextFrames(page);
+		await expect(tooltip).toHaveCount(0);
+		await toc.hover();
+		await expect(tooltip).toHaveText("Table of contents");
+
+		await title.hover();
+		await page.setViewportSize({ width: 390, height: 800 });
+		await expect(tooltip).toHaveCount(0);
+		await generations.hover();
+		await expect(tooltip).toHaveText("Generations");
+		expect((await rect(generations)).width).toBeLessThan(40);
+	});
+
+	test("does not cover the hit, nor what the table of contents goes to", async ({
+		page,
+		api,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		const { conversationId, messageIds } = await importLongChat(api);
+		for (const key of ["question3", "answer3"]) {
+			await page.goto(
+				`/c/${conversationId}?q=zanzibar&hit=${messageIds[key] ?? ""}`,
+			);
+			await expect(header(page).clear).toBeVisible();
+			const hit = article(page, messageIds[key]);
+			await expect(hit).toBeInViewport();
+			await expectJustBelowHeader(page, hit);
+		}
+
+		await header(page).toc.click();
+		const sheet = page.getByRole("dialog", { name: "Table of contents" });
+		await sheet.getByRole("button", { name: "Part 2", exact: true }).click();
+		await expect(sheet).toHaveCount(0);
+		await expectJustBelowHeader(
+			page,
+			mainThread(page).getByRole("heading", { name: "Part 2", exact: true }),
+		);
+	});
+
+	test("does not cover the reply an aside is about", async ({ page, api }) => {
+		const { conversationId, messageIds } = await importLongChat(api);
+		await page.goto(
+			`/c/${conversationId}?q=zanzibar&aside=${messageIds.aside ?? ""}`,
+		);
+		await expect(header(page).clear).toBeVisible();
+		const source = article(page, messageIds.answer2);
+		await expect(source).not.toBeInViewport();
+		await asidePane(page)
+			.getByRole("button", { name: "the history of the islands", exact: true })
+			.click();
+		await expect(source).toBeInViewport();
+		await expectJustBelowHeader(page, source);
+	});
+
+	test("leaves the thread in place when coming back and when the search is cleared", async ({
+		page,
+		api,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		const { conversationId, messageIds } = await importLongChat(api);
+		await page.goto(
+			`/c/${conversationId}?q=zanzibar&hit=${messageIds.answer3 ?? ""}`,
+		);
+		const hit = article(page, messageIds.answer3);
+		await expect(header(page).clear).toBeVisible();
+		await expectJustBelowHeader(page, hit);
+		const top = (await rect(hit)).y;
+		const moved = async () => Math.abs((await rect(hit)).y - top);
+
+		await header(page).generations.click();
+		await expect(page).toHaveURL(/\/generations\?/);
+		await page.goBack();
+		await expect(header(page).clear).toBeVisible();
+		await expect.poll(moved).toBeLessThanOrEqual(2);
+
+		await header(page).clear.click();
+		await expect(header(page).clear).toHaveCount(0);
+		await expect.poll(moved).toBeLessThanOrEqual(2);
+	});
 });

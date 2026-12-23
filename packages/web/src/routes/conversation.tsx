@@ -1,13 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
-import {
-	type ReactNode,
-	Suspense,
-	useCallback,
-	useRef,
-	useState,
-} from "react";
+import { type ReactNode, Suspense, useCallback, useRef, useState } from "react";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
 import {
 	AsideInputProvider,
@@ -122,7 +116,7 @@ function ProjectCrumb({ projectId }: { projectId: string }) {
 			<Link
 				to="/p/$projectId"
 				params={{ projectId }}
-				className="max-w-1/3 shrink-0 truncate text-sm text-muted-foreground hover:text-foreground hover:underline"
+				className="max-w-1/3 shrink-0 truncate text-sm text-muted-foreground hover:text-foreground hover:underline @max-xs:max-w-1/4"
 				title={project.data.name}
 			>
 				{project.data.name}
@@ -145,7 +139,7 @@ function SearchChip({
 	onClear: () => void;
 }) {
 	return (
-		<div className="flex max-w-1/3 min-w-0 items-center gap-1 rounded-md border bg-muted py-0.5 pr-0.5 pl-2 text-xs text-muted-foreground">
+		<div className="flex w-fit max-w-full items-center gap-1 rounded-md border bg-muted py-0.5 pr-0.5 pl-2 text-xs text-muted-foreground">
 			<Search className="size-3 shrink-0" />
 			<span className="truncate">Search: {query}</span>
 			<Button
@@ -158,6 +152,35 @@ function SearchChip({
 				<X />
 			</Button>
 		</div>
+	);
+}
+
+// The link to the conversation's generations: an icon where the header has no
+// room for its label.
+function GenerationsLink({ conversationId }: { conversationId: string }) {
+	const label = useRef<HTMLSpanElement>(null);
+	return (
+		<IconTooltip
+			label="Generations"
+			needed={() =>
+				label.current !== null &&
+				getComputedStyle(label.current).position === "absolute"
+			}
+		>
+			<Button
+				asChild
+				variant="ghost"
+				size="sm"
+				className="shrink-0 @max-md:px-1.5"
+			>
+				<Link to="/generations" search={{ conversationId }}>
+					<Activity className="size-4 @md:size-3.5" />
+					<span ref={label} className="@max-md:sr-only">
+						Generations
+					</span>
+				</Link>
+			</Button>
+		</IconTooltip>
 	);
 }
 
@@ -296,40 +319,41 @@ export function ConversationPage({
 						className="min-w-0 flex-1 overflow-y-auto"
 					>
 						<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
+							{/* Where the thread is narrow, the search goes to a line of its
+							    own, to leave the first one to the title. */}
 							<header
 								ref={headerRef}
-								className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3"
+								className="@container sticky top-0 z-10 bg-background px-6 pt-6 pb-3"
 							>
-								<div className="flex min-w-0 flex-1 items-center gap-2">
-									{conversation.data.projectId !== null && (
-										<ProjectCrumb projectId={conversation.data.projectId} />
+								<div className="flex items-center gap-4 @max-2xl:flex-wrap @max-2xl:gap-y-2 @max-md:gap-x-2">
+									<div className="flex min-w-0 flex-1 items-center gap-2 @max-md:gap-1">
+										{conversation.data.projectId !== null && (
+											<ProjectCrumb projectId={conversation.data.projectId} />
+										)}
+										<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
+											{conversation.data.title ?? UNTITLED}
+										</h1>
+									</div>
+									{searchQuery !== undefined && (
+										<div className="max-w-1/3 min-w-0 @max-2xl:order-last @max-2xl:max-w-full @max-2xl:basis-full">
+											<SearchChip query={searchQuery} onClear={clearSearch} />
+										</div>
 									)}
-									<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
-										{conversation.data.title ?? UNTITLED}
-									</h1>
+									<IconTooltip label="Table of contents">
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label="Table of contents"
+											aria-pressed={
+												tocSheetMode === null ? tocShown : tocSheetOpen
+											}
+											onClick={toggleToc}
+										>
+											<ListTree />
+										</Button>
+									</IconTooltip>
+									<GenerationsLink conversationId={conversationId} />
 								</div>
-								{searchQuery !== undefined && (
-									<SearchChip query={searchQuery} onClear={clearSearch} />
-								)}
-								<IconTooltip label="Table of contents">
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										aria-label="Table of contents"
-										aria-pressed={
-											tocSheetMode === null ? tocShown : tocSheetOpen
-										}
-										onClick={toggleToc}
-									>
-										<ListTree />
-									</Button>
-								</IconTooltip>
-								<Button asChild variant="ghost" size="sm" className="shrink-0">
-									<Link to="/generations" search={{ conversationId }}>
-										<Activity />
-										Generations
-									</Link>
-								</Button>
 							</header>
 							<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
 								<ThreadMessages thread={main} {...shared} />
