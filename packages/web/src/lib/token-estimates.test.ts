@@ -285,6 +285,16 @@ describe("outputTokenSummary", () => {
 		]);
 	});
 
+	it("does not call the rest reasoning when a part without text took the reasoning tokens", () => {
+		expect(
+			outputTokenSummary(
+				output({ unattributed: 40, parts: [960] }),
+				{ outputTokens: 1000, reasoningTokens: 960 },
+				[{ type: "reasoning", text: "" }],
+			),
+		).toEqual(["1,000 tokens", "960 reasoning", "40 tokens not broken down"]);
+	});
+
 	it("tells the tokens of parts that cannot be counted", () => {
 		expect(
 			outputTokenSummary(

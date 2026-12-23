@@ -176,7 +176,10 @@ export function outputTokenSummary(
 		const hiddenReasoning =
 			output.scaled &&
 			(reasoning ?? 0) > 0 &&
-			!written.some((part) => part.type === "reasoning" && part.text !== "");
+			!written.some(
+				(part, index) =>
+					part.type === "reasoning" && output.parts[index] != null,
+			);
 		items.push(
 			hiddenReasoning
 				? `${tokenCount(unattributed, "reasoning token")} without reasoning text`
