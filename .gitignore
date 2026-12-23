@@ -8,4 +8,5 @@ coverage/
 .DS_Store
 *.log
 test-results/
+visual-results/
 playwright-report/
