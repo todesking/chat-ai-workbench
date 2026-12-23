@@ -1,0 +1,335 @@
+import type { Config, PresetSettings } from "@caw/core";
+import type { Locator } from "@playwright/test";
+import {
+	createConversation,
+	sendMessage,
+	waitForConversation,
+} from "../src/api.ts";
+import { expect } from "../src/fixtures.ts";
+import { type SceneContext, scene } from "../src/scene.ts";
+import { e2eConfig } from "../src/server.ts";
+import {
+	assistantMessages,
+	openComposerSettings,
+	openGenerationDetails,
+} from "../src/ui.ts";
+
+const LONG_TITLE =
+	"Timetable of the ferries between Dar es Salaam, Zanzibar and Pemba for the rainy season of 2026";
+const LONG_PATH = `/timetables/${"season-2026-12-".repeat(8)}ferries.html`;
+const HOLIDAYS_PATH =
+	"/news/2026/12/the-ferries-of-the-northern-coast-do-not-run-on-holidays";
+
+function withSettings(settings: Partial<PresetSettings>) {
+	return (llmURL: string): Config => {
+		const config = e2eConfig(llmURL);
+		return {
+			...config,
+			presets: config.presets.map((preset) => ({
+				...preset,
+				settings: { ...preset.settings, ...settings },
+			})),
+			tools: {
+				kagi_search: { apiKey: { command: ["/bin/echo", "kagi-key"] } },
+			},
+		};
+	};
+}
+
+const ARTICLE_TEXT =
+	"The ferries leave the harbour in the morning and come back before the wind rises in the afternoon, which is when the crossing gets rough. ";
+
+function articleHtml(title: string, content = ""): string {
+	return `<!doctype html><html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>${ARTICLE_TEXT.repeat(3)}</p>${content}<p>${ARTICLE_TEXT.repeat(4)}</p></article></body></html>`;
+}
+
+function fetchCall(url: string) {
+	return { name: "web_fetch", arguments: { url } };
+}
+
+// The closed group of a reply's reasoning and tool calls.
+function activityGroup(reply: Locator): Locator {
+	return reply.getByRole("button", { expanded: false }).first();
+}
+
+// Sends `question` in a new conversation, whose reply is queued before, and
+// opens the finished reply.
+async function openAnswered(
+	{ api, page }: SceneContext,
+	question: string,
+): Promise<Locator> {
+	const { id } = await createConversation(api, { title: "Ferries" });
+	await sendMessage(api, id, null, question);
+	await waitForConversation(api, id);
+	await page.goto(`/c/${id}`);
+	const reply = assistantMessages(page).first();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	return reply;
+}
+
+scene(
+	"calls",
+	{
+		checks: [
+			"The closed group is one thin line in muted text, less prominent than the text of the reply.",
+			"Each row of the open group has the tool's name, then the page's title and URL, and at the right end the marks and the status whole, within the row's border.",
+			"When there is no room for both, the URL is cut off with an ellipsis before the title, and the title stays readable.",
+			"The page fetched by the app has the mark Auto-fetched; those the model fetched do not.",
+			"The pages from the cache have the mark Cached, apart from the text beside it.",
+			"While the tools run, the status Running is at the right end of the row of the call and of the group.",
+		],
+		config: withSettings({
+			tools: { web_fetch: {} },
+			prefetchUrls: { onError: "continue" },
+		}),
+	},
+	async (context) => {
+		const { api, llm, page, shot, site } = context;
+		site.page(LONG_PATH, articleHtml(LONG_TITLE));
+		site.page(HOLIDAYS_PATH, articleHtml("Holidays"));
+		const url = site.url(LONG_PATH);
+		// Puts the page into the cache.
+		llm.reply("Read.");
+		const { id } = await createConversation(api, { title: "Earlier" });
+		await sendMessage(api, id, null, url);
+		await waitForConversation(api, id);
+
+		llm.replyToolCalls(
+			[
+				fetchCall(site.url(HOLIDAYS_PATH)),
+				fetchCall(url),
+				fetchCall(site.url("/missing")),
+			],
+			{ reasoning: "The page tells nothing about the holidays." },
+		);
+		llm.reply(
+			"The first ferry leaves at seven in the morning. On holidays the ferries do not run.",
+		);
+		const reply = await openAnswered(
+			context,
+			`When do the ferries leave? ${url}`,
+		);
+		await shot("closed", { of: reply });
+		await activityGroup(reply).click();
+		await expect(reply.getByText("Auto-fetched")).toBeVisible();
+		await shot("open", { of: reply });
+
+		const release = site.hold("/slow");
+		llm.replyToolCalls([fetchCall(site.url(`/slow?${LONG_PATH}`))]);
+		const slow = await createConversation(api, { title: "Slow" });
+		await sendMessage(api, slow.id, null, "When do the ferries leave?");
+		await page.goto(`/c/${slow.id}`);
+		const running = assistantMessages(page).first();
+		await expect(running.getByText("Running")).toHaveCount(2);
+		await shot("running", { of: running });
+		release();
+	},
+);
+
+const ARTICLE_BODY = `
+<h2>Fares</h2>
+<p>The fare is <strong>35 dollars</strong>, or <code>fare = 35 * passengers</code> for a group; see <a href="/fares">the list of fares</a>.</p>
+<table><thead><tr><th>Ferry</th><th>Leaves</th><th>Fare</th></tr></thead><tbody><tr><td>Fast ferry</td><td>07:00</td><td>35 dollars</td></tr><tr><td>Night ferry</td><td>21:00</td><td>20 dollars</td></tr></tbody></table>
+<h3>How the fare is computed</h3>
+<pre><code class="language-python">def fare(passengers: int) -> int:
+    # Children travel for free.
+    return 35 * passengers</code></pre>
+<ul><li>Pay at the harbour.</li><li>Keep the <code>receipt</code>.</li></ul>
+<blockquote><p>The night ferry has cabins.</p></blockquote>`;
+
+scene(
+	"markdown-body",
+	{
+		checks: [
+			"The body is in a frame of its own, with its text and headings smaller and closer together than those of the reply below, so that it is not taken for the reply.",
+			"In the body the inline code, the code block and the table have about the size of the text around them.",
+			"Headings, bold text, the link, the list and the quote of the body can be told apart.",
+			"The body looks at one with the JSON of Input and Output above it: the same width, corners and about the same size of text.",
+			"All of it is readable against what is behind it, in both color schemes, and nothing sticks out of its frame.",
+		],
+		config: withSettings({ tools: { web_fetch: {} } }),
+		views: ["light-wide", "dark-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { llm, shot, site } = context;
+		site.page("/fares", articleHtml("Fares of the ferries", ARTICLE_BODY));
+		llm.replyToolCalls([fetchCall(site.url("/fares"))]);
+		llm.reply(
+			"## Fares\n\nA group pays `35 * passengers`:\n\n```python\nprint(fare(4))\n```\n\n| Ferry | Fare |\n| --- | --- |\n| Fast ferry | 35 dollars |",
+		);
+		const reply = await openAnswered(context, "What do the ferries cost?");
+		await activityGroup(reply).click();
+		await reply.getByRole("button", { name: /^web_fetch / }).click();
+		const body = reply.getByRole("region", { name: "Body" });
+		await expect(body.getByRole("table")).toBeVisible();
+		await shot("top", { of: reply });
+		await body
+			.getByText("The night ferry has cabins.")
+			.scrollIntoViewIfNeeded();
+		await shot("scrolled", { of: body, zoom: true });
+	},
+);
+
+const KAGI_SEARCH_URL = "https://kagi.com/api/v1/search";
+
+scene(
+	"kagi-search",
+	{
+		checks: [
+			"The rows of the calls read Search: and the query, cut off with an ellipsis when it is long, then the number of results; Cached and the status are whole at the right end.",
+			"In the body the results are numbered, each with its title, URL, date and snippet on lines or in an order that tells them apart.",
+			"The titles stand out from the snippets, the URLs are links, and long URLs wrap within the frame.",
+		],
+		config: withSettings({ tools: { kagi_search: { limit: 4 } } }),
+		views: ["light-wide", "dark-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { llm, server, shot } = context;
+		server.toolAnswers.set(KAGI_SEARCH_URL, {
+			data: {
+				search: [
+					{
+						url: `https://ferries.example.com${LONG_PATH}`,
+						title: LONG_TITLE,
+						snippet:
+							"The first ferry leaves Dar es Salaam at 07:00 and the last one at 16:00. In the rainy season the afternoon ferry often does not run; ask at the harbour.",
+						time: "2026-12-01T09:00:00Z",
+					},
+					{
+						url: "https://ja.example.org/ferry",
+						title: "ザンジバル行きフェリーの時刻表",
+						snippet:
+							"ダルエスサラームからザンジバルまでは高速船で約 2 時間。雨季は欠航が増えるので、前日に確かめること。",
+						time: "2026-11-15T00:00:00Z",
+					},
+					{
+						url: "https://example.org/fares",
+						title: "Fares [2026] & *discounts*",
+					},
+					{
+						url: "https://example.net/pemba",
+						title: "Pemba by ferry",
+						snippet: "Two ferries a week.",
+					},
+				],
+				related_search: [
+					{ url: "https://kagi.com/search?q=a", title: "zanzibar ferry price" },
+				],
+			},
+		});
+		const query =
+			"timetable of the ferries between Dar es Salaam and Zanzibar in the rainy season";
+		llm.replyToolCalls([
+			{ name: "kagi_search", arguments: { query } },
+			{ name: "kagi_search", arguments: { query: "Pemba ferry" } },
+		]);
+		llm.replyToolCalls([
+			{ name: "kagi_search", arguments: { query } },
+			{ name: "kagi_search", arguments: { query: "Pemba ferry" } },
+		]);
+		llm.reply("The first ferry leaves at seven.");
+		const reply = await openAnswered(context, "When do the ferries leave?");
+		await activityGroup(reply).click();
+		await expect(reply.getByText("Cached")).toHaveCount(2);
+		await shot("rows", { of: reply });
+		await reply
+			.getByRole("button", { name: /^kagi_search .*Cached/ })
+			.first()
+			.click();
+		const body = reply.getByRole("region", { name: "Body" });
+		await expect(body.getByText("Pemba by ferry")).toBeVisible();
+		await shot("body", { of: body });
+		await body.getByText("Pemba by ferry").scrollIntoViewIfNeeded();
+		await shot("body-end", { of: body });
+	},
+);
+
+scene(
+	"prefetch-failed",
+	{
+		checks: [
+			"The error is in a red frame, telling first that the URLs could not be fetched.",
+			"Each failed URL is on lines of its own with the code of its error, and the long URL wraps within the frame; the page that was fetched is not listed.",
+			"The group above tells how many calls failed.",
+			"The details show the same URLs and codes under Error.",
+		],
+		config: withSettings({ prefetchUrls: { onError: "fail" } }),
+		views: ["light-wide", "dark-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { page, shot, site } = context;
+		site.page("/ok", articleHtml("Ferries"));
+		const reply = await openAnswered(
+			context,
+			`Compare ${site.url(LONG_PATH)} with ${site.url("/ok")} and http://ferries.invalid/fares`,
+		);
+		await expect(
+			reply.getByRole("list", { name: "Failed URLs" }).getByRole("listitem"),
+		).toHaveCount(2);
+		await shot("reply", { of: reply });
+		const details = await openGenerationDetails(page, reply);
+		const error = details.getByRole("region", { name: "Error" });
+		await expect(error).toBeVisible();
+		await shot("details", { of: error });
+	},
+);
+
+scene(
+	"prefetch-field",
+	{
+		checks: [
+			"URL prefetch has a heading like the fields around it, a sentence telling what it does, and the select beside or above Max URLs, aligned.",
+			"The open select has its options whole, and they tell what happens when a page cannot be fetched.",
+			"With the prefetch on, the switch of web_fetch is on and faded, with In use by the URL prefetch under the tool's name.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const select = dialog.getByRole("combobox", { name: "Prefetch" });
+		await select.scrollIntoViewIfNeeded();
+		await select.click();
+		const options = page.getByRole("listbox").getByRole("option");
+		await expect(options.first()).toBeVisible();
+		await shot("options");
+		await options.last().click();
+		await expect(dialog.getByLabel("Max URLs")).toBeVisible();
+		const locked = dialog.getByText("In use by the URL prefetch");
+		await expect(locked).toBeVisible();
+		await dialog.getByLabel("Max URLs").scrollIntoViewIfNeeded();
+		await shot("field", { around: [dialog] });
+		await locked.scrollIntoViewIfNeeded();
+		await shot("tool", { around: [dialog] });
+	},
+);
+
+scene(
+	"list-failed",
+	{
+		checks: [
+			"Under Tools a red line tells that the tools could not be listed, and why.",
+			"The tool that is on is still shown with its switch and its options, and not called unavailable.",
+			"The options that cannot be described are still shown in a way that can be edited.",
+		],
+		config: withSettings({ tools: { web_fetch: { maxChars: 4000 } } }),
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.route("**/api/tools", (route) =>
+			route.fulfill({
+				status: 500,
+				json: {
+					error: { code: "internal_error", message: "Internal server error" },
+				},
+			}),
+		);
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const error = dialog.getByText(/^Could not list the tools/);
+		await expect(error).toBeVisible({ timeout: 15_000 });
+		const maxSteps = dialog.getByLabel("Max steps");
+		await maxSteps.scrollIntoViewIfNeeded();
+		await shot("", { around: [dialog] });
+	},
+);
