@@ -15409,7 +15409,7 @@
 					"blobs"
 				],
 				"summary": "Get a stored blob (attached files, tool result bodies)",
-				"description": "Returns the bytes with the media type they were stored with. Blobs are content-addressed by SHA-256, so a response never changes. Responses are sandboxed (`Content-Security-Policy: sandbox`), since tool results may hold HTML fetched from the web.",
+				"description": "Returns the bytes with the media type they were stored with. Blobs are content-addressed by SHA-256, so a response never changes. Responses are sandboxed (`Content-Security-Policy: sandbox`), since tool results may hold HTML fetched from the web, except PDFs, which browsers do not display in a sandbox. A PDF is sent as `application/pdf` without parameters.",
 				"parameters": [
 					{
 						"schema": {
