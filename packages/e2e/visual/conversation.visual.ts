@@ -101,6 +101,8 @@ scene(
 	{
 		checks: [
 			"The images of the reply are links in the link color, and can be told from links to pages.",
+			"An image icon comes before the text of each image link, on the same line as its start, also in the heading, within the sentence and in the table.",
+			"The link to a page and the image that links to a page have no icon.",
 			"The images without a text show their address, wrapped within the reply.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -113,6 +115,9 @@ scene(
 				"![The harbour of Zanzibar at dawn](https://images.example.com/harbour.jpg)",
 				"![](https://images.example.com/photos/2026/12/zanzibar-harbour-at-dawn-original-size.jpg)",
 				"See also [the timetable](https://ferries.example.com/timetable).",
+				"## Map of ![the old town](https://images.example.com/town.png)",
+				"The ferry ![seen from the pier](https://images.example.com/ferry.jpg) leaves twice a day, and [![its operator's logo](https://images.example.com/logo.png)](https://ferries.example.com) leads to the operator.",
+				"| Place | Picture |\n| --- | --- |\n| Fort | ![The fort](https://images.example.com/fort.jpg) |",
 			].join("\n\n"),
 		);
 		await context.shot("", { of: message });
