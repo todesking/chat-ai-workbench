@@ -15,6 +15,12 @@ import {
 import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
+import { streamLlm } from "../llm/adapter.ts";
+import {
+	anthropicToolCallStream,
+	mockFetch,
+	sseChunks,
+} from "../llm/test-helpers.ts";
 import type { LlmMessage } from "../llm/types.ts";
 import type { Config } from "../shared/config.ts";
 import type {
@@ -622,6 +628,56 @@ describe("tool steps", () => {
 			error: { code: "stream_error" },
 			content,
 		});
+	});
+
+	it("does not run the tools of a response cut off before its end", async () => {
+		const execute = vi.fn(async () => ({ output: {} }));
+		const webFetch = defineTool({
+			name: "web_fetch",
+			description: "Fetches a page.",
+			inputSchema: z.strictObject({ url: z.string() }),
+			optionsSchema: z.strictObject({}),
+			execute,
+		});
+		const mock = mockFetch([
+			{
+				kind: "stream",
+				// Without message_delta and message_stop.
+				chunks: sseChunks(anthropicToolCallStream.slice(0, -2)),
+			},
+		]);
+		const anthropic: Config = {
+			...config,
+			providers: { mock: { type: "anthropic" } },
+		};
+		runner = createRunner({
+			config: { getConfig: () => structuredClone(anthropic) },
+			providers: testProviders(() => anthropic),
+			streamLlm: (request) => streamLlm(request, { fetch: mock.fetch }),
+			tools: createToolRegistry([webFetch]),
+		});
+		const { id, assistantMessageId } = post({
+			params: { maxOutputTokens: 1024 },
+			tools: { web_fetch: {} },
+		});
+		await runner.wait(id);
+
+		const content = [
+			{ type: "text", text: "Fetching." },
+			expect.objectContaining({ type: "tool-call", toolCallId: "toolu_01" }),
+		];
+		expect(withStatus(db, getMessage(db, assistantMessageId))).toMatchObject({
+			status: "error",
+			content,
+		});
+		expect(getGeneration(db, id)).toMatchObject({
+			status: "error",
+			error: { code: "stream_error" },
+			output: content,
+		});
+		expect(execute).not.toHaveBeenCalled();
+		expect(getToolRuns(db, id)).toEqual([]);
+		expect(mock.calls).toHaveLength(1);
 	});
 
 	it("fails with invalid_settings before calling the LLM", async () => {

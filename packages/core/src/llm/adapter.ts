@@ -260,6 +260,16 @@ async function run(
 					usage: toUsage(part.totalUsage),
 					...(providerUsage === undefined ? {} : { providerUsage }),
 				});
+				// The providers end normally when the stream closes early.
+				if (part.finishReason === "interrupted") {
+					emit({
+						type: "error",
+						code: "stream_error",
+						message: "The response ended before it was complete",
+						retryable: true,
+					});
+					return;
+				}
 				emit({
 					type: "finish",
 					finishReason: part.finishReason,

@@ -1091,6 +1091,49 @@ describe("streamLlm mid-stream errors", () => {
 		]);
 	});
 
+	const googleTruncated: SseEvent[] = [
+		{
+			data: {
+				candidates: [
+					{ content: { role: "model", parts: [{ text: "Hello" }] }, index: 0 },
+				],
+			},
+		},
+	];
+
+	it.each([
+		["Anthropic", anthropic, anthropicTextStream.slice(0, 3), "Hello"],
+		["OpenAI", openai, openaiResponsesStream.slice(0, 8), "Hi"],
+		[
+			"Google",
+			{ type: "google", apiKey: "google-key" } satisfies ResolvedProvider,
+			googleTruncated,
+			"Hello",
+		],
+	])(
+		"ends with an error when the %s stream closes early",
+		async (_, provider, sse, last) => {
+			const { stream, calls } = start(provider, {}, [
+				{ kind: "stream", chunks: sseChunks(sse) },
+			]);
+			const events = await collect(stream);
+			expect(events.findLast((event) => event.type === "delta")).toMatchObject({
+				text: last,
+			});
+			expect(events.slice(-2)).toEqual([
+				expect.objectContaining({ type: "usage" }),
+				{
+					type: "error",
+					code: "stream_error",
+					message: "The response ended before it was complete",
+					retryable: true,
+				},
+			]);
+			expect(events.map((event) => event.type)).not.toContain("finish");
+			expect(calls).toHaveLength(1);
+		},
+	);
+
 	it("aborts an in-flight stream when iteration stops early", async () => {
 		let cancelled = false;
 		const stream = streamLlm(
