@@ -4,6 +4,7 @@ import { getRouteApi, Link, useBlocker } from "@tanstack/react-router";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { RefetchNotice } from "../components/layout/load-error.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { Field, invalidProps } from "../components/settings/field.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -17,7 +18,7 @@ import {
 } from "../components/ui/dialog.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { Textarea } from "../components/ui/textarea.tsx";
-import { apiCall, client } from "../lib/api.ts";
+import { type ApiError, apiCall, client } from "../lib/api.ts";
 import type { ProjectDocumentDetail } from "../lib/api-types.ts";
 import {
 	documentTypeLabel,
@@ -99,7 +100,13 @@ function UnsavedChangesDialog({
 // Only the edited fields; the others follow the fetched document.
 type Draft = { name?: string; text?: string };
 
-function DocumentEditor({ document }: { document: ProjectDocumentDetail }) {
+function DocumentEditor({
+	document,
+	refetchError,
+}: {
+	document: ProjectDocumentDetail;
+	refetchError: ApiError | null;
+}) {
 	const formId = useId();
 	const nameId = useId();
 	const textId = useId();
@@ -196,6 +203,7 @@ function DocumentEditor({ document }: { document: ProjectDocumentDetail }) {
 				</div>
 			}
 		>
+			<RefetchNotice name="document" error={refetchError} />
 			<form
 				id={formId}
 				className="flex flex-col gap-4"
@@ -270,7 +278,9 @@ export function ProjectDocumentPage({
 }) {
 	const document = useQuery(projectDocumentQuery(projectId, documentId));
 	const project = useQuery(projectQuery(projectId));
-	if (document.isPending || project.isPending) {
+	// A project that failed to load is pending again while fetched again, which
+	// must not unmount the editor.
+	if (document.isPending || !project.isFetched) {
 		return (
 			<Page title="Loading...">
 				<Placeholder>Loading the document...</Placeholder>
@@ -295,7 +305,7 @@ export function ProjectDocumentPage({
 			</Page>
 		);
 	}
-	if (document.isError) {
+	if (document.data === undefined) {
 		return (
 			<Page title="Document" description={<BackLink projectId={projectId} />}>
 				<Placeholder>
@@ -306,5 +316,7 @@ export function ProjectDocumentPage({
 			</Page>
 		);
 	}
-	return <DocumentEditor document={document.data} />;
+	return (
+		<DocumentEditor document={document.data} refetchError={document.error} />
+	);
 }

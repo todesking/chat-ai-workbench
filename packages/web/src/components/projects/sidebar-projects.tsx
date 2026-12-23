@@ -9,6 +9,7 @@ import {
 	readCollapsed,
 	writeCollapsed,
 } from "../../lib/sidebar-state.ts";
+import { LoadError } from "../layout/load-error.tsx";
 import { Button } from "../ui/button.tsx";
 import { NewProjectDialog } from "./new-project-dialog.tsx";
 
@@ -36,46 +37,53 @@ function ProjectItems() {
 	if (projects.isPending) {
 		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
 	}
-	if (projects.isError) {
-		return (
-			<p className="px-2 text-xs text-destructive">
-				Failed to load projects: {projects.error.message}
-			</p>
-		);
-	}
+	const loadError = (
+		<LoadError
+			message="Failed to load projects"
+			error={projects.error}
+			className="px-2 text-xs"
+		/>
+	);
+	if (projects.data === undefined) return loadError;
 	if (projects.data.length === 0) {
 		return (
-			<p className="px-2 text-xs text-muted-foreground">No projects yet</p>
+			<>
+				{loadError}
+				<p className="px-2 text-xs text-muted-foreground">No projects yet</p>
+			</>
 		);
 	}
 	return (
-		<ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
-			{projects.data.map((project) => {
-				const open = project.id === openId;
-				return (
-					<li key={project.id}>
-						<Link
-							to="/p/$projectId"
-							params={{ projectId: project.id }}
-							className={cn(
-								"flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent",
-								open && "bg-sidebar-accent font-medium",
-							)}
-							// The project page's link is current on its own; a
-							// conversation in the project is a place inside it.
-							aria-current={open ? "location" : undefined}
-							title={project.name}
-						>
-							<FolderClosed
-								aria-hidden
-								className="size-4 shrink-0 text-muted-foreground"
-							/>
-							<span className="min-w-0 flex-1 truncate">{project.name}</span>
-						</Link>
-					</li>
-				);
-			})}
-		</ul>
+		<>
+			{loadError}
+			<ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
+				{projects.data.map((project) => {
+					const open = project.id === openId;
+					return (
+						<li key={project.id}>
+							<Link
+								to="/p/$projectId"
+								params={{ projectId: project.id }}
+								className={cn(
+									"flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent",
+									open && "bg-sidebar-accent font-medium",
+								)}
+								// The project page's link is current on its own; a
+								// conversation in the project is a place inside it.
+								aria-current={open ? "location" : undefined}
+								title={project.name}
+							>
+								<FolderClosed
+									aria-hidden
+									className="size-4 shrink-0 text-muted-foreground"
+								/>
+								<span className="min-w-0 flex-1 truncate">{project.name}</span>
+							</Link>
+						</li>
+					);
+				})}
+			</ul>
+		</>
 	);
 }
 

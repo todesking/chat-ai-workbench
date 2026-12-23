@@ -1126,6 +1126,60 @@ describe("ConversationPage", () => {
 			expect(screen.queryByText("Reply a2")).toBeNull();
 		});
 
+		it.each([
+			{
+				status: 404,
+				code: "not_found",
+				notice: "This conversation no longer exists.",
+			},
+			{
+				status: 400,
+				code: "bad_request",
+				notice: "Could not get the latest version of this conversation: Broken",
+			},
+		])(
+			"keeps an edit when fetching the conversation again fails with $status",
+			async ({ status, code, notice }) => {
+				let failing = false;
+				mockApi([
+					[
+						"GET",
+						/^\/api\/conversations\/c1$/,
+						() =>
+							failing
+								? new Reply(status, { error: { code, message: "Broken" } })
+								: conversation(branched(), { activeLeafId: "a2" }),
+					],
+				]);
+				await renderApp("/c/c1");
+				const followUp = (await screen.findByText("Follow-up")).closest(
+					"article",
+				);
+				if (followUp === null) throw new Error("no article");
+				await userEvent.click(
+					within(followUp).getByRole("button", { name: "Edit" }),
+				);
+				const editor = await screen.findByRole("textbox", {
+					name: "Edit message",
+				});
+				await userEvent.type(editor, " again");
+
+				failing = true;
+				appEvents().onEvent({ type: "conversation", id: "c1", detail: true });
+				expect(await screen.findByRole("alert")).toHaveTextContent(notice);
+				// The same element: it was not mounted again.
+				expect(editor).toBeInTheDocument();
+				expect(editor).toHaveValue("Follow-up again");
+				expect(document.title).toBe("Chat - Chat AI Workbench");
+
+				failing = false;
+				appEvents().onEvent({ type: "conversation", id: "c1", detail: true });
+				await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+				expect(editor).toBeInTheDocument();
+				expect(editor).toHaveValue("Follow-up again");
+			},
+		);
+
 		it("edits a root message under no parent", async () => {
 			const api = mockApi([
 				detailRoute(() =>

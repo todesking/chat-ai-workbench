@@ -262,6 +262,26 @@ describe("SearchPage", () => {
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 	});
 
+	it("keeps the results when the next page fails", async () => {
+		mockApi([
+			searchRoute((request) =>
+				request.url.searchParams.has("cursor")
+					? new Reply(400, {
+							error: { code: "bad_request", message: "Broken" },
+						})
+					: page([item("c1")], "cursor-1"),
+			),
+		]);
+		await renderApp("/search?q=train");
+		await results();
+		await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+		expect(
+			await screen.findByText("Could not search: Broken"),
+		).toBeInTheDocument();
+		expect(screen.getByText("Trip plans")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+	});
+
 	it("says when nothing matches", async () => {
 		mockApi([searchRoute(() => page([]))]);
 		await renderApp("/search?q=nothing");

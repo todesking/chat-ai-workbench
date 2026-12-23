@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ApiError, errorMessage } from "../../lib/api.ts";
 import { refetchIntervalFor } from "../../lib/generation-details.ts";
 import { generationQuery } from "../../lib/queries.ts";
+import { RefetchNotice } from "../layout/load-error.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { GenerationOverview } from "./generation-overview.tsx";
 import { GenerationSteps, type StepView } from "./generation-steps.tsx";
@@ -35,7 +36,7 @@ export function GenerationDetails({
 			</div>
 		);
 	}
-	if (generation.isError) {
+	if (generation.data === undefined) {
 		const notFound =
 			generation.error instanceof ApiError && generation.error.status === 404;
 		return (
@@ -54,6 +55,7 @@ export function GenerationDetails({
 			onValueChange={setTab}
 			className={cn("min-h-0", className)}
 		>
+			<RefetchNotice name="generation" error={generation.error} />
 			<TabsList>
 				<TabsTrigger value="overview">Overview</TabsTrigger>
 				<TabsTrigger value="diff">Diff</TabsTrigger>

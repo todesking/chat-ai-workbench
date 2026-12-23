@@ -17,6 +17,7 @@ import { useScrollToHit } from "../components/chat/use-scroll-to-hit.ts";
 import { useSearchHighlight } from "../components/chat/use-search-highlight.ts";
 import { useThreadScrollRestoration } from "../components/chat/use-thread-scroll-restoration.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
+import { RefetchNotice } from "../components/layout/load-error.tsx";
 import { Page, Placeholder } from "../components/layout/page.tsx";
 import { useDocumentTitle } from "../components/layout/use-document-title.ts";
 import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
@@ -168,6 +169,7 @@ export function ConversationPage({
 
 	const chat = useConversationChat(conversationId, { messageId, asideId });
 	const { conversation, main, pane } = chat;
+	const loaded = conversation.data !== undefined;
 	const settings = useQuery(appSettingsQuery);
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
 	const mainColumn = useRef<HTMLElement>(null);
@@ -179,7 +181,7 @@ export function ConversationPage({
 		main.generatingId !== null,
 		restore,
 	);
-	useScrollToHit(hitId, conversation.isSuccess);
+	useScrollToHit(hitId, loaded);
 	useSearchHighlight(searchQuery);
 	const navigate = useNavigate();
 	const composer = useComposerHeight();
@@ -197,13 +199,11 @@ export function ConversationPage({
 		thread: mainColumn,
 		header: mainHeader,
 		messages: main.path,
-		enabled: conversation.isSuccess && (tocInline || tocSheetOpen),
+		enabled: loaded && (tocInline || tocSheetOpen),
 		release: end.release,
 	});
-	// While loading or failed, the `Page` shown instead sets the title.
-	useDocumentTitle(
-		conversation.isSuccess ? (conversation.data.title ?? UNTITLED) : undefined,
-	);
+	// Until it is loaded, the `Page` shown instead sets the title.
+	useDocumentTitle(conversation.data && (conversation.data.title ?? UNTITLED));
 
 	if (conversation.isPending) {
 		return (
@@ -212,7 +212,7 @@ export function ConversationPage({
 			</Page>
 		);
 	}
-	if (conversation.isError) {
+	if (conversation.data === undefined) {
 		return (
 			<Page title="Conversation">
 				<Placeholder>
@@ -262,114 +262,123 @@ export function ConversationPage({
 
 	return (
 		<AsideOpenerContext value={chat.openAside}>
-			<div className="flex h-full">
-				<section
-					ref={mainColumn}
-					aria-label="Main thread"
-					className="min-w-0 flex-1 overflow-y-auto"
-				>
-					<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
-						<header
-							ref={mainHeader}
-							className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3"
-						>
-							<div className="flex min-w-0 flex-1 items-center gap-2">
-								{conversation.data.projectId !== null && (
-									<ProjectCrumb projectId={conversation.data.projectId} />
-								)}
-								<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
-									{conversation.data.title ?? UNTITLED}
-								</h1>
-							</div>
-							{searchQuery !== undefined && (
-								<SearchChip query={searchQuery} onClear={clearSearch} />
-							)}
-							<IconTooltip label="Table of contents">
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Table of contents"
-									aria-pressed={tocSheetMode === null ? tocShown : tocSheetOpen}
-									onClick={toggleToc}
-								>
-									<ListTree />
-								</Button>
-							</IconTooltip>
-							<Button asChild variant="ghost" size="sm" className="shrink-0">
-								<Link to="/generations" search={{ conversationId }}>
-									<Activity />
-									Generations
-								</Link>
-							</Button>
-						</header>
-						<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
-							<ThreadMessages thread={main} {...shared} />
-							<div ref={end.ref} />
-						</div>
-						<div
-							ref={composer}
-							className="sticky bottom-0 z-10 bg-background px-6 pb-6"
-						>
-							<ThreadComposer
-								thread={main}
-								submitKey={submitKey}
-								autoFocus
-								draftKey={conversationDraftKey(conversationId)}
-							/>
-						</div>
-					</div>
-				</section>
-				{tocInline && (
-					<ConversationToc
-						items={toc.items}
-						activeKey={toc.activeKey}
-						onSelect={toc.jump}
-						className="w-64 shrink-0 border-l"
-					/>
-				)}
-				{tocSheetMode !== null && (
-					<Sheet
-						open={tocSheetOpen}
-						onOpenChange={(open) => setTocSheetIn(open ? tocSheetMode : null)}
+			<div className="flex h-full flex-col">
+				<RefetchNotice
+					name="conversation"
+					error={conversation.error}
+					className="mx-6 mt-3"
+				/>
+				<div className="flex min-h-0 flex-1">
+					<section
+						ref={mainColumn}
+						aria-label="Main thread"
+						className="min-w-0 flex-1 overflow-y-auto"
 					>
-						<SheetContent aria-describedby={undefined} className="gap-0 p-0">
-							<SheetTitle className="py-4 pr-12 pl-4">
-								Table of contents
-							</SheetTitle>
-							<ConversationToc
-								items={toc.items}
-								activeKey={toc.activeKey}
-								onSelect={(target) => {
-									toc.jump(target);
-									setTocSheetIn(null);
-								}}
-								className="min-h-0 flex-1"
+						<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
+							<header
+								ref={mainHeader}
+								className="sticky top-0 z-10 flex items-center gap-4 bg-background px-6 pt-6 pb-3"
+							>
+								<div className="flex min-w-0 flex-1 items-center gap-2">
+									{conversation.data.projectId !== null && (
+										<ProjectCrumb projectId={conversation.data.projectId} />
+									)}
+									<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
+										{conversation.data.title ?? UNTITLED}
+									</h1>
+								</div>
+								{searchQuery !== undefined && (
+									<SearchChip query={searchQuery} onClear={clearSearch} />
+								)}
+								<IconTooltip label="Table of contents">
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label="Table of contents"
+										aria-pressed={
+											tocSheetMode === null ? tocShown : tocSheetOpen
+										}
+										onClick={toggleToc}
+									>
+										<ListTree />
+									</Button>
+								</IconTooltip>
+								<Button asChild variant="ghost" size="sm" className="shrink-0">
+									<Link to="/generations" search={{ conversationId }}>
+										<Activity />
+										Generations
+									</Link>
+								</Button>
+							</header>
+							<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
+								<ThreadMessages thread={main} {...shared} />
+								<div ref={end.ref} />
+							</div>
+							<div
+								ref={composer}
+								className="sticky bottom-0 z-10 bg-background px-6 pb-6"
+							>
+								<ThreadComposer
+									thread={main}
+									submitKey={submitKey}
+									autoFocus
+									draftKey={conversationDraftKey(conversationId)}
+								/>
+							</div>
+						</div>
+					</section>
+					{tocInline && (
+						<ConversationToc
+							items={toc.items}
+							activeKey={toc.activeKey}
+							onSelect={toc.jump}
+							className="w-64 shrink-0 border-l"
+						/>
+					)}
+					{tocSheetMode !== null && (
+						<Sheet
+							open={tocSheetOpen}
+							onOpenChange={(open) => setTocSheetIn(open ? tocSheetMode : null)}
+						>
+							<SheetContent aria-describedby={undefined} className="gap-0 p-0">
+								<SheetTitle className="py-4 pr-12 pl-4">
+									Table of contents
+								</SheetTitle>
+								<ConversationToc
+									items={toc.items}
+									activeKey={toc.activeKey}
+									onSelect={(target) => {
+										toc.jump(target);
+										setTocSheetIn(null);
+									}}
+									className="min-h-0 flex-1"
+								/>
+							</SheetContent>
+						</Sheet>
+					)}
+					{pane !== null && (
+						<AsideFrame wide={wide} onClose={chat.closeAside}>
+							<AsidePane
+								conversationId={conversationId}
+								pane={pane}
+								{...shared}
+								onShowSource={showOnMain}
+								onClose={chat.closeAside}
 							/>
-						</SheetContent>
-					</Sheet>
-				)}
-				{pane !== null && (
-					<AsideFrame wide={wide} onClose={chat.closeAside}>
-						<AsidePane
-							conversationId={conversationId}
-							pane={pane}
-							{...shared}
-							onShowSource={showOnMain}
-							onClose={chat.closeAside}
-						/>
-					</AsideFrame>
-				)}
-				<SelectionAsk />
-				{detailsId !== null && (
-					<Suspense fallback={null}>
-						<LazyGenerationDetailsSheet
-							generationId={detailsId}
-							onOpenChange={(open) => {
-								if (!open) setDetailsId(null);
-							}}
-						/>
-					</Suspense>
-				)}
+						</AsideFrame>
+					)}
+					<SelectionAsk />
+					{detailsId !== null && (
+						<Suspense fallback={null}>
+							<LazyGenerationDetailsSheet
+								generationId={detailsId}
+								onOpenChange={(open) => {
+									if (!open) setDetailsId(null);
+								}}
+							/>
+						</Suspense>
+					)}
+				</div>
 			</div>
 		</AsideOpenerContext>
 	);
