@@ -1,11 +1,12 @@
 import { cn } from "cn";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	type ColorScheme,
 	useColorScheme,
 } from "../../lib/use-color-scheme.ts";
 import { Button } from "../ui/button.tsx";
 import { type BlockMark, CodeBlock, CodeBlockFrame } from "./code-block.tsx";
+import { limitShrinking } from "./diagram-scale.ts";
 import { renderMermaid } from "./mermaid.ts";
 
 type View = "diagram" | "source";
@@ -46,6 +47,25 @@ function Placeholder({ children }: { children: string }) {
 		<div className="m-3 rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
 			{children}
 		</div>
+	);
+}
+
+function Diagram({ svg }: { svg: string }) {
+	const ref = useRef<HTMLDivElement>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: again for each SVG
+	useLayoutEffect(() => {
+		const element = ref.current?.querySelector("svg");
+		if (element != null) limitShrinking(element);
+	}, [svg]);
+	return (
+		<div
+			ref={ref}
+			data-mermaid-diagram=""
+			className="overflow-x-auto p-3"
+			// The SVG comes from mermaid with `securityLevel: "strict"`.
+			// biome-ignore lint/security/noDangerouslySetInnerHtml: see above
+			dangerouslySetInnerHTML={{ __html: svg }}
+		/>
 	);
 }
 
@@ -101,13 +121,7 @@ export function MermaidBlock({
 					: "Drawing the diagram…"}
 			</Placeholder>
 		) : (
-			<div
-				data-mermaid-diagram=""
-				className="overflow-x-auto p-3"
-				// The SVG comes from mermaid with `securityLevel: "strict"`.
-				// biome-ignore lint/security/noDangerouslySetInnerHtml: see above
-				dangerouslySetInnerHTML={{ __html: current.svg }}
-			/>
+			<Diagram svg={current.svg} />
 		);
 	const notice =
 		view === "diagram" && failed ? (
