@@ -103,6 +103,7 @@ scene(
 			"The images of the reply are links in the link color, and can be told from links to pages.",
 			"An image icon comes before the text of each image link, on the same line as its start, also in the heading, within the sentence and in the table.",
 			"The link to a page and the image that links to a page have no icon.",
+			"Where an image link wraps to the next line, its icon goes with it: no icon is left at the end of a line or past the right edge of the text.",
 			"The images without a text show their address, wrapped within the reply.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -117,6 +118,7 @@ scene(
 				"See also [the timetable](https://ferries.example.com/timetable).",
 				"## Map of ![the old town](https://images.example.com/town.png)",
 				"The ferry ![seen from the pier](https://images.example.com/ferry.jpg) leaves twice a day, and [![its operator's logo](https://images.example.com/logo.png)](https://ferries.example.com) leads to the operator.",
+				"The ferry from the old harbour leaves twice a day, as ![Harbour view at dawn](https://images.example.com/view.jpg) shows.",
 				"| Place | Picture |\n| --- | --- |\n| Fort | ![The fort](https://images.example.com/fort.jpg) |",
 			].join("\n\n"),
 		);
