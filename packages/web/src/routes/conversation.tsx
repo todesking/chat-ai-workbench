@@ -95,7 +95,9 @@ function AsideFrame({
 				onEscapeKeyDown={(event) => event.preventDefault()}
 				onInteractOutside={(event) => event.preventDefault()}
 				onOpenAutoFocus={(event) => event.preventDefault()}
-				className="w-full gap-0 overflow-y-auto p-0 sm:max-w-xl"
+				// The header, the composer and the replies' last rows paint the
+				// page's background over the text scrolling under them.
+				className="w-full gap-0 overflow-y-auto bg-background p-0 text-foreground sm:max-w-xl"
 			>
 				<SheetTitle className="sr-only">Aside</SheetTitle>
 				{children}
