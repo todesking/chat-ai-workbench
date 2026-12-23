@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { parseResponse } from "hono/client";
 import {
 	createConversation,
 	regenerate,
@@ -7,11 +8,17 @@ import {
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
+import { recordFrames } from "../src/frames.ts";
+import { nextFrames } from "../src/selection.ts";
 import {
 	assistantMessages,
+	chooseModel,
 	chooseRegenerate,
 	composer,
+	mainThread,
 	messageBox,
+	openComposerSettings,
+	openGenerationDetails,
 	send,
 	userMessages,
 } from "../src/ui.ts";
@@ -288,4 +295,182 @@ test("shows a message sent right after switching branches after a reload", async
 	await expect(
 		assistantMessages(page).nth(1).getByText("Reply after the switch"),
 	).toBeVisible();
+});
+
+// The reply's stream of a message starts only after its post is answered,
+// and the switch's request waits for the post too, so meanwhile and after
+// it only the page keeps the branch chosen.
+test("keeps showing the branch switched to while a message is being sent", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await openConversation(page, api, llm, [
+		"Answer one",
+		"Answer two",
+	]);
+	const reply = assistantMessages(page).first();
+	await expect(reply.getByText("2/2")).toBeVisible();
+
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let posted = () => {};
+	const postReceived = new Promise<void>((resolve) => {
+		posted = resolve;
+	});
+	// The server has the message at once, but its answer is held.
+	await page.route(/\/messages$/, async (route) => {
+		const response = await route.fetch();
+		posted();
+		await held;
+		await route.fulfill({ response });
+	});
+	const stream = llm.replyStream();
+	await send(page, "Follow-up on two");
+	await postReceived;
+
+	await reply.getByRole("button", { name: "Previous version" }).click();
+	await expect(reply.getByText("Answer one")).toBeVisible();
+	const stopRecording = await recordFrames(
+		page,
+		"section[aria-label='Main thread']",
+	);
+	const switched = page.waitForResponse(
+		(response) => response.request().method() === "PATCH",
+	);
+	const refetched = page.waitForResponse(
+		async (response) =>
+			response.request().method() === "GET" &&
+			response.url().endsWith(`/api/conversations/${conversation.id}`) &&
+			(await response.text()).includes("Follow-up on two"),
+	);
+	release();
+	await switched;
+	await refetched;
+	await stream.send("Written on the other branch");
+	await stream.finish();
+	await waitForConversation(api, conversation.id);
+	await expect(reply.getByText("1/2")).toBeVisible();
+
+	const frames = await stopRecording();
+	expect(frames.length).toBeGreaterThan(0);
+	for (const { text } of frames) {
+		expect(text).toContain("Answer one");
+		expect(text).not.toContain("Answer two");
+		expect(text).not.toContain("Follow-up on two");
+	}
+
+	await page.reload();
+	await expect(reply.getByText("Answer one")).toBeVisible();
+	await expect(assistantMessages(page)).toHaveCount(1);
+	await reply.getByRole("button", { name: "Next version" }).click();
+	await expect(userMessages(page).nth(1)).toContainText("Follow-up on two");
+	await expect(assistantMessages(page).nth(1)).toContainText(
+		"Written on the other branch",
+	);
+});
+
+test("regenerates with all the settings changed in the composer", async ({
+	page,
+	api,
+	llm,
+}) => {
+	llm.models = ["fake-model", "other-model"];
+	const conversation = await openConversation(page, api, llm);
+	const dialog = await openComposerSettings(page);
+	await chooseModel(page, dialog, "other-model");
+	await dialog.getByLabel("System prompt").fill("Answer briefly.");
+	await dialog.getByLabel("Temperature").fill("0.3");
+	await dialog.getByRole("button", { name: "Apply" }).click();
+	await expect(dialog).toBeHidden();
+
+	llm.reply("Changed answer");
+	await send(page, "Use other settings");
+	const reply = assistantMessages(page).nth(1);
+	await expect(reply.getByText("Changed answer")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	llm.reply("Regenerated answer");
+	await chooseRegenerate(page, reply);
+	await expect(reply.getByText("Regenerated answer")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+
+	const saved = await waitForConversation(api, conversation.id);
+	const settings = await Promise.all(
+		saved.messages
+			.filter((m) => /(Changed|Regenerated) answer/.test(JSON.stringify(m)))
+			.map(async (m) => {
+				const generation = await parseResponse(
+					api.api.generations[":id"].$get({
+						param: { id: m.generation?.id ?? "" },
+					}),
+				);
+				return generation.settings;
+			}),
+	);
+	expect(settings).toHaveLength(2);
+	expect(settings[0]).toMatchObject({
+		model: "other-model",
+		system: "Answer briefly.",
+		params: { temperature: 0.3 },
+	});
+	expect(settings[1]).toEqual(settings[0]);
+	const bodies = llm.requestsOf("reply").map((r) => r.body);
+	expect(bodies.at(-1)).toEqual(bodies.at(-2));
+
+	const details = await openGenerationDetails(page, reply);
+	await details.getByRole("tab", { name: "Diff" }).click();
+	await details.getByRole("combobox", { name: "Compare with" }).click();
+	await page.getByRole("option", { name: "Previous version" }).click();
+	await expect(
+		details.getByText(/^Same as the settings of the reply's previous version/),
+	).toBeVisible();
+});
+
+test("hides the Regenerate button's tooltip while its menu is open", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await openConversation(page, api, llm);
+	const reply = assistantMessages(page).first();
+	const button = reply.getByRole("button", { name: "Regenerate" });
+	const tooltip = page.getByRole("tooltip", { name: "Regenerate" });
+	const menu = page.getByRole("menu");
+
+	await button.hover();
+	await expect(tooltip).toBeVisible();
+	await button.click();
+	await expect(menu).toBeVisible();
+	await expect(tooltip).toHaveCount(0);
+
+	llm.reply("Answer two");
+	await menu.getByRole("menuitem", { name: "Regenerate", exact: true }).click();
+	await expect(menu).toHaveCount(0);
+	await expect(reply.getByText("Answer two")).toBeVisible();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	await messageBox(page).hover();
+	await expect(tooltip).toHaveCount(0);
+});
+
+// Closing the menu gives the button the focus, which opens its tooltip; it
+// stays until the focus moves on.
+test.fixme("shows no tooltip after the Regenerate menu is closed with a click", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await openConversation(page, api, llm);
+	const reply = assistantMessages(page).first();
+	const menu = page.getByRole("menu");
+	const thread = await mainThread(page).boundingBox();
+	if (thread === null) throw new Error("Not visible");
+	await reply.getByRole("button", { name: "Regenerate" }).click();
+	await expect(menu).toBeVisible();
+	await page.mouse.click(thread.x + thread.width / 2, thread.y + 400);
+	await expect(menu).toHaveCount(0);
+	await page.mouse.move(thread.x + thread.width / 2 + 20, thread.y + 420);
+	await nextFrames(page);
+	await expect(page.getByRole("tooltip")).toHaveCount(0);
 });

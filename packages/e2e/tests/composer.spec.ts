@@ -93,7 +93,8 @@ test.describe("the bottom row", () => {
 	});
 
 	// Checks that the controls of the composer's bottom row lie within
-	// `form`, apart from each other, and that each button can be pressed.
+	// `form`, apart from each other and with their contents inside them, and
+	// that each can be pointed at.
 	async function expectBottomRowApart(form: Locator, controls: string[]) {
 		const found = await form.evaluate((form) => {
 			const formBox = form.getBoundingClientRect();
@@ -110,6 +111,12 @@ test.describe("the bottom row", () => {
 					problems.push(`${names[i]} is outside the composer`);
 				}
 				const element = elements[i];
+				for (const child of element?.children ?? []) {
+					const box = child.getBoundingClientRect();
+					if (box.left < a.left - 0.5 || box.right > a.right + 0.5) {
+						problems.push(`${names[i]} is too narrow for its contents`);
+					}
+				}
 				const hit = document.elementFromPoint(
 					a.left + a.width / 2,
 					a.top + a.height / 2,
@@ -155,7 +162,9 @@ test.describe("the bottom row", () => {
 		await chooseModel(page, dialog, LONG_MODEL);
 		await dialog.getByRole("button", { name: "Apply" }).click();
 		await expect(dialog).toBeHidden();
-		await expect(form.getByText("(modified)")).toBeVisible();
+		await expect(
+			form.getByRole("button", { name: "View diff from the preset" }),
+		).toBeVisible();
 	}
 
 	async function openSeededAside(page: Page, api: ApiClient, llm: FakeLlm) {
