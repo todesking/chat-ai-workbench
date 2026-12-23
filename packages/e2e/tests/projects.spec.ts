@@ -539,12 +539,31 @@ test("restores a project on its page, with its document and the unsent message",
 	await expect(messageBox(page)).toHaveCount(0);
 	await expect(page.getByRole("tab")).toHaveCount(0);
 
-	// From one page to the other at once, without the loading page between.
+	// From one page to the other at once, without waiting for the project to be
+	// fetched again or showing the loading page between.
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(
+		new RegExp(`/api/projects/${project.id}$`),
+		async (route) => {
+			await released;
+			await route.continue();
+		},
+	);
 	const stopRecording = await recordFrames(page, "main", {
 		count: "form textarea",
 	});
 	await page.getByRole("button", { name: "Restore" }).click();
 	await expect(messageBox(page)).toHaveValue("How do I prune roses?");
+	const refetched = page.waitForResponse(
+		(response) =>
+			response.request().method() === "GET" &&
+			response.url().endsWith(`/api/projects/${project.id}`),
+	);
+	release();
+	await refetched;
 	await expect(
 		page
 			.getByRole("list", { name: "Project conversations" })
