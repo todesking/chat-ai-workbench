@@ -158,6 +158,11 @@ scene(
 		await message.getByRole("button", { name: /\+9$/ }).click();
 		await expect(page.getByRole("list", { name: "Sources" })).toBeVisible();
 		await shot("sources");
+		await page
+			.getByRole("list", { name: "Sources" })
+			.getByText("turn9search9")
+			.scrollIntoViewIfNeeded();
+		await shot("sources-end");
 	},
 );
 

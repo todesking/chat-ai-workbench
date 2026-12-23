@@ -1,8 +1,9 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {
 	type ApiClient,
 	createConversation,
+	importConversation,
 	postedMessage,
 	sendAside,
 	waitForConversation,
@@ -10,6 +11,7 @@ import {
 import { expect, test } from "../src/fixtures.ts";
 import { dragSelect, nextFrames } from "../src/selection.ts";
 import {
+	asideAssistantMessages,
 	asideDraftText,
 	asideMessageBox,
 	asidePane,
@@ -147,4 +149,89 @@ test("opens the sources, not the aside, from a citation in an aside's mark", asy
 	// The text around it opens the aside.
 	await mark.getByText("And").click();
 	await expect(asidePane(page)).toBeVisible();
+});
+
+const IDS = Array.from({ length: 15 }, (_, i) => `turn0search${i}`);
+
+const MANY_SOURCED = [
+	{
+		type: "text" as const,
+		text: `Many sources. \ue200cite\ue202${IDS.join("\ue202")}\ue201`,
+	},
+	...IDS.map((sourceId, i) => ({
+		type: "source" as const,
+		sourceId,
+		url: `https://site${i}.example.net/`,
+		title: `Page ${i + 1}`,
+	})),
+];
+
+// The chip's list is longer than the screen: its last source is reached by the
+// wheel and by the keyboard.
+async function expectScrollableSources(page: Page, chip: Locator) {
+	const sources = page.getByRole("list", { name: "Sources" });
+	const last = sources.getByRole("link", { name: "Page 15" });
+
+	await chip.click();
+	await expect(sources).toBeVisible();
+	await expect(last).not.toBeInViewport();
+	await sources.getByRole("link", { name: "Page 2", exact: true }).hover();
+	await page.mouse.wheel(0, 5000);
+	await expect(last).toBeInViewport({ ratio: 1 });
+	await page.keyboard.press("Escape");
+	await expect(sources).toBeHidden();
+
+	await chip.press("Enter");
+	await expect(sources).toBeVisible();
+	await expect(last).not.toBeInViewport();
+	for (let i = 0; i < IDS.length; i++) await page.keyboard.press("Tab");
+	await expect(last).toBeFocused();
+	await expect(last).toBeInViewport({ ratio: 1 });
+}
+
+test("scrolls a list of sources longer than the screen", async ({
+	page,
+	api,
+}) => {
+	const { conversationId } = await importConversation(api, {
+		title: "Many sources",
+		messages: [
+			{ key: "question", role: "user", content: "Sources?" },
+			{ key: "answer", role: "assistant", content: MANY_SOURCED },
+		],
+	});
+	await page.setViewportSize({ width: 1280, height: 600 });
+	await page.goto(`/c/${conversationId}`);
+	await expectScrollableSources(
+		page,
+		assistantMessages(page).getByRole("button", { name: /^Citation:/ }),
+	);
+});
+
+test("scrolls a list of sources opened in the aside's sheet", async ({
+	page,
+	api,
+}) => {
+	const { conversationId, messageIds } = await importConversation(api, {
+		title: "Many sources aside",
+		activeLeafKey: "answer",
+		messages: [
+			{ key: "question", role: "user", content: "Sources?" },
+			{ key: "answer", role: "assistant", content: "Yes." },
+			{
+				key: "aside",
+				role: "user",
+				content: "Which?",
+				aside: { quote: "Yes." },
+			},
+			{ key: "asideAnswer", role: "assistant", content: MANY_SOURCED },
+		],
+	});
+	await page.setViewportSize({ width: 390, height: 600 });
+	await page.goto(`/c/${conversationId}?aside=${messageIds.asideAnswer}`);
+	await expect(page.getByRole("dialog", { name: "Aside" })).toBeVisible();
+	await expectScrollableSources(
+		page,
+		asideAssistantMessages(page).getByRole("button", { name: /^Citation:/ }),
+	);
 });
