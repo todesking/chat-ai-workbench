@@ -24,7 +24,7 @@ pnpm start                      # http://127.0.0.1:8787
 pnpm start --data-dir ./tmp-data --port 9000
 ```
 
-`pnpm start` serves `packages/web/dist` (any path outside `/api` falls back to `index.html`) together with the API. Options: `--data-dir <dir>` and `--port <port>` (default: `server.port` in `config.json`, then 8787). On startup the server loads the configuration, applies database migrations and marks generations interrupted by a previous shutdown as errors. Stop it with Ctrl-C; running generations are aborted and saved.
+`pnpm start` serves `packages/web/dist` (any path outside `/api` falls back to `index.html`) together with the API. Options: `--data-dir <dir>` and `--port <port>` (default: `server.port` in `config.json`, then 8787). On startup the server locks the data directory (it refuses to start when another server is using it, whatever the port), loads the configuration, applies database migrations and marks generations interrupted by a previous shutdown as errors. Stop it with Ctrl-C; running generations are aborted and saved.
 
 Run a single package:
 
@@ -60,6 +60,7 @@ Data lives in a single directory, resolved in this order:
   config.schema.json  JSON Schema for config.json (generated on startup)
   secrets.json        API keys entered directly (mode 600)
   db.sqlite           conversations and generations (SQLite, WAL mode; plus -wal/-shm)
+  server.lock         locked by the running server (safe to leave; a crash leaves no stale lock)
   backups/            database backups made with VACUUM INTO
 ```
 
