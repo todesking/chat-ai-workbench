@@ -264,6 +264,63 @@ test("scrolls to the quoted reply from the heading and goes back from a nested a
 	await expect(source).toBeInViewport();
 });
 
+test("keeps the text and files of a new aside when the width changes", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Asides" });
+	llm.reply("Main answer with a quoted part.");
+	await sendMessage(api, conversation.id, null, "Question");
+	await waitForConversation(api, conversation.id);
+	await page.goto(`/c/${conversation.id}`);
+	await dragSelect(page, assistantMessages(page).first(), "quoted", "part.");
+	await askButton(page).click();
+	const box = asideMessageBox(page);
+	await expect(box).toBeFocused();
+	await box.fill("What is");
+	await asidePane(page)
+		.getByLabel("Files to attach")
+		.setInputFiles({
+			name: "notes.txt",
+			mimeType: "text/plain",
+			buffer: Buffer.from("My notes"),
+		});
+	const files = asidePane(page).getByRole("list", {
+		name: "Attachments to send",
+	});
+	await expect(files).toContainText("notes.txt");
+
+	const wide = page.viewportSize();
+	if (wide === null) throw new Error("No viewport");
+	await page.setViewportSize({ width: 800, height: wide.height });
+	await expect(
+		page.getByRole("dialog", { name: "Aside", exact: true }),
+	).toBeVisible();
+	await expect(box).toHaveValue("What is");
+	await expect(files).toContainText("notes.txt");
+	await expect(box).toBeFocused();
+	await page.keyboard.type(" this?");
+
+	await page.setViewportSize(wide);
+	await expect(
+		page.getByRole("complementary", { name: "Aside" }),
+	).toBeVisible();
+	await expect(box).toHaveValue("What is this?");
+	await expect(files).toContainText("notes.txt");
+	await expect(box).toBeFocused();
+
+	llm.reply("Aside answer");
+	await asidePane(page).getByRole("button", { name: "Send" }).click();
+	await expect(
+		asideAssistantMessages(page).getByText("Aside answer"),
+	).toBeVisible();
+	await expect(asideUserMessages(page).first()).toContainText("What is this?");
+	await expect(asideUserMessages(page).first()).toContainText("notes.txt");
+	await expect(box).toHaveValue("");
+	await expect(files).toHaveCount(0);
+});
+
 test.describe("on a narrow screen", () => {
 	test.use({ viewport: { width: 800, height: 900 } });
 
