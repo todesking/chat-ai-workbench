@@ -16,12 +16,13 @@ import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import { streamLlm } from "../llm/adapter.ts";
+import { toModelMessages } from "../llm/messages.ts";
 import {
 	anthropicToolCallStream,
 	mockFetch,
 	sseChunks,
 } from "../llm/test-helpers.ts";
-import type { LlmMessage } from "../llm/types.ts";
+import type { LlmMessage, LlmRequest } from "../llm/types.ts";
 import type { Config } from "../shared/config.ts";
 import type {
 	MessageContent,
@@ -125,10 +126,10 @@ function text(value: string) {
 	return [{ type: "text" as const, text: value }];
 }
 
-function post(settings: JsonObject) {
+function post(settings: JsonObject, parentId: string | null = null) {
 	const input: PostMessagesInput = {
 		conversationId,
-		parentId: null,
+		parentId,
 		message: { role: "user", content: text("Q") },
 		generate: { patch: settings },
 	};
@@ -744,6 +745,145 @@ describe("tool steps", () => {
 		expect((await events).filter((e) => e.type === "llm-call-start")).toEqual([
 			{ seq: 2, type: "llm-call-start", call: 0 },
 		]);
+	});
+});
+
+describe("tool call IDs", () => {
+	const NEW_ID = /^call_[0-9a-f]{32}$/;
+
+	// The calls (ID and text) and results (ID and echoed text) as sent to the
+	// provider, message by message.
+	async function sentToolParts({ messages, loadBlob }: LlmRequest) {
+		const sent = await toModelMessages(messages, { loadBlob });
+		return sent.flatMap(({ role, content }) => {
+			if (typeof content === "string") return [];
+			const parts = content.flatMap((part) => {
+				if (part.type === "tool-call") return [[part.toolCallId, part.input]];
+				if (part.type !== "tool-result") return [];
+				const [first] = part.output.type === "content" ? part.output.value : [];
+				return [
+					[
+						part.toolCallId,
+						first?.type === "text" ? JSON.parse(first.text) : undefined,
+					],
+				];
+			});
+			return parts.length === 0 ? [] : [{ role, parts }];
+		});
+	}
+
+	function toolCallIds(messageId: string) {
+		return (getMessage(db, messageId)?.content ?? []).flatMap((part) =>
+			part.type === "tool-call" ? [part.toolCallId] : [],
+		);
+	}
+
+	it("replaces an ID used by an earlier step", async () => {
+		const { id, assistantMessageId } = post({ tools: { echo: {} } });
+		const events = collect(runner.events(id));
+		const first = await llm.next();
+		first.toolCall("call_0", "echo", { text: "one" });
+		first.finish("tool-calls");
+		const second = await llm.next();
+		second.toolCall("call_0", "echo", { text: "two" });
+		second.finish("tool-calls");
+		const third = await llm.next();
+		third.text("Done");
+		third.finish();
+		await runner.wait(id);
+
+		const ids = toolCallIds(assistantMessageId);
+		expect(ids).toEqual(["call_0", expect.stringMatching(NEW_ID)]);
+		expect(await sentToolParts(third.request)).toEqual([
+			{ role: "assistant", parts: [[ids[0], { text: "one" }]] },
+			{ role: "tool", parts: [[ids[0], { echo: "one" }]] },
+			{ role: "assistant", parts: [[ids[1], { text: "two" }]] },
+			{ role: "tool", parts: [[ids[1], { echo: "two" }]] },
+		]);
+		expect(getGeneration(db, id)?.status).toBe("complete");
+		expect(getToolRuns(db, id).map((run) => run.toolCallId)).toEqual(ids);
+		expect(
+			(await events).flatMap((event) =>
+				event.type === "part" && event.part.type === "tool-call"
+					? [event.part.toolCallId]
+					: [],
+			),
+		).toEqual(ids);
+		// The raw data keeps the ID as received.
+		const raw = getLlmCallRaw(db, id, 1)?.attempts[0]?.responseChunks;
+		expect(raw?.[0]?.data).toContain('"toolCallId":"call_0"');
+	});
+
+	it("replaces an ID repeated within a response", async () => {
+		const { id, assistantMessageId } = post({ tools: { echo: {} } });
+		const first = await llm.next();
+		first.toolCall("call_0", "echo", { text: "one" });
+		first.toolCall("call_0", "echo", { text: "two" });
+		first.finish("tool-calls");
+		const second = await llm.next();
+		second.finish();
+		await runner.wait(id);
+
+		const ids = toolCallIds(assistantMessageId);
+		expect(ids).toEqual(["call_0", expect.stringMatching(NEW_ID)]);
+		expect(await sentToolParts(second.request)).toEqual([
+			{
+				role: "assistant",
+				parts: [
+					[ids[0], { text: "one" }],
+					[ids[1], { text: "two" }],
+				],
+			},
+			{
+				role: "tool",
+				parts: [
+					[ids[0], { echo: "one" }],
+					[ids[1], { echo: "two" }],
+				],
+			},
+		]);
+		expect(getGeneration(db, id)?.status).toBe("complete");
+	});
+
+	it("replaces only the IDs used by the input messages", async () => {
+		const earlier = post({ tools: { echo: {} } });
+		const first = await llm.next();
+		first.toolCall("call_0", "echo", { text: "one" });
+		first.finish("tool-calls");
+		(await llm.next()).finish();
+		await runner.wait(earlier.id);
+
+		const { id, assistantMessageId } = post({}, earlier.assistantMessageId);
+		const second = await llm.next();
+		second.toolCall("call_0", "echo", { text: "two" });
+		second.toolCall("call_1", "echo", { text: "three" });
+		second.finish("tool-calls");
+		const last = await llm.next();
+		last.finish();
+		await runner.wait(id);
+
+		expect(toolCallIds(earlier.assistantMessageId)).toEqual(["call_0"]);
+		const ids = toolCallIds(assistantMessageId);
+		expect(ids).toEqual([expect.stringMatching(NEW_ID), "call_1"]);
+		expect(await sentToolParts(last.request)).toEqual([
+			{ role: "assistant", parts: [["call_0", { text: "one" }]] },
+			{ role: "tool", parts: [["call_0", { echo: "one" }]] },
+			{
+				role: "assistant",
+				parts: [
+					[ids[0], { text: "two" }],
+					["call_1", { text: "three" }],
+				],
+			},
+			{
+				role: "tool",
+				parts: [
+					[ids[0], { echo: "two" }],
+					["call_1", { echo: "three" }],
+				],
+			},
+		]);
+		expect(getGeneration(db, id)?.status).toBe("complete");
 	});
 });
 
