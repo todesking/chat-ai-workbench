@@ -89,7 +89,7 @@ export function CitationChip({
 						)}
 					</Button>
 				</PopoverTrigger>
-				<PopoverContent align="start" className="w-80">
+				<PopoverContent align="start" className="w-80 overflow-y-auto">
 					<ul aria-label="Sources" className="flex flex-col gap-3">
 						{found.map((source) => (
 							<SourceItem key={source.sourceId} source={source} />
