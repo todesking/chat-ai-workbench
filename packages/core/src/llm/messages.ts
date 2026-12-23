@@ -129,18 +129,17 @@ async function toAssistantPart(
 ): Promise<AssistantPart | undefined> {
 	switch (part.type) {
 		case "text":
-			return { type: "text", text: part.text };
-		case "file":
-			return toFilePart(part, loadFile);
 		case "reasoning":
 			// Sent back as is so providers can verify e.g. thinking signatures.
 			return {
-				type: "reasoning",
+				type: part.type,
 				text: part.text,
 				...(part.providerMetadata === undefined
 					? {}
 					: { providerOptions: part.providerMetadata }),
 			};
+		case "file":
+			return toFilePart(part, loadFile);
 		case "tool-call":
 			return toToolCallPart(part);
 		case "source":

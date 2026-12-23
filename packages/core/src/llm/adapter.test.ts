@@ -1,5 +1,6 @@
 import type { LanguageModelCallOptions } from "ai";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import type { JsonObject } from "../shared/json-value.ts";
 import type {
 	GenerationParams,
 	GenerationSettings,
@@ -1470,6 +1471,107 @@ describe("streamLlm openai continuations", () => {
 				{ role: "user" },
 			],
 		});
+	});
+
+	it("sends the text of a reply as text with its phase", async () => {
+		const textWith = (text: string, phase: string) => ({
+			type: "text" as const,
+			text,
+			providerMetadata: { openai: { itemId: `msg_${phase}`, phase } },
+		});
+		const input = [
+			{ role: "assistant", content: "Looking.", phase: "commentary" },
+			{ role: "assistant", content: "Hello", phase: "final_answer" },
+		];
+		for (const model of ["gpt-5.6-sol", "gpt-4.1"]) {
+			const body = await send(model, [
+				textWith("Looking.", "commentary"),
+				textWith("Hello", "final_answer"),
+			]);
+			expect(body).toHaveProperty("input", [
+				{ role: "user", content: [{ type: "input_text", text: "Hi" }] },
+				...input,
+				{ role: "user", content: [{ type: "input_text", text: "Again" }] },
+			]);
+		}
+	});
+});
+
+describe("streamLlm google continuations", () => {
+	const google: ResolvedProvider = { type: "google", apiKey: "google-key" };
+
+	function googleStream(...parts: JsonObject[]): SseEvent[] {
+		return parts.map((part, index) => ({
+			data: {
+				candidates: [
+					{
+						content: { role: "model", parts: [part] },
+						index: 0,
+						...(index === parts.length - 1 ? { finishReason: "STOP" } : {}),
+					},
+				],
+			},
+		}));
+	}
+
+	it("sends the thought signature of a text back", async () => {
+		const first = start(google, { model: "gemini-3-pro" }, [
+			{
+				kind: "stream",
+				chunks: sseChunks(
+					googleStream(
+						{ text: "Hel" },
+						{ text: "lo" },
+						{ text: "", thoughtSignature: "sig-text" },
+					),
+				),
+			},
+		]);
+		const events = await collect(first.stream);
+		const metadata = { google: { thoughtSignature: "sig-text" } };
+		expect(events.slice(0, 4)).toEqual([
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Hel" },
+			{ type: "delta", index: 0, text: "lo" },
+			{ type: "part-end", index: 0, providerMetadata: metadata },
+		]);
+
+		const second = start(
+			google,
+			{ model: "gemini-3-pro" },
+			[
+				{
+					kind: "stream",
+					chunks: sseChunks(googleStream({ text: "Hello again" })),
+				},
+			],
+			{
+				messages: [
+					...userHi,
+					{
+						role: "assistant",
+						content: [
+							{ type: "text", text: "Hello", providerMetadata: metadata },
+						],
+					},
+					// Saved before texts had metadata.
+					{ role: "user", content: [{ type: "text", text: "Again" }] },
+					{ role: "assistant", content: [{ type: "text", text: "Old" }] },
+					{ role: "user", content: [{ type: "text", text: "More" }] },
+				],
+			},
+		);
+		await collect(second.stream);
+		expect(bodyOf(second.calls)).toHaveProperty("contents", [
+			{ role: "user", parts: [{ text: "Hi" }] },
+			{
+				role: "model",
+				parts: [{ text: "Hello", thoughtSignature: "sig-text" }],
+			},
+			{ role: "user", parts: [{ text: "Again" }] },
+			{ role: "model", parts: [{ text: "Old" }] },
+			{ role: "user", parts: [{ text: "More" }] },
+		]);
 	});
 });
 

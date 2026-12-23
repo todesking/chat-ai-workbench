@@ -11,6 +11,7 @@ export type ProviderMetadata = z.infer<typeof ProviderMetadataSchema>;
 export const TextPartSchema = z.strictObject({
 	type: z.literal("text"),
 	text: z.string(),
+	providerMetadata: ProviderMetadataSchema.optional(),
 });
 
 export const ReasoningPartSchema = z.strictObject({
