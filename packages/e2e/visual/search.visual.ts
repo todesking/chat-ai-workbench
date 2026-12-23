@@ -2,7 +2,7 @@ import { createProject, importConversation } from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";
 import { scene } from "../src/scene.ts";
 import { dragSelect } from "../src/selection.ts";
-import { assistantMessages, mainThread } from "../src/ui.ts";
+import { asidePane, assistantMessages, mainThread } from "../src/ui.ts";
 
 const LONG_TITLE =
 	"How do the ferries between Dar es Salaam and Zanzibar run in the rainy season, and which of them takes cars?";
@@ -130,21 +130,27 @@ scene(
 	"narrow-header",
 	{
 		checks: [
-			"The header's title, the search chip with its clear button, the table of contents button and Generations are on one line without overlaps.",
-			"Enough of the title is left to recognize the conversation.",
-			"The chip shows the start of the search, cut off with an ellipsis.",
+			"The title, the table of contents button and the Generations icon are on one line, without overlaps.",
+			"The search chip with its clear button is whole on the line below, starting where the first line does.",
+			"Enough of the title is left to recognize the conversation, also after a project's name.",
+			"The chip shows the search, or as much of a long one as fits, cut off with an ellipsis.",
 		],
 		views: ["light-narrow", "dark-narrow"],
 	},
 	async ({ api, page, shot }) => {
 		const project = await createProject(api, "East African coast survey");
-		for (const projectId of [undefined, project.id]) {
+		const shoot = async (
+			name: string,
+			title: string,
+			query: string,
+			projectId?: string,
+		) => {
 			const { conversationId } = await importConversation(api, {
-				title: `${LONG_TITLE}${projectId === undefined ? "" : " (2)"}`,
+				title,
 				projectId,
 				messages: [{ key: "question", role: "user", content: "The ferries?" }],
 			});
-			await page.goto(`/c/${conversationId}?q=ferries+in+the+rainy+season`);
+			await page.goto(`/c/${conversationId}?q=${encodeURIComponent(query)}`);
 			await expect(
 				page.getByRole("button", { name: "Clear search" }),
 			).toBeVisible();
@@ -153,10 +159,60 @@ scene(
 					mainThread(page).getByRole("link", { name: project.name }),
 				).toBeVisible();
 			}
-			await shot(projectId === undefined ? "" : "in-project", {
+			await shot(name, {
 				around: [mainThread(page).locator("header")],
 				margin: 0,
 			});
-		}
+		};
+		const query = "ferries in the rainy season";
+		await shoot("", LONG_TITLE, query);
+		await shoot("in-project", `${LONG_TITLE} (2)`, query, project.id);
+		await shoot(
+			"long-search",
+			"雨季のダルエスサラームとザンジバルのあいだの連絡船の運航について",
+			"ダルエスサラームとザンジバルのあいだの連絡船の運航時刻と車の料金",
+			project.id,
+		);
+	},
+);
+
+scene(
+	"header-beside-aside",
+	{
+		checks: [
+			"In the header of the main thread, the project's name, the title and the buttons are on one line, and the search chip is whole on the line below.",
+			"The header ends above the first message, which it does not cover.",
+		],
+		views: ["light-wide"],
+	},
+	async ({ api, page, shot }) => {
+		const project = await createProject(api, "East African coast survey");
+		const { conversationId, messageIds } = await importConversation(api, {
+			title: LONG_TITLE,
+			projectId: project.id,
+			activeLeafKey: "answer",
+			messages: [
+				{ key: "question", role: "user", content: "When do they leave?" },
+				{
+					key: "answer",
+					role: "assistant",
+					content: "The slow ferries leave at noon.",
+				},
+				{
+					key: "aside",
+					role: "user",
+					content: "Why?",
+					aside: { quote: "at noon" },
+				},
+			],
+		});
+		await page.goto(
+			`/c/${conversationId}?q=ferries+in+the+rainy+season&aside=${messageIds.aside ?? ""}`,
+		);
+		await expect(asidePane(page)).toBeVisible();
+		await expect(
+			mainThread(page).getByRole("link", { name: project.name }),
+		).toBeVisible();
+		await shot();
 	},
 );
