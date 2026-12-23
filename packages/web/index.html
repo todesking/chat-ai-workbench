@@ -3,6 +3,11 @@
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<!-- Replies may refer to images whose URLs carry what the model has read. -->
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="img-src 'self' data: blob:"
+		/>
 		<title>Chat AI Workbench</title>
 		<link rel="icon" href="/favicon.ico" sizes="48x48" />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />

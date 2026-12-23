@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { resolveLanguage } from "./highlighter.ts";
 import { Markdown, splitBlocks } from "./markdown.tsx";
+import { quoteOfRange } from "./source-selection.ts";
 
 const SOURCE = `# Title
 
@@ -276,22 +277,10 @@ describe("Markdown HTML tags", () => {
 	});
 });
 
-describe("splitBlocks", () => {
-	it("renders images by default", () => {
-		const { container } = render(
-			<Markdown source="![A cat](https://example.com/cat.png)" />,
-		);
-		expect(screen.getByRole("img", { name: "A cat" })).toHaveAttribute(
-			"src",
-			"https://example.com/cat.png",
-		);
-		expect(container.querySelector("a")).toBeNull();
-	});
-
-	it("shows images as links with their alt text when images are off", () => {
+describe("images", () => {
+	it("shows images as links with their alt text", () => {
 		const { container } = render(
 			<Markdown
-				images={false}
 				source={[
 					"![A cat](https://example.com/cat.png) and ![](https://example.com/dog.png)",
 					"",
@@ -321,6 +310,73 @@ describe("splitBlocks", () => {
 		);
 	});
 
+	const IMAGE = '![A cat](https://example.com/cat.png "Title")';
+	const LINKED = `[${IMAGE}](https://example.com/project)`;
+
+	function textNode(container: Element, text: string): Node {
+		const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (node.nodeValue?.includes(text)) return node;
+		}
+		throw new Error(`no text node with ${text}`);
+	}
+
+	// The quote of a selection from after `start` to after `end`.
+	function quoteBetween(source: string, start: string, end: string) {
+		const { container } = render(<Markdown source={source} sourcePositions />);
+		expect(container.querySelector("img")).toBeNull();
+		const range = document.createRange();
+		const from = textNode(container, start);
+		range.setStart(from, (from.nodeValue ?? "").indexOf(start) + start.length);
+		const to = textNode(container, end);
+		range.setEnd(to, (to.nodeValue ?? "").indexOf(end) + end.length);
+		return quoteOfRange(range)?.quote;
+	}
+
+	it("quotes an image whole in a selection over it", () => {
+		const source = `Look at ${IMAGE} now.`;
+		expect(quoteBetween(source, "Look", " now")).toBe(`at ${IMAGE} now`);
+		// With an end inside its text.
+		expect(quoteBetween(source, "Look", "A c")).toBe(`at ${IMAGE}`);
+		expect(quoteBetween(source, "A c", " now")).toBe(`${IMAGE} now`);
+		expect(quoteBetween(source, "A", "A ca")).toBe(IMAGE);
+	});
+
+	it("quotes an image inside a link whole", () => {
+		const source = `Look at ${LINKED} now.`;
+		expect(quoteBetween(source, "Look", " now")).toBe(`at ${LINKED} now`);
+		// The selection is in the image, not in the rest of the link.
+		expect(quoteBetween(source, "A", "A ca")).toBe(IMAGE);
+	});
+
+	it("marks images whole without opening the mark from their link", async () => {
+		const user = userEvent.setup();
+		const onOpenMark = vi.fn();
+		const source = `Look at ${IMAGE} and ${LINKED} now.`;
+		const start = source.indexOf("at");
+		const { container } = render(
+			<Markdown
+				source={source}
+				sourcePositions
+				marks={[
+					{ start, end: source.indexOf(" now"), id: "a", label: "Aside" },
+				]}
+				onOpenMark={onOpenMark}
+			/>,
+		);
+		const [mark, ...others] = container.querySelectorAll("mark");
+		expect(others).toHaveLength(0);
+		expect(mark).toHaveTextContent("at A cat and A cat");
+		const [image] = screen.getAllByRole("link", { name: "A cat" });
+		if (image === undefined) throw new Error("no link");
+		await user.click(image);
+		expect(onOpenMark).not.toHaveBeenCalled();
+		await user.click(textNode(container, "at ").parentElement ?? container);
+		expect(onOpenMark).toHaveBeenCalledWith("a");
+	});
+});
+
+describe("splitBlocks", () => {
 	it("splits top-level blocks", () => {
 		expect(splitBlocks("# A\n\ntext\n\n```js\nx\n\ny\n```\n")).toEqual([
 			"# A",

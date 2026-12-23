@@ -120,34 +120,39 @@ test("stays at the end of a streaming Markdown reply", async ({
 test("follows content that grows after it is rendered", async ({
 	page,
 	llm,
-	site,
 }) => {
-	site.page(
-		"/tall.svg",
-		'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="600"><rect width="200" height="600" fill="gray"/></svg>',
-		"image/svg+xml",
-	);
-	const release = site.hold("/tall.svg");
 	const reply = llm.replyStream();
 	await page.goto("/");
-	await send(page, "Show a picture");
+	await send(page, "Draw a diagram");
 	const main = mainThread(page);
 	const message = assistantMessages(page);
 
 	await reply.send(`${paragraph(1)}\n\n${paragraph(2)}\n\n${paragraph(3)}\n\n`);
+	await expect(message).toContainText("Paragraph 3");
+	// Hold the scripts that draw diagrams, which load with the first one.
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(/\/assets\/[^/]+\.js$/, async (route) => {
+		await released;
+		await route.continue();
+	});
+	const chain = Array.from({ length: 8 }, (_, i) => `  n${i} --> n${i + 1}\n`);
 	await reply.send(
-		`![tall](${site.directUrl("/tall.svg")})\n\n${paragraph(4)}\n\n`,
+		`\`\`\`mermaid\nflowchart TD\n${chain.join("")}\`\`\`\n\n${paragraph(4)}\n\n`,
 	);
 	await expect(message).toContainText("Paragraph 4");
-	await expect.poll(() => site.requestsTo("/tall.svg")).toBe(1);
+	await expect(message.getByText("Drawing the diagram…")).toBeVisible();
 	await expectAtEnd(main);
+	const heightBefore = await main.evaluate((element) => element.scrollHeight);
 
-	// The image's height arrives with no new text.
+	// The diagram's height arrives with no new text.
 	release();
-	const image = message.getByRole("img", { name: "tall" });
-	await expect
-		.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalHeight))
-		.toBeGreaterThan(0);
+	await expect(message.locator("[data-mermaid-diagram] svg")).toBeAttached();
+	expect(
+		await main.evaluate((element) => element.scrollHeight),
+	).toBeGreaterThan(heightBefore + 200);
 	await expectAtEnd(main);
 	await reply.send(paragraph(5));
 	await expect(message).toContainText("Paragraph 5");
