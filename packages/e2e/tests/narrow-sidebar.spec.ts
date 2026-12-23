@@ -6,9 +6,11 @@ import {
 	waitForConversation,
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
+import { nextFrames } from "../src/selection.ts";
 import {
 	animationsFinished,
 	chooseConversationAction,
+	closeMenusSlowly,
 	composer,
 	messageBox,
 	projectsSection,
@@ -89,14 +91,19 @@ test.describe("on a narrow screen", () => {
 		await api.api.projects.$post({ json: { name: "Garden" } });
 		await page.goto("/");
 		const sheet = await openSheet(page);
+		await closeMenusSlowly(page);
 
 		await chooseConversationAction(page, "Roses", "Rename…");
 		const rename = page.getByRole("dialog", { name: "Rename conversation" });
 		const title = rename.getByRole("textbox", { name: "Title" });
 		await expect(title).toBeFocused();
-		// Not typed: the box is focused and its text selected again when the
-		// menu has closed, so keys pressed until then are overwritten.
-		await title.fill("Pruning roses");
+		await page.keyboard.type("Pruning");
+		await expect(page.locator("[data-slot=dropdown-menu-content]")).toHaveCount(
+			0,
+		);
+		await nextFrames(page);
+		await page.keyboard.type(" roses");
+		await expect(title).toHaveValue("Pruning roses");
 		await rename.getByRole("button", { name: "Save" }).click();
 		await expect(rename).toHaveCount(0);
 		await expect(
