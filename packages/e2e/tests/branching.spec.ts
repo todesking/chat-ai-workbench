@@ -11,6 +11,7 @@ import { expect, test } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
 import { nextFrames } from "../src/selection.ts";
 import {
+	animationsFinished,
 	assistantMessages,
 	chooseModel,
 	chooseRegenerate,
@@ -462,23 +463,59 @@ test("hides the Regenerate button's tooltip while its menu is open", async ({
 	await expect(tooltip).toHaveCount(0);
 });
 
-// Closing the menu gives the button the focus, which opens its tooltip; it
-// stays until the focus moves on.
-test.fixme("shows no tooltip after the Regenerate menu is closed with a click", async ({
+test("shows no tooltip after the Regenerate menu is closed with a click", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await openConversation(page, api, llm);
+	const button = assistantMessages(page)
+		.first()
+		.getByRole("button", { name: "Regenerate" });
+	const menu = page.getByRole("menu");
+	const thread = await mainThread(page).boundingBox();
+	if (thread === null) throw new Error("Not visible");
+	await button.click();
+	await animationsFinished(menu);
+	await page.mouse.click(thread.x + thread.width / 2, thread.y + 400);
+	await expect(menu).toHaveCount(0);
+	await expect(button).toBeFocused();
+	await page.mouse.move(thread.x + thread.width / 2 + 20, thread.y + 420);
+	await nextFrames(page);
+	await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+	// The pointer still brings it up.
+	await button.hover();
+	await expect(page.getByRole("tooltip", { name: "Regenerate" })).toBeVisible();
+});
+
+test("shows the tooltips of the buttons focused with the keyboard", async ({
 	page,
 	api,
 	llm,
 }) => {
 	await openConversation(page, api, llm);
 	const reply = assistantMessages(page).first();
+	const button = reply.getByRole("button", { name: "Regenerate" });
+	const tooltip = page.getByRole("tooltip", { name: "Regenerate" });
 	const menu = page.getByRole("menu");
-	const thread = await mainThread(page).boundingBox();
-	if (thread === null) throw new Error("Not visible");
-	await reply.getByRole("button", { name: "Regenerate" }).click();
+
+	// The last press is on the page, so only the keys tell the difference.
+	await reply.getByText("Answer one").click();
+	await page.keyboard.press("Tab");
+	await expect(reply.getByRole("button", { name: "Copy" })).toBeFocused();
+	await expect(page.getByRole("tooltip", { name: "Copy" })).toBeVisible();
+	await page.keyboard.press("Tab");
+	await expect(button).toBeFocused();
+	await expect(tooltip).toBeVisible();
+
+	await page.keyboard.press("Enter");
 	await expect(menu).toBeVisible();
-	await page.mouse.click(thread.x + thread.width / 2, thread.y + 400);
+	// Gone, not only hidden from the accessibility tree by the menu: it does
+	// not come back when focused again while it fades out.
+	await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await expect(menu).toHaveCount(0);
-	await page.mouse.move(thread.x + thread.width / 2 + 20, thread.y + 420);
-	await nextFrames(page);
-	await expect(page.getByRole("tooltip")).toHaveCount(0);
+	await expect(button).toBeFocused();
+	await expect(tooltip).toBeVisible();
 });
