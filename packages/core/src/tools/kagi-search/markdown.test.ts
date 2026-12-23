@@ -42,14 +42,15 @@ describe("escapeInline", () => {
 			["Close <div class=", "Close \\<div class="],
 			["Close <img src=x", "Close \\<img src=x"],
 			["Close </div", "Close \\</div"],
-			[
-				"<a href=https://example.com/a> <b",
-				"<a href=https://example.com/a> \\<b",
-			],
 			["https://example.com/<?php", "<https://example.com/>\\<?php"],
 		] as const) {
 			expect(escapeInline(text)).toBe(escaped);
 		}
+	});
+
+	it("escapes markup in a tag that Markdown does not take for one", () => {
+		expect(escapeInline("<a href=x/_y_>")).toBe("<a href=x/\\_y_>");
+		expect(escapeInline("<a href=/_y_>")).toBe("<a href=/_y_>");
 	});
 
 	it("keeps the brackets of what is not a URL", () => {
