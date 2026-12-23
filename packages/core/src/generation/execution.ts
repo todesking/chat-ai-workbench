@@ -95,6 +95,10 @@ function abortPromise(signal: AbortSignal): Promise<void> {
 	});
 }
 
+function newToolCallId(prefix: string): string {
+	return `${prefix}_${randomUUID().replaceAll("-", "")}`;
+}
+
 type PrefetchFailure = { url: string; code: string; message: string };
 
 function stringField(output: JsonValue, key: string): string | undefined {
@@ -142,6 +146,8 @@ export class GenerationExecution implements GenerationProgress {
 	readonly #signal: AbortSignal;
 	readonly #loadBlob: LoadBlob;
 	readonly #loadFile: LoadFile;
+	// The IDs of the tool calls in the input messages and the output.
+	readonly #toolCallIds = new Set<string>();
 
 	constructor(
 		env: ExecutionEnvironment,
@@ -243,6 +249,9 @@ export class GenerationExecution implements GenerationProgress {
 		const tools = enabled.registry.llmTools(enabled.options);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
+		for (const part of input.flatMap((message) => message.content)) {
+			if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);
+		}
 		const reader = this.#partReader(input);
 		// maxSteps counts the LLM calls.
 		for (let index = 0; ; index++) {
@@ -306,7 +315,7 @@ export class GenerationExecution implements GenerationProgress {
 		const calls = urls.map((url): PlacedCall => {
 			const part: ToolCallPart = {
 				type: "tool-call",
-				toolCallId: `app_${randomUUID().replaceAll("-", "")}`,
+				toolCallId: newToolCallId("app"),
 				toolName: WEB_FETCH_TOOL_NAME,
 				input: { url },
 				origin: "app",
@@ -353,6 +362,7 @@ export class GenerationExecution implements GenerationProgress {
 	#addPart(part: ToolCallPart | ToolResultPart): number {
 		const index = this.parts.length;
 		this.parts.push(part);
+		if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);
 		this.#recorder.contentChanged();
 		this.#buffer.push({ type: "part", index, part: structuredClone(part) });
 		return index;
@@ -425,7 +435,11 @@ export class GenerationExecution implements GenerationProgress {
 					positions.set(event.index, parts.length);
 					this.#addPart({
 						type: "tool-call",
-						toolCallId,
+						// Some servers number the calls of each response anew (call_0),
+						// while calls and results are matched by ID.
+						toolCallId: this.#toolCallIds.has(toolCallId)
+							? newToolCallId("call")
+							: toolCallId,
 						toolName,
 						input,
 						...(providerMetadata === undefined ? {} : { providerMetadata }),
