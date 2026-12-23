@@ -1,0 +1,372 @@
+import type { ContentPart } from "@caw/core";
+import type { Locator, Page } from "@playwright/test";
+import {
+	importConversation,
+	postedMessage,
+	regenerate,
+	sendAside,
+	waitForConversation,
+} from "../src/api.ts";
+import { expect } from "../src/fixtures.ts";
+import { openReply, type SceneContext, scene } from "../src/scene.ts";
+import { DEFAULT_PRESET_ID, e2eConfig, PROVIDER } from "../src/server.ts";
+import {
+	asideAssistantMessages,
+	asideMessageBox,
+	asidePane,
+	assistantMessages,
+	mainThread,
+	messageBox,
+} from "../src/ui.ts";
+
+const LONG_MODEL =
+	"vendor/a-model-with-an-extremely-long-name-2026-12-01-preview";
+
+const PARAGRAPH =
+	"The ferries leave the harbour in the morning and in the afternoon, and their number changes with the wind, the tide and the season of the year.";
+
+function paragraphs(count: number): string {
+	return Array.from({ length: count }, () => PARAGRAPH).join("\n\n");
+}
+
+const CODE = [
+	"```ts",
+	...Array.from(
+		{ length: 14 },
+		(_, i) =>
+			`const departure${i} = timetable.at(${i}); // the ferry number ${i}`,
+	),
+	"```",
+].join("\n");
+
+const MATH = String.raw`$$
+\begin{pmatrix}
+\sum_{k=1}^{n} \frac{x_k^2}{1 + \sqrt{y_k}} \\
+\int_0^1 \frac{x}{\sqrt{1 - x^2}} dx \\
+\prod_{k=1}^{n} \frac{a_k}{b_k} \\
+\lim_{n \to \infty} \frac{1}{n}
+\end{pmatrix}
+$$`;
+
+const LONG_REPLY = [
+	paragraphs(6),
+	CODE,
+	paragraphs(8),
+	MATH,
+	paragraphs(10),
+].join("\n\n");
+
+// Scrolls the main thread until the middle of `element` is behind the last
+// row of the reply, which stays above the composer.
+async function scrollBehindRow(message: Locator, element: Locator) {
+	const row = message.getByRole("button", { name: "Copy", exact: true }).last();
+	const rowBox = await row.boundingBox();
+	if (rowBox === null) throw new Error("The reply has no last row");
+	await element.evaluate((e, y) => {
+		const box = e.getBoundingClientRect();
+		e.closest("section")?.scrollBy(0, box.top + box.height / 2 - y);
+	}, rowBox.y);
+}
+
+scene(
+	"reading",
+	{
+		checks: [
+			"The header is over the thread, with nothing of the reply showing through it, and its title and buttons are on one line.",
+			"The reply's last row and the composer are over the thread, and no text, code or formula shows through them, between them or under the composer.",
+			"The code block, and the formula in its image, are cut off cleanly at the top of the last row.",
+			"The open Regenerate menu is over the row and the text, whole.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { page, shot } = context;
+		const { message } = await openReply(context, LONG_REPLY, {
+			title: "Ferries between Dar es Salaam and Zanzibar",
+		});
+		await expect(messageBox(page)).toBeVisible();
+		await mainThread(page).evaluate((e) => e.scrollTo(0, 0));
+		await scrollBehindRow(message, message.locator("pre").first());
+		await shot("code");
+		await scrollBehindRow(message, message.locator(".katex-display"));
+		await shot("math");
+		await message.getByRole("button", { name: "Regenerate" }).click();
+		await expect(page.getByRole("menu")).toBeVisible();
+		await shot("menu", { around: [page.getByRole("menu")], margin: 100 });
+	},
+);
+
+scene(
+	"image-links",
+	{
+		checks: [
+			"The images of the reply are links in the link color, and can be told from links to pages.",
+			"The images without a text show their address, wrapped within the reply.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { message } = await openReply(
+			context,
+			[
+				"The harbour is shown here:",
+				"![The harbour of Zanzibar at dawn](https://images.example.com/harbour.jpg)",
+				"![](https://images.example.com/photos/2026/12/zanzibar-harbour-at-dawn-original-size.jpg)",
+				"See also [the timetable](https://ferries.example.com/timetable).",
+			].join("\n\n"),
+		);
+		await context.shot("", { of: message });
+	},
+);
+
+scene(
+	"refetch-failed",
+	{
+		checks: [
+			"The notice with a warning icon is above the thread, clear of the header and the composer, and the thread stays as it was below it.",
+			"On the narrow screen with the aside open, the aside covers the page, and the text typed in it is still there.",
+		],
+		views: ["light-wide", "dark-wide", "light-narrow"],
+	},
+	async (context) => {
+		const { api, llm, page, shot, view } = context;
+		const { conversationId, replyId } = await openReply(context, PARAGRAPH, {
+			title: "Ferries between Dar es Salaam and Zanzibar",
+		});
+		if (view.endsWith("narrow")) {
+			llm.reply("Twice a day.");
+			const aside = await sendAside(
+				api,
+				conversationId,
+				replyId,
+				"The ferries leave the harbour",
+				"How often?",
+			);
+			await waitForConversation(api, conversationId);
+			const leaf = postedMessage(aside, "assistant").id;
+			await page.goto(`/c/${conversationId}?aside=${leaf}`);
+			await expect(asideAssistantMessages(page)).toContainText("Twice a day.");
+			await asideMessageBox(page).fill("Typed but not sent");
+		}
+		await page.route(/\/api\/conversations\/[^/?]+$/, (route) =>
+			route.fulfill({
+				status: 500,
+				json: { error: { code: "internal_error", message: "Disk I/O error" } },
+			}),
+		);
+		// The change of the title makes the page fetch the conversation again.
+		await api.api.conversations[":id"].$patch({
+			param: { id: conversationId },
+			json: { title: "Changed" },
+		});
+		await expect(
+			page.getByText(/^Could not get the latest version/),
+		).toBeAttached({ timeout: 15_000 });
+		await shot();
+	},
+);
+
+function toolParts(
+	toolName: string,
+	id: string,
+	isError: boolean,
+): ContentPart[] {
+	const url = `https://example.com/${id}`;
+	return [
+		{ type: "tool-call", toolCallId: id, toolName, input: { url } },
+		{
+			type: "tool-result",
+			toolCallId: id,
+			toolName,
+			isError,
+			output: isError
+				? { code: "http_error", message: "HTTP 404" }
+				: { url, title: `Page ${id}` },
+		},
+	];
+}
+
+const TOOLS = [
+	"web_fetch",
+	"kagi_search",
+	"search_project_documents",
+	"read_project_document",
+	"translate_document",
+	"summarize_spreadsheet",
+];
+
+scene(
+	"activity",
+	{
+		checks: [
+			"The closed group is one line in a thin border, its summary cut off with an ellipsis when it is long, and the number of errors whole at its right.",
+			"In the open group the reasoning and the tool calls are told apart from the text of the reply, and each call's status is at its right.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const reasoning: ContentPart = {
+			type: "reasoning",
+			text: "The timetable may have changed, so I should look at the **current** one.",
+		};
+		const { conversationId } = await importConversation(api, {
+			title: "Activity",
+			messages: [
+				{
+					key: "question",
+					role: "user",
+					content: "When do the ferries leave?",
+				},
+				{
+					key: "answer",
+					role: "assistant",
+					model: "gpt-5.5",
+					content: [
+						reasoning,
+						...TOOLS.flatMap((name, i) => [
+							...toolParts(name, `a${i}`, i % 3 === 1),
+							...toolParts(name, `b${i}`, false),
+						]),
+						{ type: "text", text: "Let me check one more page." },
+						reasoning,
+						...toolParts("web_fetch", "c", true),
+						{ type: "text", text: "They leave at seven in the morning." },
+					],
+				},
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		const message = assistantMessages(page);
+		const groups = message.getByRole("button", { name: /^Reasoning/ });
+		await expect(groups).toHaveCount(2);
+		await groups.last().click();
+		await expect(message.getByText("The timetable may have")).toBeVisible();
+		await shot("", { of: message });
+	},
+);
+
+const TRAVEL_REPLY = [
+	"## Ferries",
+	PARAGRAPH,
+	"### The timetable of the fast ferries in the rainy season and in the dry one",
+	PARAGRAPH,
+	"#### Exceptions on holidays",
+	PARAGRAPH,
+	"## Fares",
+	PARAGRAPH,
+].join("\n\n");
+
+const LUGGAGE_REPLY = `## Luggage\n\n${paragraphs(8)}`;
+
+scene(
+	"table-of-contents",
+	{
+		checks: [
+			"The entries are indented by their level, the questions being the least indented and in a heavier font.",
+			"Long labels are cut off with an ellipsis within the column.",
+			"The entry being read is highlighted, and only that one.",
+			"The button of the table of contents looks pressed while the column is shown.",
+		],
+	},
+	async ({ api, page, shot, view }) => {
+		const { conversationId } = await importConversation(api, {
+			title: "Travel",
+			messages: [
+				{
+					key: "question1",
+					role: "user",
+					content:
+						"How do I get to Zanzibar, and what should I know before I leave?",
+				},
+				{ key: "answer1", role: "assistant", content: TRAVEL_REPLY },
+				{ key: "question2", role: "user", content: "And the luggage?" },
+				{ key: "answer2", role: "assistant", content: LUGGAGE_REPLY },
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		await expect(assistantMessages(page)).toHaveCount(2);
+		const button = page.getByRole("button", { name: "Table of contents" });
+		await button.click();
+		const toc = page.getByRole("navigation", { name: "Table of contents" });
+		await toc.getByRole("button", { name: "Fares" }).click();
+		if (view.endsWith("narrow")) {
+			// Choosing an entry closed the sheet.
+			await expect(toc).toBeHidden();
+			await button.click();
+		}
+		await expect(toc.locator("[aria-current=location]")).toHaveCount(1);
+		await page.mouse.move(300, 500);
+		await shot();
+	},
+);
+
+// Opens a question's second of three replies, which has an aside with two
+// versions of its reply.
+async function openVersions(context: SceneContext): Promise<Locator> {
+	const { api, llm, page } = context;
+	const { conversationId, message } = await openReply(
+		context,
+		"First version.",
+	);
+	const { messages } = await waitForConversation(api, conversationId);
+	const questionId = messages.find((m) => m.role === "user")?.id ?? "";
+	llm.reply("Second version, with an aside.");
+	const second = await regenerate(api, conversationId, questionId);
+	await waitForConversation(api, conversationId);
+	llm.reply("Third version.");
+	await regenerate(api, conversationId, questionId);
+	await waitForConversation(api, conversationId);
+	const secondId = postedMessage(second, "assistant").id;
+	const aside = await sendAside(
+		api,
+		conversationId,
+		secondId,
+		"with an aside",
+		"What is it?",
+	);
+	await waitForConversation(api, conversationId);
+	await regenerate(api, conversationId, postedMessage(aside, "user").id);
+	await waitForConversation(api, conversationId);
+	await page.goto(`/c/${conversationId}?m=${secondId}`);
+	await expect(message).toContainText("Second version");
+	return message;
+}
+
+async function openAsideFromRow(page: Page, message: Locator) {
+	await message.getByRole("button", { name: "1 aside" }).click();
+	await page.getByRole("menuitem").click();
+	await expect(asidePane(page)).toBeVisible();
+}
+
+scene(
+	"last-row",
+	{
+		checks: [
+			"The model and the number of tokens are muted at the left, and the aside's button, the version switcher (2/3, or 2/2) and the action icons are at the right, on the same line where there is room.",
+			"The Regenerate button shows two arrows and a small arrow of a menu.",
+			"On the narrow screen and in the aside, what does not fit goes to another line without anything cut off or overlapping.",
+			"In the aside, the row and the composer have the background of what is around them.",
+		],
+		config: (llmURL) => ({
+			...e2eConfig(llmURL),
+			presets: [
+				{
+					id: DEFAULT_PRESET_ID,
+					name: "Fake",
+					settings: { provider: PROVIDER, model: LONG_MODEL },
+				},
+			],
+		}),
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { page, shot } = context;
+		const message = await openVersions(context);
+		await expect(message.getByText("2/3")).toBeVisible();
+		await shot("main", { around: [message] });
+		await openAsideFromRow(page, message);
+		await expect(
+			asideAssistantMessages(page).last().getByText("2/2"),
+		).toBeVisible();
+		await shot("aside");
+	},
+);
