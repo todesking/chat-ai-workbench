@@ -6,9 +6,14 @@ import {
 	ChatGptAuth,
 	ConfigStore,
 	consoleLogger,
+	type DataDirLock,
+	type DataPaths,
+	ensureDataDirs,
 	GenerationRunner,
 	type GenerationRunnerOptions,
 	type Logger,
+	lockDataDir,
+	type OpenedDatabase,
 	openDatabase,
 	Providers,
 	recoverInterruptedGenerations,
@@ -48,38 +53,76 @@ export type RunningServer = {
 	close(): Promise<void>;
 };
 
-// Loads the config, migrates the database, recovers interrupted generations,
+// Locks the data directory (`DataDirInUseError` when another server uses it),
+// loads the config, migrates the database, recovers interrupted generations,
 // deletes unused blobs and listens on 127.0.0.1.
 export async function startServer(
 	options: StartServerOptions = {},
 ): Promise<RunningServer> {
+	const paths = resolveDataPaths({
+		dataDir: options.dataDir,
+		env: options.env,
+	});
+	ensureDataDirs(paths);
+	const lock = lockDataDir(paths.dataDir);
+	const resources: Resources = { lock };
+	try {
+		return await startLocked(options, paths, resources);
+	} catch (error) {
+		await resources.runner?.close();
+		release(resources);
+		throw error;
+	}
+}
+
+// What a server holds, filled in as it starts.
+type Resources = {
+	lock: DataDirLock;
+	config?: ConfigStore;
+	database?: OpenedDatabase;
+	runner?: GenerationRunner;
+};
+
+// The lock goes last: another server may start as soon as it is released.
+function release({ lock, config, database }: Resources): void {
+	try {
+		database?.close();
+		config?.close();
+	} finally {
+		lock.release();
+	}
+}
+
+async function startLocked(
+	options: StartServerOptions,
+	paths: DataPaths,
+	resources: Resources,
+): Promise<RunningServer> {
 	const logger = options.logger ?? consoleLogger;
-	const pathOptions = { dataDir: options.dataDir, env: options.env };
 	const events = new AppEventBus({ logger });
 	const chatgptAuth = new ChatGptAuth({
-		path: resolveDataPaths(pathOptions).chatgptAuthPath,
+		path: paths.chatgptAuthPath,
 		events,
 		logger,
 	});
-	const config = ConfigStore.open({ ...pathOptions, logger });
+	const config = ConfigStore.open({
+		dataDir: paths.dataDir,
+		env: options.env,
+		logger,
+	});
+	resources.config = config;
 	config.subscribe(() => events.publish({ type: "config" }));
 	const loadError = config.getLoadError();
 	if (loadError !== null) logger.warn(loadError.message);
-	let providers: Providers;
-	let database: ReturnType<typeof openDatabase>;
-	try {
-		providers = new Providers({
-			config,
-			chatgptAuth,
-			events,
-			env: options.env,
-			logger,
-		});
-		database = openDatabase({ dataDir: config.paths.dataDir });
-	} catch (error) {
-		config.close();
-		throw error;
-	}
+	const providers = new Providers({
+		config,
+		chatgptAuth,
+		events,
+		env: options.env,
+		logger,
+	});
+	const database = openDatabase({ dataDir: paths.dataDir });
+	resources.database = database;
 	const { db } = database;
 	recoverInterruptedGenerations(db);
 	const runner = new GenerationRunner({
@@ -90,6 +133,7 @@ export async function startServer(
 		logger,
 		...options.runner,
 	});
+	resources.runner = runner;
 	// Blobs left by conversations purged before a crash, or by generations it
 	// cut off. Nothing runs yet, so this is done before listening.
 	await runner.deleteUnusedBlobs();
@@ -116,24 +160,15 @@ export async function startServer(
 		port: () => listeningPort,
 		...(webRoot === undefined ? {} : { webRoot }),
 	});
-	const release = () => {
-		database.close();
-		config.close();
-	};
-	let server: ReturnType<typeof serve>;
-	try {
-		server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
+	const server = await new Promise<ReturnType<typeof serve>>(
+		(resolve, reject) => {
 			const s = serve(
 				{ fetch: app.fetch, port: listeningPort, hostname: HOSTNAME },
 				() => resolve(s),
 			);
 			s.once("error", reject);
-		});
-	} catch (error) {
-		await runner.close();
-		release();
-		throw error;
-	}
+		},
+	);
 	const address = server.address();
 	if (address !== null && typeof address === "object") {
 		listeningPort = (address satisfies AddressInfo).port;
@@ -141,7 +176,7 @@ export async function startServer(
 	return {
 		port: listeningPort,
 		url: `http://${HOSTNAME}:${listeningPort}`,
-		dataDir: config.paths.dataDir,
+		dataDir: paths.dataDir,
 		async close() {
 			// Aborting the generations ends their event streams.
 			await runner.close();
@@ -157,7 +192,7 @@ export async function startServer(
 					resolve();
 				});
 			});
-			release();
+			release(resources);
 		},
 	};
 }

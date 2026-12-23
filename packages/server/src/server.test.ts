@@ -12,10 +12,14 @@ import { dirname, join } from "node:path";
 import {
 	addMessage,
 	ChatGptLoginSchema,
+	ConversationDetailSchema,
+	ConversationSchema,
 	createConversation,
 	createGeneration,
+	DataDirInUseError,
 	GenerationSchema,
 	openDatabase,
+	PostMessagesResultSchema,
 	putBlob,
 	type ToolFetch,
 } from "@caw/core";
@@ -412,7 +416,85 @@ describe("startServer", () => {
 
 	it("fails when the port is taken and releases resources", async () => {
 		server = await start();
-		await expect(start({ port: server.port })).rejects.toThrow(/EADDRINUSE/);
+		const { port } = server;
+		const otherDir = mkdtempSync(join(tmpdir(), "caw-server-"));
+		try {
+			await expect(start({ dataDir: otherDir, port })).rejects.toThrow(
+				/EADDRINUSE/,
+			);
+			const other = await start({ dataDir: otherDir });
+			await other.close();
+		} finally {
+			rmSync(otherDir, { recursive: true, force: true });
+		}
+	});
+
+	it("releases the data directory when the database cannot be opened", async () => {
+		const dbPath = join(dataDir, "db.sqlite");
+		writeFileSync(dbPath, "not a database".repeat(100));
+		await expect(start()).rejects.toThrow(/not a database/);
+		rmSync(dbPath);
+		server = await start();
+	});
+
+	it("refuses a data directory in use and leaves its running generation alone", async () => {
+		const llm = mockLlm();
+		server = await start({ runner: { streamLlm: llm.streamLlm } });
+		const { port, url } = server;
+		const send = (method: string, path: string, body: unknown) =>
+			fetch(`${url}/api${path}`, {
+				method,
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+		await send("PUT", "/providers/p", { type: "openai" });
+		const { id } = await expectJson(
+			send("POST", "/conversations", {
+				title: "Chat",
+				defaultSettings: { provider: "p", model: "m" },
+			}),
+			201,
+			ConversationSchema,
+		);
+		const { generation } = await expectJson(
+			send("POST", `/conversations/${id}/messages`, {
+				parentId: null,
+				message: { role: "user", content: [{ type: "text", text: "Hi" }] },
+				generate: {},
+			}),
+			201,
+			PostMessagesResultSchema,
+		);
+		if (generation === null) throw new Error("no generation");
+		const current = () =>
+			expectJson(
+				fetch(`${url}/api/generations/${generation.id}`),
+				200,
+				GenerationSchema,
+			);
+		const stream = await llm.next();
+		stream.text("Before. ");
+
+		await expect(start({ port })).rejects.toThrow(DataDirInUseError);
+		await expect(start({ port: 0 })).rejects.toThrow(DataDirInUseError);
+		expect((await current()).status).toBe("running");
+
+		stream.text("After.");
+		stream.finish();
+		await vi.waitFor(async () =>
+			expect((await current()).status).toBe("complete"),
+		);
+		const { messages } = await expectJson(
+			fetch(`${url}/api/conversations/${id}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(
+			messages.find((m) => m.id === generation.messageId)?.content,
+		).toEqual([
+			{ type: "text", text: "Before. " },
+			{ type: "text", text: "After." },
+		]);
 	});
 
 	it("serves the API only when the web app is not built", async () => {
