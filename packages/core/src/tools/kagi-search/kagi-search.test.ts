@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiKeyError } from "../../config/api-key.ts";
+import { ApiKeyError, ApiKeyResolver } from "../../config/api-key.ts";
 import type { JsonObject } from "../../shared/json-value.ts";
 import { createToolRegistry, optionsJsonSchema } from "../registry.ts";
 import { type TestToolContext, testToolContext } from "../test-helpers.ts";
@@ -635,6 +635,31 @@ describe("kagi_search errors", () => {
 		});
 		expect(JSON.stringify(result.output)).toContain('{ \\"secret\\":');
 		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("keeps a key with a line break out of the result", async () => {
+		const resolver = new ApiKeyResolver({
+			readSecret: () => undefined,
+			env: { KAGI_API_KEY: "kagi-first\nsecond-memo" },
+		});
+		// Refuses a header value as fetch does, quoting it in the message.
+		const fetch = vi.fn<ToolFetch>(async (_url, init) => {
+			new Headers(init?.headers);
+			return json(SEARCH_RESPONSE)();
+		});
+		const ctx = testToolContext({
+			fetch,
+			apiKey: () => resolver.resolve({ env: "KAGI_API_KEY" }),
+		});
+		const result = await run(ctx, "q");
+		expect(result).toMatchObject({
+			isError: true,
+			output: { error: { code: "api_key_error" } },
+		});
+		const bodies = [...ctx.blobs.keys()].map((hash) => ctx.blobText(hash));
+		const stored = JSON.stringify({ result, bodies });
+		expect(stored).not.toContain("kagi-first");
+		expect(stored).not.toContain("second-memo");
 	});
 
 	it("fails with api_key_error when the key cannot be resolved", async () => {

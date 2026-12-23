@@ -127,6 +127,71 @@ describe("ApiKeyResolver", () => {
 		expect(await r.resolve({ command: flaky })).toBe("recovered");
 	});
 
+	it("trims whitespace around keys from every source", async () => {
+		const r = new ApiKeyResolver({
+			readSecret: () => " secret-key\r\n",
+			env: { TEST_KEY: "\tenv-key\n", BLANK_KEY: " \n" },
+		});
+		expect(await r.resolve({ secret: "main" })).toBe("secret-key");
+		expect(await r.resolve({ env: "TEST_KEY" })).toBe("env-key");
+		await expect(r.resolve({ env: "BLANK_KEY" })).rejects.toMatchObject({
+			code: "env-not-set",
+		});
+		const blank = new ApiKeyResolver({ readSecret: () => " \n" });
+		await expect(blank.resolve({ secret: "main" })).rejects.toMatchObject({
+			code: "secret-not-found",
+		});
+	});
+
+	it("rejects keys that cannot be sent in a header without quoting them", async () => {
+		const value = "sk-first\nsecond-memo";
+		const r = new ApiKeyResolver({
+			readSecret: () => value,
+			env: { TEST_KEY: value },
+		});
+		const command = [
+			process.execPath,
+			"-e",
+			"console.log(['sk', 'first\\nsecond', 'memo'].join('-'))",
+		];
+		for (const [source, origin] of [
+			[{ secret: "main" }, 'secret "main"'],
+			[{ env: "TEST_KEY" }, "environment variable TEST_KEY"],
+			[{ command }, `command: ${command.join(" ")}`],
+		] as const) {
+			const error = await r.resolve(source).catch((e: unknown) => e);
+			expect(error).toMatchObject({
+				name: "ApiKeyError",
+				code: "invalid-key",
+				message: expect.stringContaining(origin),
+			});
+			expect(String(error)).not.toContain("sk-first");
+			expect(String(error)).not.toContain("second-memo");
+		}
+		for (const bad of ["sk\tkey", "sk-\u00e9", "sk\u0000key"]) {
+			const other = new ApiKeyResolver({ readSecret: () => bad });
+			await expect(other.resolve({ secret: "main" })).rejects.toMatchObject({
+				code: "invalid-key",
+			});
+		}
+	});
+
+	it("does not cache a command's invalid key", async () => {
+		const command = [
+			process.execPath,
+			"-e",
+			`const fs = require("node:fs"); const p = process.argv[1];
+			 if (!fs.existsSync(p)) { fs.writeFileSync(p, ""); console.log("key\\nmemo"); }
+			 else console.log("key");`,
+			join(tmp, "flag"),
+		];
+		const r = resolver();
+		await expect(r.resolve({ command })).rejects.toMatchObject({
+			code: "invalid-key",
+		});
+		expect(await r.resolve({ command })).toBe("key");
+	});
+
 	it("times out long-running commands", async () => {
 		const r = resolver({ timeoutMs: 200 });
 		await expect(

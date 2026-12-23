@@ -1116,6 +1116,69 @@ describe("execution", () => {
 		}
 	});
 
+	it("keeps a key with a line break out of the generation's error", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "caw-runner-"));
+		writeFileSync(
+			join(dataDir, "config.json"),
+			JSON.stringify({
+				providers: {
+					local: {
+						type: "openai-compatible",
+						baseURL: "http://llm.test/v1",
+						apiKey: { env: "LLM_KEY" },
+					},
+				},
+				presets: [
+					{
+						id: "p",
+						name: "Local",
+						settings: { provider: "local", model: "m" },
+					},
+				],
+				defaultPresetId: "p",
+			}),
+		);
+		const logger = { warn: () => {} };
+		const store = ConfigStore.open({
+			dataDir,
+			env: {},
+			watch: false,
+			logger,
+		});
+		// With the real adapter, whose fetch would quote the key in its error.
+		const invalidKey = new GenerationRunner({
+			db,
+			config: store,
+			providers: new Providers({
+				config: store,
+				env: { LLM_KEY: "sk-first\nsecond-memo" },
+				logger,
+			}),
+			logger,
+		});
+		try {
+			const result = invalidKey.postMessages({
+				conversationId,
+				parentId: null,
+				message: { role: "user", content: text("Q") },
+				generate: {},
+			});
+			const id = result.generation?.id ?? "";
+			await invalidKey.wait(id);
+			const error = getGeneration(db, id)?.error;
+			expect(error).toEqual({
+				code: "invalid_config",
+				message: expect.stringContaining("environment variable LLM_KEY"),
+			});
+			expect(JSON.stringify(error)).not.toContain("sk-first");
+			expect(JSON.stringify(error)).not.toContain("second-memo");
+		} finally {
+			await invalidKey.close();
+			store.close();
+			rmSync(dataDir, { recursive: true, force: true });
+		}
+	});
+
 	it("treats a stream that ends without finishing as an error", async () => {
 		const result = post({
 			parentId: null,
