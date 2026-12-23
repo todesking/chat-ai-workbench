@@ -7,9 +7,11 @@ import {
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
+import { nextFrames } from "../src/selection.ts";
 import {
 	assistantMessages,
 	chooseConversationAction,
+	closeMenusSlowly,
 	composer,
 	mainThread,
 	messageBox,
@@ -311,6 +313,52 @@ test("shows changes made by another client", async ({ page, api, llm }) => {
 	await expect
 		.poll(async () => (await getConversation(api, open.id)).unseenResult)
 		.toBeNull();
+});
+
+test("keeps the title typed while the menu that opened the dialog is closing", async ({
+	page,
+	api,
+}) => {
+	const { id } = await createConversation(api, { title: "Roses" });
+	await page.goto("/");
+	await expect(
+		sidebar(page).getByRole("link", { name: "Roses" }),
+	).toBeVisible();
+	await closeMenusSlowly(page);
+	const menu = page.locator("[data-slot=dropdown-menu-content]");
+	const dialog = page.getByRole("dialog", { name: "Rename conversation" });
+	const box = dialog.getByRole("textbox", { name: "Title" });
+
+	// The second time as the first, the title is selected when the dialog
+	// opens, so that typing replaces it, and never again after that.
+	let current = "Roses";
+	for (const [first, rest] of [
+		["Pruning", " roses"],
+		["Watering", " tulips"],
+	] as const) {
+		await chooseConversationAction(page, current, "Rename…");
+		await expect(box).toBeFocused();
+		await page.keyboard.type(first);
+		await expect(menu).toHaveCount(1);
+		await expect(box).toHaveValue(first);
+		await expect(menu).toHaveCount(0);
+		await nextFrames(page);
+		await expect(box).toBeFocused();
+		// As when the window loses the focus and gets it back.
+		await box.evaluate((element) => {
+			element.blur();
+			element.focus();
+		});
+		await page.keyboard.type(rest);
+		current = `${first}${rest}`;
+		await expect(box).toHaveValue(current);
+		await page.keyboard.press("Enter");
+		await expect(dialog).toHaveCount(0);
+		await expect(
+			sidebar(page).getByRole("link", { name: current, exact: true }),
+		).toBeVisible();
+	}
+	expect((await getConversation(api, id)).title).toBe("Watering tulips");
 });
 
 test("deletes a conversation and restores it with Undo", async ({

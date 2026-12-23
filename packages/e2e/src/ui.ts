@@ -45,6 +45,15 @@ export async function chooseConversationAction(
 	await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
+// Has menus take a second to close, as on a busy machine, so that a test
+// can act before what follows their closing. Call it once the page is loaded.
+export async function closeMenusSlowly(page: Page): Promise<void> {
+	await page.addStyleTag({
+		content:
+			"[data-slot=dropdown-menu-content][data-state=closed] { animation-duration: 1s !important; }",
+	});
+}
+
 export function mainThread(page: Page): Locator {
 	return page.getByRole("region", { name: "Main thread" });
 }

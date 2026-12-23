@@ -8,6 +8,7 @@ import { e2eConfig, PROVIDER } from "../src/server.ts";
 import {
 	assistantMessages,
 	chooseConversationAction,
+	closeMenusSlowly,
 	composer,
 	deleteOpenProject,
 	mainThread,
@@ -440,6 +441,33 @@ test("moves a conversation to a project with the keyboard", async ({
 		sidebar(page).getByRole("link", { name: "Loose chat in project Garden" }),
 	).toBeVisible();
 	await expect.poll(projectOf).toBe(projects.Garden);
+});
+
+test("keeps the project search typed while the menu that opened it is closing", async ({
+	page,
+	api,
+}) => {
+	for (const name of ["Garden", "Garage"]) {
+		await api.api.projects.$post({ json: { name } });
+	}
+	await createConversation(api, { title: "Loose chat" });
+	await page.goto("/");
+	await expect(
+		sidebar(page).getByRole("link", { name: "Loose chat" }),
+	).toBeVisible();
+	await closeMenusSlowly(page);
+	const menu = page.locator("[data-slot=dropdown-menu-content]");
+	await chooseConversationAction(page, "Loose chat", "Move to project…");
+	const search = page.getByRole("combobox", { name: "Search projects" });
+	await expect(search).toBeFocused();
+	await page.keyboard.type("gar");
+	await expect(menu).toHaveCount(1);
+	await expect(menu).toHaveCount(0);
+	await nextFrames(page);
+	await expect(search).toBeFocused();
+	await page.keyboard.type("d");
+	await expect(search).toHaveValue("gard");
+	await expect(page.getByRole("option")).toHaveText(["Garden"]);
 });
 
 test("asks before a reload or closing the tab with unsaved changes to a document", async ({

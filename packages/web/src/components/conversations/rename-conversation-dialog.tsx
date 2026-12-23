@@ -47,11 +47,11 @@ export function RenameConversationDialog({
 					}}
 				>
 					<Field id={inputId} label="Title" error={undefined}>
+						{/* The dialog focuses it and selects its text once, on opening:
+						    `autoFocus` would leave the text unselected. */}
 						<Input
 							id={inputId}
 							autoComplete="off"
-							autoFocus
-							onFocus={(event) => event.currentTarget.select()}
 							value={title}
 							onChange={(event) => setTitle(event.target.value)}
 						/>
