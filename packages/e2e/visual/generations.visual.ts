@@ -87,7 +87,7 @@ scene(
 	{
 		checks: [
 			"The labels and the values of the fields are aligned in two columns, and long values wrap within the panel or the page.",
-			"The long error message wraps, and it can be told that it is an error.",
+			"The long error message wraps, also in the Attempts table, where it is whole with the table scrolled to its end, and it can be told that it is an error.",
 			"The tables' columns are aligned with their headings, with a line between the rows; the row of a failed attempt has its status and error.",
 			"A table wider than the panel is cut at the panel's edge, not over it, and scrolled to its end it shows the tools with their durations whole.",
 			"The long system prompt and the long URL in the message wrap within their frames in Steps.",
@@ -134,6 +134,10 @@ scene(
 			.scrollIntoViewIfNeeded();
 		await scrollToRight(steps);
 		await shot("panel-steps-table", { around: [details] });
+		const attempts = details.getByRole("table", { name: "Attempts" });
+		await attempts.scrollIntoViewIfNeeded();
+		await scrollToRight(attempts);
+		await shot("panel-attempts-table", { around: [details] });
 		await details.getByRole("tab", { name: "Steps" }).click();
 		await expect(details.getByRole("list", { name: "Input" })).toBeVisible();
 		await details.getByRole("combobox", { name: "Step" }).click();

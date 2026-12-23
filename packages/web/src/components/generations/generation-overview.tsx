@@ -85,8 +85,12 @@ function Attempts({ attempts }: { attempts: LlmCall["attempts"] }) {
 							{formatElapsed(attempt.startedAt, attempt.finishedAt)}
 						</TableCell>
 						<TableCell>{attempt.status ?? "-"}</TableCell>
-						<TableCell className="break-words whitespace-normal">
-							{attempt.error ?? "-"}
+						<TableCell className="whitespace-normal">
+							{/* As wide as the text up to a limit, which holds the column
+							    open, and as the column when that is wider. */}
+							<div className="w-max max-w-48 min-w-full wrap-anywhere">
+								{attempt.error ?? "-"}
+							</div>
 						</TableCell>
 					</TableRow>
 				))}
