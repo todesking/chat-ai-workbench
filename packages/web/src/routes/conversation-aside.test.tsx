@@ -173,16 +173,24 @@ function asideApi(
 	};
 }
 
-function stubWidth(wide: boolean) {
-	vi.stubGlobal("matchMedia", (query: string) =>
-		Object.assign(new EventTarget(), {
-			matches: wide,
-			media: query,
-			onchange: null,
-			addListener: () => {},
-			removeListener: () => {},
-		}),
-	);
+// Returns a function changing the width later.
+function stubWidth(wide: boolean): (wide: boolean) => void {
+	const lists = new EventTarget();
+	let matches = wide;
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches,
+		media: query,
+		onchange: null,
+		addEventListener: lists.addEventListener.bind(lists),
+		removeEventListener: lists.removeEventListener.bind(lists),
+		addListener: () => {},
+		removeListener: () => {},
+	}));
+	return (next) =>
+		act(() => {
+			matches = next;
+			lists.dispatchEvent(new Event("change"));
+		});
 }
 
 // Replaces the text of a reply.
@@ -867,6 +875,171 @@ describe("while a post is being answered", () => {
 			expect(router.state.location.search).toEqual({});
 		},
 	);
+});
+
+describe("when the width changes", () => {
+	let setWide: (wide: boolean) => void;
+
+	beforeEach(() => {
+		streams.handlers.clear();
+		setWide = stubWidth(true);
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const png = new File([new Uint8Array([1])], "shot.png", {
+		type: "image/png",
+	});
+	const shot = {
+		type: "file",
+		blobHash: "a".repeat(64),
+		mediaType: "image/png",
+		filename: "shot.png",
+	};
+
+	async function setup(
+		path: string,
+		{
+			uploads,
+			posts,
+			created = [
+				user("y1", "a2", "Why?", 9, "Reply"),
+				assistant("ya1", "y1", 10, true),
+			],
+		}: {
+			uploads?: Promise<void>;
+			posts?: Promise<void>;
+			created?: Message[];
+		} = {},
+	) {
+		const { requests } = mockApi([
+			...asideApi(base(), created, posts).routes,
+			[
+				"POST",
+				/^\/api\/blobs$/,
+				async () => {
+					await uploads;
+					return {
+						hash: shot.blobHash,
+						mediaType: shot.mediaType,
+						size: 1,
+						filename: shot.filename,
+					};
+				},
+			],
+		]);
+		const app = await renderApp(path);
+		await screen.findByRole("region", { name: "Main thread" });
+		return {
+			...app,
+			posts: () => requests.filter((r) => r.path.endsWith("/messages")),
+		};
+	}
+
+	const sheet = () => screen.getByRole("dialog", { name: "Aside" });
+	const message = (pane: HTMLElement) =>
+		within(pane).getByRole("textbox", { name: "Message" });
+	const sendButton = (pane: HTMLElement) =>
+		within(pane).getByRole("button", { name: "Send" });
+	const attach = (pane: HTMLElement) =>
+		userEvent.upload(within(pane).getByLabelText("Files to attach"), png);
+	const attached = (pane: HTMLElement) =>
+		within(pane).queryByRole("list", { name: "Attachments to send" });
+	const ask = async (id: string) => {
+		selectText(await findReply(mainThread, id), `Reply ${id}`);
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		await screen.findByRole("button", { name: `Reply ${id}` });
+	};
+
+	it("keeps the text and files of a new aside, which can then be sent", async () => {
+		const { router, posts } = await setup("/c/c1");
+		await ask("a2");
+		await userEvent.clear(message(asidePane()));
+		await userEvent.type(message(asidePane()), "Why?");
+		await attach(asidePane());
+		await waitFor(() => expect(sendButton(asidePane())).toBeEnabled());
+
+		setWide(false);
+		expect(message(sheet())).toHaveValue("Why?");
+		expect(message(sheet())).toHaveFocus();
+		expect(attached(sheet())).toHaveTextContent("shot.png");
+		await userEvent.type(message(sheet()), " Tell me");
+
+		setWide(true);
+		expect(message(asidePane())).toHaveValue("Why? Tell me");
+		expect(attached(asidePane())).toHaveTextContent("shot.png");
+		expect(sessionStorage.length).toBe(0);
+
+		await userEvent.click(sendButton(asidePane()));
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "ya1" }),
+		);
+		expect(posts().map((r) => r.body)).toEqual([
+			expect.objectContaining({
+				parentId: "a2",
+				message: {
+					role: "user",
+					aside: { quote: "Reply a2" },
+					content: [shot, { type: "text", text: "Why? Tell me" }],
+				},
+			}),
+		]);
+		expect(message(asidePane())).toHaveValue("");
+		expect(attached(asidePane())).toBeNull();
+	});
+
+	it.each([
+		["a new aside", "/c/c1"],
+		["an existing aside", "/c/c1?aside=xa1"],
+	])("attaches a file still being uploaded in %s", async (_, path) => {
+		const gate = deferred();
+		await setup(path, { uploads: gate.promise });
+		if (path === "/c/c1") await ask("a2");
+		await attach(asidePane());
+		setWide(false);
+		expect(within(sheet()).getByLabelText("Uploading")).toBeInTheDocument();
+		expect(sendButton(sheet())).toBeDisabled();
+		gate.resolve();
+		await waitFor(() => expect(sendButton(sheet())).toBeEnabled());
+		expect(within(sheet()).queryByLabelText("Uploading")).toBeNull();
+		expect(attached(sheet())).toHaveTextContent("shot.png");
+	});
+
+	it("does not send a message again while it is being sent", async () => {
+		const gate = deferred();
+		const { router, posts } = await setup("/c/c1", { posts: gate.promise });
+		await ask("a2");
+		await userEvent.click(sendButton(asidePane()));
+		await waitFor(() => expect(posts()).toHaveLength(1));
+		setWide(false);
+		expect(sendButton(sheet())).toBeDisabled();
+		gate.resolve();
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "ya1" }),
+		);
+		await waitFor(() => expect(message(sheet())).toHaveValue(""));
+		expect(message(sheet())).not.toHaveAttribute("readonly");
+		expect(posts()).toHaveLength(1);
+	});
+
+	it("starts another new aside without the text and files of the last one", async () => {
+		const gate = deferred();
+		await setup("/c/c1", { uploads: gate.promise });
+		await ask("a1");
+		await userEvent.type(message(asidePane()), " more");
+		await attach(asidePane());
+		await ask("a2");
+		expect(message(asidePane())).toHaveValue(
+			"> Reply a2\n\nここについて詳しく説明して",
+		);
+		expect(message(asidePane())).toHaveFocus();
+		expect(attached(asidePane())).toBeNull();
+		gate.resolve();
+		await settle();
+		expect(attached(asidePane())).toBeNull();
+	});
 });
 
 describe("Ask on selections", () => {

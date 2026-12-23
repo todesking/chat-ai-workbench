@@ -1,6 +1,6 @@
 import { errorMessage } from "../../lib/api.ts";
 import type { SubmitKey } from "../../lib/api-types.ts";
-import { Composer } from "./composer.tsx";
+import { Composer, type ComposerInputProps } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 import type { Thread } from "./use-conversation-chat.ts";
 
@@ -10,15 +10,12 @@ export function ThreadComposer({
 	thread,
 	submitKey,
 	autoFocus,
-	initialText,
-	draftKey,
+	...input
 }: {
 	thread: Thread;
 	submitKey: SubmitKey;
 	autoFocus?: boolean;
-	initialText?: string;
-	draftKey?: string;
-}) {
+} & ComposerInputProps) {
 	const { effective } = thread;
 	return (
 		<Composer
@@ -39,8 +36,7 @@ export function ThreadComposer({
 			stopping={thread.stopping}
 			onStop={thread.stop}
 			autoFocus={autoFocus}
-			initialText={initialText}
-			draftKey={draftKey}
+			{...input}
 		/>
 	);
 }

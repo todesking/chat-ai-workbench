@@ -1,4 +1,3 @@
-import type { FilePart } from "@caw/core/shared";
 import { cn } from "cn";
 import { ArrowUp, Square } from "lucide-react";
 import {
@@ -6,13 +5,10 @@ import {
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
-	useLayoutEffect,
 	useRef,
-	useState,
 } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import type { MessageInput } from "../../lib/chat-api.ts";
-import { readDraft, writeDraft } from "../../lib/composer-draft.ts";
 import {
 	isSubmitKey,
 	submitKeyDescription,
@@ -22,22 +18,15 @@ import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AttachButton, PendingAttachmentList } from "./attachments.tsx";
 import { IconTooltip } from "./icon-tooltip.tsx";
-import { pastedFiles, useAttachments, useFileDrop } from "./use-attachments.ts";
+import { pastedFiles, useFileDrop } from "./use-attachments.ts";
+import {
+	type ComposerInput,
+	type ComposerInputOptions,
+	useComposerInput,
+} from "./use-composer-input.ts";
 import { useUrlCleaningPaste } from "./use-url-cleaning-paste.ts";
 
-export function Composer({
-	submitKey,
-	onSubmit,
-	onStop,
-	generating = false,
-	stopping = false,
-	disabled = false,
-	autoFocus = false,
-	initialText = "",
-	initialFiles,
-	draftKey,
-	toolbar,
-}: {
+type ComposerFormProps = {
 	submitKey: SubmitKey;
 	// Rejecting keeps the text and the files so they can be sent again.
 	onSubmit: (input: MessageInput) => Promise<unknown>;
@@ -47,35 +36,45 @@ export function Composer({
 	disabled?: boolean;
 	// Focuses the text box on mount with the caret at the end.
 	autoFocus?: boolean;
-	// Used when there is no saved draft.
-	initialText?: string;
-	// The files attached at first. Attachments are not saved in drafts.
-	initialFiles?: readonly FilePart[];
-	// Saves the unsent text under this key and restores it on mount. Changing
-	// it to another key shows that key's draft instead; setting it where
-	// there was none keeps the text, which is saved from the next change.
-	draftKey?: string;
 	// Controls shown at the start of the bottom row.
 	toolbar?: ReactNode;
-}) {
-	const [text, setText] = useState(
-		() =>
-			(draftKey === undefined ? undefined : readDraft(draftKey)) ?? initialText,
+};
+
+// Keeps its input by itself, or shows `input`, which then outlives it.
+export type ComposerInputProps =
+	| ({ input?: undefined } & Omit<ComposerInputOptions, "session">)
+	| { input: ComposerInput };
+
+export function Composer(props: ComposerFormProps & ComposerInputProps) {
+	return props.input === undefined ? (
+		<ComposerWithInput {...props} />
+	) : (
+		<ComposerForm {...props} />
 	);
-	const attachments = useAttachments(initialFiles);
-	const [loadedKey, setLoadedKey] = useState(draftKey);
-	if (draftKey !== loadedKey) {
-		setLoadedKey(draftKey);
-		if (draftKey !== undefined && loadedKey !== undefined) {
-			setText(readDraft(draftKey) ?? "");
-			attachments.clear();
-		}
-	}
-	const shownKey = useRef(draftKey);
-	useLayoutEffect(() => {
-		shownKey.current = draftKey;
-	}, [draftKey]);
-	const [submitting, setSubmitting] = useState(false);
+}
+
+function ComposerWithInput({
+	initialText,
+	initialFiles,
+	draftKey,
+	...props
+}: ComposerFormProps & Omit<ComposerInputOptions, "session">) {
+	const input = useComposerInput({ initialText, initialFiles, draftKey });
+	return <ComposerForm {...props} input={input} />;
+}
+
+function ComposerForm({
+	input,
+	submitKey,
+	onSubmit,
+	onStop,
+	generating = false,
+	stopping = false,
+	disabled = false,
+	autoFocus = false,
+	toolbar,
+}: ComposerFormProps & { input: ComposerInput }) {
+	const { text, changeText, attachments, submitting } = input;
 	const textarea = useRef<HTMLTextAreaElement>(null);
 
 	useEffect(() => {
@@ -84,10 +83,6 @@ export function Composer({
 		element.focus();
 		element.setSelectionRange(element.value.length, element.value.length);
 	}, [autoFocus]);
-	const changeText = (value: string) => {
-		setText(value);
-		if (draftKey !== undefined) writeDraft(draftKey, value);
-	};
 	const onUrlPaste = useUrlCleaningPaste(changeText);
 	const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
 		const files = pastedFiles(event);
@@ -107,24 +102,7 @@ export function Composer({
 		!disabled;
 
 	const submit = async () => {
-		if (!canSubmit) return;
-		setSubmitting(true);
-		try {
-			await onSubmit({ text: text.trim(), files: attachments.parts });
-			// Also when the composer was unmounted by the send, as on the home
-			// page.
-			if (draftKey !== undefined) {
-				writeDraft(draftKey, "");
-				// Another draft is shown by now.
-				if (shownKey.current !== draftKey) return;
-			}
-			setText("");
-			attachments.clear();
-		} catch {
-			// The mutation shows the error.
-		} finally {
-			setSubmitting(false);
-		}
+		if (canSubmit) await input.submit(onSubmit);
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

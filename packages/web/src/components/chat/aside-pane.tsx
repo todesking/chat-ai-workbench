@@ -1,4 +1,5 @@
 import { ArrowLeft, X } from "lucide-react";
+import { createContext, type ReactNode, useContext } from "react";
 import type { Message, SubmitKey } from "../../lib/api-types.ts";
 import { asideComposerText } from "../../lib/chat-api.ts";
 import { asideDraftKey } from "../../lib/composer-draft.ts";
@@ -9,14 +10,57 @@ import { Button } from "../ui/button.tsx";
 import { ThreadComposer } from "./thread-composer.tsx";
 import { ThreadMessages } from "./thread-messages.tsx";
 import { useComposerHeight } from "./use-composer-height.ts";
-import type { AsidePane as AsidePaneState } from "./use-conversation-chat.ts";
+import { type ComposerInput, useComposerInput } from "./use-composer-input.ts";
+import type {
+	AsidePane as AsidePaneState,
+	Thread,
+} from "./use-conversation-chat.ts";
 import { useScrollToEnd } from "./use-scroll-to-end.ts";
 
-// The contents of the aside pane: the quote, the aside from its root down
+const AsideInputContext = createContext<ComposerInput | null>(null);
+
+// Keeps the unsent message of the aside pane in it. It goes around the frame
+// of the pane, which is another element on wide and narrow screens, so that
+// the message stays when the width changes.
+export function AsideInputProvider({
+	conversationId,
+	pane,
+	children,
+}: {
+	conversationId: string;
+	pane: AsidePaneState;
+	children: ReactNode;
+}) {
+	const input = useComposerInput({
+		// Not a `key` on this component, which would slide the narrow screen's
+		// sheet in again whenever another aside is opened in it.
+		session: pane.session,
+		// Drafts of an aside not created yet are not saved.
+		draftKey:
+			pane.rootId === undefined
+				? undefined
+				: asideDraftKey(conversationId, pane.rootId),
+		initialText:
+			pane.kind === "draft" ? asideComposerText(pane.quote) : undefined,
+	});
+	return <AsideInputContext value={input}>{children}</AsideInputContext>;
+}
+
+// Apart from the pane so that typing does not render its messages again.
+function AsideComposer(props: {
+	thread: Thread;
+	submitKey: SubmitKey;
+	autoFocus: boolean;
+}) {
+	const input = useContext(AsideInputContext);
+	if (input === null) throw new Error("No AsideInputProvider");
+	return <ThreadComposer {...props} input={input} />;
+}
+
+// The contents of the aside pane, inside an `AsideInputProvider`: the quote, the aside from its root down
 // and its own composer. The context up to the source reply is shown on the
 // main thread, so it is not repeated here.
 export function AsidePane({
-	conversationId,
 	pane,
 	submitKey,
 	liveOf,
@@ -27,7 +71,6 @@ export function AsidePane({
 	onShowSource,
 	onClose,
 }: {
-	conversationId: string;
 	pane: AsidePaneState;
 	submitKey: SubmitKey;
 	liveOf: (message: Message) => LiveGeneration | undefined;
@@ -47,11 +90,6 @@ export function AsidePane({
 	// Written on this pane's box, so the replies in it stick above its own
 	// composer.
 	const composer = useComposerHeight();
-	// Drafts of an aside not created yet are not saved.
-	const draftKey =
-		pane.rootId === undefined
-			? undefined
-			: asideDraftKey(conversationId, pane.rootId);
 
 	return (
 		<div className="flex min-h-full flex-col">
@@ -103,15 +141,11 @@ export function AsidePane({
 				ref={composer}
 				className="sticky bottom-0 z-10 bg-background px-6 pb-6"
 			>
-				<ThreadComposer
+				<AsideComposer
 					key={pane.session}
 					thread={thread}
 					submitKey={submitKey}
 					autoFocus={pane.kind === "draft"}
-					draftKey={draftKey}
-					initialText={
-						pane.kind === "draft" ? asideComposerText(pane.quote) : undefined
-					}
 				/>
 			</div>
 		</div>
