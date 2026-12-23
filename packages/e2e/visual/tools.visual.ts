@@ -72,7 +72,8 @@ scene(
 	{
 		checks: [
 			"The closed group is one thin line in muted text, less prominent than the text of the reply.",
-			"Each row of the open group has the tool's name, then the page's title and URL, and at the right end the marks and the status whole, within the row's border.",
+			"Each row of the open group has the tool's name, then the page's title and URL, and the marks and the status whole, within the row's border.",
+			"A wide row is one line. A narrow one has the status at the right of the first line, and the URL and the marks on the lines below the name and the title.",
 			"When there is no room for both, the URL is cut off with an ellipsis before the title, and the title stays readable.",
 			"The page fetched by the app has the mark Auto-fetched; those the model fetched do not.",
 			"The pages from the cache have the mark Cached, apart from the text beside it.",
@@ -176,7 +177,8 @@ scene(
 	"kagi-search",
 	{
 		checks: [
-			"The rows of the calls read Search: and the query, cut off with an ellipsis when it is long, then the number of results; Cached and the status are whole at the right end.",
+			"The rows of the calls read Search: and the query, cut off with an ellipsis when it is long; a short query is whole.",
+			"The number of results, Cached and the status are whole, on one line with the query in wide rows and below it in narrow ones.",
 			"In the body the results are numbered, each with its title, URL, date and snippet on lines or in an order that tells them apart.",
 			"The titles stand out from the snippets, the URLs are links, and long URLs wrap within the frame.",
 		],
