@@ -1,7 +1,9 @@
 import { parseResponse } from "hono/client";
 import { createConversation, getConversation } from "../src/api.ts";
 import type { LlmRequest } from "../src/fake-llm.ts";
-import { expect, test, useServerConfig } from "../src/fixtures.ts";
+import { expect, restartTest, test, useServerConfig } from "../src/fixtures.ts";
+import { recordFrames } from "../src/frames.ts";
+import { nextFrames } from "../src/selection.ts";
 import { e2eConfig, PROVIDER } from "../src/server.ts";
 import {
 	assistantMessages,
@@ -9,6 +11,7 @@ import {
 	composer,
 	deleteOpenProject,
 	mainThread,
+	messageBox,
 	openGenerationDetails,
 	projectsSection,
 	send,
@@ -335,4 +338,235 @@ test("edits and uploads documents that chats in the project read", async ({
 	await expect(
 		context.getByRole("list", { name: "Document tools" }),
 	).toContainText("read_project_document");
+});
+
+// The server runs in a child process to see all it prints.
+restartTest(
+	"names a file that is too large to upload, without the server logging anything",
+	async ({ page, api, childServer }) => {
+		const project = await parseResponse(
+			api.api.projects.$post({ json: { name: "Garden" } }),
+		);
+		await page.goto(`/p/${project.id}?tab=documents`);
+		const response = page.waitForResponse(/\/documents\/upload$/);
+		await page.getByLabel("Files to upload").setInputFiles([
+			{
+				name: "huge.pdf",
+				mimeType: "application/pdf",
+				buffer: Buffer.alloc(21 * 1024 * 1024 + 1, "a"),
+			},
+			{
+				name: "plan.md",
+				mimeType: "text/markdown",
+				buffer: Buffer.from("Plant tulips in autumn."),
+			},
+		]);
+		expect((await response).status()).toBe(413);
+		const toast = page
+			.getByRole("listitem")
+			.filter({ hasText: 'Could not upload "huge.pdf"' });
+		await expect(toast).toContainText("The request exceeds");
+		// The other file is taken, and the page can upload again.
+		const documents = page.getByRole("table", { name: "Documents" });
+		await expect(documents.getByRole("link")).toHaveText(["plan.md"]);
+		await expect(
+			page.getByRole("button", { name: "Upload", exact: true }),
+		).toBeEnabled();
+		await childServer.stop("SIGTERM");
+		expect(childServer.output.trim()).toBe(
+			`Server listening on ${childServer.url}`,
+		);
+	},
+);
+
+test("moves a conversation to a project with the keyboard", async ({
+	page,
+	api,
+}) => {
+	const projects: Record<string, string> = {};
+	for (const name of ["Garden", "Kitchen", "Garage"]) {
+		const project = await parseResponse(
+			api.api.projects.$post({ json: { name } }),
+		);
+		projects[name] = project.id;
+	}
+	const chat = await createConversation(api, { title: "Loose chat" });
+	await page.goto("/");
+	const actions = sidebar(page).getByRole("button", {
+		name: "Actions for Loose chat",
+	});
+	const dialog = page.getByRole("dialog", { name: "Move to project" });
+	const search = dialog.getByRole("combobox", { name: "Search projects" });
+	const options = dialog.getByRole("option");
+	const selected = dialog.locator("[role=option][aria-selected=true]");
+	const openWithKeyboard = async () => {
+		await actions.focus();
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("menu")).toBeVisible();
+		await page.keyboard.press("m");
+		await expect(
+			page.getByRole("menuitem", { name: "Move to project…" }),
+		).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect(search).toBeFocused();
+	};
+	const projectOf = async () => (await getConversation(api, chat.id)).projectId;
+
+	// Escape closes it without moving the conversation.
+	await openWithKeyboard();
+	await expect(options).toHaveText(["Garage", "Kitchen", "Garden"]);
+	await expect(selected).toHaveText("Garage");
+	await page.keyboard.press("ArrowDown");
+	await expect(selected).toHaveText("Kitchen");
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	expect(await projectOf()).toBeNull();
+
+	// The arrow keys choose, also among the projects found by typing.
+	await openWithKeyboard();
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
+	await expect(selected).toHaveText("Garden");
+	await page.keyboard.press("ArrowUp");
+	await expect(selected).toHaveText("Kitchen");
+	await page.keyboard.type("gar");
+	await expect(options).toHaveText(["Garage", "Garden"]);
+	await expect(selected).toHaveText("Garage");
+	await page.keyboard.press("ArrowDown");
+	await expect(selected).toHaveText("Garden");
+	await page.keyboard.press("Enter");
+	await expect(dialog).toHaveCount(0);
+	await expect(
+		sidebar(page).getByRole("link", { name: "Loose chat in project Garden" }),
+	).toBeVisible();
+	await expect.poll(projectOf).toBe(projects.Garden);
+});
+
+test("asks before a reload or closing the tab with unsaved changes to a document", async ({
+	page,
+	api,
+}) => {
+	const project = await parseResponse(
+		api.api.projects.$post({ json: { name: "Garden" } }),
+	);
+	const document = await parseResponse(
+		api.api.projects[":id"].documents.$post({
+			param: { id: project.id },
+			json: { name: "Notes", text: "Water in the morning." },
+		}),
+	);
+	const dialogs: string[] = [];
+	let answer: "accept" | "dismiss" = "dismiss";
+	page.on("dialog", async (dialog) => {
+		dialogs.push(dialog.type());
+		await dialog[answer]();
+	});
+	const reload = () => page.evaluate(() => location.reload());
+	const text = page.getByRole("textbox", { name: "Text" });
+	await page.goto(`/p/${project.id}/documents/${document.id}`);
+	await expect(text).toHaveValue("Water in the morning.");
+
+	// Nothing to lose: it reloads at once.
+	await text.click();
+	await page.reload();
+	await expect(text).toHaveValue("Water in the morning.");
+	expect(dialogs).toEqual([]);
+
+	await text.click();
+	await page.keyboard.press("ControlOrMeta+a");
+	await page.keyboard.type("Water at night.");
+	await expect(page.getByText(/Unsaved changes/)).toBeVisible();
+	await reload();
+	await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+	await expect(text).toHaveValue("Water at night.");
+
+	await page.close({ runBeforeUnload: true });
+	await expect.poll(() => dialogs).toEqual(["beforeunload", "beforeunload"]);
+	expect(page.isClosed()).toBe(false);
+	await expect(text).toHaveValue("Water at night.");
+
+	// Leaving anyway drops the changes.
+	answer = "accept";
+	await page.reload();
+	await expect(text).toHaveValue("Water in the morning.");
+	expect(dialogs).toHaveLength(3);
+
+	// Saved changes need no question.
+	await text.click();
+	await page.keyboard.press("ControlOrMeta+a");
+	await page.keyboard.type("Water at noon.");
+	await page.getByRole("button", { name: "Save" }).click();
+	await expect(page.getByText(/Unsaved changes/)).toHaveCount(0);
+	await page.reload();
+	await expect(text).toHaveValue("Water at noon.");
+	expect(dialogs).toHaveLength(3);
+});
+
+test("restores a project on its page, with its document and the unsent message", async ({
+	page,
+	api,
+}) => {
+	const project = await parseResponse(
+		api.api.projects.$post({ json: { name: "Garden" } }),
+	);
+	const document = await parseResponse(
+		api.api.projects[":id"].documents.$post({
+			param: { id: project.id },
+			json: { name: "Notes", text: "Water in the morning." },
+		}),
+	);
+	await createConversation(api, { title: "Rose chat", projectId: project.id });
+	await page.goto(`/p/${project.id}`);
+	await messageBox(page).fill("How do I prune roses?");
+	await deleteOpenProject(page);
+	await expect(page).toHaveURL(/\/$/);
+
+	// The URL of its document only leads to the project.
+	await page.goto(`/p/${project.id}/documents/${document.id}`);
+	await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+	await expect(
+		page.getByText("This document's project is in the trash"),
+	).toBeVisible();
+	await expect(page.getByRole("textbox", { name: "Text" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+	await page.getByRole("link", { name: "Open Garden" }).click();
+
+	await expect(page).toHaveURL(`/p/${project.id}`);
+	await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
+	await expect(
+		page.getByText(/This project is in the trash with its documents and 1/),
+	).toBeVisible();
+	await expect(messageBox(page)).toHaveCount(0);
+	await expect(page.getByRole("tab")).toHaveCount(0);
+
+	// From one page to the other at once, without the loading page between.
+	const stopRecording = await recordFrames(page, "main", {
+		count: "form textarea",
+	});
+	await page.getByRole("button", { name: "Restore" }).click();
+	await expect(messageBox(page)).toHaveValue("How do I prune roses?");
+	await expect(
+		page
+			.getByRole("list", { name: "Project conversations" })
+			.getByRole("link", { name: /Rose chat/ }),
+	).toBeVisible();
+	await nextFrames(page);
+	const frames = await stopRecording();
+	const restoredAt = frames.findIndex((frame) => frame.count > 0);
+	expect(restoredAt).toBeGreaterThan(0);
+	for (const [index, { text, count }] of frames.entries()) {
+		expect(text).toContain("Garden");
+		expect(text).not.toContain("Loading the project...");
+		expect(text.includes("This project is in the trash")).toBe(
+			index < restoredAt,
+		);
+		expect(count).toBe(index < restoredAt ? 0 : 1);
+	}
+
+	await page.getByRole("tab", { name: "Documents" }).click();
+	await page.getByRole("link", { name: "Notes" }).click();
+	await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(
+		"Water in the morning.",
+	);
+	await expect(page.getByRole("textbox", { name: "Text" })).toBeEditable();
 });
