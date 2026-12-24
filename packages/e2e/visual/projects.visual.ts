@@ -198,7 +198,7 @@ scene(
 	"settings-deleted-preset",
 	{
 		checks: [
-			"The preset field shows Deleted preset, with a red text under it telling that the preset does not exist.",
+			"The preset field shows Deleted preset in a red border, with a red text under it telling that the preset does not exist.",
 			"The fields, their labels and the buttons are within the dialog.",
 		],
 		views: ["light-wide", "dark-narrow"],

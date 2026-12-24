@@ -72,6 +72,9 @@ scene(
 		await dialog.getByLabel("Extra body").fill("{");
 		await dialog.getByLabel("Stop sequences").fill('["END"]');
 		await expect(dialog.getByText("Fix the highlighted fields")).toBeVisible();
+		// High enough for the fields not to scroll within the dialog.
+		const { width } = page.viewportSize() ?? { width: 1280 };
+		await page.setViewportSize({ width, height: 3000 });
 		await shot("", { of: dialog });
 	},
 );
