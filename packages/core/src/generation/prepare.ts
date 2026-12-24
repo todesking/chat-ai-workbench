@@ -14,16 +14,16 @@ import {
 	hasAsideAncestor,
 } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
-import {
-	checkBlobReferences,
-	checkSourceParts,
-	validateAside,
-} from "../message-checks.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import type { Config } from "../shared/config.ts";
 import type { ProviderSnapshot } from "../shared/generation.ts";
 import type { GenerationSettings } from "../shared/settings.ts";
 import { GenerationRequestError } from "./errors.ts";
+import {
+	checkBlobReferences,
+	checkSourceParts,
+	validateAside,
+} from "./message-checks.ts";
 import type { PostMessagesInput } from "./runner.ts";
 
 export type PreparedMessages = {
