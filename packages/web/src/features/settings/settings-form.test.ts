@@ -3,6 +3,7 @@ import {
 	getPresetStatus,
 	type Preset,
 	presetToSettings,
+	REASONING_LEVELS,
 } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,6 +14,7 @@ import {
 	formFromSettings,
 	isToolLocked,
 	paramState,
+	reasoningChoices,
 	type SettingsForm,
 	setPrefetch,
 	setToolOptions,
@@ -216,6 +218,39 @@ describe("paramState", () => {
 		expect(
 			paramState({ ...form, stopSequences: " " }, "stopSequences", supported),
 		).toBe("hidden");
+	});
+});
+
+describe("reasoningChoices", () => {
+	const values = (...args: Parameters<typeof reasoningChoices>) =>
+		reasoningChoices(...args).options.map(({ value }) => value);
+
+	it("offers every level when the model does not tell", () => {
+		expect(values("max", undefined)).toEqual(REASONING_LEVELS);
+		expect(reasoningChoices("max", undefined).unlisted).toBe(false);
+	});
+
+	it("offers the model's levels and the provider's default", () => {
+		const levels = ["none", "low", "high"] as const;
+		expect(values("", levels)).toEqual([
+			"provider-default",
+			"none",
+			"low",
+			"high",
+		]);
+		for (const current of ["", "provider-default", "low"] as const) {
+			expect(reasoningChoices(current, levels).unlisted).toBe(false);
+		}
+	});
+
+	it("keeps a current level the model does not list", () => {
+		expect(values("medium", ["low", "high"])).toEqual([
+			"provider-default",
+			"low",
+			"medium",
+			"high",
+		]);
+		expect(reasoningChoices("medium", ["low", "high"]).unlisted).toBe(true);
 	});
 });
 

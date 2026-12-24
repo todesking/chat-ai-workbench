@@ -43,6 +43,24 @@ export const REASONING_OPTIONS = [
 	{ value: "max", label: "Max" },
 ] as const satisfies readonly { value: ReasoningLevel; label: string }[];
 
+// The levels to choose from: those the model takes (every one when it is not
+// known), with the current one even when the model does not list it.
+export function reasoningChoices(
+	current: ReasoningLevel | "",
+	modelLevels: readonly ReasoningLevel[] | undefined,
+) {
+	const listed = (level: ReasoningLevel) =>
+		modelLevels === undefined ||
+		level === "provider-default" ||
+		modelLevels.includes(level);
+	return {
+		options: REASONING_OPTIONS.filter(
+			({ value }) => value === current || listed(value),
+		),
+		unlisted: current !== "" && !listed(current),
+	};
+}
+
 export const PREFETCH_TOOL = "web_fetch";
 
 export type PrefetchMode = "off" | PrefetchUrls["onError"];

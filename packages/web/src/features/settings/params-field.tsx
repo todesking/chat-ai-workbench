@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { providerModelsQuery } from "../../api/queries.ts";
 import { TextField } from "../../components/common/field.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
 import {
@@ -5,11 +7,53 @@ import {
 	NUMBER_PARAMS,
 	type ParamKey,
 	paramState,
-	REASONING_OPTIONS,
+	reasoningChoices,
 	type SettingsForm,
 } from "./settings-form.ts";
 
 const NOT_SENT = "Not sent to this provider";
+
+function ReasoningField({
+	form,
+	error,
+	hint,
+	onChange,
+}: {
+	form: SettingsForm;
+	error: string | undefined;
+	hint: string | undefined;
+	onChange: (form: SettingsForm) => void;
+}) {
+	const models = useQuery({
+		...providerModelsQuery(form.provider),
+		enabled: form.provider !== "",
+	});
+	const model = models.data?.models.find(({ id }) => id === form.model);
+	const { options, unlisted } = reasoningChoices(
+		form.reasoning,
+		model?.reasoningLevels,
+	);
+	return (
+		<SelectField
+			label="Reasoning"
+			error={error}
+			hint={
+				hint ??
+				(unlisted ? (
+					<span className="text-warning">
+						Not in the model's list of levels
+					</span>
+				) : undefined)
+			}
+			emptyLabel="Default"
+			options={options}
+			value={form.reasoning === "" ? null : form.reasoning}
+			onChange={(reasoning) =>
+				onChange({ ...form, reasoning: reasoning ?? "" })
+			}
+		/>
+	);
+}
 
 // The common parameters. Those the provider does not take are only shown
 // while they are set, so that they can be cleared.
@@ -56,16 +100,11 @@ export function ParamsField({
 					),
 				)}
 				{state("reasoning") !== "hidden" && (
-					<SelectField
-						label="Reasoning"
+					<ReasoningField
+						form={form}
 						error={errors.reasoning}
 						hint={hint("reasoning")}
-						emptyLabel="Default"
-						options={REASONING_OPTIONS}
-						value={form.reasoning === "" ? null : form.reasoning}
-						onChange={(reasoning) =>
-							onChange({ ...form, reasoning: reasoning ?? "" })
-						}
+						onChange={onChange}
 					/>
 				)}
 			</div>
