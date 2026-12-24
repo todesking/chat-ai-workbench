@@ -173,6 +173,10 @@ function formatCount(value: number): string {
 	return value.toLocaleString("en-US");
 }
 
+function resultCount(count: number): string {
+	return `${count} ${count === 1 ? "result" : "results"}`;
+}
+
 // The range of the text read, for calls that did not read it whole (the
 // `offset` input and the `nextOffset` / `totalChars` output of `web_fetch` and
 // `read_project_document`).
@@ -245,7 +249,7 @@ function kagiSearchDetail(
 		if (count === 0) return "no more results";
 		return `results ${formatCount(offset + 1)}–${formatCount(offset + count)}`;
 	}
-	return `${count} ${count === 1 ? "result" : "results"}`;
+	return resultCount(count);
 }
 
 function searchProjectDocumentsSummary(
@@ -261,8 +265,7 @@ function searchProjectDocumentsSummary(
 	return {
 		title: query === null ? null : `Search: ${query}`,
 		url: null,
-		detail:
-			count === null ? null : `${count} ${count === 1 ? "result" : "results"}`,
+		detail: count === null ? null : resultCount(count),
 	};
 }
 
@@ -281,10 +284,79 @@ function readProjectDocumentSummary(
 	};
 }
 
+// Of the search the provider runs, whose input is empty: what was done is only
+// known from the result, and stays unknown when the reply ended without it.
+function webSearchSummary(
+	call: ToolCallPart,
+	result: ToolResultPart | undefined,
+	generating: boolean,
+): SummaryText {
+	const summary = { title: null, url: null, detail: null };
+	if (!call.providerExecuted) return summary;
+	if (result === undefined) {
+		return generating ? { ...summary, title: "Searching the web" } : summary;
+	}
+	const action = member(result.output, "action");
+	const url = stringMember(action, "url");
+	switch (member(action, "type")) {
+		case "search": {
+			const query = searchQuery(action);
+			if (query === null) return summary;
+			const sources = webSearchSources(call, result);
+			return {
+				...summary,
+				title: `Search: ${query}`,
+				detail: sources === null ? null : resultCount(sources.length),
+			};
+		}
+		case "openPage":
+			return url === null ? summary : { ...summary, title: `Open: ${url}` };
+		case "findInPage": {
+			const pattern = stringMember(action, "pattern");
+			return {
+				...summary,
+				title: pattern === null ? null : `Find: ${pattern}`,
+				url,
+			};
+		}
+		default:
+			return summary;
+	}
+}
+
+function searchQuery(action: unknown): string | null {
+	const queries = member(action, "queries");
+	const texts = Array.isArray(queries)
+		? queries.filter((query) => typeof query === "string" && query !== "")
+		: [];
+	return texts.length > 0 ? texts.join(", ") : stringMember(action, "query");
+}
+
+// The URLs a search of the provider found, which the reply does not
+// necessarily cite; null when they were not recorded.
+export function webSearchSources(
+	call: ToolCallPart,
+	result: ToolResultPart | undefined,
+): string[] | null {
+	if (call.toolName !== "web_search" || !call.providerExecuted) return null;
+	const sources = member(result?.output, "sources");
+	if (!Array.isArray(sources)) return null;
+	return sources.flatMap((source) => stringMember(source, "url") ?? []);
+}
+
+export function isHttpUrl(url: string): boolean {
+	return /^https?:\/\//i.test(url);
+}
+
 const SUMMARIES = new Map<
 	string,
-	(call: ToolCallPart, result: ToolResultPart | undefined) => SummaryText
+	(
+		call: ToolCallPart,
+		result: ToolResultPart | undefined,
+		generating: boolean,
+	) => SummaryText
 >([
+	["web_search", webSearchSummary],
 	["web_fetch", webFetchSummary],
 	["kagi_search", kagiSearchSummary],
 	["search_project_documents", searchProjectDocumentsSummary],
@@ -292,14 +364,16 @@ const SUMMARIES = new Map<
 ]);
 
 // What a collapsed tool call shows next to the tool's name (null for tools
-// without a summary).
+// without a summary). `generating` tells whether the reply is still being
+// written.
 export function toolSummary(
 	call: ToolCallPart,
 	result: ToolResultPart | undefined,
+	generating = false,
 ): ToolSummary | null {
 	const summarize = SUMMARIES.get(call.toolName);
 	if (summarize === undefined) return null;
-	const text = summarize(call, result);
+	const text = summarize(call, result, generating);
 	if (text.title === null && text.url === null) return null;
 	const output = result?.output;
 	return {

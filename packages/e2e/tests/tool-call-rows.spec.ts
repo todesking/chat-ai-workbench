@@ -26,6 +26,7 @@ const UNKNOWN_TOOL = "lookup_harbour_master_schedule_for_the_northern_coast";
 
 type Call = {
 	toolName: string;
+	hosted?: true;
 	input: Record<string, string | number>;
 	output: Record<string, unknown>;
 	isError?: boolean;
@@ -86,10 +87,36 @@ const CALLS: readonly Call[] = [
 	{ toolName: UNKNOWN_TOOL, input: {}, output: {} },
 ];
 
-function toolContent(prefix: string) {
-	return CALLS.flatMap((call, i) => {
+const webSearch = (output: Record<string, unknown>): Call => ({
+	toolName: "web_search",
+	hosted: true,
+	input: {},
+	output,
+});
+
+const FOUND = [
+	...Array.from({ length: 20 }, (_, i) => `${LONG_URL}?page=${i}`),
+	"javascript:alert(1)",
+];
+
+// Of the search a provider runs.
+const HOSTED_CALLS: readonly Call[] = [
+	webSearch({
+		action: { type: "search", queries: [LONG_QUERY, "Pemba ferry"] },
+		sources: FOUND.map((url) => ({ type: "url", url })),
+	}),
+	webSearch({ action: { type: "openPage", url: LONG_URL } }),
+	webSearch({
+		action: { type: "findInPage", url: LONG_URL, pattern: LONG_QUERY },
+	}),
+	{ ...webSearch({ status: "failed" }), isError: true },
+];
+
+function toolContent(prefix: string, calls = CALLS) {
+	return calls.flatMap((call, i) => {
 		const toolCallId = `${prefix}-${i}`;
-		const { toolName, input, output, origin } = call;
+		const { toolName, input, output, origin, hosted } = call;
+		const executed = hosted && { providerExecuted: hosted };
 		return [
 			{
 				type: "tool-call" as const,
@@ -97,6 +124,7 @@ function toolContent(prefix: string) {
 				toolName,
 				input,
 				...(origin === undefined ? {} : { origin }),
+				...executed,
 			},
 			{
 				type: "tool-result" as const,
@@ -104,6 +132,7 @@ function toolContent(prefix: string) {
 				toolName,
 				isError: call.isError ?? false,
 				output: JSON.parse(JSON.stringify(output)),
+				...executed,
 			},
 		];
 	});
@@ -173,7 +202,10 @@ async function openActivity(reply: Locator) {
 	await reply.getByRole("button", { expanded: false }).first().click();
 }
 
-async function importCalls(api: Parameters<typeof importConversation>[0]) {
+async function importCalls(
+	api: Parameters<typeof importConversation>[0],
+	calls = CALLS,
+) {
 	return importConversation(api, {
 		title: "Rows",
 		activeLeafKey: "reply",
@@ -183,7 +215,7 @@ async function importCalls(api: Parameters<typeof importConversation>[0]) {
 				key: "reply",
 				role: "assistant",
 				content: [
-					...toolContent("main"),
+					...toolContent("main", calls),
 					{ type: "text", text: "At seven in the morning." },
 				],
 			},
@@ -197,7 +229,7 @@ async function importCalls(api: Parameters<typeof importConversation>[0]) {
 				key: "aside-reply",
 				role: "assistant",
 				content: [
-					...toolContent("aside"),
+					...toolContent("aside", calls),
 					{ type: "text", text: "The northern one." },
 				],
 			},
@@ -246,6 +278,44 @@ test("keeps the rows of tool calls readable and whole at any width", async ({
 		});
 		await openActivity(aside);
 		await expectRowsWhole(aside, CALLS.length);
+	}
+});
+
+test("keeps the searches of a provider and the URLs they found whole at any width", async ({
+	page,
+	api,
+}) => {
+	const { conversationId, messageIds } = await importCalls(api, HOSTED_CALLS);
+	for (const size of [WIDE, NARROW, NARROWEST]) {
+		await page.setViewportSize(size);
+		await page.goto(`/c/${conversationId}?aside=${messageIds["aside-reply"]}`);
+		const aside = asidePane(page).getByRole("article", {
+			name: "Assistant message",
+		});
+		await openActivity(aside);
+		await expectRowsWhole(aside, HOSTED_CALLS.length);
+
+		await page.goto(`/c/${conversationId}`);
+		const reply = assistantMessages(page).first();
+		await openActivity(reply);
+		await expectRowsWhole(reply, HOSTED_CALLS.length);
+		await expect(rows(reply).nth(0)).toContainText(`Search: ${LONG_QUERY}`);
+		await expect(rows(reply).nth(0)).toContainText("21 results");
+		await expect(rows(reply).nth(1)).toContainText(`Open: ${LONG_URL}`);
+
+		await rows(reply).first().click();
+		const list = reply.getByRole("list");
+		await expect(list.getByRole("listitem")).toHaveCount(FOUND.length);
+		await expect(list.getByRole("link")).toHaveCount(FOUND.length - 1);
+		// It scrolls inside, and only down.
+		const { over, wider } = await list.evaluate((e) => ({
+			over: e.scrollHeight > e.clientHeight,
+			wider: e.scrollWidth > e.clientWidth,
+		}));
+		expect({ over, wider }).toEqual({ over: true, wider: false });
+		expect(
+			await page.evaluate(() => document.body.scrollWidth),
+		).toBeLessThanOrEqual(size.width);
 	}
 });
 
