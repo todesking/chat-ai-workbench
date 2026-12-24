@@ -208,16 +208,14 @@ export function compareAskedAt(a: AsideGroup, b: AsideGroup): number {
 			: 0;
 }
 
-// The asides opened from a reply, one group per quote, in the order the
-// quotes were first asked about.
-export function asideGroups<T extends TreeNode>(
-	messages: readonly T[],
-	replyId: string,
+// The groups of aside roots among `siblings`, which are oldest first.
+// `children` must be a `threadIndex`.
+function groupByQuote<T extends TreeNode>(
+	siblings: readonly T[],
+	children: Map<string | null, T[]>,
 ): AsideGroup[] {
-	const kids = childrenByParent(messages).get(replyId) ?? [];
-	const children = threadIndex(messages);
 	const groups = new Map<string, { count: number; latest: T; newestRoot: T }>();
-	for (const root of kids) {
+	for (const root of siblings) {
 		if (root.aside === null) continue;
 		const leaf = latestLeafUnder(root, children);
 		const group = groups.get(root.aside.quote);
@@ -239,4 +237,27 @@ export function asideGroups<T extends TreeNode>(
 		latestLeafId: latest.id,
 		newestRoot: { id: newestRoot.id, createdAt: newestRoot.createdAt },
 	}));
+}
+
+// The asides opened from each reply that has any, one group per quote, in
+// the order the quotes were first asked about.
+export function asideGroupsByReply<T extends TreeNode>(
+	messages: readonly T[],
+): Map<string, AsideGroup[]> {
+	const children = threadIndex(messages);
+	const byReply = new Map<string, AsideGroup[]>();
+	for (const [replyId, siblings] of childrenByParent(messages)) {
+		if (replyId === null) continue;
+		const groups = groupByQuote(siblings, children);
+		if (groups.length > 0) byReply.set(replyId, groups);
+	}
+	return byReply;
+}
+
+// The groups of one reply.
+export function asideGroups<T extends TreeNode>(
+	messages: readonly T[],
+	replyId: string,
+): AsideGroup[] {
+	return asideGroupsByReply(messages).get(replyId) ?? [];
 }

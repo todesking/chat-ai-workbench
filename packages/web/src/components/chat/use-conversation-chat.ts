@@ -35,7 +35,7 @@ import {
 import {
 	type AsideGroup,
 	asideBranch,
-	asideGroups,
+	asideGroupsByReply,
 	childrenByParent,
 	isInAside,
 	leafAfterSwitch,
@@ -55,6 +55,7 @@ import { useGenerationStreams } from "./use-generation-streams.ts";
 import { useMarkSeen } from "./use-mark-seen.ts";
 
 const NO_MESSAGES: readonly Message[] = [];
+const NO_ASIDES: readonly AsideGroup[] = [];
 
 function streamingGenerations(path: readonly Message[]): string[] {
 	return path.flatMap((message) => runningGeneration(message)?.id ?? []);
@@ -282,16 +283,8 @@ export function useConversationChat(
 		[messages, asideId, draft],
 	);
 	const asidePath = branch?.path ?? [];
-	const groupsOf = useMemo(() => {
-		const cache = new Map<string, AsideGroup[]>();
-		return (replyId: string) => {
-			const cached = cache.get(replyId);
-			if (cached !== undefined) return cached;
-			const groups = asideGroups(messages, replyId);
-			cache.set(replyId, groups);
-			return groups;
-		};
-	}, [messages]);
+	// `MessageView` depends on getting the same array until the messages change.
+	const asides = useMemo(() => asideGroupsByReply(messages), [messages]);
 
 	const refresh = () => {
 		void invalidateChanged(queryClient, {
@@ -462,7 +455,7 @@ export function useConversationChat(
 			message.generation === null ? undefined : live[message.generation.id],
 		parentOf: (message: Message) =>
 			message.parentId === null ? undefined : byId.get(message.parentId),
-		asideGroupsOf: groupsOf,
+		asideGroupsOf: (replyId: string) => asides.get(replyId) ?? NO_ASIDES,
 		// Opens a new aside about `quote` in the reply `sourceId` as a draft;
 		// the aside is created when its first message is sent.
 		openAside: (sourceId: string, quote: string) => {
