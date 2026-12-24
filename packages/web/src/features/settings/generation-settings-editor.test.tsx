@@ -356,6 +356,67 @@ describe("GenerationSettingsEditor", () => {
 		);
 	});
 
+	describe("with the parameters the provider takes", () => {
+		const routes = (supportedParams?: string[]) =>
+			mockApi([
+				[
+					"GET",
+					/^\/api\/providers$/,
+					() => [{ id: "p", name: "Named", type: "chatgpt", supportedParams }],
+				],
+				["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
+			]);
+
+		it("hides the others and lets those that are set be cleared", async () => {
+			routes(["reasoning"]);
+			const latest = renderEditor({
+				provider: "p",
+				model: "m",
+				params: { temperature: 0.5, stopSequences: ["END"] },
+			});
+			await waitFor(() => expect(screen.queryByLabelText("Top P")).toBeNull());
+			expect(screen.getByLabelText("Reasoning")).toBeInTheDocument();
+			expect(screen.getAllByText("Not sent to this provider")).toHaveLength(2);
+			expect(latest()).toMatchObject({
+				ok: true,
+				settings: { params: { temperature: 0.5, stopSequences: ["END"] } },
+			});
+
+			await userEvent.clear(screen.getByLabelText("Temperature"));
+			expect(screen.queryByLabelText("Temperature")).toBeNull();
+			await userEvent.clear(screen.getByLabelText("Stop sequences"));
+			expect(screen.queryByLabelText("Stop sequences")).toBeNull();
+			expect(screen.queryByText("Not sent to this provider")).toBeNull();
+			expect(latest()).toEqual({
+				ok: true,
+				settings: { provider: "p", model: "m" },
+			});
+		});
+
+		it("shows all of them when the provider does not tell", async () => {
+			routes();
+			renderEditor({ provider: "p", model: "m" });
+			await waitFor(() =>
+				expect(
+					screen.getByRole("combobox", { name: "Provider" }),
+				).toHaveTextContent("Named"),
+			);
+			for (const label of [
+				"Temperature",
+				"Top P",
+				"Top K",
+				"Max output tokens",
+				"Seed",
+				"Presence penalty",
+				"Frequency penalty",
+				"Reasoning",
+				"Stop sequences",
+			]) {
+				expect(screen.getByLabelText(label)).toBeInTheDocument();
+			}
+		});
+	});
+
 	it("edits the reasoning level", async () => {
 		mockApi([
 			["GET", /^\/api\/providers$/, () => []],

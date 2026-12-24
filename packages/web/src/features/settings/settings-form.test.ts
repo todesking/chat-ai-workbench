@@ -12,6 +12,7 @@ import {
 	fieldOf,
 	formFromSettings,
 	isToolLocked,
+	paramState,
 	type SettingsForm,
 	setPrefetch,
 	setToolOptions,
@@ -189,6 +190,32 @@ describe("settingsFromForm and settingsPatch", () => {
 			ok: false,
 			errors: { extraBody: expect.stringContaining("extraBody.stream") },
 		});
+	});
+});
+
+describe("paramState", () => {
+	const form = formFromSettings({
+		provider: "p",
+		model: "m",
+		params: { topK: 5, stopSequences: [], reasoning: "low" },
+	});
+
+	it("shows every parameter when the provider does not tell what it takes", () => {
+		expect(paramState(form, "temperature", undefined)).toBe("sent");
+		expect(paramState(form, "stopSequences", undefined)).toBe("sent");
+	});
+
+	it("shows parameters that are not sent only while they are set", () => {
+		const supported = ["reasoning", "seed"] as const;
+		expect(paramState(form, "reasoning", supported)).toBe("sent");
+		expect(paramState(form, "seed", supported)).toBe("sent");
+		expect(paramState(form, "temperature", supported)).toBe("hidden");
+		expect(paramState(form, "topK", supported)).toBe("unsent");
+		expect(paramState(form, "stopSequences", supported)).toBe("unsent");
+		expect(paramState(form, "reasoning", [])).toBe("unsent");
+		expect(
+			paramState({ ...form, stopSequences: " " }, "stopSequences", supported),
+		).toBe("hidden");
 	});
 });
 

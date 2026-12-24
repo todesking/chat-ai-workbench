@@ -109,6 +109,28 @@ export function toolOptionField(name: string, key: string): ToolField {
 
 export type FieldErrors = Partial<Record<SettingsField, string>>;
 
+export type ParamKey = keyof GenerationParams;
+
+function isParamSet(form: SettingsForm, key: ParamKey): boolean {
+	const text =
+		key === "reasoning" || key === "stopSequences"
+			? form[key]
+			: form.params[key];
+	return text.trim() !== "";
+}
+
+// Whether to show a common parameter: one that is not sent to the provider
+// ("unsent") is hidden once it is not set. `supported` is undefined when the
+// provider does not tell what it takes.
+export function paramState(
+	form: SettingsForm,
+	key: ParamKey,
+	supported: readonly ParamKey[] | undefined,
+): "sent" | "unsent" | "hidden" {
+	if (supported === undefined || supported.includes(key)) return "sent";
+	return isParamSet(form, key) ? "unsent" : "hidden";
+}
+
 function jsonText(value: JsonValue | undefined): string {
 	return value === undefined ? "" : JSON.stringify(value, null, 2);
 }
