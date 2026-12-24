@@ -136,6 +136,53 @@ scene(
 	},
 );
 
+scene(
+	"document-saving",
+	{
+		checks: [
+			"Save is centered in its button, whose padding does not look out of place next to the title and Open original file.",
+			"While saving, the button is dimmed and reads Saving..., on one line without other letters showing through.",
+			"The title, the link back, the buttons and the name field are at the same places before and while saving.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		// A save that never ends; held as a request, it would keep the page from
+		// settling.
+		await page.addInitScript(() => {
+			const { fetch } = window;
+			window.fetch = (input, init) =>
+				init?.method === "PATCH"
+					? new Promise<Response>(() => {})
+					: fetch(input, init);
+		});
+		const { id } = await createProject(api, LONG_PROJECT);
+		const name =
+			"Interviews with the harbour master about the ferries of the coast";
+		for (const [kind, file] of [
+			["text", new File(["Ferries"], name, { type: "text/plain" })],
+			["pdf", pdf(name, [PDF_LINES])],
+		] as const) {
+			const document = await upload(api, id, file);
+			await page.goto(`/p/${id}/documents/${document.id}`);
+			const input = page.getByRole("textbox", { name: "Name" });
+			await input.fill("Interviews");
+			const around = [
+				page.getByRole("heading", { level: 1, name }),
+				page.getByRole("link", { name: `Back to ${LONG_PROJECT}` }),
+				page.locator("button[type=submit]"),
+				input,
+			];
+			await shot(kind, { around });
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			await expect(
+				page.getByRole("button", { name: "Saving...", exact: true }),
+			).toBeVisible();
+			await shot(`${kind}-saving`, { around });
+		}
+	},
+);
+
 function twoPresetsConfig(llmURL: string): Config {
 	const config = e2eConfig(llmURL);
 	return {
