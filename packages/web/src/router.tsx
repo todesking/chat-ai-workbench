@@ -187,6 +187,8 @@ export function createAppRouter(
 		routeTree,
 		context: { queryClient },
 		defaultPreload: "intent",
+		// The router's own scroll restoration stays off, as it would also move the
+		// sidebar and the threads; see useMainScrollRestoration.
 		scrollToTopSelectors: [`#${MAIN_ID}`],
 		...options,
 	});
