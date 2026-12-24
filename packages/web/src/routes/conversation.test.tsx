@@ -2,13 +2,10 @@ import type { GenerationEventData } from "@caw/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-	ContentPart,
-	ConversationDetail,
-	Message,
-} from "../lib/api-types.ts";
-import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
+import type { ContentPart, ConversationDetail } from "../lib/api-types.ts";
 import { queryKeys } from "../lib/queries.ts";
+import { conversation, message, project } from "../test-fixtures.ts";
+import { streams } from "../test-generation-streams.ts";
 import {
 	type ApiRoute,
 	appEvents,
@@ -17,11 +14,6 @@ import {
 	Reply,
 	renderApp,
 } from "../test-utils.tsx";
-
-const streams = vi.hoisted(() => ({
-	handlers: new Map<string, GenerationStreamHandlers>(),
-	closed: [] as string[],
-}));
 
 const tree = vi.hoisted(() => ({ focusIds: [] as (string | undefined)[] }));
 
@@ -37,96 +29,10 @@ vi.mock("../lib/conversation-tree.ts", async (importOriginal) => {
 	};
 });
 
-vi.mock("../lib/generation-stream.ts", () => ({
-	subscribeGeneration: (id: string, handlers: GenerationStreamHandlers) => {
-		streams.handlers.set(id, handlers);
-		return () => streams.closed.push(id);
-	},
-}));
-
-let seq = 0;
-function emit(generationId: string, ...events: GenerationEventData[]) {
-	const handlers = streams.handlers.get(generationId);
-	if (handlers === undefined)
-		throw new Error(`not subscribed: ${generationId}`);
-	for (const event of events) {
-		seq += 1;
-		const full = { ...event, seq };
-		handlers.onEvent(full);
-		if (
-			full.type === "finished" ||
-			full.type === "error" ||
-			full.type === "aborted"
-		) {
-			handlers.onEnd("terminal");
-		}
-	}
-}
-
-function user(id: string, parentId: string | null, text: string, at: number) {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "user",
-		content: [{ type: "text", text }],
-		createdAt: at,
-		aside: null,
-		importedModel: null,
-		generation: null,
-	} satisfies Message;
-}
-
-function assistant(
-	id: string,
-	parentId: string,
-	at: number,
-	overrides: Partial<Message> = {},
-	generation: Partial<NonNullable<Message["generation"]>> = {},
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "assistant",
-		content: [{ type: "text", text: `Reply ${id}` }],
-		createdAt: at,
-		aside: null,
-		importedModel: null,
-		generation: {
-			id: `g-${id}`,
-			provider: "p",
-			model: "model-x",
-			status: "complete",
-			usage: { totalTokens: 1234 },
-			finishReason: "stop",
-			error: null,
-			...generation,
-		},
-		...overrides,
-	};
-}
-
-function conversation(
-	messages: Message[],
-	overrides: Partial<ConversationDetail> = {},
-): ConversationDetail {
-	return {
-		id: "c1",
-		title: "Chat",
-		createdAt: 1,
-		updatedAt: 1,
-		deletedAt: null,
-		projectId: null,
-		source: null,
-		running: false,
-		unseenResult: null,
-		activeLeafId: messages.at(-1)?.id ?? null,
-		defaultSettings: null,
-		messages,
-		...overrides,
-	};
-}
+vi.mock(
+	"../lib/generation-stream.ts",
+	() => import("../test-generation-streams.ts"),
+);
 
 function detailRoute(get: () => ConversationDetail): ApiRoute {
 	return ["GET", /^\/api\/conversations\/c1$/, get];
@@ -145,8 +51,7 @@ const contentStart: GenerationEventData[] = [
 
 describe("ConversationPage", () => {
 	beforeEach(() => {
-		streams.handlers.clear();
-		streams.closed = [];
+		streams.reset();
 		tree.focusIds = [];
 	});
 
@@ -157,17 +62,26 @@ describe("ConversationPage", () => {
 
 	it("shows the active path with model, tokens and collapsed reasoning", async () => {
 		const messages = [
-			user("u1", null, "Question", 1),
-			assistant("a1", "u1", 2, {
+			message.user("u1", { text: "Question", createdAt: 1 }),
+			message.reply("a1", {
+				parentId: "u1",
 				content: [
 					{ type: "reasoning", text: "Hidden *thoughts*" },
 					{ type: "text", text: "**Answer**" },
 				],
+				createdAt: 2,
+				generation: { model: "model-x", usage: { totalTokens: 1234 } },
 			}),
-			assistant("a1b", "u1", 3),
+			message.reply("a1b", { parentId: "u1", text: "Reply a1b", createdAt: 3 }),
 		];
 		mockApi([
-			detailRoute(() => conversation(messages, { activeLeafId: "a1" })),
+			detailRoute(() =>
+				conversation.detail("c1", {
+					title: "Chat",
+					activeLeafId: "a1",
+					messages,
+				}),
+			),
 		]);
 		await renderApp("/c/c1");
 
@@ -193,15 +107,18 @@ describe("ConversationPage", () => {
 	it("shows the imported model of a reply without a generation", async () => {
 		mockApi([
 			detailRoute(() =>
-				conversation([
-					user("u1", null, "Question", 1),
-					assistant("a1", "u1", 2, {
-						generation: null,
-						importedModel: "gpt-4o",
-					}),
-					user("u2", "a1", "Follow-up", 3),
-					assistant("a2", "u2", 4, { generation: null }),
-				]),
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1", { text: "Question" }),
+						message.reply("a1", {
+							parentId: "u1",
+							generation: null,
+							importedModel: "gpt-4o",
+						}),
+						message.user("u2", { parentId: "a1", text: "Follow-up" }),
+						message.reply("a2", { parentId: "u2", generation: null }),
+					],
+				}),
 			),
 		]);
 		await renderApp("/c/c1");
@@ -218,8 +135,9 @@ describe("ConversationPage", () => {
 	});
 
 	it("shows the conversation's title in the browser tab and follows it", async () => {
-		let detail = conversation([user("u1", null, "Question", 1)], {
+		let detail = conversation.detail("c1", {
 			title: null,
+			messages: [message.user("u1", { text: "Question" })],
 		});
 		mockApi([detailRoute(() => detail)]);
 		const { queryClient } = await renderApp("/c/c1");
@@ -241,26 +159,17 @@ describe("ConversationPage", () => {
 	});
 
 	it("links to the conversation's project before its title", async () => {
-		let detail = conversation([user("u1", null, "Question", 1)], {
+		let detail = conversation.detail("c1", {
+			title: "Chat",
 			projectId: "pr1",
+			messages: [message.user("u1", { text: "Question" })],
 		});
 		mockApi([
 			detailRoute(() => detail),
 			[
 				"GET",
 				/^\/api\/projects\/pr1$/,
-				() => ({
-					id: "pr1",
-					name: "Research",
-					presetId: null,
-					instructions: null,
-					createdAt: 1,
-					updatedAt: 1,
-					lastActivityAt: 1,
-					deletedAt: null,
-					documentCount: 0,
-					conversationCount: 0,
-				}),
+				() => project("pr1", { name: "Research" }),
 			],
 		]);
 		const { queryClient } = await renderApp("/c/c1");
@@ -348,10 +257,15 @@ describe("ConversationPage", () => {
 		};
 		mockApi([
 			detailRoute(() =>
-				conversation([
-					user("u1", null, "Question", 1),
-					assistant("a1", "u1", 2),
-				]),
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1", { text: "Question" }),
+						message.reply("a1", {
+							parentId: "u1",
+							generation: { model: "model-x", usage: { totalTokens: 1234 } },
+						}),
+					],
+				}),
 			),
 		]);
 		await renderApp("/c/c1");
@@ -376,12 +290,14 @@ describe("ConversationPage", () => {
 
 	it("shows the branch selected with ?m=", async () => {
 		const messages = [
-			user("u1", null, "Question", 1),
-			assistant("a1", "u1", 2),
-			assistant("a1b", "u1", 3),
+			message.user("u1", { text: "Question", createdAt: 1 }),
+			message.reply("a1", { parentId: "u1", text: "Reply a1", createdAt: 2 }),
+			message.reply("a1b", { parentId: "u1", text: "Reply a1b", createdAt: 3 }),
 		];
 		mockApi([
-			detailRoute(() => conversation(messages, { activeLeafId: "a1b" })),
+			detailRoute(() =>
+				conversation.detail("c1", { activeLeafId: "a1b", messages }),
+			),
 		]);
 		await renderApp("/c/c1?m=a1");
 		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
@@ -394,12 +310,14 @@ describe("ConversationPage", () => {
 		["a non-string ?m=", `?m=${encodeURIComponent('{"a":1}')}`],
 	])("ignores %s", async (_, search) => {
 		const messages = [
-			user("u1", null, "Question", 1),
-			assistant("a1", "u1", 2),
-			assistant("a1b", "u1", 3),
+			message.user("u1", { text: "Question", createdAt: 1 }),
+			message.reply("a1", { parentId: "u1", text: "Reply a1", createdAt: 2 }),
+			message.reply("a1b", { parentId: "u1", text: "Reply a1b", createdAt: 3 }),
 		];
 		mockApi([
-			detailRoute(() => conversation(messages, { activeLeafId: "a1" })),
+			detailRoute(() =>
+				conversation.detail("c1", { activeLeafId: "a1", messages }),
+			),
 		]);
 		await renderApp(`/c/c1${search}`);
 		expect(await screen.findByText("Reply a1")).toBeInTheDocument();
@@ -409,19 +327,18 @@ describe("ConversationPage", () => {
 	});
 
 	it("sends with the leaf as parent, streams the reply and stops it", async () => {
-		let detail = conversation([
-			user("u1", null, "Question", 1),
-			assistant("a1", "u1", 2),
-		]);
+		let detail = conversation.detail("c1", {
+			messages: [
+				message.user("u1", { text: "Question" }),
+				message.reply("a1", { parentId: "u1" }),
+			],
+		});
 		const created = [
-			user("u2", "a1", "Follow-up", 3),
-			assistant(
-				"a2",
-				"u2",
-				3,
-				{ content: [] },
-				{ status: "running", usage: null, finishReason: null },
-			),
+			message.user("u2", { parentId: "a1", text: "Follow-up" }),
+			message.reply("a2", {
+				parentId: "u2",
+				generation: { status: "running" },
+			}),
 		];
 		const api = mockApi([
 			detailRoute(() => detail),
@@ -437,23 +354,21 @@ describe("ConversationPage", () => {
 				"POST",
 				/^\/api\/generations\/g-a2\/abort$/,
 				() => {
-					emit("g-a2", {
+					streams.emit("g-a2", {
 						type: "aborted",
 						content: [{ type: "text", text: "Partial" }],
 					});
-					detail = conversation([
-						...detail.messages,
-						user("u2", "a1", "Follow-up", 3),
-						assistant(
-							"a2",
-							"u2",
-							3,
-							{
-								content: [{ type: "text", text: "Partial" }],
-							},
-							{ status: "aborted" },
-						),
-					]);
+					detail = conversation.detail("c1", {
+						messages: [
+							...detail.messages,
+							message.user("u2", { parentId: "a1", text: "Follow-up" }),
+							message.reply("a2", {
+								parentId: "u2",
+								text: "Partial",
+								generation: { status: "aborted" },
+							}),
+						],
+					});
 					return new Reply(200, { id: "g-a2", status: "aborted" });
 				},
 			],
@@ -464,7 +379,7 @@ describe("ConversationPage", () => {
 		await user_.type(textbox, "Follow-up");
 		await user_.keyboard("{Meta>}{Enter}{/Meta}");
 
-		await waitFor(() => expect(streams.handlers.has("g-a2")).toBe(true));
+		await waitFor(() => expect(streams.has("g-a2")).toBe(true));
 		const post = api.requests.find((r) => r.method === "POST");
 		expect(post?.body).toEqual({
 			parentId: "a1",
@@ -474,7 +389,11 @@ describe("ConversationPage", () => {
 		expect(textbox).toHaveValue("");
 		expect(screen.getByText("Follow-up")).toBeInTheDocument();
 
-		emit("g-a2", ...contentStart, { type: "delta", index: 0, text: "Part" });
+		streams.emit("g-a2", ...contentStart, {
+			type: "delta",
+			index: 0,
+			text: "Part",
+		});
 		expect(await screen.findByText("Part")).toBeInTheDocument();
 		expect(screen.getByText("Generating...")).toBeInTheDocument();
 
@@ -492,25 +411,23 @@ describe("ConversationPage", () => {
 	});
 
 	it("resumes a streaming reply when reopened and refetches when it ends", async () => {
-		let detail = conversation([
-			user("u1", null, "Question", 1),
-			assistant(
-				"a1",
-				"u1",
-				2,
-				{
-					content: [{ type: "text", text: "Saved part" }],
-				},
-				{ status: "running", usage: null },
-			),
-		]);
+		let detail = conversation.detail("c1", {
+			messages: [
+				message.user("u1", { text: "Question" }),
+				message.reply("a1", {
+					parentId: "u1",
+					text: "Saved part",
+					generation: { status: "running" },
+				}),
+			],
+		});
 		const api = mockApi([detailRoute(() => detail)]);
 		await renderApp("/c/c1");
 		expect(await screen.findByText("Saved part")).toBeInTheDocument();
-		await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
+		await waitFor(() => expect(streams.has("g-a1")).toBe(true));
 		expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
 
-		emit("g-a1", ...contentStart, {
+		streams.emit("g-a1", ...contentStart, {
 			type: "delta",
 			index: 0,
 			text: "Saved part and more",
@@ -520,13 +437,13 @@ describe("ConversationPage", () => {
 		const before = api.requests.filter(
 			(r) => r.path === "/api/conversations/c1",
 		).length;
-		detail = conversation([
-			user("u1", null, "Question", 1),
-			assistant("a1", "u1", 2, {
-				content: [{ type: "text", text: "Saved part and more!" }],
-			}),
-		]);
-		emit("g-a1", {
+		detail = conversation.detail("c1", {
+			messages: [
+				message.user("u1", { text: "Question" }),
+				message.reply("a1", { parentId: "u1", text: "Saved part and more!" }),
+			],
+		});
+		streams.emit("g-a1", {
 			type: "finished",
 			finishReason: "stop",
 			usage: { totalTokens: 10 },
@@ -544,22 +461,28 @@ describe("ConversationPage", () => {
 	});
 
 	it("shows the title that a title generation set after the reply", async () => {
-		let detail = conversation(
-			[
-				user("u1", null, "Question", 1),
-				assistant("a1", "u1", 2, { content: [] }, { status: "running" }),
+		let detail = conversation.detail("c1", {
+			title: null,
+			messages: [
+				message.user("u1", { text: "Question" }),
+				message.reply("a1", {
+					parentId: "u1",
+					generation: { status: "running" },
+				}),
 			],
-			{ title: null },
-		);
+		});
 		mockApi([detailRoute(() => detail)]);
 		await renderApp("/c/c1");
-		await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
+		await waitFor(() => expect(streams.has("g-a1")).toBe(true));
 
-		detail = conversation(
-			[user("u1", null, "Question", 1), assistant("a1", "u1", 2)],
-			{ title: null },
-		);
-		emit("g-a1", {
+		detail = conversation.detail("c1", {
+			title: null,
+			messages: [
+				message.user("u1", { text: "Question" }),
+				message.reply("a1", { parentId: "u1", text: "Reply a1" }),
+			],
+		});
+		streams.emit("g-a1", {
 			type: "finished",
 			finishReason: "stop",
 			usage: null,
@@ -580,24 +503,24 @@ describe("ConversationPage", () => {
 	it("shows errors with the provider response", async () => {
 		mockApi([
 			detailRoute(() =>
-				conversation([
-					user("u1", null, "Question", 1),
-					assistant(
-						"a1",
-						"u1",
-						2,
-						{ content: [] },
-						{
-							status: "error",
-							error: {
-								code: "provider_error",
-								message: "Bad request from provider",
-								status: 400,
-								details: '{"error":{"type":"invalid_request"}}',
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1", { text: "Question" }),
+						message.reply("a1", {
+							parentId: "u1",
+							content: [],
+							generation: {
+								status: "error",
+								error: {
+									code: "provider_error",
+									message: "Bad request from provider",
+									status: 400,
+									details: '{"error":{"type":"invalid_request"}}',
+								},
 							},
-						},
-					),
-				]),
+						}),
+					],
+				}),
 			),
 		]);
 		await renderApp("/c/c1");
@@ -640,10 +563,16 @@ describe("ConversationPage", () => {
 				() => [{ id: "p", name: null, type: "chatgpt" }],
 			],
 			detailRoute(() =>
-				conversation([
-					user("u1", null, "Question", 1),
-					assistant("a1", "u1", 2, { content: [] }, { status: "error", error }),
-				]),
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1", { text: "Question" }),
+						message.reply("a1", {
+							parentId: "u1",
+							content: [],
+							generation: { provider: "p", status: "error", error },
+						}),
+					],
+				}),
 			),
 		]);
 		await renderApp("/c/c1");
@@ -658,15 +587,20 @@ describe("ConversationPage", () => {
 	it("shows a live error event", async () => {
 		mockApi([
 			detailRoute(() =>
-				conversation([
-					user("u1", null, "Question", 1),
-					assistant("a1", "u1", 2, { content: [] }, { status: "running" }),
-				]),
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1", { text: "Question" }),
+						message.reply("a1", {
+							parentId: "u1",
+							generation: { status: "running" },
+						}),
+					],
+				}),
 			),
 		]);
 		await renderApp("/c/c1");
-		await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
-		emit("g-a1", {
+		await waitFor(() => expect(streams.has("g-a1")).toBe(true));
+		streams.emit("g-a1", {
 			type: "error",
 			error: { code: "rate_limited", message: "Too many requests" },
 			content: null,
@@ -677,7 +611,12 @@ describe("ConversationPage", () => {
 	it("sends on Enter when ui.submitKey is enter", async () => {
 		const api = mockApi([
 			detailRoute(() =>
-				conversation([user("u1", null, "Q", 1), assistant("a1", "u1", 2)]),
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1", { text: "Q" }),
+						message.reply("a1", { parentId: "u1", text: "Reply a1" }),
+					],
+				}),
 			),
 			[
 				"GET",
@@ -721,16 +660,20 @@ describe("ConversationPage", () => {
 		// u1 ─ a1 ─ u2 ─ a2
 		//    └ a1b (active)
 		const branched = () => [
-			user("u1", null, "Question", 1),
-			assistant("a1", "u1", 2),
-			user("u2", "a1", "Follow-up", 3),
-			assistant("a2", "u2", 4),
-			assistant("a1b", "u1", 5),
+			message.user("u1", { text: "Question", createdAt: 1 }),
+			message.reply("a1", { parentId: "u1", text: "Reply a1", createdAt: 2 }),
+			message.user("u2", { parentId: "a1", text: "Follow-up", createdAt: 3 }),
+			message.reply("a2", { parentId: "u2", text: "Reply a2", createdAt: 4 }),
+			message.reply("a1b", { parentId: "u1", text: "Reply a1b", createdAt: 5 }),
 		];
 
 		// Keeps the active leaf like the server does.
 		function branchedApi(activeLeafId: string): ApiRoute[] {
-			let detail = conversation(branched(), { activeLeafId });
+			let detail = conversation.detail("c1", {
+				title: "Chat",
+				activeLeafId,
+				messages: branched(),
+			});
 			return [
 				detailRoute(() => detail),
 				[
@@ -750,16 +693,6 @@ describe("ConversationPage", () => {
 					},
 				],
 			];
-		}
-
-		function streamingReply(id: string, parentId: string, at: number) {
-			return assistant(
-				id,
-				parentId,
-				at,
-				{ content: [] },
-				{ status: "running", usage: null, finishReason: null },
-			);
 		}
 
 		async function chooseRegenerate(article: HTMLElement, name: string) {
@@ -816,7 +749,12 @@ describe("ConversationPage", () => {
 
 		it("restores the server state when switching fails", async () => {
 			mockApi([
-				detailRoute(() => conversation(branched(), { activeLeafId: "a1b" })),
+				detailRoute(() =>
+					conversation.detail("c1", {
+						activeLeafId: "a1b",
+						messages: branched(),
+					}),
+				),
 				[
 					"PATCH",
 					/^\/api\/conversations\/c1$/,
@@ -847,7 +785,11 @@ describe("ConversationPage", () => {
 			postGate?: Promise<void>;
 			patchError?: Reply;
 		}) {
-			let detail = conversation(branched(), { activeLeafId: "a1b" });
+			let detail = conversation.detail("c1", {
+				title: "Chat",
+				activeLeafId: "a1b",
+				messages: branched(),
+			});
 			const parentOf = (body: unknown) =>
 				typeof body === "object" &&
 				body !== null &&
@@ -881,8 +823,16 @@ describe("ConversationPage", () => {
 					async ({ body }) => {
 						await postGate;
 						const messages = [
-							user("u3", parentOf(body), "Sent after switching", 6),
-							assistant("a3", "u3", 7),
+							message.user("u3", {
+								parentId: parentOf(body),
+								text: "Sent after switching",
+								createdAt: 6,
+							}),
+							message.reply("a3", {
+								parentId: "u3",
+								text: "Reply a3",
+								createdAt: 7,
+							}),
 						];
 						detail = {
 							...detail,
@@ -1068,7 +1018,10 @@ describe("ConversationPage", () => {
 		});
 
 		it("edits a user message as a new sibling", async () => {
-			const detail = conversation(branched(), { activeLeafId: "a2" });
+			const detail = conversation.detail("c1", {
+				activeLeafId: "a2",
+				messages: branched(),
+			});
 			const api = mockApi([
 				detailRoute(() => detail),
 				[
@@ -1076,8 +1029,16 @@ describe("ConversationPage", () => {
 					/^\/api\/conversations\/c1\/messages$/,
 					() => ({
 						messages: [
-							user("u2b", "a1", "Edited", 6),
-							streamingReply("a3", "u2b", 6),
+							message.user("u2b", {
+								parentId: "a1",
+								text: "Edited",
+								createdAt: 6,
+							}),
+							message.reply("a3", {
+								parentId: "u2b",
+								createdAt: 6,
+								generation: { status: "running" },
+							}),
 						],
 						generation: { id: "g-a3", messageId: "a3" },
 					}),
@@ -1102,7 +1063,7 @@ describe("ConversationPage", () => {
 				within(followUp).getByRole("button", { name: "Send" }),
 			);
 
-			await waitFor(() => expect(streams.handlers.has("g-a3")).toBe(true));
+			await waitFor(() => expect(streams.has("g-a3")).toBe(true));
 			const post = api.requests.find((r) => r.method === "POST");
 			expect(post?.body).toEqual({
 				parentId: "a1",
@@ -1121,14 +1082,27 @@ describe("ConversationPage", () => {
 
 		it("does not empty the editor before closing it when an edit is sent", async () => {
 			mockApi([
-				detailRoute(() => conversation(branched(), { activeLeafId: "a2" })),
+				detailRoute(() =>
+					conversation.detail("c1", {
+						activeLeafId: "a2",
+						messages: branched(),
+					}),
+				),
 				[
 					"POST",
 					/^\/api\/conversations\/c1\/messages$/,
 					() => ({
 						messages: [
-							user("u2b", "a1", "Edited", 6),
-							streamingReply("a3", "u2b", 6),
+							message.user("u2b", {
+								parentId: "a1",
+								text: "Edited",
+								createdAt: 6,
+							}),
+							message.reply("a3", {
+								parentId: "u2b",
+								createdAt: 6,
+								generation: { status: "running" },
+							}),
 						],
 						generation: { id: "g-a3", messageId: "a3" },
 					}),
@@ -1175,7 +1149,11 @@ describe("ConversationPage", () => {
 						() =>
 							failing
 								? new Reply(status, { error: { code, message: "Broken" } })
-								: conversation(branched(), { activeLeafId: "a2" }),
+								: conversation.detail("c1", {
+										title: "Chat",
+										activeLeafId: "a2",
+										messages: branched(),
+									}),
 					],
 				]);
 				await renderApp("/c/c1");
@@ -1210,18 +1188,24 @@ describe("ConversationPage", () => {
 		it("edits a root message under no parent", async () => {
 			const api = mockApi([
 				detailRoute(() =>
-					conversation([
-						user("u1", null, "Question", 1),
-						assistant("a1", "u1", 2),
-					]),
+					conversation.detail("c1", {
+						messages: [
+							message.user("u1", { text: "Question", createdAt: 1 }),
+							message.reply("a1", { parentId: "u1", createdAt: 2 }),
+						],
+					}),
 				),
 				[
 					"POST",
 					/^\/api\/conversations\/c1\/messages$/,
 					() => ({
 						messages: [
-							user("u1b", null, "Better", 3),
-							streamingReply("a1b", "u1b", 3),
+							message.user("u1b", { text: "Better", createdAt: 3 }),
+							message.reply("a1b", {
+								parentId: "u1b",
+								createdAt: 3,
+								generation: { status: "running" },
+							}),
 						],
 						generation: { id: "g-a1b", messageId: "a1b" },
 					}),
@@ -1253,7 +1237,9 @@ describe("ConversationPage", () => {
 		});
 
 		it("cancels an edit without sending", async () => {
-			const api = mockApi([detailRoute(() => conversation(branched()))]);
+			const api = mockApi([
+				detailRoute(() => conversation.detail("c1", { messages: branched() })),
+			]);
 			await renderApp("/c/c1");
 			const question = (await screen.findByText("Question")).closest("article");
 			if (question === null) throw new Error("no article");
@@ -1291,12 +1277,20 @@ describe("ConversationPage", () => {
 				m.id === "a2" ? { ...m, generation: null } : m,
 			);
 			const api = mockApi([
-				detailRoute(() => conversation(manual, { activeLeafId: "a2" })),
+				detailRoute(() =>
+					conversation.detail("c1", { activeLeafId: "a2", messages: manual }),
+				),
 				[
 					"POST",
 					/^\/api\/conversations\/c1\/messages$/,
 					() => ({
-						messages: [streamingReply("a2b", "u2", 6)],
+						messages: [
+							message.reply("a2b", {
+								parentId: "u2",
+								createdAt: 6,
+								generation: { status: "running" },
+							}),
+						],
 						generation: { id: "g-a2b", messageId: "a2b" },
 					}),
 				],
@@ -1305,7 +1299,7 @@ describe("ConversationPage", () => {
 			const reply = (await screen.findByText("Reply a2")).closest("article");
 			if (reply === null) throw new Error("no article");
 			await chooseRegenerate(reply, "Regenerate");
-			await waitFor(() => expect(streams.handlers.has("g-a2b")).toBe(true));
+			await waitFor(() => expect(streams.has("g-a2b")).toBe(true));
 			// Without a generation there are no settings of its own to send.
 			expect(api.requests.find((r) => r.method === "POST")?.body).toEqual({
 				parentId: "u2",
@@ -1326,10 +1320,12 @@ describe("ConversationPage", () => {
 		it("shows the actions of each message as icon buttons", async () => {
 			mockApi([
 				detailRoute(() =>
-					conversation([
-						user("u1", null, "Question", 1),
-						assistant("a1", "u1", 2),
-					]),
+					conversation.detail("c1", {
+						messages: [
+							message.user("u1", { text: "Question" }),
+							message.reply("a1", { parentId: "u1", text: "Reply a1" }),
+						],
+					}),
 				),
 			]);
 			await renderApp("/c/c1");
@@ -1367,16 +1363,21 @@ describe("ConversationPage", () => {
 		it("disables edit and regenerate while a reply is generating", async () => {
 			mockApi([
 				detailRoute(() =>
-					conversation([
-						user("u1", null, "Question", 1),
-						assistant("a1", "u1", 2),
-						user("u2", "a1", "Follow-up", 3),
-						streamingReply("a2", "u2", 4),
-					]),
+					conversation.detail("c1", {
+						messages: [
+							message.user("u1", { text: "Question" }),
+							message.reply("a1", { parentId: "u1", text: "Reply a1" }),
+							message.user("u2", { parentId: "a1", text: "Follow-up" }),
+							message.reply("a2", {
+								parentId: "u2",
+								generation: { status: "running" },
+							}),
+						],
+					}),
 				),
 			]);
 			await renderApp("/c/c1");
-			await waitFor(() => expect(streams.handlers.has("g-a2")).toBe(true));
+			await waitFor(() => expect(streams.has("g-a2")).toBe(true));
 			const reply = screen.getByText("Reply a1").closest("article");
 			if (reply === null) throw new Error("no article");
 			// Both regenerate items are disabled, so the icon is too.
@@ -1395,28 +1396,31 @@ describe("ConversationPage", () => {
 			const user_ = userEvent.setup();
 			mockApi([
 				detailRoute(() =>
-					conversation([
-						user("u1", null, "Question", 1),
-						assistant("a1", "u1", 2, {
-							content: [
-								{ type: "reasoning", text: "Hidden" },
-								{
-									type: "tool-call",
-									toolCallId: "c1",
-									toolName: "web_fetch",
-									input: { url: "https://example.com" },
-								},
-								{
-									type: "tool-result",
-									toolCallId: "c1",
-									toolName: "web_fetch",
-									isError: false,
-									output: { title: "Example" },
-								},
-								{ type: "text", text: "**Bold** and `code`" },
-							],
-						}),
-					]),
+					conversation.detail("c1", {
+						messages: [
+							message.user("u1", { text: "Question" }),
+							message.reply("a1", {
+								parentId: "u1",
+								content: [
+									{ type: "reasoning", text: "Hidden" },
+									{
+										type: "tool-call",
+										toolCallId: "c1",
+										toolName: "web_fetch",
+										input: { url: "https://example.com" },
+									},
+									{
+										type: "tool-result",
+										toolCallId: "c1",
+										toolName: "web_fetch",
+										isError: false,
+										output: { title: "Example" },
+									},
+									{ type: "text", text: "**Bold** and `code`" },
+								],
+							}),
+						],
+					}),
 				),
 			]);
 			await renderApp("/c/c1");
@@ -1440,7 +1444,8 @@ describe("ConversationPage", () => {
 
 	describe("citations", () => {
 		const marker = "\ue200cite\ue202turn0search0\ue201";
-		const reply = assistant("a1", "u1", 2, {
+		const reply = message.reply("a1", {
+			parentId: "u1",
 			content: [
 				{ type: "text", text: `Rust is fast.${marker}` },
 				{
@@ -1456,7 +1461,11 @@ describe("ConversationPage", () => {
 		it("shows a reply's citations with their sources", async () => {
 			const user_ = userEvent.setup();
 			mockApi([
-				detailRoute(() => conversation([user("u1", null, "Q", 1), reply])),
+				detailRoute(() =>
+					conversation.detail("c1", {
+						messages: [message.user("u1", { text: "Q" }), reply],
+					}),
+				),
 			]);
 			await renderApp("/c/c1");
 			await user_.click(
@@ -1470,7 +1479,11 @@ describe("ConversationPage", () => {
 		it("copies citations as links", async () => {
 			const user_ = userEvent.setup();
 			mockApi([
-				detailRoute(() => conversation([user("u1", null, "Q", 1), reply])),
+				detailRoute(() =>
+					conversation.detail("c1", {
+						messages: [message.user("u1", { text: "Q" }), reply],
+					}),
+				),
 			]);
 			await renderApp("/c/c1");
 			const article = (
@@ -1513,13 +1526,11 @@ describe("ConversationPage", () => {
 			const user_ = userEvent.setup();
 			const api = mockApi([
 				detailRoute(() =>
-					conversation([
-						user("u1", null, "Question", 1),
-						assistant(
-							"a1",
-							"u1",
-							2,
-							{
+					conversation.detail("c1", {
+						messages: [
+							message.user("u1", { text: "Question" }),
+							message.reply("a1", {
+								parentId: "u1",
 								content: [
 									fetchCall,
 									{
@@ -1544,10 +1555,10 @@ describe("ConversationPage", () => {
 									},
 									{ type: "text", text: "The summary" },
 								],
-							},
-							{ status: "aborted" },
-						),
-					]),
+								generation: { status: "aborted" },
+							}),
+						],
+					}),
 				),
 				[
 					"GET",
@@ -1615,21 +1626,20 @@ describe("ConversationPage", () => {
 		it("shows a call as running until its result arrives", async () => {
 			mockApi([
 				detailRoute(() =>
-					conversation([
-						user("u1", null, "Question", 1),
-						assistant(
-							"a1",
-							"u1",
-							2,
-							{ content: [] },
-							{ status: "running", usage: null },
-						),
-					]),
+					conversation.detail("c1", {
+						messages: [
+							message.user("u1", { text: "Question" }),
+							message.reply("a1", {
+								parentId: "u1",
+								generation: { status: "running" },
+							}),
+						],
+					}),
 				),
 			]);
 			await renderApp("/c/c1");
-			await waitFor(() => expect(streams.handlers.has("g-a1")).toBe(true));
-			emit(
+			await waitFor(() => expect(streams.has("g-a1")).toBe(true));
+			streams.emit(
 				"g-a1",
 				{
 					type: "started",
@@ -1644,31 +1654,37 @@ describe("ConversationPage", () => {
 				name: /example\.com\/a/,
 			});
 			expect(call).toHaveTextContent("Running");
-			emit("g-a1", { type: "part", index: 1, part: fetchResult });
+			streams.emit("g-a1", { type: "part", index: 1, part: fetchResult });
 			await waitFor(() => expect(call).toHaveTextContent("Done"));
 			expect(call).toHaveTextContent("Example article");
 		});
 	});
 
 	describe("drafts", () => {
-		const message = () => screen.getByRole("textbox", { name: "Message" });
+		const textbox = () => screen.getByRole("textbox", { name: "Message" });
 
 		function twoConversations(post?: ApiRoute) {
 			return mockApi([
 				detailRoute(() =>
-					conversation([
-						user("u1", null, "Question", 1),
-						assistant("a1", "u1", 2),
-					]),
+					conversation.detail("c1", {
+						title: "Chat",
+						messages: [
+							message.user("u1", { text: "Question" }),
+							message.reply("a1", { parentId: "u1", text: "Reply a1" }),
+						],
+					}),
 				),
 				[
 					"GET",
 					/^\/api\/conversations\/c2$/,
 					() =>
-						conversation(
-							[user("v1", null, "Other question", 1), assistant("b1", "v1", 2)],
-							{ id: "c2", title: "Other" },
-						),
+						conversation.detail("c2", {
+							title: "Other",
+							messages: [
+								message.user("v1", { text: "Other question" }),
+								message.reply("b1", { parentId: "v1", text: "Reply b1" }),
+							],
+						}),
 				],
 				...(post === undefined ? [] : [post]),
 			]);
@@ -1701,17 +1717,17 @@ describe("ConversationPage", () => {
 			expect(
 				await screen.findByRole("heading", { name: "New chat" }),
 			).toBeInTheDocument();
-			expect(message()).toHaveValue("");
+			expect(textbox()).toHaveValue("");
 
 			await open(router, "c2", "Other question");
-			expect(message()).toHaveValue("");
-			await user_.type(message(), "For c2");
+			expect(textbox()).toHaveValue("");
+			await user_.type(textbox(), "For c2");
 
 			await open(router, "c1", "Question");
-			expect(message()).toHaveValue("Half-written\nmessage");
+			expect(textbox()).toHaveValue("Half-written\nmessage");
 
 			await open(router, "c2", "Other question");
-			expect(message()).toHaveValue("For c2");
+			expect(textbox()).toHaveValue("For c2");
 		});
 
 		it("forgets the text once it is sent", async () => {
@@ -1720,14 +1736,11 @@ describe("ConversationPage", () => {
 				/^\/api\/conversations\/c1\/messages$/,
 				() => ({
 					messages: [
-						user("u2", "a1", "Follow-up", 3),
-						assistant(
-							"a2",
-							"u2",
-							3,
-							{ content: [] },
-							{ status: "running", usage: null, finishReason: null },
-						),
+						message.user("u2", { parentId: "a1", text: "Follow-up" }),
+						message.reply("a2", {
+							parentId: "u2",
+							generation: { status: "running" },
+						}),
 					],
 					generation: { id: "g-a2", messageId: "a2" },
 				}),
@@ -1739,11 +1752,11 @@ describe("ConversationPage", () => {
 				"Follow-up",
 			);
 			await user_.keyboard("{Meta>}{Enter}{/Meta}");
-			await waitFor(() => expect(message()).toHaveValue(""));
+			await waitFor(() => expect(textbox()).toHaveValue(""));
 
 			await open(router, "c2", "Other question");
 			await open(router, "c1", "Question");
-			expect(message()).toHaveValue("");
+			expect(textbox()).toHaveValue("");
 		});
 	});
 

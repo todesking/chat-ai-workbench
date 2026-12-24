@@ -1,4 +1,3 @@
-import type { GenerationEventData } from "@caw/shared";
 import {
 	act,
 	fireEvent,
@@ -8,36 +7,16 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-	ContentPart,
-	ConversationDetail,
-	Message,
-} from "../lib/api-types.ts";
-import type { GenerationStreamHandlers } from "../lib/generation-stream.ts";
+import type { ConversationDetail, Message } from "../lib/api-types.ts";
 import { queryKeys } from "../lib/queries.ts";
+import { conversation, message } from "../test-fixtures.ts";
+import { streams } from "../test-generation-streams.ts";
 import { type ApiRoute, deferred, mockApi, renderApp } from "../test-utils.tsx";
 
-const streams = vi.hoisted(() => ({
-	handlers: new Map<string, GenerationStreamHandlers>(),
-}));
-
-vi.mock("../lib/generation-stream.ts", () => ({
-	subscribeGeneration: (id: string, handlers: GenerationStreamHandlers) => {
-		streams.handlers.set(id, handlers);
-		return () => streams.handlers.delete(id);
-	},
-}));
-
-function emit(generationId: string, ...events: GenerationEventData[]) {
-	const handlers = streams.handlers.get(generationId);
-	if (handlers === undefined)
-		throw new Error(`not subscribed: ${generationId}`);
-	let seq = 0;
-	for (const event of events) {
-		seq += 1;
-		handlers.onEvent({ ...event, seq });
-	}
-}
+vi.mock(
+	"../lib/generation-stream.ts",
+	() => import("../test-generation-streams.ts"),
+);
 
 function textNode(container: Element, includes: string): Text {
 	const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
@@ -61,84 +40,22 @@ function selectText(scope: HTMLElement, from: string, to = from) {
 	selection.addRange(range);
 }
 
-function user(
-	id: string,
-	parentId: string | null,
-	text: string,
-	at: number,
-	quote?: string,
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "user",
-		content: [{ type: "text", text }],
-		createdAt: at,
-		aside: quote === undefined ? null : { quote },
-		importedModel: null,
-		generation: null,
-	};
-}
-
-function assistant(
-	id: string,
-	parentId: string,
-	at: number,
-	streaming = false,
-	content: ContentPart[] = streaming
-		? []
-		: [{ type: "text", text: `Reply ${id}` }],
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "assistant",
-		content,
-		createdAt: at,
-		aside: null,
-		importedModel: null,
-		generation: {
-			id: `g-${id}`,
-			provider: "p",
-			model: "model-x",
-			status: streaming ? "running" : "complete",
-			usage: null,
-			finishReason: streaming ? null : "stop",
-			error: null,
-		},
-	};
-}
-
 // u1 ─ a1 ─ u2 ─ a2 (active)
 //       └ x1 [the quote] ─ xa1
 function base(): Message[] {
 	return [
-		user("u1", null, "Question", 1),
-		assistant("a1", "u1", 2),
-		user("u2", "a1", "Follow-up", 3),
-		assistant("a2", "u2", 4),
-		user("x1", "a1", "Explain x1", 5, "the quote"),
-		assistant("xa1", "x1", 6),
+		message.user("u1", { text: "Question", createdAt: 1 }),
+		message.reply("a1", { parentId: "u1", text: "Reply a1", createdAt: 2 }),
+		message.user("u2", { parentId: "a1", text: "Follow-up", createdAt: 3 }),
+		message.reply("a2", { parentId: "u2", text: "Reply a2", createdAt: 4 }),
+		message.user("x1", {
+			parentId: "a1",
+			text: "Explain x1",
+			createdAt: 5,
+			aside: { quote: "the quote" },
+		}),
+		message.reply("xa1", { parentId: "x1", text: "Reply xa1", createdAt: 6 }),
 	];
-}
-
-function conversation(messages: Message[]): ConversationDetail {
-	return {
-		id: "c1",
-		title: "Chat",
-		createdAt: 1,
-		updatedAt: 1,
-		deletedAt: null,
-		projectId: null,
-		source: null,
-		running: false,
-		unseenResult: null,
-		activeLeafId: "a2",
-		defaultSettings: null,
-		messages,
-	};
 }
 
 // Serves the conversation and adds posted messages without moving the
@@ -148,7 +65,7 @@ function asideApi(
 	created: Message[] = [],
 	gate?: Promise<void>,
 ): { routes: ApiRoute[]; detail: () => ConversationDetail } {
-	let detail = conversation(messages);
+	let detail = conversation.detail("c1", { activeLeafId: "a2", messages });
 	return {
 		detail: () => detail,
 		routes: [
@@ -220,7 +137,7 @@ const asidePane = () => screen.getByRole("complementary", { name: "Aside" });
 
 describe("aside pane", () => {
 	beforeEach(() => {
-		streams.handlers.clear();
+		streams.reset();
 		stubWidth(true);
 	});
 
@@ -269,8 +186,12 @@ describe("aside pane", () => {
 
 	it("sends under the aside's leaf and follows the new reply", async () => {
 		const api = asideApi(base(), [
-			user("xu2", "xa1", "More", 7),
-			assistant("xa2", "xu2", 7, true),
+			message.user("xu2", { parentId: "xa1", text: "More", createdAt: 7 }),
+			message.reply("xa2", {
+				parentId: "xu2",
+				createdAt: 7,
+				generation: { status: "running" },
+			}),
 		]);
 		const requests = mockApi(api.routes).requests;
 		const { router } = await renderApp("/c/c1?aside=xa1");
@@ -292,8 +213,8 @@ describe("aside pane", () => {
 			generate: {},
 		});
 		expect(within(asidePane()).getByText("More")).toBeInTheDocument();
-		await waitFor(() => expect(streams.handlers.has("g-xa2")).toBe(true));
-		emit(
+		await waitFor(() => expect(streams.has("g-xa2")).toBe(true));
+		streams.emit(
 			"g-xa2",
 			{
 				type: "started",
@@ -325,8 +246,17 @@ describe("aside pane", () => {
 		const quote = "Some **bold** words\n\nand more";
 		const messages = withReply(base(), "a2", `${quote} after.`);
 		const api = asideApi(messages, [
-			user("y1", "a2", "Why?", 8, quote),
-			assistant("ya1", "y1", 8, true),
+			message.user("y1", {
+				parentId: "a2",
+				text: "Why?",
+				createdAt: 8,
+				aside: { quote },
+			}),
+			message.reply("ya1", {
+				parentId: "y1",
+				createdAt: 8,
+				generation: { status: "running" },
+			}),
 		]);
 		const requests = mockApi(api.routes).requests;
 		const { router } = await renderApp("/c/c1");
@@ -375,7 +305,7 @@ describe("aside pane", () => {
 			generate: {},
 		});
 		expect(within(asidePane()).getByText("Why?")).toBeInTheDocument();
-		await waitFor(() => expect(streams.handlers.has("g-ya1")).toBe(true));
+		await waitFor(() => expect(streams.has("g-ya1")).toBe(true));
 		expect(within(mainThread()).queryByText("Why?")).toBeNull();
 	});
 
@@ -414,10 +344,20 @@ describe("aside pane", () => {
 		// Two questions about the same quote, one about another.
 		const messages = [
 			...base(),
-			user("x2", "a1", "Explain x2", 7, "the quote"),
-			assistant("xb1", "x2", 8),
-			user("z1", "a1", "Explain z1", 9, "another\nquote"),
-			assistant("za1", "z1", 10),
+			message.user("x2", {
+				parentId: "a1",
+				text: "Explain x2",
+				createdAt: 7,
+				aside: { quote: "the quote" },
+			}),
+			message.reply("xb1", { parentId: "x2", createdAt: 8 }),
+			message.user("z1", {
+				parentId: "a1",
+				text: "Explain z1",
+				createdAt: 9,
+				aside: { quote: "another\nquote" },
+			}),
+			message.reply("za1", { parentId: "z1", createdAt: 10 }),
 		];
 		mockApi(asideApi(messages).routes);
 		const { router } = await renderApp("/c/c1");
@@ -443,8 +383,13 @@ describe("aside pane", () => {
 	it("switches between aside roots with the same quote in the URL", async () => {
 		const messages = [
 			...base(),
-			user("x2", "a1", "Explain x2", 7, "the quote"),
-			assistant("xb1", "x2", 8),
+			message.user("x2", {
+				parentId: "a1",
+				text: "Explain x2",
+				createdAt: 7,
+				aside: { quote: "the quote" },
+			}),
+			message.reply("xb1", { parentId: "x2", createdAt: 8 }),
 		];
 		const requests = mockApi(asideApi(messages).routes).requests;
 		const { router } = await renderApp("/c/c1?aside=xb1");
@@ -464,8 +409,13 @@ describe("aside pane", () => {
 	it("keeps the unsent text of each aside root, but not of a draft", async () => {
 		const messages = [
 			...base(),
-			user("x2", "a1", "Explain x2", 7, "the quote"),
-			assistant("xb1", "x2", 8),
+			message.user("x2", {
+				parentId: "a1",
+				text: "Explain x2",
+				createdAt: 7,
+				aside: { quote: "the quote" },
+			}),
+			message.reply("xb1", { parentId: "x2", createdAt: 8 }),
 		];
 		mockApi(asideApi(messages).routes);
 		const { router } = await renderApp("/c/c1?aside=xb1");
@@ -523,8 +473,13 @@ describe("aside pane", () => {
 	it("goes back from a nested aside to the outer one", async () => {
 		const messages = [
 			...base(),
-			user("n1", "xa1", "Inner", 7, "inner quote"),
-			assistant("na1", "n1", 8),
+			message.user("n1", {
+				parentId: "xa1",
+				text: "Inner",
+				createdAt: 7,
+				aside: { quote: "inner quote" },
+			}),
+			message.reply("na1", { parentId: "n1", createdAt: 8 }),
 		];
 		mockApi(asideApi(messages).routes);
 		const { router } = await renderApp("/c/c1?aside=na1");
@@ -565,8 +520,12 @@ describe("aside pane", () => {
 
 	it("keeps the pane when sending on the main thread", async () => {
 		const api = asideApi(base(), [
-			user("u3", "a2", "Next", 7),
-			assistant("a3", "u3", 7, true),
+			message.user("u3", { parentId: "a2", text: "Next", createdAt: 7 }),
+			message.reply("a3", {
+				parentId: "u3",
+				createdAt: 7,
+				generation: { status: "running" },
+			}),
 		]);
 		const requests = mockApi(api.routes).requests;
 		const { router } = await renderApp("/c/c1?m=a2&aside=xa1");
@@ -576,7 +535,7 @@ describe("aside pane", () => {
 			"Next",
 		);
 		await userEvent.click(within(main).getByRole("button", { name: "Send" }));
-		await waitFor(() => expect(streams.handlers.has("g-a3")).toBe(true));
+		await waitFor(() => expect(streams.has("g-a3")).toBe(true));
 		expect(requests.find((r) => r.method === "POST")?.body).toMatchObject({
 			parentId: "a2",
 		});
@@ -617,7 +576,7 @@ const askButton = () => screen.queryByRole("button", { name: "Ask" });
 
 describe("while a post is being answered", () => {
 	beforeEach(() => {
-		streams.handlers.clear();
+		streams.reset();
 		stubWidth(true);
 	});
 
@@ -631,15 +590,24 @@ describe("while a post is being answered", () => {
 	async function setup(
 		path: string,
 		created = [
-			user("xu2", "xa1", "More", 9),
-			assistant("xa2", "xu2", 10, true),
+			message.user("xu2", { parentId: "xa1", text: "More", createdAt: 9 }),
+			message.reply("xa2", {
+				parentId: "xu2",
+				createdAt: 10,
+				generation: { status: "running" },
+			}),
 		],
 	) {
 		const gate = deferred();
 		const messages = [
 			...base(),
-			user("x2", "a1", "Explain x2", 7, "the quote"),
-			assistant("xb1", "x2", 8),
+			message.user("x2", {
+				parentId: "a1",
+				text: "Explain x2",
+				createdAt: 7,
+				aside: { quote: "the quote" },
+			}),
+			message.reply("xb1", { parentId: "x2", text: "Reply xb1", createdAt: 8 }),
 		];
 		const presets = [
 			{ id: "p1", name: "One", settings: { provider: "p", model: "m1" } },
@@ -650,7 +618,7 @@ describe("while a post is being answered", () => {
 			[
 				"GET",
 				/^\/api\/conversations\/c2$/,
-				() => ({ ...conversation([]), id: "c2", title: "Other chat" }),
+				() => conversation.detail("c2", { title: "Other chat" }),
 			],
 			[
 				"GET",
@@ -684,10 +652,10 @@ describe("while a post is being answered", () => {
 		};
 	}
 
-	const message = (scope: HTMLElement) =>
+	const textbox = (scope: HTMLElement) =>
 		within(scope).getByRole("textbox", { name: "Message" });
 	const sendIn = async (scope: HTMLElement, text: string) => {
-		await userEvent.type(message(scope), text);
+		await userEvent.type(textbox(scope), text);
 		await userEvent.click(within(scope).getByRole("button", { name: "Send" }));
 	};
 	const findPane = () => screen.findByRole("complementary", { name: "Aside" });
@@ -714,14 +682,23 @@ describe("while a post is being answered", () => {
 		await answer();
 		expect(router.state.location.search).toEqual({ aside: "xa2" });
 		expect(within(asidePane()).getByText("More")).toBeInTheDocument();
-		expect(message(asidePane())).toHaveValue("");
+		expect(textbox(asidePane())).toHaveValue("");
 		expect(presetInPane()).toHaveTextContent("One");
 	});
 
 	it("shows the aside created from a draft and clears the settings sent", async () => {
 		const { router, posted, answer } = await setup("/c/c1", [
-			user("y1", "a2", "Why?", 9, "Reply"),
-			assistant("ya1", "y1", 10, true),
+			message.user("y1", {
+				parentId: "a2",
+				text: "Why?",
+				createdAt: 9,
+				aside: { quote: "Reply" },
+			}),
+			message.reply("ya1", {
+				parentId: "y1",
+				createdAt: 10,
+				generation: { status: "running" },
+			}),
 		]);
 		await ask("a2", "Reply");
 		const pane = await findPane();
@@ -731,7 +708,7 @@ describe("while a post is being answered", () => {
 		await answer();
 		expect(router.state.location.search).toEqual({ aside: "ya1" });
 		expect(within(asidePane()).getByText("Why?")).toBeInTheDocument();
-		expect(message(asidePane())).toHaveValue("");
+		expect(textbox(asidePane())).toHaveValue("");
 		expect(presetInPane()).toHaveTextContent("One");
 	});
 
@@ -749,17 +726,17 @@ describe("while a post is being answered", () => {
 
 			await ask("a2", "Reply a2");
 			await waitFor(() =>
-				expect(message(asidePane())).toHaveValue(
+				expect(textbox(asidePane())).toHaveValue(
 					"> Reply a2\n\nここについて詳しく説明して",
 				),
 			);
-			await userEvent.clear(message(asidePane()));
-			await userEvent.type(message(asidePane()), "Not sent yet");
+			await userEvent.clear(textbox(asidePane()));
+			await userEvent.type(textbox(asidePane()), "Not sent yet");
 			await choosePresetTwo();
 
 			await answer();
 			expect(router.state.location.search).toEqual({});
-			expect(message(asidePane())).toHaveValue("Not sent yet");
+			expect(textbox(asidePane())).toHaveValue("Not sent yet");
 			expect(presetInPane()).toHaveTextContent("Two");
 			expect(
 				within(asidePane()).getByRole("button", { name: "Reply a2" }),
@@ -802,8 +779,12 @@ describe("while a post is being answered", () => {
 
 	it("keeps another version of the aside with its unsent text", async () => {
 		const { router, posted, answer } = await setup("/c/c1?aside=xb1", [
-			user("xu3", "xb1", "More", 9),
-			assistant("xa3", "xu3", 10, true),
+			message.user("xu3", { parentId: "xb1", text: "More", createdAt: 9 }),
+			message.reply("xa3", {
+				parentId: "xu3",
+				createdAt: 10,
+				generation: { status: "running" },
+			}),
 		]);
 		const switchTo = async (name: string, aside: string) => {
 			await userEvent.click(within(asidePane()).getByRole("button", { name }));
@@ -813,19 +794,23 @@ describe("while a post is being answered", () => {
 		};
 		await findPane();
 		await switchTo("Previous version", "xa1");
-		await userEvent.type(message(asidePane()), "About x1");
+		await userEvent.type(textbox(asidePane()), "About x1");
 		await switchTo("Next version", "xb1");
 		await sendIn(asidePane(), "More");
 		await posted();
 		await switchTo("Previous version", "xa1");
 		await answer();
 		expect(router.state.location.search).toEqual({ aside: "xa1" });
-		expect(message(asidePane())).toHaveValue("About x1");
+		expect(textbox(asidePane())).toHaveValue("About x1");
 	});
 
 	it("keeps the pane closed after regenerating a reply", async () => {
 		const { router, posted, answer } = await setup("/c/c1?aside=xa1", [
-			assistant("xa1b", "x1", 9, true),
+			message.reply("xa1b", {
+				parentId: "x1",
+				createdAt: 9,
+				generation: { status: "running" },
+			}),
 		]);
 		const pane = await findPane();
 		await userEvent.click(
@@ -849,7 +834,14 @@ describe("while a post is being answered", () => {
 			"on the main thread with ?m=",
 			"/c/c1?m=a2",
 			"Main thread",
-			[user("u3", "a2", "More", 9), assistant("a3", "u3", 10, true)],
+			[
+				message.user("u3", { parentId: "a2", text: "More", createdAt: 9 }),
+				message.reply("a3", {
+					parentId: "u3",
+					createdAt: 10,
+					generation: { status: "running" },
+				}),
+			],
 		],
 	])(
 		"stays on another conversation opened after sending %s",
@@ -881,7 +873,7 @@ describe("when the width changes", () => {
 	let setWide: (wide: boolean) => void;
 
 	beforeEach(() => {
-		streams.handlers.clear();
+		streams.reset();
 		setWide = stubWidth(true);
 	});
 
@@ -905,8 +897,17 @@ describe("when the width changes", () => {
 			uploads,
 			posts,
 			created = [
-				user("y1", "a2", "Why?", 9, "Reply"),
-				assistant("ya1", "y1", 10, true),
+				message.user("y1", {
+					parentId: "a2",
+					text: "Why?",
+					createdAt: 9,
+					aside: { quote: "Reply" },
+				}),
+				message.reply("ya1", {
+					parentId: "y1",
+					createdAt: 10,
+					generation: { status: "running" },
+				}),
 			],
 		}: {
 			uploads?: Promise<void>;
@@ -939,7 +940,7 @@ describe("when the width changes", () => {
 	}
 
 	const sheet = () => screen.getByRole("dialog", { name: "Aside" });
-	const message = (pane: HTMLElement) =>
+	const textbox = (pane: HTMLElement) =>
 		within(pane).getByRole("textbox", { name: "Message" });
 	const sendButton = (pane: HTMLElement) =>
 		within(pane).getByRole("button", { name: "Send" });
@@ -956,19 +957,19 @@ describe("when the width changes", () => {
 	it("keeps the text and files of a new aside, which can then be sent", async () => {
 		const { router, posts } = await setup("/c/c1");
 		await ask("a2");
-		await userEvent.clear(message(asidePane()));
-		await userEvent.type(message(asidePane()), "Why?");
+		await userEvent.clear(textbox(asidePane()));
+		await userEvent.type(textbox(asidePane()), "Why?");
 		await attach(asidePane());
 		await waitFor(() => expect(sendButton(asidePane())).toBeEnabled());
 
 		setWide(false);
-		expect(message(sheet())).toHaveValue("Why?");
-		expect(message(sheet())).toHaveFocus();
+		expect(textbox(sheet())).toHaveValue("Why?");
+		expect(textbox(sheet())).toHaveFocus();
 		expect(attached(sheet())).toHaveTextContent("shot.png");
-		await userEvent.type(message(sheet()), " Tell me");
+		await userEvent.type(textbox(sheet()), " Tell me");
 
 		setWide(true);
-		expect(message(asidePane())).toHaveValue("Why? Tell me");
+		expect(textbox(asidePane())).toHaveValue("Why? Tell me");
 		expect(attached(asidePane())).toHaveTextContent("shot.png");
 		expect(sessionStorage.length).toBe(0);
 
@@ -986,7 +987,7 @@ describe("when the width changes", () => {
 				},
 			}),
 		]);
-		expect(message(asidePane())).toHaveValue("");
+		expect(textbox(asidePane())).toHaveValue("");
 		expect(attached(asidePane())).toBeNull();
 	});
 
@@ -1019,8 +1020,8 @@ describe("when the width changes", () => {
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ aside: "ya1" }),
 		);
-		await waitFor(() => expect(message(sheet())).toHaveValue(""));
-		expect(message(sheet())).not.toHaveAttribute("readonly");
+		await waitFor(() => expect(textbox(sheet())).toHaveValue(""));
+		expect(textbox(sheet())).not.toHaveAttribute("readonly");
 		expect(posts()).toHaveLength(1);
 	});
 
@@ -1028,13 +1029,13 @@ describe("when the width changes", () => {
 		const gate = deferred();
 		await setup("/c/c1", { uploads: gate.promise });
 		await ask("a1");
-		await userEvent.type(message(asidePane()), " more");
+		await userEvent.type(textbox(asidePane()), " more");
 		await attach(asidePane());
 		await ask("a2");
-		expect(message(asidePane())).toHaveValue(
+		expect(textbox(asidePane())).toHaveValue(
 			"> Reply a2\n\nここについて詳しく説明して",
 		);
-		expect(message(asidePane())).toHaveFocus();
+		expect(textbox(asidePane())).toHaveFocus();
 		expect(attached(asidePane())).toBeNull();
 		gate.resolve();
 		await settle();
@@ -1044,7 +1045,7 @@ describe("when the width changes", () => {
 
 describe("Ask on selections", () => {
 	beforeEach(() => {
-		streams.handlers.clear();
+		streams.reset();
 		stubWidth(true);
 	});
 
@@ -1094,14 +1095,15 @@ describe("Ask on selections", () => {
 	});
 
 	it("is not shown while a reply is being generated, but is for failed ones", async () => {
-		const streaming = base().map((message) =>
-			message.id === "a2"
-				? {
-						...assistant("a2", "u2", 4, true, [
-							{ type: "text", text: "Partial answer" },
-						]),
-					}
-				: message,
+		const streaming = base().map((m) =>
+			m.id === "a2"
+				? message.reply("a2", {
+						parentId: "u2",
+						text: "Partial answer",
+						createdAt: 4,
+						generation: { status: "running" },
+					})
+				: m,
 		);
 		mockApi(asideApi(streaming).routes);
 		const { unmount } = await renderApp("/c/c1");
@@ -1132,8 +1134,17 @@ describe("Ask on selections", () => {
 
 	it("opens a nested aside from a reply in the pane", async () => {
 		const api = asideApi(base(), [
-			user("n1", "xa1", "Inner?", 8, "xa1"),
-			assistant("na1", "n1", 8, true),
+			message.user("n1", {
+				parentId: "xa1",
+				text: "Inner?",
+				createdAt: 8,
+				aside: { quote: "xa1" },
+			}),
+			message.reply("na1", {
+				parentId: "n1",
+				createdAt: 8,
+				generation: { status: "running" },
+			}),
 		]);
 		const requests = mockApi(api.routes).requests;
 		const { router } = await renderApp("/c/c1?aside=xa1");
@@ -1269,7 +1280,7 @@ describe("Ask on selections", () => {
 
 describe("marks on the parts asked about", () => {
 	beforeEach(() => {
-		streams.handlers.clear();
+		streams.reset();
 		stubWidth(true);
 	});
 
@@ -1302,8 +1313,13 @@ describe("marks on the parts asked about", () => {
 	it("opens the newest branch of the quote from the keyboard", async () => {
 		const messages = [
 			...quoted(),
-			user("x2", "a1", "Explain x2", 7, "the quote"),
-			assistant("xb1", "x2", 8),
+			message.user("x2", {
+				parentId: "a1",
+				text: "Explain x2",
+				createdAt: 7,
+				aside: { quote: "the quote" },
+			}),
+			message.reply("xb1", { parentId: "x2", createdAt: 8 }),
 		];
 		mockApi(asideApi(messages).routes);
 		const { router } = await renderApp("/c/c1");
@@ -1329,8 +1345,13 @@ describe("marks on the parts asked about", () => {
 	it("marks a nested aside in a reply in the pane", async () => {
 		const messages = [
 			...base(),
-			user("n1", "xa1", "Inner", 7, "xa1"),
-			assistant("na1", "n1", 8),
+			message.user("n1", {
+				parentId: "xa1",
+				text: "Inner",
+				createdAt: 7,
+				aside: { quote: "xa1" },
+			}),
+			message.reply("na1", { parentId: "n1", createdAt: 8 }),
 		];
 		mockApi(asideApi(messages).routes);
 		const { router } = await renderApp("/c/c1?aside=xa1");
@@ -1365,8 +1386,13 @@ describe("marks on the parts asked about", () => {
 	it("marks the quote of an aside sent from Ask in its reply", async () => {
 		const messages = withReply(base(), "a2", "Reply a2 with some words here.");
 		const api = asideApi(messages, [
-			user("y1", "a2", "Why?", 8, "some words"),
-			assistant("ya1", "y1", 8),
+			message.user("y1", {
+				parentId: "a2",
+				text: "Why?",
+				createdAt: 8,
+				aside: { quote: "some words" },
+			}),
+			message.reply("ya1", { parentId: "y1", createdAt: 8 }),
 		]);
 		mockApi(api.routes);
 		const { router } = await renderApp("/c/c1");
