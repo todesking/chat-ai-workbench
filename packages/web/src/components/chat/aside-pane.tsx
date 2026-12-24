@@ -1,14 +1,12 @@
 import { ArrowLeft, X } from "lucide-react";
 import { createContext, type ReactNode, useContext } from "react";
-import type { Message, SubmitKey } from "../../lib/api-types.ts";
+import type { SubmitKey } from "../../lib/api-types.ts";
 import { asideComposerText } from "../../lib/chat-api.ts";
 import { asideDraftKey } from "../../lib/composer-draft.ts";
-import type { AsideGroup } from "../../lib/conversation-tree.ts";
-import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { quotePreview } from "../../lib/message-text.ts";
 import { Button } from "../ui/button.tsx";
 import { ThreadComposer } from "./thread-composer.tsx";
-import { ThreadMessages } from "./thread-messages.tsx";
+import { type ThreadContext, ThreadMessages } from "./thread-messages.tsx";
 import { type ComposerInput, useComposerInput } from "./use-composer-input.ts";
 import type {
 	AsidePane as AsidePaneState,
@@ -62,22 +60,12 @@ function AsideComposer(props: {
 // main thread, so it is not repeated here.
 export function AsidePane({
 	pane,
-	submitKey,
-	liveOf,
-	parentOf,
-	asideGroupsOf,
-	onShowAside,
-	onShowDetails,
+	context,
 	onShowSource,
 	onClose,
 }: {
 	pane: AsidePaneState;
-	submitKey: SubmitKey;
-	liveOf: (message: Message) => LiveGeneration | undefined;
-	parentOf: (message: Message) => Message | undefined;
-	asideGroupsOf: (replyId: string) => readonly AsideGroup[];
-	onShowAside: (messageId: string) => void;
-	onShowDetails: (generationId: string) => void;
+	context: ThreadContext;
 	onShowSource: (messageId: string) => void;
 	onClose: () => void;
 }) {
@@ -103,7 +91,7 @@ export function AsidePane({
 						size="icon-sm"
 						aria-label="Back to the outer aside"
 						title="Back to the outer aside"
-						onClick={() => onShowAside(outerId)}
+						onClick={() => context.onShowAside(outerId)}
 					>
 						<ArrowLeft />
 					</Button>
@@ -129,15 +117,7 @@ export function AsidePane({
 				</Button>
 			</header>
 			<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
-				<ThreadMessages
-					thread={thread}
-					submitKey={submitKey}
-					liveOf={liveOf}
-					parentOf={parentOf}
-					asideGroupsOf={asideGroupsOf}
-					onShowAside={onShowAside}
-					onShowDetails={onShowDetails}
-				/>
+				<ThreadMessages thread={thread} context={context} />
 				<div ref={end.ref} />
 			</div>
 			<div
@@ -147,7 +127,7 @@ export function AsidePane({
 				<AsideComposer
 					key={pane.session}
 					thread={thread}
-					submitKey={submitKey}
+					submitKey={context.submitKey}
 					autoFocus={pane.kind === "draft"}
 				/>
 			</div>

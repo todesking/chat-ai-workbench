@@ -9,25 +9,33 @@ import { MessageView } from "./message-view.tsx";
 import { RegenerateDialog } from "./regenerate-dialog.tsx";
 import type { Thread } from "./use-conversation-chat.ts";
 
-// The messages of one thread (the main thread or the aside pane) with their
-// menus, editors and "n asides" lists.
-export function ThreadMessages({
-	thread,
-	submitKey,
-	liveOf,
-	parentOf,
-	asideGroupsOf,
-	onShowAside,
-	onShowDetails,
-}: {
-	thread: Thread;
+// What the page gives to both of its threads: the main one and the aside's.
+export type ThreadContext = {
 	submitKey: SubmitKey;
 	liveOf: (message: Message) => LiveGeneration | undefined;
 	parentOf: (message: Message) => Message | undefined;
 	asideGroupsOf: (replyId: string) => readonly AsideGroup[];
 	onShowAside: (messageId: string) => void;
 	onShowDetails: (generationId: string) => void;
+};
+
+// The messages of one thread (the main thread or the aside pane) with their
+// menus, editors and "n asides" lists.
+export function ThreadMessages({
+	thread,
+	context,
+}: {
+	thread: Thread;
+	context: ThreadContext;
 }) {
+	const {
+		submitKey,
+		liveOf,
+		parentOf,
+		asideGroupsOf,
+		onShowAside,
+		onShowDetails,
+	} = context;
 	const [regenerating, setRegenerating] = useState<{
 		parentId: string;
 		generationId: string;

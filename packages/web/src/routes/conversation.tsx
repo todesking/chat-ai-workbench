@@ -13,7 +13,10 @@ import { LazyGenerationDetailsSheet } from "../components/chat/lazy.ts";
 import { findMessageArticle } from "../components/chat/message-elements.ts";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
 import { ThreadComposer } from "../components/chat/thread-composer.tsx";
-import { ThreadMessages } from "../components/chat/thread-messages.tsx";
+import {
+	type ThreadContext,
+	ThreadMessages,
+} from "../components/chat/thread-messages.tsx";
 import { useConversationChat } from "../components/chat/use-conversation-chat.ts";
 import { useConversationToc } from "../components/chat/use-conversation-toc.ts";
 import { useHeightProperty } from "../components/chat/use-height-property.ts";
@@ -135,7 +138,7 @@ export function ConversationPage({
 		article.scrollIntoView({ block: "start", behavior: "smooth" });
 	};
 
-	const shared = {
+	const threadContext: ThreadContext = {
 		submitKey,
 		liveOf: chat.liveOf,
 		parentOf: chat.parentOf,
@@ -167,7 +170,7 @@ export function ConversationPage({
 								onToggleToc={tocPanel.toggle}
 							/>
 							<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
-								<ThreadMessages thread={main} {...shared} />
+								<ThreadMessages thread={main} context={threadContext} />
 								<div ref={end.ref} />
 							</div>
 							<div
@@ -189,7 +192,7 @@ export function ConversationPage({
 							<AsideFrame wide={wide} onClose={chat.closeAside}>
 								<AsidePane
 									pane={pane}
-									{...shared}
+									context={threadContext}
 									onShowSource={showOnMain}
 									onClose={chat.closeAside}
 								/>
