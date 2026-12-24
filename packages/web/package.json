@@ -11,7 +11,8 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
-		"check:styles": "node scripts/check-styles.ts src"
+		"check:styles": "node scripts/check-styles.ts src",
+		"check:imports": "node scripts/check-imports.ts src"
 	},
 	"dependencies": {
 		"@caw/shared": "workspace:*",
