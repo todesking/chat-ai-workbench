@@ -4313,6 +4313,45 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"supportedParams": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"enum": [
+								"temperature",
+								"topP",
+								"topK",
+								"maxOutputTokens",
+								"stopSequences",
+								"seed",
+								"presencePenalty",
+								"frequencyPenalty",
+								"reasoning"
+							]
+						},
+						"description": "The keys of `params` in the generation settings that are sent to the provider; the others are dropped. Absent when the provider's type does not declare them"
+					},
+					"options": {
+						"type": "object",
+						"properties": {
+							"namespace": {
+								"type": "string",
+								"description": "The key in `providerOptions` of the generation settings that holds the options"
+							},
+							"schema": {
+								"type": "object",
+								"additionalProperties": {
+									"$ref": "#/components/schemas/JsonValue"
+								},
+								"description": "The JSON Schema of the options, an object"
+							}
+						},
+						"required": [
+							"namespace",
+							"schema"
+						],
+						"description": "The provider's own options to offer for editing. Generation settings are not checked against them: other keys and values in `providerOptions` are sent as they are. Absent when the provider's type does not declare any"
 					}
 				},
 				"required": [

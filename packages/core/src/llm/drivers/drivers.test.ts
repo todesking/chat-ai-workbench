@@ -92,6 +92,43 @@ describe("prepareCall", () => {
 		});
 	});
 
+	it("sends only the reasoning of the params for chatgpt, and any options", () => {
+		const openai = {
+			textVerbosity: "high",
+			reasoningSummary: "concise",
+			reasoningContext: "current_turn",
+			serviceTier: "priority",
+			unknownOption: { nested: [1, null] },
+		};
+		const prepared = providerDriver("chatgpt").prepareCall(
+			{
+				params: {
+					temperature: 0.5,
+					topP: 0.9,
+					topK: 40,
+					maxOutputTokens: 100,
+					stopSequences: ["END"],
+					seed: 1,
+					presencePenalty: 0.1,
+					frequencyPenalty: 0.2,
+					reasoning: "low",
+				},
+				providerOptions: { openai },
+			},
+			{ model: "m" },
+		);
+		expect(prepared).toEqual({
+			params: { reasoning: "low" },
+			providerOptions: {
+				openai: {
+					...openai,
+					store: false,
+					include: ["reasoning.encrypted_content"],
+				},
+			},
+		});
+	});
+
 	it("does not repeat the encrypted reasoning for chatgpt", () => {
 		expect(
 			providerDriver("chatgpt").prepareCall(

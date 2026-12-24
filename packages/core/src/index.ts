@@ -87,6 +87,7 @@ export {
 } from "./generation/runner.ts";
 
 export type { ModelInfo } from "./llm/models.ts";
+export { providerDeclaration } from "./llm/providers.ts";
 export type { FetchFunction, LlmError, LlmErrorCode } from "./llm/types.ts";
 
 export { consoleLogger, type Logger } from "./logger.ts";

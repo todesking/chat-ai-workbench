@@ -1,6 +1,7 @@
 import * as z from "zod";
+import { JsonObjectSchema } from "./json-value.ts";
 import { TimestampSchema } from "./schema-helpers.ts";
-import { ReasoningLevelSchema } from "./settings.ts";
+import { GenerationParamsSchema, ReasoningLevelSchema } from "./settings.ts";
 
 export const ProviderTypeSchema = z.enum([
 	"anthropic",
@@ -95,6 +96,25 @@ export const ProviderSchema = z
 		headers: z.record(z.string(), z.string()).optional(),
 		apiKey: ApiKeySourceViewSchema.optional(),
 		models: z.array(z.string()).optional(),
+		supportedParams: z.array(GenerationParamsSchema.keyof()).optional().meta({
+			description:
+				"The keys of `params` in the generation settings that are sent to the provider; the others are dropped. Absent when the provider's type does not declare them",
+		}),
+		options: z
+			.object({
+				namespace: z.string().meta({
+					description:
+						"The key in `providerOptions` of the generation settings that holds the options",
+				}),
+				schema: JsonObjectSchema.meta({
+					description: "The JSON Schema of the options, an object",
+				}),
+			})
+			.optional()
+			.meta({
+				description:
+					"The provider's own options to offer for editing. Generation settings are not checked against them: other keys and values in `providerOptions` are sent as they are. Absent when the provider's type does not declare any",
+			}),
 	})
 	.meta({ id: "Provider" });
 

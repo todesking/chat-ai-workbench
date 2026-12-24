@@ -8,6 +8,7 @@ import {
 	ModelListSchema,
 	PostMessagesResultSchema,
 	ProviderSchema,
+	ProviderTypeSchema,
 } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -149,6 +150,60 @@ describe("providers", () => {
 			400,
 			"validation_error",
 		);
+	});
+
+	it("returns what a type declares about the generation settings", async () => {
+		const saved = await expectJson(
+			t.json("PUT", "/api/providers/plan", { type: "chatgpt" }),
+			200,
+			ProviderSchema,
+		);
+		for (const type of ["anthropic", "openai", "google"]) {
+			await expectJson(
+				t.json("PUT", `/api/providers/${type}`, { type }),
+				200,
+				ProviderSchema,
+			);
+		}
+		const listed = await expectJson(
+			t.request("/api/providers"),
+			200,
+			ProviderSchema.array(),
+		);
+		expect(listed.map((p) => p.type).toSorted()).toEqual(
+			ProviderTypeSchema.options.toSorted(),
+		);
+		for (const provider of listed) {
+			if (provider.type === "chatgpt") continue;
+			expect(provider).not.toHaveProperty("supportedParams");
+			expect(provider).not.toHaveProperty("options");
+		}
+
+		const choice = (...values: string[]) => ({
+			type: "string",
+			enum: values,
+			description: expect.stringMatching(/./),
+		});
+		expect(saved).toEqual({
+			id: "plan",
+			name: null,
+			type: "chatgpt",
+			supportedParams: ["reasoning"],
+			options: {
+				namespace: "openai",
+				schema: {
+					type: "object",
+					properties: {
+						textVerbosity: choice("low", "medium", "high"),
+						reasoningSummary: choice("auto", "concise", "detailed"),
+						reasoningContext: choice("current_turn", "all_turns"),
+						serviceTier: choice("priority"),
+					},
+				},
+			},
+		});
+		expect(listed.find((p) => p.id === "plan")).toEqual(saved);
+		expect(configFile().providers.plan).toEqual({ type: "chatgpt" });
 	});
 
 	it("allows deleting a provider that presets still refer to", async () => {

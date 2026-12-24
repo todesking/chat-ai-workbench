@@ -1,5 +1,9 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import { REASONING_LEVELS, type ReasoningLevel } from "@caw/shared";
+import {
+	type GenerationParams,
+	REASONING_LEVELS,
+	type ReasoningLevel,
+} from "@caw/shared";
 import * as z from "zod";
 import type { ProviderCall, ProviderDriver } from "./driver.ts";
 
@@ -42,9 +46,47 @@ function chatgptProviderOptions(
 
 // The plan route rejects temperature, top_p and max_output_tokens; the
 // other common params are not sent by the Responses API anyway.
-function chatgptParams(params: ProviderCall["params"]): ProviderCall["params"] {
-	return params?.reasoning === undefined ? {} : { reasoning: params.reasoning };
+const SUPPORTED_PARAMS = [
+	"reasoning",
+] as const satisfies readonly (keyof GenerationParams)[];
+
+function copyParam<K extends keyof GenerationParams>(
+	from: GenerationParams,
+	to: GenerationParams,
+	key: K,
+): void {
+	const value = from[key];
+	if (value !== undefined) to[key] = value;
 }
+
+function chatgptParams(params: GenerationParams = {}): GenerationParams {
+	const supported: GenerationParams = {};
+	for (const key of SUPPORTED_PARAMS) copyParam(params, supported, key);
+	return supported;
+}
+
+const ChatGptOptionsSchema = z.object({
+	textVerbosity: z
+		.enum(["low", "medium", "high"])
+		.optional()
+		.describe("How detailed the reply is"),
+	reasoningSummary: z
+		.enum(["auto", "concise", "detailed"])
+		.optional()
+		.describe(
+			"The summary of the reasoning to return. When only the reasoning level is set, detailed is sent",
+		),
+	reasoningContext: z
+		.enum(["current_turn", "all_turns"])
+		.optional()
+		.describe("Whether the model uses the reasoning of earlier turns"),
+	serviceTier: z
+		.enum(["priority"])
+		.optional()
+		.describe(
+			"Faster processing (Fast), which may use up more of the plan's usage limit",
+		),
+});
 
 // The API's list lacks "none", which it accepts, and has levels it rejects,
 // such as "ultra".
@@ -88,4 +130,6 @@ export const chatgptDriver: ProviderDriver = {
 		params: chatgptParams(call.params),
 		providerOptions: chatgptProviderOptions(call.providerOptions),
 	}),
+	supportedParams: SUPPORTED_PARAMS,
+	options: { namespace: "openai", schema: ChatGptOptionsSchema },
 };
