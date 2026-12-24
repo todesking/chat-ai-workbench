@@ -1,6 +1,7 @@
 import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/core/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useBlocker } from "@tanstack/react-router";
+import { cn } from "cn";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
@@ -179,7 +180,12 @@ function DocumentEditor({
 			title={document.name}
 			description={<BackLink projectId={document.projectId} />}
 			actions={
-				<div className="flex shrink-0 items-center gap-2">
+				<div
+					className={cn(
+						"flex shrink-0 items-center gap-2",
+						!document.editable && "basis-full @lg:basis-auto",
+					)}
+				>
 					{!document.editable && (
 						<Button asChild variant="outline" size="sm">
 							<a
