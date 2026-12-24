@@ -18,6 +18,7 @@ import {
 } from "../../lib/provider-form.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { refreshConfigStatusOn } from "../../lib/query.ts";
+import { Field, invalidProps } from "../common/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -36,7 +37,6 @@ import {
 	SelectValue,
 } from "../ui/select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
-import { Field, invalidProps } from "./field.tsx";
 
 // The key goes to the secrets endpoint first so that the provider never
 // refers to a key that failed to save.

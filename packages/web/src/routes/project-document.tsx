@@ -5,9 +5,9 @@ import { cn } from "cn";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { Field, invalidProps } from "../components/common/field.tsx";
 import { RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
-import { Field, invalidProps } from "../components/settings/field.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
 	Dialog,

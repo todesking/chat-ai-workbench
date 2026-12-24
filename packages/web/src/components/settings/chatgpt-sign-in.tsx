@@ -6,8 +6,8 @@ import type { ChatGptStatus } from "../../lib/api-types.ts";
 import { describeChatGptStatus } from "../../lib/chatgpt.ts";
 import { chatgptStatusQuery, queryKeys } from "../../lib/queries.ts";
 import { refreshConfigStatusOn } from "../../lib/query.ts";
+import { ConfirmDialog } from "../common/confirm-dialog.tsx";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "./confirm-dialog.tsx";
 
 type SignIn =
 	| { kind: "idle"; notice: string | null }

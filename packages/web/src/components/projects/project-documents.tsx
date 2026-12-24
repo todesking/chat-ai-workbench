@@ -13,10 +13,10 @@ import {
 	hasNoText,
 } from "../../lib/project-documents.ts";
 import { projectDocumentsQuery, queryKeys } from "../../lib/queries.ts";
+import { ConfirmDialog } from "../common/confirm-dialog.tsx";
+import { Field, invalidProps } from "../common/field.tsx";
 import { LoadError } from "../common/load-error.tsx";
 import { Placeholder } from "../common/page.tsx";
-import { ConfirmDialog } from "../settings/confirm-dialog.tsx";
-import { Field, invalidProps } from "../settings/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,

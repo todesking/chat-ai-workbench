@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
 import { refreshConfigStatusOn } from "../../lib/query.ts";
 import type { FieldErrors } from "../../lib/settings-form.ts";
+import { Field, invalidProps } from "../common/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -14,7 +15,6 @@ import {
 	DialogTitle,
 } from "../ui/dialog.tsx";
 import { Input } from "../ui/input.tsx";
-import { Field, invalidProps } from "./field.tsx";
 import {
 	GenerationSettingsEditor,
 	useSettingsDraft,

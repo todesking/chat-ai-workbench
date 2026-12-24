@@ -17,9 +17,9 @@ import type {
 	ToolOptionErrors,
 	ToolOptionsDraft,
 } from "../../lib/tool-options.ts";
+import { Field, invalidProps } from "../common/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { Switch } from "../ui/switch.tsx";
-import { Field, invalidProps } from "./field.tsx";
 import { ToolOptionsEditor } from "./tool-options-editor.tsx";
 
 function ToolItem({

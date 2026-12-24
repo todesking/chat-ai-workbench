@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Field } from "../settings/field.tsx";
+import { Field } from "../common/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,

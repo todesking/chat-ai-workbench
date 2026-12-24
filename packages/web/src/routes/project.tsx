@@ -9,11 +9,11 @@ import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
+import { ConfirmDialog } from "../components/common/confirm-dialog.tsx";
 import { LoadError, RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { ProjectDocuments } from "../components/projects/project-documents.tsx";
 import { ProjectSettingsDialog } from "../components/projects/project-settings-dialog.tsx";
-import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
 	DropdownMenu,

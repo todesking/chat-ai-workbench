@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
+import { Field } from "../../components/common/field.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
-import { Field } from "../../components/settings/field.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
 	Select,

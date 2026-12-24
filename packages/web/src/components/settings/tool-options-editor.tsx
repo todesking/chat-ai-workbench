@@ -12,6 +12,7 @@ import {
 	type ToolOptionsDraft,
 	toolOptionsView,
 } from "../../lib/tool-options.ts";
+import { Field, invalidProps } from "../common/field.tsx";
 import { Input } from "../ui/input.tsx";
 import {
 	Select,
@@ -21,7 +22,6 @@ import {
 	SelectValue,
 } from "../ui/select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
-import { Field, invalidProps } from "./field.tsx";
 
 // Radix Select items cannot have an empty value; chosen values are prefixed
 // so that none of them can be taken for "not set".
