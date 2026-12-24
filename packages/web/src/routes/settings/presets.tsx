@@ -1,20 +1,13 @@
 import type { Preset } from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
-import { Field } from "../../components/common/field.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
+import { SelectField } from "../../components/common/select-field.tsx";
 import { PresetDialog } from "../../components/settings/preset-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../../components/ui/select.tsx";
 import { ApiError, apiCall, client } from "../../lib/api.ts";
 import type { AppSettings, AppSettingsPatch } from "../../lib/api-types.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
@@ -24,9 +17,6 @@ import {
 	providersQuery,
 	queryKeys,
 } from "../../lib/queries.ts";
-
-// Radix Select items cannot have an empty value.
-const NONE = "__none__";
 
 function useUpdateAppSettings() {
 	const queryClient = useQueryClient();
@@ -56,33 +46,22 @@ function PresetSelect({
 	disabled: boolean;
 	onChange: (presetId: string | null) => void;
 }) {
-	const id = useId();
 	const missing = value !== null && !presets.some((p) => p.id === value);
 	return (
-		<Field id={id} label={label} error={undefined} hint={hint}>
-			<Select
-				value={value ?? NONE}
-				disabled={disabled}
-				onValueChange={(next) => onChange(next === NONE ? null : next)}
-			>
-				<SelectTrigger id={id} className="w-full">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value={NONE}>{noneLabel}</SelectItem>
-					{missing && (
-						<SelectItem value={value} disabled>
-							Deleted preset
-						</SelectItem>
-					)}
-					{presets.map((preset) => (
-						<SelectItem key={preset.id} value={preset.id}>
-							{preset.name}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</Field>
+		<SelectField
+			label={label}
+			hint={hint}
+			emptyLabel={noneLabel}
+			options={[
+				...(missing
+					? [{ value, label: "Deleted preset", disabled: true }]
+					: []),
+				...presets.map(({ id, name }) => ({ value: id, label: name })),
+			]}
+			value={value}
+			disabled={disabled}
+			onChange={onChange}
+		/>
 	);
 }
 

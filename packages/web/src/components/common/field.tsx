@@ -1,25 +1,35 @@
-import type { ReactNode } from "react";
+import { cn } from "cn";
+import { type ComponentProps, type ReactNode, useId } from "react";
+import { Input } from "../ui/input.tsx";
+import { Textarea } from "../ui/textarea.tsx";
 
-// A labelled form control with its error, or else its hint.
+type FieldControl = {
+	id: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
+};
+
+export type FieldProps = {
+	label: string;
+	error?: string;
+	hint?: ReactNode;
+};
+
+// A labelled form control with its error, or else its hint. `children` gets
+// the attributes that tie the control to the label and the error.
 export function Field({
-	id,
 	label,
 	error,
 	hint,
 	children,
-}: {
-	id: string;
-	label: string;
-	error: string | undefined;
-	hint?: ReactNode;
-	children: ReactNode;
-}) {
+}: FieldProps & { children: (control: FieldControl) => ReactNode }) {
+	const id = useId();
 	return (
 		<div className="flex min-w-0 flex-col gap-1.5">
 			<label htmlFor={id} className="text-xs font-medium">
 				{label}
 			</label>
-			{children}
+			{children({ id, ...invalidProps(id, error) })}
 			{error !== undefined ? (
 				<p id={`${id}-error`} className="text-xs text-destructive">
 					{error}
@@ -33,8 +43,60 @@ export function Field({
 	);
 }
 
-export function invalidProps(id: string, error: string | undefined) {
+function invalidProps(id: string, error: string | undefined) {
 	return error === undefined
 		? {}
 		: { "aria-invalid": true, "aria-describedby": `${id}-error` };
+}
+
+type TextProps<Props> = FieldProps &
+	Omit<Props, "id" | "value" | "onChange"> & {
+		value: string;
+		onChange: (value: string) => void;
+	};
+
+// A field with one line of text.
+export function TextField({
+	label,
+	error,
+	hint,
+	onChange,
+	...input
+}: TextProps<ComponentProps<typeof Input>>) {
+	return (
+		<Field label={label} error={error} hint={hint}>
+			{(control) => (
+				<Input
+					autoComplete="off"
+					{...input}
+					{...control}
+					onChange={(event) => onChange(event.target.value)}
+				/>
+			)}
+		</Field>
+	);
+}
+
+// A field with lines of code or JSON, in a small monospaced font.
+export function CodeField({
+	label,
+	error,
+	hint,
+	className,
+	onChange,
+	...textarea
+}: TextProps<ComponentProps<typeof Textarea>>) {
+	return (
+		<Field label={label} error={error} hint={hint}>
+			{(control) => (
+				<Textarea
+					className={cn("font-mono text-xs md:text-xs", className)}
+					spellCheck={false}
+					{...textarea}
+					{...control}
+					onChange={(event) => onChange(event.target.value)}
+				/>
+			)}
+		</Field>
+	);
 }

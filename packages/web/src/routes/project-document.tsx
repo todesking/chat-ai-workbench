@@ -5,7 +5,7 @@ import { cn } from "cn";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
-import { Field, invalidProps } from "../components/common/field.tsx";
+import { Field, TextField } from "../components/common/field.tsx";
 import { RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -17,7 +17,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../components/ui/dialog.tsx";
-import { Input } from "../components/ui/input.tsx";
 import { Textarea } from "../components/ui/textarea.tsx";
 import { type ApiError, apiCall, client } from "../lib/api.ts";
 import type { ProjectDocumentDetail } from "../lib/api-types.ts";
@@ -109,8 +108,6 @@ function DocumentEditor({
 	refetchError: ApiError | null;
 }) {
 	const formId = useId();
-	const nameId = useId();
-	const textId = useId();
 	const queryClient = useQueryClient();
 	const [draft, setDraft] = useState<Draft>({});
 	const name = draft.name ?? document.name;
@@ -228,30 +225,29 @@ function DocumentEditor({
 					save.mutate({ draft, changes });
 				}}
 			>
-				<Field id={nameId} label="Name" error={nameError}>
-					<Input
-						id={nameId}
-						autoComplete="off"
-						maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
-						value={name}
-						onChange={(event) => edit("name", event.target.value)}
-						{...invalidProps(nameId, nameError)}
-					/>
-				</Field>
+				<TextField
+					label="Name"
+					error={nameError}
+					maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
+					value={name}
+					onChange={(value) => edit("name", value)}
+				/>
 				<p className="text-xs text-muted-foreground">
 					{documentTypeLabel(document.mediaType)} ·{" "}
 					{formatChars(document.chars)}
 					{dirty && " · Unsaved changes"}
 				</p>
 				{document.editable ? (
-					<Field id={textId} label="Text" error={undefined}>
-						<Textarea
-							id={textId}
-							spellCheck={false}
-							className="min-h-96 font-mono text-sm md:text-sm"
-							value={text}
-							onChange={(event) => edit("text", event.target.value)}
-						/>
+					<Field label="Text">
+						{(control) => (
+							<Textarea
+								{...control}
+								spellCheck={false}
+								className="min-h-96 font-mono text-sm md:text-sm"
+								value={text}
+								onChange={(event) => edit("text", event.target.value)}
+							/>
+						)}
 					</Field>
 				) : textless ? (
 					<p className="text-sm text-warning">
@@ -260,18 +256,18 @@ function DocumentEditor({
 					</p>
 				) : (
 					<Field
-						id={textId}
 						label="Extracted text"
-						error={undefined}
 						hint="The text that conversations read. It cannot be edited."
 					>
-						<Textarea
-							id={textId}
-							readOnly
-							muted
-							className="min-h-96 font-mono text-sm md:text-sm"
-							value={document.text}
-						/>
+						{(control) => (
+							<Textarea
+								{...control}
+								readOnly
+								muted
+								className="min-h-96 font-mono text-sm md:text-sm"
+								value={document.text}
+							/>
+						)}
 					</Field>
 				)}
 			</form>

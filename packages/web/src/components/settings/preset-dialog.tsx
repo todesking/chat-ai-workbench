@@ -1,10 +1,10 @@
 import type { GenerationSettings, Preset, PresetSettings } from "@caw/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
 import { refreshConfigStatusOn } from "../../lib/query.ts";
 import type { FieldErrors } from "../../lib/settings-form.ts";
-import { Field, invalidProps } from "../common/field.tsx";
+import { TextField } from "../common/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -14,7 +14,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../ui/dialog.tsx";
-import { Input } from "../ui/input.tsx";
 import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
@@ -56,7 +55,6 @@ function Body({
 	onSaved: () => void;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const nameId = useId();
 	const [name, setName] = useState(existing?.name ?? "");
 	const { form, setForm, result } = useSettingsDraft(initial);
 	const [submitted, setSubmitted] = useState(false);
@@ -102,15 +100,12 @@ function Body({
 			}}
 		>
 			<div className="-mx-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-1">
-				<Field id={nameId} label="Name" error={shownNameError}>
-					<Input
-						id={nameId}
-						autoComplete="off"
-						value={name}
-						onChange={(event) => setName(event.target.value)}
-						{...invalidProps(nameId, shownNameError)}
-					/>
-				</Field>
+				<TextField
+					label="Name"
+					error={shownNameError}
+					value={name}
+					onChange={setName}
+				/>
 				<GenerationSettingsEditor
 					form={form}
 					errors={errors}

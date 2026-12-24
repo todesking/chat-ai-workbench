@@ -5,20 +5,13 @@ import {
 } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
 import { ApiError, errorMessage } from "../../lib/api.ts";
 import { presetLabel } from "../../lib/generation-details.ts";
 import { generationQuery, presetsQuery } from "../../lib/queries.ts";
 import { formatSettingsValue } from "../../lib/settings-diff.ts";
 import { LoadError } from "../common/load-error.tsx";
 import { Placeholder } from "../common/page.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../ui/select.tsx";
+import { InlineSelect } from "../common/select-field.tsx";
 import { DiffView, PresetDiff } from "./diff-view.tsx";
 import type { GenerationData } from "./generation-overview.tsx";
 
@@ -30,41 +23,11 @@ const BASE_LABELS: Record<DiffBase, string> = {
 	version: "Previous version",
 };
 
-function isDiffBase(value: string): value is DiffBase {
-	return value === "preset" || value === "previous" || value === "version";
-}
-
-function BaseSelect({
-	value,
-	onChange,
-}: {
-	value: DiffBase;
-	onChange: (base: DiffBase) => void;
-}) {
-	const id = useId();
-	return (
-		<div className="flex items-center gap-2">
-			<label htmlFor={id} className="text-xs font-medium">
-				Compare with
-			</label>
-			<Select
-				value={value}
-				onValueChange={(next) => {
-					if (isDiffBase(next)) onChange(next);
-				}}
-			>
-				<SelectTrigger id={id} size="sm" className="w-40">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value="preset">{BASE_LABELS.preset}</SelectItem>
-					<SelectItem value="previous">{BASE_LABELS.previous}</SelectItem>
-					<SelectItem value="version">{BASE_LABELS.version}</SelectItem>
-				</SelectContent>
-			</Select>
-		</div>
-	);
-}
+const BASE_OPTIONS = [
+	{ value: "preset", label: BASE_LABELS.preset },
+	{ value: "previous", label: BASE_LABELS.previous },
+	{ value: "version", label: BASE_LABELS.version },
+] as const satisfies readonly { value: DiffBase; label: string }[];
 
 // The differences of a generation's settings from its preset (current values),
 // from the previous reply's or from the previous version's (the reply listed
@@ -95,7 +58,13 @@ export function SettingsDiff({
 	return (
 		<div className="flex flex-col gap-4">
 			<LoadError message="Failed to load the presets" error={presets.error} />
-			<BaseSelect value={selected} onChange={onBaseChange} />
+			<InlineSelect
+				label="Compare with"
+				className="w-40"
+				options={BASE_OPTIONS}
+				value={selected}
+				onChange={onBaseChange}
+			/>
 			{selected === "preset" ? (
 				presetStatus.kind === "none" ? (
 					<Placeholder>This generation has no preset.</Placeholder>
