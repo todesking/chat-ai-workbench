@@ -10,7 +10,10 @@ import type {
 	TokenEstimate,
 } from "../../api/types.ts";
 import { Disclosure } from "../../components/common/disclosure.tsx";
-import { CollapsibleJson } from "../../components/common/json-view.tsx";
+import {
+	CollapsibleJson,
+	JsonView,
+} from "../../components/common/json-view.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
 import { TokenCount, WithTokens } from "../tools/token-count.tsx";
@@ -108,7 +111,11 @@ function ContextView({
 }) {
 	const missing = missingPartCount(context);
 	const systemTokens = tokens === undefined ? null : sumTokens(tokens.system);
-	const toolsTokens = tokens === undefined ? null : sumTokens(tokens.tools);
+	// The size of a tool the provider runs is not known.
+	const toolTokens = context.tools.map((tool, index) =>
+		tool.hosted === undefined ? tokens?.tools[index] : null,
+	);
+	const toolsTokens = sumTokens(toolTokens);
 	const system = context.system.length > 0 && (
 		<ContentItem heading="System" tokens={systemTokens}>
 			{context.system.map((section, index) => (
@@ -135,14 +142,21 @@ function ContextView({
 						<div className="flex flex-wrap items-baseline gap-x-2">
 							<span className="font-mono text-sm">{tool.name}</span>
 							{context.tools.length > 1 && (
-								<TokenCount estimate={tokens?.tools[index]} />
+								<TokenCount estimate={toolTokens[index]} />
 							)}
 						</div>
 						<PlainText text={tool.description} />
-						<CollapsibleJson
-							label={`Input schema of ${tool.name}`}
-							value={tool.inputSchema}
-						/>
+						{tool.hosted === undefined ? (
+							<CollapsibleJson
+								label={`Input schema of ${tool.name}`}
+								value={tool.inputSchema}
+							/>
+						) : (
+							<HostedToolOptions
+								name={tool.name}
+								options={tool.hosted.options}
+							/>
+						)}
 					</li>
 				))}
 			</ul>
@@ -187,6 +201,31 @@ function ContextView({
 				/>
 			</ol>
 		</div>
+	);
+}
+
+// A tool the provider runs is sent as its name and options only.
+function HostedToolOptions({
+	name,
+	options,
+}: {
+	name: string;
+	options: Record<string, unknown>;
+}) {
+	if (Object.keys(options).length === 0) {
+		return (
+			<Placeholder>
+				Run by the provider, without options. The description is not sent.
+			</Placeholder>
+		);
+	}
+	return (
+		<>
+			<Placeholder>
+				Run by the provider with these options. The description is not sent.
+			</Placeholder>
+			<JsonView label={`Options of ${name}`} value={options} />
+		</>
 	);
 }
 
