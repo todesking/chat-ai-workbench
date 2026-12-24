@@ -8,7 +8,7 @@ import {
 	AsidePane,
 } from "../components/chat/aside-pane.tsx";
 import { ConversationHeader } from "../components/chat/conversation-header.tsx";
-import { ConversationToc } from "../components/chat/conversation-toc.tsx";
+import { ConversationTocPanel } from "../components/chat/conversation-toc-panel.tsx";
 import { LazyGenerationDetailsSheet } from "../components/chat/lazy.ts";
 import { findMessageArticle } from "../components/chat/message-elements.ts";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
@@ -21,15 +21,14 @@ import { useScrollToEnd } from "../components/chat/use-scroll-to-end.ts";
 import { useScrollToHit } from "../components/chat/use-scroll-to-hit.ts";
 import { useSearchHighlight } from "../components/chat/use-search-highlight.ts";
 import { useThreadScrollRestoration } from "../components/chat/use-thread-scroll-restoration.ts";
+import { useTocPanel } from "../components/chat/use-toc-panel.ts";
 import { RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { useDocumentTitle } from "../components/common/use-document-title.ts";
-import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { conversationDraftKey } from "../lib/composer-draft.ts";
 import { validateConversationSearch } from "../lib/conversation-search.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
 import { appSettingsQuery, DEFAULT_SUBMIT_KEY } from "../lib/queries.ts";
-import { readTocShown, writeTocShown } from "../lib/toc-state.ts";
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from "../lib/use-media-query.ts";
 
 const route = getRouteApi("/c/$conversationId");
@@ -96,21 +95,12 @@ export function ConversationPage({
 	useSearchHighlight(searchQuery);
 	const composer = useHeightProperty("--composer-height");
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-	// Beside the main thread on wide screens (kept across pages), in a sheet
-	// on narrow ones and while an aside takes the column's place.
-	const [tocShown, setTocShown] = useState(readTocShown);
-	const tocSheetMode = !wide ? "narrow" : pane !== null ? "aside" : null;
-	// The mode the sheet was opened in: it closes when the mode changes.
-	const [tocSheetIn, setTocSheetIn] = useState<typeof tocSheetMode>(null);
-	if (tocSheetIn !== null && tocSheetIn !== tocSheetMode) setTocSheetIn(null);
-	const tocSheetOpen = tocSheetIn !== null && tocSheetIn === tocSheetMode;
-	const tocInline = tocSheetMode === null && tocShown;
-	const tocJumped = useRef(false);
+	const tocPanel = useTocPanel({ wide, asideShown: pane !== null });
 	const toc = useConversationToc({
 		thread: mainColumn,
 		header: mainHeader,
 		messages: main.path,
-		enabled: loaded && (tocInline || tocSheetOpen),
+		enabled: loaded && (tocPanel.inline || tocPanel.sheetOpen),
 		release: end.release,
 	});
 	// Until it is loaded, the `Page` shown instead sets the title.
@@ -145,15 +135,6 @@ export function ConversationPage({
 		article.scrollIntoView({ block: "start", behavior: "smooth" });
 	};
 
-	const toggleToc = () => {
-		if (tocSheetMode === null) {
-			setTocShown(!tocShown);
-			writeTocShown(!tocShown);
-		} else {
-			setTocSheetIn(tocSheetOpen ? null : tocSheetMode);
-		}
-	};
-
 	const shared = {
 		submitKey,
 		liveOf: chat.liveOf,
@@ -182,8 +163,8 @@ export function ConversationPage({
 								ref={headerRef}
 								conversation={conversation.data}
 								searchQuery={searchQuery}
-								tocPressed={tocSheetMode === null ? tocShown : tocSheetOpen}
-								onToggleToc={toggleToc}
+								tocPressed={tocPanel.pressed}
+								onToggleToc={tocPanel.toggle}
 							/>
 							<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
 								<ThreadMessages thread={main} {...shared} />
@@ -202,44 +183,7 @@ export function ConversationPage({
 							</div>
 						</div>
 					</section>
-					{tocInline && (
-						<ConversationToc
-							items={toc.items}
-							activeKey={toc.activeKey}
-							onSelect={toc.jump}
-							className="w-64 shrink-0 border-l"
-						/>
-					)}
-					{tocSheetMode !== null && (
-						<Sheet
-							open={tocSheetOpen}
-							onOpenChange={(open) => setTocSheetIn(open ? tocSheetMode : null)}
-						>
-							<SheetContent
-								aria-describedby={undefined}
-								className="gap-0 p-0"
-								// The button's tooltip would cover the place jumped to.
-								onCloseAutoFocus={(event) => {
-									if (tocJumped.current) event.preventDefault();
-									tocJumped.current = false;
-								}}
-							>
-								<SheetTitle className="py-4 pr-12 pl-4">
-									Table of contents
-								</SheetTitle>
-								<ConversationToc
-									items={toc.items}
-									activeKey={toc.activeKey}
-									onSelect={(target) => {
-										toc.jump(target);
-										tocJumped.current = true;
-										setTocSheetIn(null);
-									}}
-									className="min-h-0 flex-1"
-								/>
-							</SheetContent>
-						</Sheet>
-					)}
+					<ConversationTocPanel panel={tocPanel} toc={toc} />
 					{pane !== null && (
 						<AsideInputProvider conversationId={conversationId} pane={pane}>
 							<AsideFrame wide={wide} onClose={chat.closeAside}>
