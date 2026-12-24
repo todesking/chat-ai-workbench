@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { useId } from "react";
 import {
 	Select,
@@ -6,6 +7,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "../ui/select.tsx";
+import { Field, type FieldProps } from "./field.tsx";
 
 export type SelectOption<T extends string> = {
 	value: T;
@@ -83,6 +85,27 @@ export function SelectBox<T extends string>(props: SelectBoxProps<T>) {
 				))}
 			</SelectContent>
 		</Select>
+	);
+}
+
+// A select in a field, as wide as the field unless `className` tells otherwise.
+export function SelectField<T extends string>({
+	label,
+	error,
+	hint,
+	className,
+	...select
+}: FieldProps & SelectBoxProps<T>) {
+	return (
+		<Field label={label} error={error} hint={hint}>
+			{(control) => (
+				<SelectBox
+					{...select}
+					{...control}
+					className={cn("w-full", className)}
+				/>
+			)}
+		</Field>
 	);
 }
 

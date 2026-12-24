@@ -17,8 +17,7 @@ import type {
 	ToolOptionErrors,
 	ToolOptionsDraft,
 } from "../../lib/tool-options.ts";
-import { Field, invalidProps } from "../common/field.tsx";
-import { Input } from "../ui/input.tsx";
+import { TextField } from "../common/field.tsx";
 import { Switch } from "../ui/switch.tsx";
 import { ToolOptionsEditor } from "./tool-options-editor.tsx";
 
@@ -100,7 +99,6 @@ export function ToolsField({
 	errors: FieldErrors;
 	onChange: (form: SettingsForm) => void;
 }) {
-	const maxStepsId = useId();
 	const tools = useQuery(toolsQuery);
 	const rows = toolRows(tools.data ?? [], form.tools);
 
@@ -153,25 +151,16 @@ export function ToolsField({
 					}
 				/>
 			))}
-			<Field
-				id={maxStepsId}
+			<TextField
 				label="Max steps"
 				error={errors.maxSteps}
 				hint="The most model calls per reply when tools are on. Leave empty for the default (8)."
-			>
-				<Input
-					id={maxStepsId}
-					className="sm:w-32"
-					inputMode="numeric"
-					placeholder="8"
-					autoComplete="off"
-					value={form.maxSteps}
-					onChange={(event) =>
-						onChange({ ...form, maxSteps: event.target.value })
-					}
-					{...invalidProps(maxStepsId, errors.maxSteps)}
-				/>
-			</Field>
+				className="sm:w-32"
+				inputMode="numeric"
+				placeholder="8"
+				value={form.maxSteps}
+				onChange={(maxSteps) => onChange({ ...form, maxSteps })}
+			/>
 		</fieldset>
 	);
 }

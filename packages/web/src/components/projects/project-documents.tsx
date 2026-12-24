@@ -2,7 +2,7 @@ import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { FilePlus, Trash2, Upload } from "lucide-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
 import type { ProjectDocument } from "../../lib/api-types.ts";
@@ -14,7 +14,7 @@ import {
 } from "../../lib/project-documents.ts";
 import { projectDocumentsQuery, queryKeys } from "../../lib/queries.ts";
 import { ConfirmDialog } from "../common/confirm-dialog.tsx";
-import { Field, invalidProps } from "../common/field.tsx";
+import { TextField } from "../common/field.tsx";
 import { LoadError } from "../common/load-error.tsx";
 import { Placeholder } from "../common/page.tsx";
 import { Button } from "../ui/button.tsx";
@@ -122,7 +122,6 @@ function NewDocumentDialog({
 	projectId: string;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const nameId = useId();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [name, setName] = useState("");
@@ -169,17 +168,14 @@ function NewDocumentDialog({
 						create.mutate(name.trim());
 					}}
 				>
-					<Field id={nameId} label="Name" error={nameError}>
-						<Input
-							id={nameId}
-							autoComplete="off"
-							autoFocus
-							maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-							{...invalidProps(nameId, nameError)}
-						/>
-					</Field>
+					<TextField
+						label="Name"
+						error={nameError}
+						autoFocus
+						maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
+						value={name}
+						onChange={setName}
+					/>
 					{create.isError && (
 						<p role="alert" className="text-xs text-destructive">
 							{create.error.message}

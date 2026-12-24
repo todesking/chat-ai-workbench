@@ -1,10 +1,10 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { apiCall, client } from "../../lib/api.ts";
 import { queryKeys } from "../../lib/queries.ts";
-import { Field, invalidProps } from "../common/field.tsx";
+import { TextField } from "../common/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -14,7 +14,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../ui/dialog.tsx";
-import { Input } from "../ui/input.tsx";
 
 // An open dialog creating a project, which is opened once created; render
 // it only while it should be shown.
@@ -23,7 +22,6 @@ export function NewProjectDialog({
 }: {
 	onOpenChange: (open: boolean) => void;
 }) {
-	const nameId = useId();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [name, setName] = useState("");
@@ -62,17 +60,14 @@ export function NewProjectDialog({
 						create.mutate(name.trim());
 					}}
 				>
-					<Field id={nameId} label="Name" error={nameError}>
-						<Input
-							id={nameId}
-							autoComplete="off"
-							autoFocus
-							maxLength={PROJECT_NAME_MAX_LENGTH}
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-							{...invalidProps(nameId, nameError)}
-						/>
-					</Field>
+					<TextField
+						label="Name"
+						error={nameError}
+						autoFocus
+						maxLength={PROJECT_NAME_MAX_LENGTH}
+						value={name}
+						onChange={setName}
+					/>
 					{create.isError && (
 						<p role="alert" className="text-xs text-destructive">
 							{create.error.message}

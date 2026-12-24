@@ -1,16 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId } from "react";
-import { Field } from "../../components/common/field.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
+import { SelectField } from "../../components/common/select-field.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../../components/ui/select.tsx";
 import { apiCall, client } from "../../lib/api.ts";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import {
@@ -24,12 +16,7 @@ const SUBMIT_KEYS = [
 	{ value: "enter", label: "Enter (Shift+Enter for a new line)" },
 ] as const satisfies readonly { value: SubmitKey; label: string }[];
 
-function isSubmitKey(value: string): value is SubmitKey {
-	return SUBMIT_KEYS.some((key) => key.value === value);
-}
-
 function SubmitKeySetting() {
-	const id = useId();
 	const queryClient = useQueryClient();
 	const settings = useQuery(appSettingsQuery);
 	const update = useMutation({
@@ -47,26 +34,14 @@ function SubmitKeySetting() {
 	return (
 		<>
 			{loadError}
-			<Field id={id} label="Send messages with" error={undefined}>
-				<Select
-					value={settings.data.ui.submitKey}
-					disabled={update.isPending}
-					onValueChange={(value) => {
-						if (isSubmitKey(value)) update.mutate(value);
-					}}
-				>
-					<SelectTrigger id={id} className="w-full sm:w-80">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{SUBMIT_KEYS.map((key) => (
-							<SelectItem key={key.value} value={key.value}>
-								{key.label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</Field>
+			<SelectField
+				label="Send messages with"
+				className="sm:w-80"
+				options={SUBMIT_KEYS}
+				value={settings.data.ui.submitKey}
+				disabled={update.isPending}
+				onChange={(submitKey) => update.mutate(submitKey)}
+			/>
 		</>
 	);
 }

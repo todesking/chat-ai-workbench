@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { InlineSelect, SelectBox } from "./select-field.tsx";
+import { InlineSelect, SelectBox, SelectField } from "./select-field.tsx";
 
 const FRUITS = [
 	{ value: "apple", label: "Apple" },
@@ -84,6 +84,24 @@ describe("SelectBox", () => {
 		expect(select()).toHaveTextContent("Choose a fruit");
 		rerender(<SelectBox {...props} value={null} />);
 		expect(select()).toHaveTextContent("Choose a fruit");
+	});
+});
+
+describe("SelectField", () => {
+	it("is named by its label and described by its error", () => {
+		render(
+			<SelectField
+				label="Fruit"
+				error="Not in season"
+				options={FRUITS}
+				value="pear"
+				onChange={() => {}}
+			/>,
+		);
+		const field = screen.getByRole("combobox", { name: "Fruit" });
+		expect(field).toHaveTextContent("Pear");
+		expect(field).toBeInvalid();
+		expect(field).toHaveAccessibleDescription("Not in season");
 	});
 });
 

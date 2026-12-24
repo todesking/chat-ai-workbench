@@ -4,7 +4,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../lib/query.ts";
-import { type SettingsResult, settingsPatch } from "../../lib/settings-form.ts";
+import {
+	formFromSettings,
+	type SettingsResult,
+	settingsPatch,
+} from "../../lib/settings-form.ts";
 import { mockApi, Reply } from "../../test-utils.tsx";
 import {
 	GenerationSettingsEditor,
@@ -119,6 +123,22 @@ describe("GenerationSettingsEditor", () => {
 			ok: false,
 			errors: { model: expect.any(String) },
 		});
+	});
+
+	it("describes the system prompt by its error", () => {
+		mockApi([["GET", /^\/api\/providers$/, () => []]]);
+		render(
+			<QueryClientProvider client={createQueryClient()}>
+				<GenerationSettingsEditor
+					form={formFromSettings({ provider: "", model: "" })}
+					errors={{ system: "Too long" }}
+					onChange={() => {}}
+				/>
+			</QueryClientProvider>,
+		);
+		const system = screen.getByLabelText("System prompt");
+		expect(system).toBeInvalid();
+		expect(system).toHaveAccessibleDescription("Too long");
 	});
 
 	describe("model", () => {

@@ -1,5 +1,4 @@
 import type { JsonObject, JsonValue } from "@caw/shared";
-import { useId } from "react";
 import {
 	combinedOptionErrors,
 	editOptionField,
@@ -12,71 +11,16 @@ import {
 	type ToolOptionsDraft,
 	toolOptionsView,
 } from "../../lib/tool-options.ts";
-import { Field, invalidProps } from "../common/field.tsx";
-import { Input } from "../ui/input.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../ui/select.tsx";
-import { Textarea } from "../ui/textarea.tsx";
-
-// Radix Select items cannot have an empty value; chosen values are prefixed
-// so that none of them can be taken for "not set".
-const UNSET = "unset";
-const CHOSEN = "=";
-
-function OptionSelect({
-	id,
-	field,
-	value,
-	placeholder,
-	error,
-	onChange,
-}: {
-	id: string;
-	field: OptionField;
-	value: string;
-	placeholder: string | undefined;
-	error: string | undefined;
-	onChange: (text: string) => void;
-}) {
-	const choices = field.choices ?? ["true", "false"];
-	return (
-		<Select
-			value={value === "" ? UNSET : `${CHOSEN}${value}`}
-			onValueChange={(chosen) =>
-				onChange(chosen.startsWith(CHOSEN) ? chosen.slice(CHOSEN.length) : "")
-			}
-		>
-			<SelectTrigger id={id} className="w-full" {...invalidProps(id, error)}>
-				<SelectValue />
-			</SelectTrigger>
-			<SelectContent>
-				<SelectItem value={UNSET}>
-					{placeholder === undefined ? "Not set" : `Default (${placeholder})`}
-				</SelectItem>
-				{choices.map((choice) => (
-					<SelectItem key={choice} value={`${CHOSEN}${choice}`}>
-						{choice}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
-	);
-}
+import { CodeField, TextField } from "../common/field.tsx";
+import { SelectField } from "../common/select-field.tsx";
 
 function OptionInput({
-	id,
 	field,
 	value,
 	defaultValue,
 	error,
 	onChange,
 }: {
-	id: string;
 	field: OptionField;
 	value: string;
 	defaultValue: JsonValue | undefined;
@@ -85,36 +29,36 @@ function OptionInput({
 }) {
 	const placeholder =
 		defaultValue === undefined ? undefined : optionText(defaultValue);
+	const shared = { label: field.key, error, hint: optionHint(field) };
+	if (field.type === "boolean" || field.choices !== undefined) {
+		const choices = field.choices ?? ["true", "false"];
+		const emptyLabel =
+			placeholder === undefined ? "Not set" : `Default (${placeholder})`;
+		return (
+			<SelectField
+				{...shared}
+				emptyLabel={emptyLabel}
+				options={choices.map((value) => ({ value, label: value }))}
+				value={value === "" ? null : value}
+				onChange={(choice) => onChange(choice ?? "")}
+			/>
+		);
+	}
 	return (
-		<Field id={id} label={field.key} error={error} hint={optionHint(field)}>
-			{field.type === "boolean" || field.choices !== undefined ? (
-				<OptionSelect
-					id={id}
-					field={field}
-					value={value}
-					placeholder={placeholder}
-					error={error}
-					onChange={onChange}
-				/>
-			) : (
-				<Input
-					id={id}
-					inputMode={
-						field.type === "integer"
-							? "numeric"
-							: field.type === "number"
-								? "decimal"
-								: undefined
-					}
-					placeholder={placeholder ?? "Not set"}
-					autoComplete="off"
-					spellCheck={false}
-					value={value}
-					onChange={(event) => onChange(event.target.value)}
-					{...invalidProps(id, error)}
-				/>
-			)}
-		</Field>
+		<TextField
+			{...shared}
+			inputMode={
+				field.type === "integer"
+					? "numeric"
+					: field.type === "number"
+						? "decimal"
+						: undefined
+			}
+			placeholder={placeholder ?? "Not set"}
+			spellCheck={false}
+			value={value}
+			onChange={onChange}
+		/>
 	);
 }
 
@@ -137,28 +81,18 @@ export function ToolOptionsEditor({
 	errors: ToolOptionErrors;
 	onChange: (draft: ToolOptionsDraft) => void;
 }) {
-	const id = useId();
 	const view = toolOptionsView(draft, schema);
 
 	if (view.kind === "json") {
-		const error = combinedOptionErrors(errors);
 		return (
-			<Field
-				id={id}
+			<CodeField
 				label={`${name} options`}
-				error={error}
+				error={combinedOptionErrors(errors)}
 				hint="Options as a JSON object; empty means {}"
-			>
-				<Textarea
-					id={id}
-					className="min-h-16 font-mono text-xs md:text-xs"
-					spellCheck={false}
-					placeholder="{}"
-					value={view.text}
-					onChange={(event) => onChange(editOptionsJson(event.target.value))}
-					{...invalidProps(id, error)}
-				/>
-			</Field>
+				placeholder="{}"
+				value={view.text}
+				onChange={(text) => onChange(editOptionsJson(text))}
+			/>
 		);
 	}
 
@@ -182,7 +116,6 @@ export function ToolOptionsEditor({
 					{view.fields.map((field) => (
 						<OptionInput
 							key={field.key}
-							id={`${id}-${field.key}`}
 							field={field}
 							value={view.values[field.key] ?? ""}
 							defaultValue={optionDefault(field, defaults)}
