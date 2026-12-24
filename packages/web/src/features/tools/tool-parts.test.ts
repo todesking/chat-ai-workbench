@@ -792,6 +792,32 @@ describe("displayGroups", () => {
 		]);
 	});
 
+	it("starts a new group after a compaction, keeping the calls' results", () => {
+		const r1 = reasoning("a");
+		const compaction = {
+			type: "compaction" as const,
+			providerMetadata: { openai: { itemId: "cmp_1" } },
+		};
+		expect(
+			displayGroups(displayItems([r1, fetchCall, compaction, fetchResult, r1])),
+		).toEqual([
+			{
+				kind: "activity",
+				index: 0,
+				items: [
+					{ kind: "reasoning", part: r1, index: 0 },
+					{ kind: "tool", call: fetchCall, result: fetchResult, index: 1 },
+				],
+			},
+			{ kind: "part", part: compaction, index: 2 },
+			{
+				kind: "activity",
+				index: 4,
+				items: [{ kind: "reasoning", part: r1, index: 4 }],
+			},
+		]);
+	});
+
 	it("makes a group of a single reasoning part", () => {
 		const r1 = reasoning("a");
 		expect(displayGroups(displayItems([text, r1]))).toEqual([
