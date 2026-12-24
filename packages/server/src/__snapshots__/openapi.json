@@ -4469,6 +4469,23 @@
 								"manual": {
 									"type": "boolean",
 									"description": "Listed in the provider's `models` config"
+								},
+								"reasoningLevels": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"provider-default",
+											"none",
+											"minimal",
+											"low",
+											"medium",
+											"high",
+											"xhigh",
+											"max"
+										]
+									},
+									"description": "The values of `params.reasoning` the model takes. Absent when the provider does not tell"
 								}
 							},
 							"required": [

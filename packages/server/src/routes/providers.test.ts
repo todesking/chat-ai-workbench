@@ -518,6 +518,10 @@ describe("GET /api/providers/:name/models", () => {
 								slug: "gpt-6.2-sol",
 								display_name: "GPT 6.2 Sol",
 								visibility: "list",
+								supported_reasoning_levels: [
+									{ effort: "low", description: "Fast" },
+									{ effort: "ultra", description: "Delegates" },
+								],
 							},
 							{ slug: "gpt-hidden", visibility: "hide" },
 						],
@@ -554,7 +558,12 @@ describe("GET /api/providers/:name/models", () => {
 		).toEqual({
 			models: [
 				{ id: "gpt-manual", manual: true },
-				{ id: "gpt-6.2-sol", displayName: "GPT 6.2 Sol", manual: false },
+				{
+					id: "gpt-6.2-sol",
+					displayName: "GPT 6.2 Sol",
+					manual: false,
+					reasoningLevels: ["none", "low"],
+				},
 			],
 		});
 		expect(fetch.calls.map((c) => c.url)).toEqual([

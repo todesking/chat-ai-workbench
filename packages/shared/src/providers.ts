@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { TimestampSchema } from "./schema-helpers.ts";
+import { ReasoningLevelSchema } from "./settings.ts";
 
 export const ProviderTypeSchema = z.enum([
 	"anthropic",
@@ -119,6 +120,10 @@ export const ModelListSchema = z
 				displayName: z.string().optional(),
 				manual: z.boolean().meta({
 					description: "Listed in the provider's `models` config",
+				}),
+				reasoningLevels: z.array(ReasoningLevelSchema).optional().meta({
+					description:
+						"The values of `params.reasoning` the model takes. Absent when the provider does not tell",
 				}),
 			}),
 		),
