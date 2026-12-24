@@ -3,7 +3,7 @@
 - Call the API through `apiCall(client....)` (`src/lib/api.ts`), and compare error codes with `hasCode`. Query keys and options are in `src/lib/queries.ts`.
 - Do not poll (only the details of a running generation do). When the app shows something new, have `createAppEventRefresher` (`src/lib/app-event-refresh.ts`) fetch it again on the events that change it.
 - A failed refetch keeps a query's `data`. Show an error alone only while `data` is undefined; otherwise leave the content mounted, with `RefetchNotice` above pages with input and `LoadError` next to a list's items.
-- Load the next page of an infinite list with `useLoadMore`, which does not cancel a running refetch.
+- Read a paged list with `usePagedQuery`, whose `loadMore` does not cancel a running refetch, unlike `fetchNextPage`.
 - Read the URL search with `useSearch({ select: <validator> })`: without `select`, `useSearch()` keeps unvalidated keys and values next to the validated ones.
 - Pages scroll in the layout's `main` (`MAIN_ID`), not in the window.
 - Keep the entry chunk small: load pages and heavy parts (the Markdown renderer, dialogs) lazily, and import only light modules in what the router and the sidebar load.

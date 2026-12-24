@@ -1,14 +1,10 @@
-import {
-	useInfiniteQuery,
-	useMutation,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/common/confirm-dialog.tsx";
 import { LoadError } from "../components/common/load-error.tsx";
+import { LoadMoreButton } from "../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { apiCall, client } from "../lib/api.ts";
@@ -16,7 +12,7 @@ import type { ConversationSummary, Project } from "../lib/api-types.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
 import { countLabel, formatDateTime } from "../lib/format.ts";
 import { projectTrashQuery, queryKeys, trashQuery } from "../lib/queries.ts";
-import { useLoadMore } from "../lib/use-load-more.ts";
+import { usePagedQuery } from "../lib/use-paged-query.ts";
 
 function ItemActions({
 	busy,
@@ -220,8 +216,7 @@ function TrashedProjects() {
 
 export function TrashPage() {
 	const queryClient = useQueryClient();
-	const trash = useInfiniteQuery(trashQuery);
-	const more = useLoadMore(queryKeys.trash, trash);
+	const trash = usePagedQuery(trashQuery);
 	const restore = useMutation({
 		mutationFn: (id: string) =>
 			apiCall(client.api.conversations[":id"].restore.$post({ param: { id } })),
@@ -267,7 +262,7 @@ export function TrashPage() {
 			});
 		},
 	});
-	const deleted = trash.data?.pages.flatMap((page) => page.items) ?? [];
+	const deleted = trash.items ?? [];
 	const projects = useQuery(projectTrashQuery);
 	const hasProjects = (projects.data?.length ?? 0) > 0;
 
@@ -310,17 +305,7 @@ export function TrashPage() {
 			{hasProjects && <h2 className="text-sm font-semibold">Conversations</h2>}
 			{body}
 			<LoadError message="Could not load the trash" error={trash.error} />
-			{trash.hasNextPage && (
-				<Button
-					type="button"
-					variant="outline"
-					className="self-center"
-					disabled={more.loading}
-					onClick={() => void more.loadMore()}
-				>
-					{more.loading ? "Loading..." : "Load more"}
-				</Button>
-			)}
+			<LoadMoreButton list={trash} className="self-center" />
 			{purgeTarget !== null && (
 				<ConfirmDialog
 					title="Delete permanently?"
