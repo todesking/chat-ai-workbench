@@ -3,15 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
-	ConversationDetail,
 	Message,
 	PostMessagesBody,
 	PostMessagesResult,
 } from "../../lib/api-types.ts";
-import {
-	conversationScope,
-	queuedConversationChanges,
-} from "../../lib/app-event-refresh.ts";
 import { invalidateChanged } from "../../lib/changed-queries.ts";
 import {
 	abortGeneration,
@@ -24,7 +19,6 @@ import {
 	postMessages,
 	type RegenerateTarget,
 	regenerateBody,
-	setActiveLeaf,
 	userMessageBody,
 } from "../../lib/chat-api.ts";
 import { withAside, withoutFocus } from "../../lib/conversation-search.ts";
@@ -46,11 +40,14 @@ import type { LiveGeneration } from "../../lib/generation-events.ts";
 import {
 	conversationQuery,
 	effectiveSettingsQuery,
-	queryKeys,
 } from "../../lib/queries.ts";
 import { generateRequest } from "../../lib/settings-form.ts";
 import { useMounted } from "../../lib/use-mounted.ts";
 import type { SiblingNavigation } from "./message-view.tsx";
+import {
+	type ConversationQueue,
+	useBranchSwitch,
+} from "./use-branch-switch.ts";
 import { useGenerationStreams } from "./use-generation-streams.ts";
 import { useMarkSeen } from "./use-mark-seen.ts";
 
@@ -92,12 +89,7 @@ type ThreadOptions = {
 	onPosted: (result: PostMessagesResult) => void | Promise<void>;
 	onSwitch: (leafId: string) => void;
 	onRefresh: () => void;
-	// Posts run in this mutation scope, one at a time with branch switches.
-	scope: { id: string };
-	// Whether a branch switch is queued, so that a post must not move the
-	// cached active leaf.
-	switchPending: () => boolean;
-	onPostSettled: () => void;
+	queue: ConversationQueue;
 };
 
 // One displayed branch (the main thread or the aside pane) and the
@@ -116,9 +108,7 @@ function useThread({
 	onPosted,
 	onSwitch,
 	onRefresh,
-	scope,
-	switchPending,
-	onPostSettled,
+	queue,
 }: ThreadOptions) {
 	const queryClient = useQueryClient();
 	// Unsent changes to the generation settings, kept as a merge patch so
@@ -145,14 +135,13 @@ function useThread({
 			: null;
 
 	const post = useMutation({
-		scope,
+		scope: queue.scope,
 		mutationFn: ({ body }: Post) => postMessages(conversationId, body),
 		onSuccess: async (result, post) => {
 			addPostedMessages(queryClient, conversationId, result, {
-				keepActiveLeaf: switchPending(),
+				keepActiveLeaf: queue.switchPending(),
 			});
-			// Not the conversation: that would race with the posts and branch
-			// switches queued behind this one.
+			// Not the conversation itself: see `ConversationQueue`.
 			void invalidateChanged(queryClient, {
 				type: "conversation",
 				id: conversationId,
@@ -163,7 +152,7 @@ function useThread({
 			await onPosted(result);
 			if (post.withSettings) setSettingsPatch({});
 		},
-		onSettled: onPostSettled,
+		onSettled: queue.onSettled,
 	});
 
 	const postOf = (body: PostMessagesBody): Post => ({
@@ -327,40 +316,8 @@ export function useConversationChat(
 		void setSearch(withoutFocus, true);
 	};
 
-	// Branch switches and posts (of both threads) run one at a time in the
-	// order they were made, so that a PATCH of the active leaf cannot reach
-	// the server after a post made later and move the leaf back.
-	const scope = conversationScope(conversationId);
-	const switchKey = ["switch-branch", conversationId];
-	const switchPending = () =>
-		queryClient.isMutating({ mutationKey: switchKey }) > 0;
-	const switched = useRef(false);
-	// Refetch once the last queued switch or post settles after a switch, so
-	// that a refetch which raced with the PATCH cannot leave a stale active
-	// leaf behind, and none started before a queued post drops its messages.
-	const settleScope = () => {
-		// The settling one is still counted.
-		const pending = queuedConversationChanges(queryClient, conversationId);
-		if (pending > 1 || !switched.current) return;
-		switched.current = false;
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.conversation(conversationId),
-		});
-	};
-	const switchBranch = useMutation({
-		mutationKey: switchKey,
-		scope,
-		mutationFn: (leafId: string) => setActiveLeaf(conversationId, leafId),
-		onMutate: async (leafId) => {
-			switched.current = true;
-			const key = queryKeys.conversation(conversationId);
-			await queryClient.cancelQueries({ queryKey: key });
-			queryClient.setQueryData<ConversationDetail>(key, (old) =>
-				old === undefined ? old : { ...old, activeLeafId: leafId },
-			);
-			clearFocus();
-		},
-		onSettled: settleScope,
+	const { switchTo, queue } = useBranchSwitch(conversationId, {
+		onSwitch: clearFocus,
 	});
 
 	const leaf = path.at(-1);
@@ -376,11 +333,9 @@ export function useConversationChat(
 		sendBody: (input, generate) =>
 			userMessageBody(leaf?.id ?? null, input, generate),
 		onPosted: () => clearFocus(),
-		onSwitch: (leafId) => switchBranch.mutate(leafId),
+		onSwitch: switchTo,
 		onRefresh: refresh,
-		scope,
-		switchPending,
-		onPostSettled: settleScope,
+		queue,
 	});
 
 	const asideLeaf = asidePath.at(-1);
@@ -414,9 +369,7 @@ export function useConversationChat(
 		},
 		onSwitch: (leafId) => void showAside(leafId, true),
 		onRefresh: refresh,
-		scope,
-		switchPending,
-		onPostSettled: settleScope,
+		queue,
 	});
 
 	const reset = () => {
