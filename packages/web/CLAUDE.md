@@ -10,7 +10,7 @@ Import only from the layers below:
 4. `components/ui` (the primitives) and `api` (the client, types, queries, mutations and events).
 5. `lib`: functions and hooks that depend on nothing else in `src`.
 
-Among the features only these dependencies are allowed, so that they form no cycle: `conversations` → `projects`, `chat`; `projects` → `chat`; `search` → `chat`; `chat` → `generations`, `settings`, `tools`; `generations` → `tools`.
+`pnpm lint` checks every import outside the tests against the table in `scripts/check-imports.ts`, which also lists what each feature may import from the others, without cycles.
 
 Keep what one feature uses in that feature. Move what several use down to the layer that fits its role, or to the feature the others may depend on.
 
