@@ -1,10 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Ellipsis, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { apiCall, client } from "../../lib/api.ts";
 import type { ConversationSummary } from "../../lib/api-types.ts";
 import {
 	type ConversationMark,
@@ -13,10 +12,12 @@ import {
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { groupByDate } from "../../lib/date-groups.ts";
 import {
-	conversationListQuery,
-	projectListQuery,
-	queryKeys,
-} from "../../lib/queries.ts";
+	deleteConversation,
+	moveConversation,
+	renameConversation,
+	restoreConversation,
+} from "../../lib/mutations.ts";
+import { conversationListQuery, projectListQuery } from "../../lib/queries.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import { LoadError } from "../common/load-error.tsx";
 import { LoadMoreButton } from "../common/load-more-button.tsx";
@@ -32,23 +33,13 @@ import { RenameConversationDialog } from "./rename-conversation-dialog.tsx";
 import { useTitleRegeneration } from "./use-title-regeneration.ts";
 
 function useDeleteConversation() {
-	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
-	const invalidate = () =>
-		queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
-
-	const restore = useMutation({
-		mutationFn: (id: string) =>
-			apiCall(client.api.conversations[":id"].restore.$post({ param: { id } })),
-		onSettled: invalidate,
-	});
+	const restore = useMutation(restoreConversation);
 
 	return useMutation({
-		mutationFn: (id: string) =>
-			apiCall(client.api.conversations[":id"].$delete({ param: { id } })),
+		...deleteConversation,
 		onSuccess: (conversation) => {
-			void invalidate();
 			if (
 				matchRoute({
 					to: "/c/$conversationId",
@@ -63,40 +54,6 @@ function useDeleteConversation() {
 					onClick: () => restore.mutate(conversation.id),
 				},
 			});
-		},
-	});
-}
-
-// Moves a conversation into a project, or out of any with null.
-function useMoveConversation() {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: ({ id, projectId }: { id: string; projectId: string | null }) =>
-			apiCall(
-				client.api.conversations[":id"].$patch({
-					param: { id },
-					json: { projectId },
-				}),
-			),
-		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
-			void queryClient.invalidateQueries({ queryKey: queryKeys.projectList });
-		},
-	});
-}
-
-function useRenameConversation() {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: ({ id, title }: { id: string; title: string }) =>
-			apiCall(
-				client.api.conversations[":id"].$patch({
-					param: { id },
-					json: { title },
-				}),
-			),
-		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
 		},
 	});
 }
@@ -225,8 +182,8 @@ export function ConversationList() {
 	const titles = useTitleRegeneration();
 	const projects = useQuery(projectListQuery);
 	const projectNames = new Map(projects.data?.map((p) => [p.id, p.name]));
-	const move = useMoveConversation();
-	const rename = useRenameConversation();
+	const move = useMutation(moveConversation);
+	const rename = useMutation(renameConversation);
 	const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
 	const [moving, setMoving] = useState<ConversationSummary | null>(null);
 	const matchRoute = useMatchRoute();

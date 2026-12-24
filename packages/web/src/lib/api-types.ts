@@ -90,6 +90,9 @@ export type Project = InferResponseType<
 	(typeof client.api.projects)[":id"]["$get"],
 	200
 >;
+export type ProjectPatch = InferRequestType<
+	(typeof client.api.projects)[":id"]["$patch"]
+>["json"];
 type ProjectDocumentsApi = (typeof client.api.projects)[":id"]["documents"];
 export type ProjectDocument = InferResponseType<
 	ProjectDocumentsApi["$get"],
@@ -99,3 +102,6 @@ export type ProjectDocumentDetail = InferResponseType<
 	ProjectDocumentsApi[":documentId"]["$get"],
 	200
 >;
+export type ProjectDocumentPatch = InferRequestType<
+	ProjectDocumentsApi[":documentId"]["$patch"]
+>["json"];

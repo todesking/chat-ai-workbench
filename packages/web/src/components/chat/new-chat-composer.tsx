@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { errorMessage, toApiError } from "../../lib/api.ts";
+import { invalidateChanged } from "../../lib/changed-queries.ts";
 import {
 	createConversation,
 	fetchConversation,
@@ -14,7 +15,6 @@ import {
 	appSettingsQuery,
 	DEFAULT_SUBMIT_KEY,
 	presetsQuery,
-	queryKeys,
 } from "../../lib/queries.ts";
 import { generateRequest } from "../../lib/settings-form.ts";
 import { useMounted } from "../../lib/use-mounted.ts";
@@ -97,18 +97,14 @@ export function NewChatComposer({
 				params: { conversationId: conversation.id },
 			});
 		},
-		onSettled: () => {
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversationList,
+		onSettled: (sent) => {
+			const id = sent?.conversation.id ?? created.current?.id;
+			if (id === undefined) return;
+			void invalidateChanged(queryClient, {
+				type: "conversation",
+				id,
+				detail: true,
 			});
-			if (projectId !== undefined) {
-				void queryClient.invalidateQueries({
-					queryKey: queryKeys.projectConversations(projectId),
-				});
-				void queryClient.invalidateQueries({
-					queryKey: queryKeys.projectList,
-				});
-			}
 		},
 	});
 

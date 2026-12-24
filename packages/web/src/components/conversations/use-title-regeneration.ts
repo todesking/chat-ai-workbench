@@ -1,12 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { invalidateChanged } from "../../lib/changed-queries.ts";
 import { subscribeGeneration } from "../../lib/generation-stream.ts";
-import { queryKeys } from "../../lib/queries.ts";
-import {
-	startTitleRegeneration,
-	titleRegenerationError,
-} from "../../lib/title-regeneration.ts";
+import { regenerateTitle } from "../../lib/mutations.ts";
+import { titleRegenerationError } from "../../lib/title-regeneration.ts";
 
 // Starts title regenerations and follows them until they end, refreshing the
 // conversation list and the conversation afterwards. `running` holds the
@@ -34,7 +32,7 @@ export function useTitleRegeneration() {
 	}, []);
 
 	const mutation = useMutation({
-		mutationFn: startTitleRegeneration,
+		...regenerateTitle,
 		onMutate: (conversationId) => setRunningFor(conversationId, true),
 		onError: (_error, conversationId) => setRunningFor(conversationId, false),
 		onSuccess: (generation, conversationId) => {
@@ -48,12 +46,11 @@ export function useTitleRegeneration() {
 					ended = true;
 					subscriptions.current.delete(conversationId);
 					setRunningFor(conversationId, false);
-					void queryClient.invalidateQueries({
-						queryKey: queryKeys.conversationList,
-					});
-					void queryClient.invalidateQueries({
-						queryKey: queryKeys.conversation(conversationId),
-					});
+					void invalidateChanged(
+						queryClient,
+						{ type: "conversation", id: conversationId, detail: true },
+						{ type: "generation", id: generation.id, conversationId },
+					);
 				},
 			});
 			if (!ended) subscriptions.current.set(conversationId, close);

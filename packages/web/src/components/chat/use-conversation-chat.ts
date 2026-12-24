@@ -12,6 +12,7 @@ import {
 	conversationScope,
 	queuedConversationChanges,
 } from "../../lib/app-event-refresh.ts";
+import { invalidateChanged } from "../../lib/changed-queries.ts";
 import {
 	abortGeneration,
 	addPostedMessages,
@@ -149,8 +150,12 @@ function useThread({
 			addPostedMessages(queryClient, conversationId, result, {
 				keepActiveLeaf: switchPending(),
 			});
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversationList,
+			// Not the conversation: that would race with the posts and branch
+			// switches queued behind this one.
+			void invalidateChanged(queryClient, {
+				type: "conversation",
+				id: conversationId,
+				detail: false,
 			});
 			if (shownTarget.current !== post.target) return;
 			setEditingId(null);
@@ -289,11 +294,10 @@ export function useConversationChat(
 	}, [messages]);
 
 	const refresh = () => {
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.conversation(conversationId),
-		});
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.conversationList,
+		void invalidateChanged(queryClient, {
+			type: "conversation",
+			id: conversationId,
+			detail: true,
 		});
 	};
 
