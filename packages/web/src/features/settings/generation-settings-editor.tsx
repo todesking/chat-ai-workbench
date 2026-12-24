@@ -14,6 +14,8 @@ import { providerLabel } from "../../lib/provider-names.ts";
 import { ModelCombobox } from "./model-combobox.tsx";
 import type { ModelOption } from "./model-filter.ts";
 import { ParamsField } from "./params-field.tsx";
+import { optionsSpec } from "./provider-options.ts";
+import { ProviderOptionsField } from "./provider-options-field.tsx";
 import {
 	type FieldErrors,
 	formFromSettings,
@@ -202,6 +204,8 @@ export function GenerationSettingsEditor({
 }) {
 	const providers = useQuery(providersQuery);
 	const provider = providers.data?.find((p) => p.id === form.provider);
+	const options = provider?.options;
+	const spec = useMemo(() => optionsSpec(options), [options]);
 	return (
 		<div className="flex flex-col gap-4">
 			{presets !== undefined && (
@@ -228,14 +232,11 @@ export function GenerationSettingsEditor({
 			/>
 			<PrefetchField form={form} errors={errors} onChange={onChange} />
 			<ToolsField form={form} errors={errors} onChange={onChange} />
-			<CodeField
-				className="min-h-20"
-				label="Provider options"
-				hint="Provider-specific options as JSON, keyed by provider"
-				placeholder={'{ "openai": { "reasoningEffort": "low" } }'}
-				value={form.providerOptions}
-				error={errors.providerOptions}
-				onChange={(providerOptions) => onChange({ ...form, providerOptions })}
+			<ProviderOptionsField
+				form={form}
+				errors={errors}
+				spec={spec}
+				onChange={onChange}
 			/>
 			<CodeField
 				className="min-h-20"

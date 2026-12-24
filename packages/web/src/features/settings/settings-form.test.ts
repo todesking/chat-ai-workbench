@@ -7,6 +7,11 @@ import {
 } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import {
+	editProviderOption,
+	editProviderOptionsJson,
+	providerOptionsView,
+} from "./provider-options.ts";
+import {
 	applyPatch,
 	disableTool,
 	enableTool,
@@ -14,6 +19,7 @@ import {
 	formFromSettings,
 	isToolLocked,
 	paramState,
+	providerOptionErrors,
 	reasoningChoices,
 	type SettingsForm,
 	setPrefetch,
@@ -68,7 +74,7 @@ describe("formFromSettings", () => {
 		expect(form.params.temperature).toBe("");
 		expect(form.stopSequences).toBe("");
 		expect(form.reasoning).toBe("");
-		expect(form.providerOptions).toBe("");
+		expect(providerOptionsView(form.providerOptions, undefined).json).toBe("");
 		expect(form.extraBody).toBe("");
 	});
 
@@ -155,7 +161,10 @@ describe("settingsFromForm and settingsPatch", () => {
 	it("rejects invalid JSON", () => {
 		const result = edit(base, (form) => ({
 			...form,
-			providerOptions: "{",
+			providerOptions: editProviderOptionsJson(
+				providerOptionsView(form.providerOptions, undefined),
+				"{",
+			),
 			extraBody: "[1",
 		}));
 		expect(result.ok).toBe(false);
@@ -191,6 +200,92 @@ describe("settingsFromForm and settingsPatch", () => {
 		expect(settingsPatch(base, result.settings)).toEqual({
 			ok: false,
 			errors: { extraBody: expect.stringContaining("extraBody.stream") },
+		});
+	});
+});
+
+describe("providerOptions", () => {
+	const spec = {
+		namespace: "openai",
+		schema: {
+			type: "object",
+			properties: {
+				effort: { type: "integer" },
+				verbosity: { type: "string", enum: ["low", "high"] },
+			},
+		},
+	};
+	const settings: GenerationSettings = {
+		provider: "p",
+		model: "m",
+		providerOptions: { openai: { verbosity: "low", user: "me" } },
+	};
+	const setOption = (key: string, text: string) => (form: SettingsForm) => ({
+		...form,
+		providerOptions: editProviderOption(
+			providerOptionsView(form.providerOptions, spec),
+			key,
+			text,
+		),
+	});
+	const patchFrom = (
+		original: GenerationSettings,
+		change: (form: SettingsForm) => SettingsForm,
+	) => {
+		const result = edit(original, change);
+		if (!result.ok) throw new Error(JSON.stringify(result.errors));
+		return settingsPatch(original, result.settings);
+	};
+
+	it("sends only the options edited in the fields", () => {
+		expect(patchFrom(settings, setOption("verbosity", "high"))).toEqual({
+			ok: true,
+			patch: { providerOptions: { openai: { verbosity: "high" } } },
+		});
+		expect(patchFrom(settings, setOption("verbosity", ""))).toEqual({
+			ok: true,
+			patch: { providerOptions: { openai: { verbosity: null } } },
+		});
+	});
+
+	it("gives no change when an edit is undone", () => {
+		expect(
+			patchFrom(settings, (form) =>
+				setOption("verbosity", "low")(setOption("verbosity", "")(form)),
+			),
+		).toEqual({ ok: true, patch: {} });
+	});
+
+	it("removes them when the last option is unset", () => {
+		const only: GenerationSettings = {
+			...settings,
+			providerOptions: { openai: { verbosity: "low" } },
+		};
+		expect(edit(only, setOption("verbosity", ""))).toEqual({
+			ok: true,
+			settings: { provider: "p", model: "m" },
+		});
+	});
+
+	it("reports the errors on the fields and on the JSON text", () => {
+		const result = edit(settings, (form) => {
+			const edited = setOption("effort", "much")(form);
+			return {
+				...edited,
+				providerOptions: editProviderOptionsJson(
+					providerOptionsView(edited.providerOptions, spec),
+					'{"openai": 1}',
+				),
+			};
+		});
+		if (result.ok) throw new Error("valid");
+		expect(result.errors).toEqual({
+			"providerOptions.effort": "Enter a number",
+			providerOptions: expect.any(String),
+		});
+		expect(providerOptionErrors(result.errors)).toEqual({
+			options: result.errors.providerOptions,
+			fields: { effort: "Enter a number" },
 		});
 	});
 });

@@ -421,6 +421,106 @@ describe("GenerationSettingsEditor", () => {
 		});
 	});
 
+	describe("with the options the provider declares", () => {
+		const options = {
+			namespace: "openai",
+			schema: {
+				type: "object",
+				properties: {
+					verbosity: {
+						type: "string",
+						enum: ["low", "high"],
+						description: "How detailed the reply is",
+					},
+				},
+			},
+		};
+		const routes = () =>
+			mockApi([
+				[
+					"GET",
+					/^\/api\/providers$/,
+					() => [
+						{ id: "plan", name: null, type: "chatgpt", options },
+						{ id: "other", name: null, type: "openai" },
+					],
+				],
+				["GET", /^\/api\/providers\/[^/]+\/models$/, () => ({ models: [] })],
+			]);
+		const group = () =>
+			screen.queryByRole("group", { name: "Options of the provider" });
+		const json = () => screen.getByLabelText("Provider options");
+		const choose = async (field: string, option: string) => {
+			await userEvent.click(screen.getByRole("combobox", { name: field }));
+			await userEvent.click(
+				await screen.findByRole("option", { name: option }),
+			);
+		};
+
+		it("edits them in fields and the rest as JSON", async () => {
+			routes();
+			const original: GenerationSettings = {
+				provider: "plan",
+				model: "m",
+				providerOptions: { openai: { verbosity: "low", user: "me" } },
+			};
+			const latest = renderEditor(original);
+			const field = await screen.findByRole("combobox", { name: "verbosity" });
+			expect(field).toHaveTextContent("low");
+			expect(screen.getByText("How detailed the reply is")).toBeInTheDocument();
+			expect(json()).toHaveValue('{\n  "openai": {\n    "user": "me"\n  }\n}');
+			expect(latest()).toEqual({ ok: true, settings: original });
+
+			await choose("verbosity", "high");
+			expect(latest()).toMatchObject({
+				settings: {
+					providerOptions: { openai: { verbosity: "high", user: "me" } },
+				},
+			});
+			await userEvent.clear(json());
+			await userEvent.type(json(), '{{"openai": {{"verbosity": "low"}}');
+			expect(json()).toHaveAccessibleDescription(
+				"Set both here and in the fields above: verbosity",
+			);
+			expect(latest()?.ok).toBe(false);
+
+			await userEvent.clear(json());
+			await choose("verbosity", "Not set");
+			expect(latest()).toEqual({
+				ok: true,
+				settings: { provider: "plan", model: "m" },
+			});
+		});
+
+		it("keeps the values when the provider changes", async () => {
+			routes();
+			const latest = renderEditor({ provider: "plan", model: "m" });
+			await screen.findByRole("combobox", { name: "verbosity" });
+			await choose("verbosity", "high");
+			await choose("Provider", "other");
+			expect(group()).toBeNull();
+			expect(json()).toHaveValue(
+				'{\n  "openai": {\n    "verbosity": "high"\n  }\n}',
+			);
+
+			await choose("Provider", "plan");
+			expect(json()).toHaveValue("");
+			await userEvent.type(json(), "{{");
+			await choose("Provider", "other");
+			expect(group()).toHaveTextContent(
+				/options of the provider chosen before/,
+			);
+			expect(json()).toHaveValue("{");
+			expect(json()).toBeInvalid();
+			await userEvent.type(json(), "}");
+			expect(group()).toBeNull();
+			expect(json()).toHaveValue(
+				'{\n  "openai": {\n    "verbosity": "high"\n  }\n}',
+			);
+			expect(latest()).toMatchObject({ errors: { model: "Required" } });
+		});
+	});
+
 	it("edits the reasoning level", async () => {
 		mockApi([
 			["GET", /^\/api\/providers$/, () => []],
