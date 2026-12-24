@@ -14,7 +14,7 @@ export function NameDialog({
 	title: string;
 	description: string;
 	maxLength: number;
-	onCreate: (name: string) => Promise<void>;
+	onCreate: (name: string) => Promise<unknown>;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const [name, setName] = useState("");

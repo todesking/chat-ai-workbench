@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type MutationKey,
+	useMutation,
+	useMutationState,
+	useQuery,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -7,12 +12,25 @@ import { LoadError } from "../components/common/load-error.tsx";
 import { LoadMoreButton } from "../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { Button } from "../components/ui/button.tsx";
-import { apiCall, client } from "../lib/api.ts";
 import type { ConversationSummary, Project } from "../lib/api-types.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
 import { countLabel, formatDateTime } from "../lib/format.ts";
-import { projectTrashQuery, queryKeys, trashQuery } from "../lib/queries.ts";
+import {
+	purgeConversation,
+	purgeProject,
+	restoreConversation,
+	restoreProject,
+} from "../lib/mutations.ts";
+import { projectTrashQuery, trashQuery } from "../lib/queries.ts";
 import { usePagedQuery } from "../lib/use-paged-query.ts";
+
+// The ids that running mutations were given: several can run at once.
+function usePendingIds(mutationKey: MutationKey) {
+	return useMutationState({
+		filters: { mutationKey, status: "pending" },
+		select: ({ state }) => state.variables,
+	});
+}
 
 function ItemActions({
 	busy,
@@ -109,13 +127,10 @@ function TrashedProjectItem({
 
 // The projects in the trash, shown only when there are some.
 function TrashedProjects() {
-	const queryClient = useQueryClient();
 	const projects = useQuery(projectTrashQuery);
 	const restore = useMutation({
-		mutationFn: (id: string) =>
-			apiCall(client.api.projects[":id"].restore.$post({ param: { id } })),
+		...restoreProject,
 		onSuccess: (project) => {
-			queryClient.setQueryData(queryKeys.project(project.id), project);
 			toast(`Project "${project.name}" restored`, {
 				action: (
 					<Link
@@ -128,38 +143,15 @@ function TrashedProjects() {
 				),
 			});
 		},
-		// Its conversations come back with it.
-		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversations,
-			});
-		},
 	});
 	const [purgeTarget, setPurgeTarget] = useState<Project | null>(null);
-	const [purging, setPurging] = useState<ReadonlySet<string>>(new Set());
 	const purge = useMutation({
-		mutationFn: (id: string) =>
-			apiCall(client.api.projects[":id"].purge.$post({ param: { id } })),
-		onMutate: (id) => {
-			setPurging((ids) => new Set(ids).add(id));
-		},
-		onSuccess: (_data, id) => {
-			queryClient.removeQueries({ queryKey: queryKeys.project(id) });
+		...purgeProject,
+		onSuccess: () => {
 			toast("Project deleted permanently");
 		},
-		onSettled: async (_data, _error, id) => {
-			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
-				queryClient.invalidateQueries({ queryKey: queryKeys.conversations }),
-			]);
-			setPurging((ids) => {
-				const rest = new Set(ids);
-				rest.delete(id);
-				return rest;
-			});
-		},
 	});
+	const purging = usePendingIds(purgeProject.mutationKey);
 
 	const loadError = (
 		<LoadError
@@ -181,7 +173,7 @@ function TrashedProjects() {
 						project={project}
 						busy={
 							(restore.isPending && restore.variables === project.id) ||
-							purging.has(project.id)
+							purging.includes(project.id)
 						}
 						onRestore={() => restore.mutate(project.id)}
 						onPurge={() => setPurgeTarget(project)}
@@ -215,11 +207,9 @@ function TrashedProjects() {
 }
 
 export function TrashPage() {
-	const queryClient = useQueryClient();
 	const trash = usePagedQuery(trashQuery);
 	const restore = useMutation({
-		mutationFn: (id: string) =>
-			apiCall(client.api.conversations[":id"].restore.$post({ param: { id } })),
+		...restoreConversation,
 		onSuccess: (conversation) => {
 			toast("Conversation restored", {
 				action: (
@@ -233,35 +223,17 @@ export function TrashPage() {
 				),
 			});
 		},
-		// Refreshes both the trash and the sidebar list.
-		onSettled: () =>
-			queryClient.invalidateQueries({ queryKey: queryKeys.conversations }),
 	});
 	const [purgeTarget, setPurgeTarget] = useState<ConversationSummary | null>(
 		null,
 	);
-	const [purging, setPurging] = useState<ReadonlySet<string>>(new Set());
 	const purge = useMutation({
-		mutationFn: (id: string) =>
-			apiCall(client.api.conversations[":id"].purge.$post({ param: { id } })),
-		onMutate: (id) => {
-			setPurging((ids) => new Set(ids).add(id));
-		},
-		onSuccess: (_data, id) => {
-			queryClient.removeQueries({ queryKey: queryKeys.conversation(id) });
+		...purgeConversation,
+		onSuccess: () => {
 			toast("Conversation deleted permanently");
 		},
-		onSettled: async (_data, _error, id) => {
-			await queryClient.invalidateQueries({
-				queryKey: queryKeys.conversations,
-			});
-			setPurging((ids) => {
-				const rest = new Set(ids);
-				rest.delete(id);
-				return rest;
-			});
-		},
 	});
+	const purging = usePendingIds(purgeConversation.mutationKey);
 	const deleted = trash.items ?? [];
 	const projects = useQuery(projectTrashQuery);
 	const hasProjects = (projects.data?.length ?? 0) > 0;
@@ -286,7 +258,7 @@ export function TrashPage() {
 						conversation={conversation}
 						busy={
 							(restore.isPending && restore.variables === conversation.id) ||
-							purging.has(conversation.id)
+							purging.includes(conversation.id)
 						}
 						onRestore={() => restore.mutate(conversation.id)}
 						onPurge={() => setPurgeTarget(conversation)}

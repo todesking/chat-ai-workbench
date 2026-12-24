@@ -1,9 +1,9 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiCall, client } from "../../lib/api.ts";
 import type { Project } from "../../lib/api-types.ts";
-import { presetsQuery, queryKeys } from "../../lib/queries.ts";
+import { updateProject } from "../../lib/mutations.ts";
+import { presetsQuery } from "../../lib/queries.ts";
 import { Field, TextField } from "../common/field.tsx";
 import { FormDialog } from "../common/form-dialog.tsx";
 import { SelectField } from "../common/select-field.tsx";
@@ -18,7 +18,11 @@ export function ProjectSettingsDialog({
 	project: Project;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const queryClient = useQueryClient();
+	const update = useMutation({
+		...updateProject,
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+	});
 	const presets = useQuery(presetsQuery);
 	const [name, setName] = useState(project.name);
 	const [preset, setPreset] = useState(project.presetId);
@@ -34,18 +38,14 @@ export function ProjectSettingsDialog({
 	const submit = async () => {
 		setSubmitted(true);
 		if (name.trim() === "") return false;
-		const updated = await apiCall(
-			client.api.projects[":id"].$patch({
-				param: { id: project.id },
-				json: {
-					name: name.trim(),
-					presetId: preset,
-					instructions: instructions.trim() === "" ? null : instructions,
-				},
-			}),
-		);
-		queryClient.setQueryData(queryKeys.project(project.id), updated);
-		void queryClient.invalidateQueries({ queryKey: queryKeys.projectList });
+		await update.mutateAsync({
+			id: project.id,
+			patch: {
+				name: name.trim(),
+				presetId: preset,
+				instructions: instructions.trim() === "" ? null : instructions,
+			},
+		});
 	};
 
 	return (

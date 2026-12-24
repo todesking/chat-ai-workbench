@@ -1,18 +1,23 @@
 import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { FilePlus, Trash2, Upload } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
-import { apiCall, client, errorMessage } from "../../lib/api.ts";
+import { errorMessage } from "../../lib/api.ts";
 import type { ProjectDocument } from "../../lib/api-types.ts";
 import { formatDateTime } from "../../lib/format.ts";
+import {
+	createProjectDocument,
+	deleteProjectDocument,
+	uploadProjectDocument,
+} from "../../lib/mutations.ts";
 import {
 	documentTypeLabel,
 	formatChars,
 	hasNoText,
 } from "../../lib/project-documents.ts";
-import { projectDocumentsQuery, queryKeys } from "../../lib/queries.ts";
+import { projectDocumentsQuery } from "../../lib/queries.ts";
 import { ConfirmDialog } from "../common/confirm-dialog.tsx";
 import { LoadError } from "../common/load-error.tsx";
 import { Placeholder } from "../common/page.tsx";
@@ -28,25 +33,12 @@ import {
 } from "../ui/table.tsx";
 import { NameDialog } from "./name-dialog.tsx";
 
-// The document list, the project (its document count) and the project list.
-function invalidateDocuments(
-	queryClient: ReturnType<typeof useQueryClient>,
-	projectId: string,
-) {
-	void queryClient.invalidateQueries({
-		queryKey: queryKeys.projectDocuments(projectId),
-		exact: true,
-	});
-	void queryClient.invalidateQueries({
-		queryKey: queryKeys.project(projectId),
-		exact: true,
-	});
-	void queryClient.invalidateQueries({ queryKey: queryKeys.projectList });
-}
-
 // Sends the files one at a time; each failure is told with the file's name.
 function UploadButton({ projectId }: { projectId: string }) {
-	const queryClient = useQueryClient();
+	const { mutateAsync } = useMutation({
+		...uploadProjectDocument,
+		meta: { suppressErrorToast: true },
+	});
 	const input = useRef<HTMLInputElement>(null);
 	const [progress, setProgress] = useState<{
 		current: number;
@@ -57,13 +49,7 @@ function UploadButton({ projectId }: { projectId: string }) {
 		for (const [index, file] of files.entries()) {
 			setProgress({ current: index + 1, total: files.length });
 			try {
-				await apiCall(
-					client.api.projects[":id"].documents.upload.$post({
-						param: { id: projectId },
-						form: { file },
-					}),
-				);
-				invalidateDocuments(queryClient, projectId);
+				await mutateAsync({ projectId, file });
 			} catch (error) {
 				toast.error(`Could not upload "${file.name}"`, {
 					description: errorMessage(error),
@@ -114,33 +100,26 @@ function NewDocumentDialog({
 	projectId: string;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 
-	const create = async (name: string) => {
-		const document = await apiCall(
-			client.api.projects[":id"].documents.$post({
-				param: { id: projectId },
-				json: { name, text: "" },
-			}),
-		);
-		queryClient.setQueryData(
-			queryKeys.projectDocument(projectId, document.id),
-			{ ...document, text: "" },
-		);
-		invalidateDocuments(queryClient, projectId);
-		void navigate({
-			to: "/p/$projectId/documents/$documentId",
-			params: { projectId, documentId: document.id },
-		});
-	};
+	const create = useMutation({
+		...createProjectDocument,
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+		onSuccess: (document) => {
+			void navigate({
+				to: "/p/$projectId/documents/$documentId",
+				params: { projectId, documentId: document.id },
+			});
+		},
+	});
 
 	return (
 		<NameDialog
 			title="New text document"
 			description="Create an empty Markdown document and open it for editing."
 			maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
-			onCreate={create}
+			onCreate={(name) => create.mutateAsync({ projectId, name })}
 			onOpenChange={onOpenChange}
 		/>
 	);
@@ -153,21 +132,11 @@ function DeleteDocumentDialog({
 	document: ProjectDocument;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const queryClient = useQueryClient();
 	const remove = useMutation({
-		mutationFn: () =>
-			apiCall(
-				client.api.projects[":id"].documents[":documentId"].$delete({
-					param: { id: document.projectId, documentId: document.id },
-				}),
-			),
+		...deleteProjectDocument,
 		// Errors are shown in the dialog.
 		meta: { suppressErrorToast: true },
 		onSuccess: () => {
-			queryClient.removeQueries({
-				queryKey: queryKeys.projectDocument(document.projectId, document.id),
-			});
-			invalidateDocuments(queryClient, document.projectId);
 			toast(`Document "${document.name}" deleted`);
 		},
 	});
@@ -176,7 +145,12 @@ function DeleteDocumentDialog({
 			title={`Delete "${document.name}"?`}
 			description="The document is deleted for good. Conversations in the project can no longer read it."
 			confirmLabel="Delete document"
-			onConfirm={() => remove.mutateAsync()}
+			onConfirm={() =>
+				remove.mutateAsync({
+					projectId: document.projectId,
+					documentId: document.id,
+				})
+			}
 			onOpenChange={onOpenChange}
 		/>
 	);

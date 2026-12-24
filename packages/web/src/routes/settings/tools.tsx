@@ -1,10 +1,11 @@
-import { type JsonObject, ToolInfoSchema } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { JsonObject } from "@caw/shared";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { ToolOptionsEditor } from "../../components/settings/tool-options-editor.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { apiCall, client, errorMessage, toApiError } from "../../lib/api.ts";
+import { errorMessage, toApiError } from "../../lib/api.ts";
+import { updateToolOptions } from "../../lib/mutations.ts";
 import { toolsQuery } from "../../lib/queries.ts";
 import type { ToolInfo } from "../../lib/settings-form.ts";
 import {
@@ -18,39 +19,16 @@ import {
 const NO_ERRORS: ToolOptionErrors = { fields: {} };
 
 function ToolSettings({ tool }: { tool: ToolInfo }) {
-	const queryClient = useQueryClient();
 	// Null while not edited: the form follows the saved defaults.
 	const [draft, setDraft] = useState<ToolOptionsDraft | null>(null);
 	const [issues, setIssues] = useState<ToolOptionErrors | null>(null);
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const save = useMutation({
-		mutationFn: async ({
-			options,
-		}: {
-			options: JsonObject;
-			draft: ToolOptionsDraft | null;
-		}) =>
-			ToolInfoSchema.parse(
-				await apiCall(
-					client.api.tools[":name"].options.$put({
-						param: { name: tool.name },
-						json: options,
-					}),
-				),
-			),
+		...updateToolOptions,
 		meta: { suppressErrorToast: true },
 		onMutate: () => {
 			setIssues(null);
 			setSaveError(null);
-		},
-		onSuccess: (updated, sent) => {
-			queryClient.setQueryData(toolsQuery.queryKey, (tools) =>
-				tools?.map((t) => (t.name === updated.name ? updated : t)),
-			);
-			// Edits made while saving stay unsaved.
-			setDraft((current) =>
-				JSON.stringify(current) === JSON.stringify(sent.draft) ? null : current,
-			);
 		},
 		onError: (error) => {
 			const apiError = toApiError(error);
@@ -61,6 +39,18 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 			else setIssues(errors);
 		},
 	});
+
+	const submit = (options: JsonObject) =>
+		save.mutate(
+			{ name: tool.name, options },
+			{
+				// Edits made while saving stay unsaved.
+				onSuccess: () =>
+					setDraft((current) =>
+						JSON.stringify(current) === JSON.stringify(draft) ? null : current,
+					),
+			},
+		);
 
 	const shown = draft ?? optionsDraft(tool.defaults);
 	const read = readToolOptions(shown);
@@ -89,7 +79,7 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 					type="button"
 					disabled={draft === null || !read.ok || save.isPending}
 					onClick={() => {
-						if (read.ok) save.mutate({ options: read.value, draft });
+						if (read.ok) submit(read.value);
 					}}
 				>
 					Save
@@ -98,7 +88,7 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 					type="button"
 					variant="outline"
 					disabled={(draft === null && !hasDefaults) || save.isPending}
-					onClick={() => save.mutate({ options: {}, draft })}
+					onClick={() => submit({})}
 				>
 					Reset to defaults
 				</Button>

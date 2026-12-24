@@ -1,5 +1,5 @@
 import { hasConnectionFields } from "@caw/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
@@ -8,9 +8,11 @@ import { Page, Placeholder } from "../../components/common/page.tsx";
 import { ChatGptSignIn } from "../../components/settings/chatgpt-sign-in.tsx";
 import { ProviderDialog } from "../../components/settings/provider-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { type ApiError, apiCall, client } from "../../lib/api.ts";
+import type { ApiError } from "../../lib/api.ts";
 import type { Provider } from "../../lib/api-types.ts";
+import { invalidateChanged } from "../../lib/changed-queries.ts";
 import { countLabel } from "../../lib/format.ts";
+import { deleteProvider } from "../../lib/mutations.ts";
 import { describeApiKey, providerTypeLabel } from "../../lib/provider-form.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import {
@@ -205,10 +207,7 @@ export function ProvidersPage() {
 	};
 
 	const onSaved = async (saved: Provider) => {
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.providers,
-			exact: true,
-		});
+		void invalidateChanged(queryClient, { type: "config" });
 		const statusKey = queryKeys.chatgptStatus(saved.id);
 		if (hasConnectionFields(saved.type)) {
 			queryClient.removeQueries({ queryKey: statusKey, exact: true });
@@ -225,23 +224,11 @@ export function ProvidersPage() {
 		await checkConnection(saved.id);
 	};
 
-	const deleteProvider = async (provider: Provider) => {
-		await apiCall(
-			client.api.providers[":id"].$delete({
-				param: { id: provider.id },
-			}),
-		);
-		queryClient.removeQueries({
-			queryKey: queryKeys.providerModels(provider.id),
-		});
-		queryClient.removeQueries({
-			queryKey: queryKeys.chatgptStatus(provider.id),
-		});
-		await queryClient.invalidateQueries({
-			queryKey: queryKeys.providers,
-			exact: true,
-		});
-	};
+	const remove = useMutation({
+		...deleteProvider,
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+	});
 
 	return (
 		<Page
@@ -292,7 +279,7 @@ export function ProvidersPage() {
 					title={`Delete ${providerLabel(deleting.id, list)}?`}
 					description="Presets and conversations that use this provider are kept, but generating with them fails until a provider with the same ID is added."
 					confirmLabel="Delete"
-					onConfirm={() => deleteProvider(deleting)}
+					onConfirm={() => remove.mutateAsync(deleting.id)}
 					onOpenChange={(open) => {
 						if (!open) setDeleting(null);
 					}}

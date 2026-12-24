@@ -1,5 +1,5 @@
 import type { Preset } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
@@ -8,26 +8,14 @@ import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
 import { PresetDialog } from "../../components/settings/preset-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { ApiError, apiCall, client } from "../../lib/api.ts";
-import type { AppSettings, AppSettingsPatch } from "../../lib/api-types.ts";
+import type { AppSettings } from "../../lib/api-types.ts";
+import { deletePreset, updateAppSettings } from "../../lib/mutations.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import {
 	appSettingsQuery,
 	presetsQuery,
 	providersQuery,
-	queryKeys,
 } from "../../lib/queries.ts";
-
-function useUpdateAppSettings() {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (patch: AppSettingsPatch) =>
-			apiCall(client.api.config.app.$patch({ json: patch })),
-		onSuccess: (settings) => {
-			queryClient.setQueryData(queryKeys.appSettings, settings);
-		},
-	});
-}
 
 function PresetSelect({
 	label,
@@ -72,7 +60,7 @@ function Defaults({
 	settings: AppSettings;
 	presets: readonly Preset[];
 }) {
-	const update = useUpdateAppSettings();
+	const update = useMutation(updateAppSettings);
 	return (
 		<Section title="Defaults">
 			<div className="grid gap-3 sm:grid-cols-2">
@@ -161,7 +149,6 @@ function PresetItem({
 type Editing = { kind: "add" } | { kind: "edit"; preset: Preset };
 
 export function PresetsPage() {
-	const queryClient = useQueryClient();
 	const presets = useQuery(presetsQuery);
 	const settings = useQuery(appSettingsQuery);
 	const providers = useQuery(providersQuery);
@@ -171,33 +158,11 @@ export function PresetsPage() {
 	const defaultPresetId = settings.data?.defaultPresetId ?? null;
 	const titlePresetId = settings.data?.titleGeneration?.presetId ?? null;
 
-	const refreshPresets = () =>
-		queryClient.invalidateQueries({ queryKey: queryKeys.presets });
-
-	// References to the preset are cleared first: a failure in between leaves
-	// the preset in place and nothing pointing at a missing one.
-	const deletePreset = async (preset: Preset) => {
-		const patch: AppSettingsPatch = {};
-		if (defaultPresetId === preset.id) patch.defaultPresetId = null;
-		if (titlePresetId === preset.id) patch.titleGeneration = null;
-		if (Object.keys(patch).length > 0) {
-			const updated = await apiCall(
-				client.api.config.app.$patch({ json: patch }),
-			);
-			queryClient.setQueryData(queryKeys.appSettings, updated);
-		}
-		try {
-			await apiCall(
-				client.api.presets[":id"].$delete({ param: { id: preset.id } }),
-			);
-		} catch (error) {
-			// Already deleted, e.g. by an attempt whose response was lost.
-			if (!(error instanceof ApiError && error.hasCode("not_found"))) {
-				throw error;
-			}
-		}
-		await refreshPresets();
-	};
+	const remove = useMutation({
+		...deletePreset,
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+	});
 
 	const loadError = presets.error ?? settings.error;
 
@@ -244,7 +209,6 @@ export function PresetsPage() {
 				<PresetDialog
 					existing={editing.kind === "edit" ? editing.preset : undefined}
 					defaultProvider={providers.data?.[0]?.id ?? ""}
-					onSaved={() => void refreshPresets()}
 					onOpenChange={(open) => {
 						if (!open) setEditing(null);
 					}}
@@ -259,7 +223,7 @@ export function PresetsPage() {
 							: "Conversations that started from it keep their settings."
 					}
 					confirmLabel="Delete"
-					onConfirm={() => deletePreset(deleting)}
+					onConfirm={() => remove.mutateAsync(deleting.id)}
 					onOpenChange={(open) => {
 						if (!open) setDeleting(null);
 					}}

@@ -9,15 +9,20 @@ describe("general settings page", () => {
 	});
 
 	it("switches the submit key", async () => {
+		let settings = {
+			defaultPresetId: null,
+			titleGeneration: null,
+			ui: { submitKey: "mod+enter" },
+		};
 		const api = mockApi([
+			["GET", /^\/api\/config\/app$/, () => settings],
 			[
 				"PATCH",
 				/^\/api\/config\/app$/,
-				() => ({
-					defaultPresetId: null,
-					titleGeneration: null,
-					ui: { submitKey: "enter" },
-				}),
+				() => {
+					settings = { ...settings, ui: { submitKey: "enter" } };
+					return settings;
+				},
 			],
 		]);
 		await renderApp("/settings/general");

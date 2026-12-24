@@ -1,8 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { apiCall, client } from "../../lib/api.ts";
-import type { ConversationDetail } from "../../lib/api-types.ts";
-import { queryKeys } from "../../lib/queries.ts";
+import { markConversationSeen } from "../../lib/mutations.ts";
 
 // Records that the user saw the conversation (POST /seen), so that the list
 // shows no unseen result for it: when the page opens, and when the fetched
@@ -13,16 +11,8 @@ export function useMarkSeen(
 	conversationId: string,
 	{ streaming, unseen }: { streaming: boolean; unseen: boolean | undefined },
 ) {
-	const queryClient = useQueryClient();
 	const { mutate } = useMutation({
-		mutationFn: (id: string) =>
-			apiCall(client.api.conversations[":id"].seen.$post({ param: { id } })),
-		// So that the next unseen result is noticed.
-		onSuccess: (_result, id) =>
-			queryClient.setQueryData<ConversationDetail>(
-				queryKeys.conversation(id),
-				(old) => (old === undefined ? old : { ...old, unseenResult: null }),
-			),
+		...markConversationSeen,
 		meta: { suppressErrorToast: true },
 	});
 

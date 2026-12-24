@@ -1,7 +1,8 @@
 # @caw/web
 
 - Call the API through `apiCall(client....)` (`src/lib/api.ts`), and compare error codes with `hasCode`. Query keys and options are in `src/lib/queries.ts`.
-- Do not poll (only the details of a running generation do). When the app shows something new, have `createAppEventRefresher` (`src/lib/app-event-refresh.ts`) fetch it again on the events that change it.
+- Do not poll (only the details of a running generation do). When the app shows something new, add it to `changedQueries` (`src/lib/changed-queries.ts`), which tells what to fetch again after a change, whether an event or an operation of the page made it known.
+- Write an operation that changes the server's data as options in `src/lib/mutations.ts`, whose `onSettled` passes the change to `invalidateChanged`, and add the page's reactions where it is used. What may hold an API key must not become a mutation, as its variables are cached.
 - A failed refetch keeps a query's `data`. Show an error alone only while `data` is undefined; otherwise leave the content mounted, with `RefetchNotice` above pages with input and `LoadError` next to a list's items.
 - Read a paged list with `usePagedQuery`, whose `loadMore` does not cancel a running refetch, unlike `fetchNextPage`.
 - Read the URL search with `useSearch({ select: <validator> })`: without `select`, `useSearch()` keeps unvalidated keys and values next to the validated ones.
