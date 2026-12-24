@@ -95,6 +95,7 @@ function AsideFrame({
 				onEscapeKeyDown={(event) => event.preventDefault()}
 				onInteractOutside={(event) => event.preventDefault()}
 				onOpenAutoFocus={(event) => event.preventDefault()}
+				onCloseAutoFocus={(event) => event.preventDefault()}
 				// The header, the composer and the replies' last rows paint the
 				// page's background over the text scrolling under them.
 				className="w-full gap-0 overflow-y-auto bg-background p-0 text-foreground sm:max-w-xl"
@@ -237,6 +238,7 @@ export function ConversationPage({
 	if (tocSheetIn !== null && tocSheetIn !== tocSheetMode) setTocSheetIn(null);
 	const tocSheetOpen = tocSheetIn !== null && tocSheetIn === tocSheetMode;
 	const tocInline = tocSheetMode === null && tocShown;
+	const tocJumped = useRef(false);
 	const toc = useConversationToc({
 		thread: mainColumn,
 		header: mainHeader,
@@ -385,7 +387,15 @@ export function ConversationPage({
 							open={tocSheetOpen}
 							onOpenChange={(open) => setTocSheetIn(open ? tocSheetMode : null)}
 						>
-							<SheetContent aria-describedby={undefined} className="gap-0 p-0">
+							<SheetContent
+								aria-describedby={undefined}
+								className="gap-0 p-0"
+								// The button's tooltip would cover the place jumped to.
+								onCloseAutoFocus={(event) => {
+									if (tocJumped.current) event.preventDefault();
+									tocJumped.current = false;
+								}}
+							>
 								<SheetTitle className="py-4 pr-12 pl-4">
 									Table of contents
 								</SheetTitle>
@@ -394,6 +404,7 @@ export function ConversationPage({
 									activeKey={toc.activeKey}
 									onSelect={(target) => {
 										toc.jump(target);
+										tocJumped.current = true;
 										setTocSheetIn(null);
 									}}
 									className="min-h-0 flex-1"

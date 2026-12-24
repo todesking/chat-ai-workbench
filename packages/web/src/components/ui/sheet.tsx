@@ -4,6 +4,7 @@ import { Dialog as SheetPrimitive } from "radix-ui";
 import type * as React from "react";
 import { keepOpenWhileComposing } from "../../lib/ime.ts";
 import { Button } from "./button.tsx";
+import { ModalContent } from "./modal-content.tsx";
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
 	return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -57,7 +58,7 @@ function SheetContent({
 	return (
 		<SheetPortal>
 			<SheetOverlay />
-			<SheetPrimitive.Content
+			<ModalContent
 				data-slot="sheet-content"
 				data-side={side}
 				className={cn(
@@ -82,7 +83,7 @@ function SheetContent({
 						</Button>
 					</SheetPrimitive.Close>
 				)}
-			</SheetPrimitive.Content>
+			</ModalContent>
 		</SheetPortal>
 	);
 }
