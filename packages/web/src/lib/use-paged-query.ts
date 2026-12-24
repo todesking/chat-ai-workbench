@@ -1,5 +1,6 @@
 import {
 	type DefaultError,
+	hashKey,
 	type InfiniteData,
 	type QueryKey,
 	type UndefinedInitialDataInfiniteOptions,
@@ -14,7 +15,8 @@ import { useCallback, useState } from "react";
 // `loadMore` loads the next page. A refetch of the loaded pages (as on the
 // application's events) is waited for rather than cancelled, as TanStack Query
 // does by default, which would drop its newer pages. Joins a next page that is
-// already loading. `loadingMore` includes the wait.
+// already loading. `loadingMore` includes the wait, but not the loads of
+// another query key.
 export function usePagedQuery<
 	TPage extends { items: unknown[] },
 	TKey extends QueryKey,
@@ -30,10 +32,12 @@ export function usePagedQuery<
 	const { queryKey } = options;
 	const queryClient = useQueryClient();
 	const list = useInfiniteQuery(options);
-	const [waiting, setWaiting] = useState(0);
+	const keyHash = hashKey(queryKey);
+	// The key hash of each running `loadMore`.
+	const [waiting, setWaiting] = useState<string[]>([]);
 	const { fetchNextPage } = list;
 	const loadMore = useCallback(async () => {
-		setWaiting((n) => n + 1);
+		setWaiting((hashes) => [...hashes, keyHash]);
 		try {
 			for (;;) {
 				const state = queryClient.getQueryState(queryKey);
@@ -46,9 +50,9 @@ export function usePagedQuery<
 				if (!refetching || !result.hasNextPage) return;
 			}
 		} finally {
-			setWaiting((n) => n - 1);
+			setWaiting((hashes) => hashes.toSpliced(hashes.indexOf(keyHash), 1));
 		}
-	}, [queryClient, queryKey, fetchNextPage]);
+	}, [queryClient, queryKey, keyHash, fetchNextPage]);
 
 	const items = list.data?.pages.flatMap<TPage["items"][number]>(
 		(page) => page.items,
@@ -64,6 +68,6 @@ export function usePagedQuery<
 		hasNextPage: list.hasNextPage,
 		items,
 		loadMore,
-		loadingMore: list.isFetchingNextPage || waiting > 0,
+		loadingMore: list.isFetchingNextPage || waiting.includes(keyHash),
 	};
 }
