@@ -11,6 +11,7 @@ import { presetLabel } from "../../lib/generation-details.ts";
 import { generationQuery, presetsQuery } from "../../lib/queries.ts";
 import { formatSettingsValue } from "../../lib/settings-diff.ts";
 import { Status } from "../common/json-view.tsx";
+import { LoadError } from "../common/load-error.tsx";
 import {
 	Select,
 	SelectContent,
@@ -80,7 +81,7 @@ export function SettingsDiff({
 }) {
 	const presets = useQuery(presetsQuery);
 	if (presets.isPending) return <Status>Loading...</Status>;
-	if (presets.isError) {
+	if (presets.data === undefined) {
 		return (
 			<Status>{`Failed to load the presets: ${errorMessage(presets.error)}`}</Status>
 		);
@@ -93,6 +94,7 @@ export function SettingsDiff({
 			: "previous");
 	return (
 		<div className="flex flex-col gap-4">
+			<LoadError message="Failed to load the presets" error={presets.error} />
 			<BaseSelect value={selected} onChange={onBaseChange} />
 			{selected === "preset" ? (
 				presetStatus.kind === "none" ? (
@@ -170,7 +172,7 @@ function GenerationDiff({
 }) {
 	const base = useQuery(generationQuery(baseGenerationId));
 	if (base.isPending) return <Status>Loading...</Status>;
-	if (base.isError) {
+	if (base.data === undefined) {
 		const notFound =
 			base.error instanceof ApiError && base.error.status === 404;
 		return (
@@ -191,27 +193,33 @@ function GenerationDiff({
 		</Link>
 	);
 	return (
-		<DiffView
-			base={base.data.settings}
-			target={settings}
-			comparePresetId
-			baseLabel={texts.baseLabel}
-			baseName={`the ${texts.name}`}
-			formatValue={(key, value) =>
-				key === "presetId" && typeof value === "string"
-					? (presetLabel(value, presets) ?? value)
-					: formatSettingsValue(value)
-			}
-			note={
-				<>
-					{texts.notePrefix} {link}.
-				</>
-			}
-			same={
-				<>
-					{texts.samePrefix} {link}.
-				</>
-			}
-		/>
+		<>
+			<LoadError
+				message={`Failed to load the ${texts.name}`}
+				error={base.error}
+			/>
+			<DiffView
+				base={base.data.settings}
+				target={settings}
+				comparePresetId
+				baseLabel={texts.baseLabel}
+				baseName={`the ${texts.name}`}
+				formatValue={(key, value) =>
+					key === "presetId" && typeof value === "string"
+						? (presetLabel(value, presets) ?? value)
+						: formatSettingsValue(value)
+				}
+				note={
+					<>
+						{texts.notePrefix} {link}.
+					</>
+				}
+				same={
+					<>
+						{texts.samePrefix} {link}.
+					</>
+				}
+			/>
+		</>
 	);
 }
