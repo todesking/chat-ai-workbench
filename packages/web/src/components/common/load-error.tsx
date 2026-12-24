@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
-import type { ApiError } from "../../lib/api.ts";
+import type { ApiError } from "../../api/client.ts";
 
 // A failed load, shown in place of what was never loaded or next to what
 // still is; nothing without an error.

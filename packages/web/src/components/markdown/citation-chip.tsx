@@ -1,13 +1,13 @@
 import type { SourcePart } from "@caw/shared";
 import { cn } from "cn";
+import { Button } from "../ui/button.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import {
 	formatPublishedAt,
 	hostnameOf,
 	resolveCitation,
 	type SourceMap,
-} from "../../lib/citations.ts";
-import { Button } from "../ui/button.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
+} from "./citation-sources.ts";
 import { CITATION_ATTRIBUTE } from "./citations.ts";
 
 function SourceItem({ source }: { source: SourcePart }) {

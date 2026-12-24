@@ -1,9 +1,9 @@
-import { type SourcePoint, sourceQuote } from "../../lib/source-range.ts";
 import {
 	SOURCE_LEAF_SELECTOR,
 	SOURCE_ROOT_ATTRIBUTE,
 	sourceOfRoot,
 } from "./source-positions.ts";
+import { type SourcePoint, sourceQuote } from "./source-range.ts";
 
 type Side = "start" | "end";
 

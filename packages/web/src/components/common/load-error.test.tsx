@@ -2,7 +2,7 @@ import type { AppEvent } from "@caw/shared";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GenerationSnapshot } from "../../lib/api-types.ts";
+import type { GenerationSnapshot } from "../../api/types.ts";
 import {
 	conversation,
 	generation,
@@ -18,7 +18,7 @@ import {
 	renderApp,
 } from "../../test-utils.tsx";
 
-vi.mock("../../lib/generation-stream.ts", () => ({
+vi.mock("../../api/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 

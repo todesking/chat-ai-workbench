@@ -3,9 +3,9 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { subscribeAppEvents } from "./lib/app-event-stream.ts";
-import { createQueryClient } from "./lib/query.ts";
-import { createAppRouter } from "./router.tsx";
+import { subscribeAppEvents } from "./api/app-event-stream.ts";
+import { createQueryClient } from "./api/query-client.ts";
+import { createAppRouter } from "./app/router.tsx";
 
 export type ApiRequest = {
 	method: string;

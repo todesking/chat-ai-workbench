@@ -1,12 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-	type ColorScheme,
-	useColorScheme,
-} from "../../lib/use-color-scheme.ts";
 import { Button } from "../ui/button.tsx";
 import { type BlockMark, CodeBlock, CodeBlockFrame } from "./code-block.tsx";
 import { limitShrinking } from "./diagram-scale.ts";
 import { renderMermaid } from "./mermaid.ts";
+import { type ColorScheme, useColorScheme } from "./use-color-scheme.ts";
 
 type View = "diagram" | "source";
 

@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi, renderApp } from "../../test-utils.tsx";
 
-vi.mock("../../lib/generation-stream.ts", () => ({
+vi.mock("../../api/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 

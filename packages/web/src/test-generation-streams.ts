@@ -1,11 +1,11 @@
 import { type GenerationEventData, isTerminalEvent } from "@caw/shared";
-import type { GenerationStreamHandlers } from "./lib/generation-stream.ts";
+import type { GenerationStreamHandlers } from "./api/generation-stream.ts";
 
-// Stands in for `lib/generation-stream.ts`, which needs an EventSource. A test
+// Stands in for `api/generation-stream.ts`, which needs an EventSource. A test
 // file mocks the module itself, as `vi.mock` works only there:
 //
-//   vi.mock("../lib/generation-stream.ts", () =>
-//     import("../test-generation-streams.ts"),
+//   vi.mock("../../api/generation-stream.ts", () =>
+//     import("../../test-generation-streams.ts"),
 //   );
 
 const subscribed = new Map<string, GenerationStreamHandlers>();

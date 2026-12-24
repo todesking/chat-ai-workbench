@@ -6,7 +6,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import type { ApiError } from "./api.ts";
+import type { ApiError } from "../api/client.ts";
 
 // Runs a query of a list read page by page. `items` holds those of the loaded
 // pages, or undefined before the first.
