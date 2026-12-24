@@ -6,6 +6,7 @@ import {
 	optionsJsonSchema,
 	putBlob,
 	webFetchTool,
+	webSearchTool,
 } from "@caw/core/testing";
 import {
 	GenerationEventSchema,
@@ -70,6 +71,13 @@ describe("GET /api/tools", () => {
 				optionsSchema: optionsJsonSchema(kagiSearchTool),
 				defaults: {},
 			},
+			{
+				name: "web_search",
+				description: webSearchTool.description,
+				optionsSchema: optionsJsonSchema(webSearchTool),
+				defaults: {},
+				providerTypes: ["openai", "chatgpt"],
+			},
 		]);
 		expect(tools[0]?.optionsSchema).toMatchObject({
 			type: "object",
@@ -114,6 +122,7 @@ describe("GET /api/tools", () => {
 		expect(tools.map(({ name, defaults }) => ({ name, defaults }))).toEqual([
 			{ name: "web_fetch", defaults: { maxChars: 1000 } },
 			{ name: "kagi_search", defaults: {} },
+			{ name: "web_search", defaults: {} },
 		]);
 	});
 });

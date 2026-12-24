@@ -8,10 +8,11 @@ function settingsIssues(tools: Record<string, JsonObject>) {
 }
 
 describe("defaultToolRegistry", () => {
-	it("provides web_fetch and kagi_search", () => {
+	it("provides web_fetch, kagi_search and web_search", () => {
 		expect(defaultToolRegistry.list().map((tool) => tool.name)).toEqual([
 			"web_fetch",
 			"kagi_search",
+			"web_search",
 		]);
 	});
 
@@ -49,6 +50,40 @@ describe("defaultToolRegistry", () => {
 			{ path: ["tools", "web_fetch", "maxChars"], message: expect.any(String) },
 		]);
 		expect(settingsIssues({ web_fetch: { maxChars: 0 } })).toHaveLength(1);
+	});
+
+	it("validates the web_search options", () => {
+		const valid: JsonObject[] = [
+			{},
+			{
+				searchContextSize: "high",
+				externalWebAccess: false,
+				allowedDomains: "example.com, example.org\nnodejs.org",
+				blockedDomains: "",
+				country: "JP",
+				timezone: "Asia/Tokyo",
+			},
+			{ timezone: "UTC" },
+		];
+		for (const options of valid) {
+			expect(settingsIssues({ web_search: options })).toEqual([]);
+		}
+		const invalid: JsonObject[] = [
+			{ searchContextSize: "max" },
+			{ allowedDomains: "example.com https://example.org" },
+			{ blockedDomains: "http://example.com" },
+			{ blockedDomains: "example.com/docs" },
+			{ country: "JPN" },
+			{ timezone: "Asia/Nowhere" },
+			{ timezone: "+09:00" },
+			{ city: "Tokyo" },
+		];
+		for (const options of invalid) {
+			expect(
+				settingsIssues({ web_search: options }),
+				JSON.stringify(options),
+			).toHaveLength(1);
+		}
 	});
 
 	it("provides kagi_search with its LLM definition and options", () => {

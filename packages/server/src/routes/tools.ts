@@ -1,4 +1,4 @@
-import type { Tool } from "@caw/core";
+import { hostedToolProviderTypes, type Tool } from "@caw/core";
 import {
 	type Config,
 	formatIssues,
@@ -74,6 +74,9 @@ export function toolRoutes(deps: AppDeps) {
 		description: tool.description,
 		optionsSchema: runner.tools.optionsJsonSchema(tool),
 		defaults: toolDefaults(current, tool.name),
+		...(tool.kind === "hosted"
+			? { providerTypes: hostedToolProviderTypes(tool.name) }
+			: {}),
 	});
 	return createRouter()
 		.openapi(listRoute, (c) => {

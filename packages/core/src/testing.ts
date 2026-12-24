@@ -56,3 +56,4 @@ export {
 	type GuardedFetch,
 } from "./tools/web-fetch/guarded-fetch.ts";
 export { webFetchTool } from "./tools/web-fetch/web-fetch.ts";
+export { webSearchTool } from "./tools/web-search.ts";
