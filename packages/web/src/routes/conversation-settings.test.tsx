@@ -2,8 +2,13 @@ import type { GenerationSettings } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConversationDetail, Message } from "../lib/api-types.ts";
 import { queryKeys } from "../lib/queries.ts";
+import {
+	conversation,
+	generation,
+	llmCall,
+	message,
+} from "../test-fixtures.ts";
 import {
 	type ApiRoute,
 	appEvents,
@@ -18,73 +23,27 @@ vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-function user(id: string, parentId: string | null, text: string): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "user",
-		content: [{ type: "text", text }],
-		createdAt: 1,
-		aside: null,
-		importedModel: null,
-		generation: null,
-	};
-}
-
-function assistant(id: string, parentId: string, model: string): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "assistant",
-		content: [{ type: "text", text: `Reply ${id}` }],
-		createdAt: 2,
-		aside: null,
-		importedModel: null,
-		generation: {
-			id: `g-${id}`,
-			provider: "p",
-			model,
-			status: "complete",
-			usage: null,
-			finishReason: "stop",
-			error: null,
-		},
-	};
-}
-
-function streamingReply(id: string, parentId: string): Message {
-	const reply = assistant(id, parentId, "model-a2");
-	return {
-		...reply,
-		content: [],
-		generation: reply.generation && { ...reply.generation, status: "running" },
-	};
-}
-
 const messages = [
-	user("u1", null, "Question"),
-	assistant("a1", "u1", "model-a1"),
-	user("u2", "a1", "Follow-up"),
-	assistant("a2", "u2", "model-a2"),
-	assistant("a2b", "u2", "model-a2b"),
+	message.user("u1", { text: "Question" }),
+	message.reply("a1", {
+		parentId: "u1",
+		text: "Reply a1",
+		generation: { model: "model-a1" },
+	}),
+	message.user("u2", { parentId: "a1", text: "Follow-up" }),
+	message.reply("a2", {
+		parentId: "u2",
+		text: "Reply a2",
+		generation: { model: "model-a2" },
+	}),
+	message.reply("a2b", {
+		parentId: "u2",
+		text: "Reply a2b",
+		generation: { model: "model-a2b" },
+	}),
 ];
 
-const detail: ConversationDetail = {
-	id: "c1",
-	title: "Chat",
-	createdAt: 1,
-	updatedAt: 1,
-	deletedAt: null,
-	projectId: null,
-	source: null,
-	running: false,
-	unseenResult: null,
-	activeLeafId: "a2",
-	defaultSettings: null,
-	messages,
-};
+const detail = conversation.detail("c1", { activeLeafId: "a2", messages });
 
 const presetSettings = {
 	provider: "p",
@@ -145,40 +104,15 @@ function routes(): ApiRoute[] {
 		[
 			"GET",
 			/^\/api\/generations\/g-a2$/,
-			() => ({
-				id: "g-a2",
-				conversationId: "c1",
-				purpose: "reply",
-				presetId: "p1",
-				provider: "p",
-				model: "model-a2",
-				settings: a2Settings,
-				providerSnapshot: { type: "openai" },
-				inputMessageIds: ["u1", "a1", "u2"],
-				status: "complete",
-				usage: { totalTokens: 12 },
-				finishReason: "stop",
-				error: null,
-				startedAt: 1,
-				finishedAt: 2,
-				messageId: "a2",
-				output: null,
-				toolOptions: null,
-				projectContext: null,
-				llmCalls: [
-					{
-						call: 0,
-						startedAt: 1,
-						finishedAt: 2,
-						attempts: [{ startedAt: 1, finishedAt: 2, status: 200 }],
-						usage: null,
-						finishReason: "stop",
-						outputStart: 0,
-						outputEnd: 1,
-					},
-				],
-				toolRuns: [],
-			}),
+			() =>
+				generation.snapshot("g-a2", {
+					settings: a2Settings,
+					inputMessageIds: ["u1", "a1", "u2"],
+					messageId: "a2",
+					usage: { totalTokens: 12 },
+					output: null,
+					llmCalls: [llmCall()],
+				}),
 		],
 		[
 			"GET",
@@ -208,8 +142,13 @@ function routes(): ApiRoute[] {
 						: "u2";
 				return {
 					messages: [
-						...(parentId === "u3" ? [user("u3", "a2", "Next")] : []),
-						streamingReply("a3", parentId),
+						...(parentId === "u3"
+							? [message.user("u3", { parentId: "a2", text: "Next" })]
+							: []),
+						message.reply("a3", {
+							parentId,
+							generation: { model: "model-a2", status: "running" },
+						}),
 					],
 					generation: { id: "g-a3", messageId: "a3" },
 				};
@@ -437,7 +376,13 @@ describe("generation settings in a conversation", () => {
 				async () => {
 					await response.promise;
 					return {
-						messages: [user("u3", "a2", "Next"), streamingReply("a3", "u3")],
+						messages: [
+							message.user("u3", { parentId: "a2", text: "Next" }),
+							message.reply("a3", {
+								parentId: "u3",
+								generation: { model: "model-a2", status: "running" },
+							}),
+						],
 						generation: { id: "g-a3", messageId: "a3" },
 					};
 				},

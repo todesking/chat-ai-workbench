@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { llmCall } from "../test-fixtures.ts";
 import type {
 	ContentPart,
-	LlmCall,
 	LlmCallTokens,
 	ModelContextMessage,
 	TokenEstimate,
@@ -22,18 +22,6 @@ import {
 const t = (tokens: number, cachedTokens = 0): TokenEstimate => ({
 	tokens,
 	cachedTokens,
-});
-
-const llmCall = (overrides: Partial<LlmCall> = {}): LlmCall => ({
-	call: 0,
-	startedAt: 1000,
-	finishedAt: 1500,
-	attempts: [],
-	usage: null,
-	finishReason: "stop",
-	outputStart: 0,
-	outputEnd: 1,
-	...overrides,
 });
 
 const input = (

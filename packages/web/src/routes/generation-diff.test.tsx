@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerationSnapshot } from "../lib/api-types.ts";
+import { generation } from "../test-fixtures.ts";
 import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
 
 const presetSettings = {
@@ -12,38 +13,11 @@ const presetSettings = {
 	params: { temperature: 0.5 },
 };
 
-function snapshot(
+const snapshot = (
 	id: string,
 	settings: GenerationSettings,
 	overrides: Partial<GenerationSnapshot> = {},
-): GenerationSnapshot {
-	return {
-		id,
-		conversationId: "c1",
-		purpose: "reply",
-		presetId: settings.presetId ?? null,
-		provider: settings.provider,
-		model: settings.model,
-		settings,
-		providerSnapshot: { type: "openai" },
-		inputMessageIds: [],
-		status: "complete",
-		usage: null,
-		finishReason: "stop",
-		error: null,
-		startedAt: 1000,
-		finishedAt: 2000,
-		messageId: `m-${id}`,
-		previousGenerationId: null,
-		previousVersionGenerationId: null,
-		output: [],
-		toolOptions: null,
-		projectContext: null,
-		llmCalls: [],
-		toolRuns: [],
-		...overrides,
-	};
-}
+) => generation.snapshot(id, { settings, ...overrides });
 
 function routes(
 	generations: GenerationSnapshot[],

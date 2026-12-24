@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ProjectDocumentDetail } from "../lib/api-types.ts";
+import { project, projectDocument } from "../test-fixtures.ts";
 import {
 	type ApiRoute,
 	appEvents,
@@ -13,41 +15,15 @@ vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-const project = {
-	id: "pr1",
-	name: "Research",
-	presetId: null,
-	instructions: null,
-	createdAt: 1,
-	updatedAt: 1,
-	lastActivityAt: 1,
-	deletedAt: null,
-	documentCount: 1,
-	conversationCount: 0,
-};
+const research = project("pr1", { name: "Research", documentCount: 1 });
 
-function detail(overrides: Record<string, unknown> = {}) {
-	return {
-		id: "d1",
-		projectId: "pr1",
-		name: "Memo",
-		mediaType: "text/markdown",
-		fileHash: "f1",
-		textHash: "f1",
-		chars: 5,
-		editable: true,
-		createdAt: 1,
-		updatedAt: 1,
-		text: "Hello",
-		...overrides,
-	};
-}
+const memo = (overrides: Partial<ProjectDocumentDetail> = {}) =>
+	projectDocument.detail("d1", { name: "Memo", text: "Hello", ...overrides });
 
-const pdf = detail({
+const pdf = memo({
 	name: "paper.pdf",
 	mediaType: "application/pdf",
 	fileHash: "f2",
-	textHash: "t2",
 	chars: 10,
 	editable: false,
 	text: "Page text.",
@@ -55,7 +31,7 @@ const pdf = detail({
 
 function routes(
 	document: () => unknown,
-	shownProject: unknown = project,
+	shownProject: unknown = research,
 ): ApiRoute[] {
 	return [
 		["GET", /^\/api\/presets$/, () => []],
@@ -85,7 +61,7 @@ describe("project document page", () => {
 	});
 
 	it("edits and saves a text document", async () => {
-		let current = detail();
+		let current = memo();
 		let release: () => void = () => {};
 		const api = mockApi([
 			...routes(() => current),
@@ -147,12 +123,12 @@ describe("project document page", () => {
 
 	it("sends only what changed", async () => {
 		const api = mockApi([
-			...routes(() => detail()),
+			...routes(() => memo()),
 			[
 				"PATCH",
 				/^\/api\/projects\/pr1\/documents\/d1$/,
 				() => {
-					const { text: _, ...rest } = detail({ chars: 6 });
+					const { text: _, ...rest } = memo({ chars: 6 });
 					return rest;
 				},
 			],
@@ -171,7 +147,7 @@ describe("project document page", () => {
 	])(
 		"follows changes to the other field while editing the $key",
 		async ({ edited, other, key, otherKey }) => {
-			let current = detail();
+			let current = memo();
 			const api = mockApi([
 				...routes(() => current),
 				[
@@ -208,7 +184,7 @@ describe("project document page", () => {
 	);
 
 	it("keeps the edits made while saving", async () => {
-		let current = detail();
+		let current = memo();
 		let release: () => void = () => {};
 		const api = mockApi([
 			...routes(() => current),
@@ -255,7 +231,7 @@ describe("project document page", () => {
 	});
 
 	it("asks before leaving with unsaved changes", async () => {
-		mockApi(routes(() => detail()));
+		mockApi(routes(() => memo()));
 		const { router } = await renderApp("/p/pr1/documents/d1");
 		const user = userEvent.setup();
 		await user.type(await screen.findByRole("textbox", { name: "Text" }), "!");
@@ -285,7 +261,7 @@ describe("project document page", () => {
 	});
 
 	it("leaves without asking when nothing changed", async () => {
-		mockApi(routes(() => detail()));
+		mockApi(routes(() => memo()));
 		const { router } = await renderApp("/p/pr1/documents/d1");
 		const user = userEvent.setup();
 		const text = await screen.findByRole("textbox", { name: "Text" });
@@ -379,7 +355,7 @@ describe("project document page", () => {
 				routes(() =>
 					failing
 						? new Reply(status, { error: { code, message: "Broken" } })
-						: detail(),
+						: memo(),
 				),
 			);
 			await renderApp("/p/pr1/documents/d1");
@@ -408,7 +384,7 @@ describe("project document page", () => {
 		let failing = true;
 		let release: () => void = () => {};
 		const api = mockApi([
-			...routes(() => detail()),
+			...routes(() => memo()),
 			[
 				"GET",
 				/^\/api\/projects\/pr1$/,
@@ -421,7 +397,7 @@ describe("project document page", () => {
 					await new Promise<void>((resolve) => {
 						release = resolve;
 					});
-					return project;
+					return research;
 				},
 			],
 		]);
@@ -445,7 +421,7 @@ describe("project document page", () => {
 	});
 
 	it("only links to the project when it is in the trash", async () => {
-		const api = mockApi(routes(() => detail(), { ...project, deletedAt: 5 }));
+		const api = mockApi(routes(() => memo(), { ...research, deletedAt: 5 }));
 		await renderApp("/p/pr1/documents/d1");
 		expect(
 			await screen.findByText(/project is in the trash/),

@@ -2,12 +2,14 @@ import type { AppEvent } from "@caw/shared";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-	ConversationSummary,
-	GenerationSnapshot,
-	GenerationSummary,
-	Project,
-} from "../../lib/api-types.ts";
+import type { GenerationSnapshot } from "../../lib/api-types.ts";
+import {
+	conversation,
+	generation,
+	llmCall,
+	project,
+	projectDocument,
+} from "../../test-fixtures.ts";
 import {
 	type ApiRoute,
 	appEvents,
@@ -20,92 +22,13 @@ vi.mock("../../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-const conversation: ConversationSummary = {
-	id: "c1",
-	title: "Trip plans",
-	createdAt: 1,
-	updatedAt: 1,
-	deletedAt: null,
-	projectId: null,
-	source: null,
-	running: false,
-	unseenResult: null,
-};
+const tripPlans = conversation.summary("c1", { title: "Trip plans" });
 
-const project: Project = {
-	id: "pr1",
-	name: "Research",
-	presetId: null,
-	instructions: null,
-	createdAt: 1,
-	updatedAt: 1,
-	lastActivityAt: 1,
-	deletedAt: null,
-	documentCount: 1,
-	conversationCount: 1,
-};
+const research = project("pr1", { name: "Research" });
 
-const generation: GenerationSummary = {
-	id: "g1",
-	conversationId: "c1",
-	conversationTitle: "Kyoto",
-	conversationDeleted: false,
-	purpose: "reply",
-	presetId: null,
-	provider: "p",
-	model: "model-1",
-	status: "complete",
-	usage: null,
-	finishReason: "stop",
-	error: null,
-	attemptCount: 1,
-	startedAt: 1000,
-	finishedAt: 2500,
-	messageId: "a1",
-	outputPreview: null,
-};
+const snapshot = generation.snapshot("g1");
 
-const snapshot: GenerationSnapshot = {
-	id: "g1",
-	conversationId: "c1",
-	purpose: "reply",
-	presetId: null,
-	provider: "p",
-	model: "model-1",
-	settings: { provider: "p", model: "model-1" },
-	providerSnapshot: { type: "openai" },
-	inputMessageIds: [],
-	status: "complete",
-	usage: null,
-	finishReason: "stop",
-	error: null,
-	startedAt: 1000,
-	finishedAt: 2500,
-	messageId: "a1",
-	previousGenerationId: null,
-	previousVersionGenerationId: null,
-	output: [],
-	toolOptions: null,
-	projectContext: null,
-	llmCalls: [],
-	toolRuns: [],
-};
-
-const callSnapshot: GenerationSnapshot = {
-	...snapshot,
-	llmCalls: [
-		{
-			call: 0,
-			startedAt: 1000,
-			finishedAt: 2500,
-			attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
-			usage: null,
-			finishReason: "stop",
-			outputStart: 0,
-			outputEnd: 0,
-		},
-	],
-};
+const callSnapshot = generation.snapshot("g1", { llmCalls: [llmCall()] });
 
 const generationRoute = (reply: GenerationSnapshot): ApiRoute => [
 	"GET",
@@ -123,7 +46,11 @@ const appSettings = {
 	ui: { submitKey: "mod+enter" },
 };
 
-const projectRoute: ApiRoute = ["GET", /^\/api\/projects\/pr1$/, () => project];
+const projectRoute: ApiRoute = [
+	"GET",
+	/^\/api\/projects\/pr1$/,
+	() => research,
+];
 
 const conversationEvent: AppEvent = {
 	type: "conversation",
@@ -161,7 +88,7 @@ const cases: Case[] = [
 		name: "project",
 		path: "/p/pr1",
 		failing: "/api/projects/pr1",
-		reply: project,
+		reply: research,
 		content: () => screen.getByRole("heading", { name: "Research" }),
 		error: "Failed to load the project: Broken",
 		refetchError: "Could not get the latest version of this project: Broken",
@@ -172,7 +99,7 @@ const cases: Case[] = [
 		path: "/p/pr1",
 		failing: "/api/conversations",
 		query: ["projectId", "pr1"],
-		reply: { items: [conversation], nextCursor: null },
+		reply: { items: [tripPlans], nextCursor: null },
 		others: [projectRoute],
 		content: () => screen.getByRole("link", { name: /^Trip plans/ }),
 		error: "Could not load the conversations: Broken",
@@ -182,22 +109,7 @@ const cases: Case[] = [
 		name: "project's documents",
 		path: "/p/pr1?tab=documents",
 		failing: "/api/projects/pr1/documents",
-		reply: {
-			items: [
-				{
-					id: "d1",
-					projectId: "pr1",
-					name: "Memo",
-					mediaType: "text/markdown",
-					fileHash: "f1",
-					textHash: "f1",
-					chars: 5,
-					editable: true,
-					createdAt: 1,
-					updatedAt: 1,
-				},
-			],
-		},
+		reply: { items: [projectDocument.summary("d1", { name: "Memo" })] },
 		others: [projectRoute],
 		content: () => screen.getByRole("link", { name: "Memo" }),
 		error: "Could not load the documents: Broken",
@@ -207,7 +119,7 @@ const cases: Case[] = [
 		name: "sidebar's projects",
 		path: "/settings/general",
 		failing: "/api/projects",
-		reply: { items: [project] },
+		reply: { items: [research] },
 		content: () => screen.getByRole("link", { name: "Research" }),
 		error: "Failed to load projects: Broken",
 		event: projectEvent,
@@ -217,7 +129,7 @@ const cases: Case[] = [
 		path: "/trash",
 		failing: "/api/conversations",
 		query: ["state", "deleted"],
-		reply: { items: [{ ...conversation, deletedAt: 5 }], nextCursor: null },
+		reply: { items: [{ ...tripPlans, deletedAt: 5 }], nextCursor: null },
 		content: () => screen.getByRole("listitem", { name: "Trip plans" }),
 		error: "Could not load the trash: Broken",
 		event: conversationEvent,
@@ -227,7 +139,7 @@ const cases: Case[] = [
 		path: "/trash",
 		failing: "/api/projects",
 		query: ["state", "deleted"],
-		reply: { items: [{ ...project, deletedAt: 5 }] },
+		reply: { items: [{ ...research, deletedAt: 5 }] },
 		content: () => screen.getByRole("listitem", { name: "Research" }),
 		error: "Could not load the deleted projects: Broken",
 		event: projectEvent,
@@ -236,7 +148,7 @@ const cases: Case[] = [
 		name: "generation list",
 		path: "/generations",
 		failing: "/api/generations",
-		reply: { items: [generation], nextCursor: null },
+		reply: { items: [generation.summary("g1")], nextCursor: null },
 		content: () => screen.getByRole("table", { name: "Generations" }),
 		error: "Could not load the generations: Broken",
 		event: generationEvent,
@@ -288,11 +200,11 @@ const cases: Case[] = [
 			{ id: "a", name: "Fast", settings: { provider: "p", model: "small" } },
 		],
 		others: [
-			generationRoute({
-				...snapshot,
-				presetId: "a",
-				settings: { ...snapshot.settings, presetId: "a" },
-			}),
+			generationRoute(
+				generation.snapshot("g1", {
+					settings: { provider: "p", model: "model-1", presetId: "a" },
+				}),
+			),
 		],
 		open: () => openTab("Diff"),
 		content: () => screen.getByRole("table", { name: "Settings differences" }),
@@ -305,12 +217,12 @@ const cases: Case[] = [
 		failing: "/api/generations/g1",
 		reply: snapshot,
 		others: [
-			generationRoute({
-				...snapshot,
-				id: "g2",
-				settings: { provider: "p", model: "model-2" },
-				previousGenerationId: "g1",
-			}),
+			generationRoute(
+				generation.snapshot("g2", {
+					settings: { provider: "p", model: "model-2" },
+					previousGenerationId: "g1",
+				}),
+			),
 		],
 		open: () => openTab("Diff"),
 		content: () => screen.getByRole("table", { name: "Settings differences" }),

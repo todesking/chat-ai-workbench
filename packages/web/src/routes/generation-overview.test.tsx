@@ -1,15 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { llmCall, project, toolRun } from "../test-fixtures.ts";
 import { type ApiRoute, mockApi, renderApp } from "../test-utils.tsx";
-import {
-	field,
-	llmCall,
-	overview,
-	routes,
-	snapshot,
-	toolRun,
-} from "./generation-test-utils.ts";
+import { field, overview, routes, snapshot } from "./generation-test-utils.ts";
 
 describe("generation page", () => {
 	afterEach(() => {
@@ -106,18 +100,7 @@ describe("generation page", () => {
 			"GET",
 			/^\/api\/projects$/,
 			() => ({
-				items: ids.map((id) => ({
-					id,
-					name: "Research (renamed)",
-					presetId: null,
-					instructions: null,
-					createdAt: 1,
-					updatedAt: 1,
-					lastActivityAt: 1,
-					deletedAt: null,
-					documentCount: 2,
-					conversationCount: 0,
-				})),
+				items: ids.map((id) => project(id, { name: "Research (renamed)" })),
 			}),
 		];
 
@@ -317,6 +300,7 @@ describe("generation page", () => {
 					finishedAt: 4000,
 					llmCalls: [
 						llmCall({
+							startedAt: 1000,
 							finishedAt: 1500,
 							attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
 							usage: { inputTokens: 1200, outputTokens: 30 },
@@ -332,12 +316,14 @@ describe("generation page", () => {
 								{ startedAt: 3000, finishedAt: 4000, status: 200 },
 							],
 							usage: { inputTokens: 3000, outputTokens: 200 },
+							finishReason: "stop",
 							outputStart: 4,
 							outputEnd: 5,
 						}),
 					],
 					toolRuns: [
 						toolRun({
+							toolName: "web_fetch",
 							toolCallId: "t1",
 							callPart: 0,
 							resultPart: 2,
@@ -346,6 +332,7 @@ describe("generation page", () => {
 							isError: false,
 						}),
 						toolRun({
+							toolName: "web_fetch",
 							toolCallId: "t2",
 							callPart: 1,
 							resultPart: 3,
@@ -433,12 +420,14 @@ describe("generation page", () => {
 							startedAt: 1600,
 							finishedAt: 3000,
 							usage: { inputTokens: 500, outputTokens: 20 },
+							finishReason: "stop",
 							outputStart: 4,
 							outputEnd: 5,
 						}),
 					],
 					toolRuns: [
 						toolRun({
+							toolName: "web_fetch",
 							call: null,
 							toolCallId: "app_1",
 							callPart: 0,
@@ -448,6 +437,7 @@ describe("generation page", () => {
 							isError: false,
 						}),
 						toolRun({
+							toolName: "web_fetch",
 							call: null,
 							toolCallId: "app_2",
 							callPart: 1,

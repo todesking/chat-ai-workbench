@@ -1,13 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-	GenerationPage,
-	GenerationSnapshot,
-	GenerationSummary,
-} from "../lib/api-types.ts";
+import type { GenerationPage, GenerationSummary } from "../lib/api-types.ts";
 import { REFRESH_DELAY_MS } from "../lib/app-event-refresh.ts";
 import { formatTimestamp } from "../lib/generation-details.ts";
+import { conversation, generation } from "../test-fixtures.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
@@ -16,30 +13,13 @@ import {
 	renderApp,
 } from "../test-utils.tsx";
 
-function summary(
-	overrides: Partial<GenerationSummary> = {},
-): GenerationSummary {
-	return {
-		id: "g1",
-		conversationId: "c1",
+const summary = (overrides: Partial<GenerationSummary> = {}) =>
+	generation.summary("g1", {
 		conversationTitle: "Trip plans",
-		conversationDeleted: false,
-		purpose: "reply",
-		presetId: null,
 		provider: "openai",
 		model: "gpt-x",
-		status: "complete",
-		usage: { inputTokens: 12, outputTokens: 34 },
-		finishReason: "stop",
-		error: null,
-		attemptCount: 1,
-		startedAt: 1000,
-		finishedAt: 2500,
-		messageId: "a1",
-		outputPreview: null,
 		...overrides,
-	};
-}
+	});
 
 function page(
 	items: GenerationSummary[],
@@ -103,7 +83,15 @@ describe("generation list page", () => {
 						finishedAt: null,
 						attemptCount: 2,
 					}),
-					summary({ outputPreview: "Day one: Kyoto. Day two: Nara…" }),
+					summary({
+						purpose: "reply",
+						status: "complete",
+						attemptCount: 1,
+						usage: { inputTokens: 12, outputTokens: 34 },
+						startedAt: 1000,
+						finishedAt: 2500,
+						outputPreview: "Day one: Kyoto. Day two: Nara…",
+					}),
 				]),
 			),
 		]);
@@ -262,16 +250,7 @@ describe("generation list page", () => {
 			[
 				"GET",
 				/^\/api\/conversations\/c9$/,
-				() => ({
-					id: "c9",
-					title: "Old chat",
-					createdAt: 1,
-					updatedAt: 1,
-					deletedAt: 5,
-					activeLeafId: null,
-					defaultSettings: null,
-					messages: [],
-				}),
+				() => conversation.detail("c9", { title: "Old chat", deletedAt: 5 }),
 			],
 		]);
 		await renderApp("/generations?conversationId=c9");
@@ -542,36 +521,8 @@ describe("generation list page", () => {
 	});
 });
 
-function snapshot(): GenerationSnapshot {
-	return {
-		id: "g1",
-		conversationId: "c1",
-		purpose: "reply",
-		presetId: null,
-		provider: "openai",
-		model: "gpt-x",
-		settings: { provider: "openai", model: "gpt-x" },
-		providerSnapshot: { type: "openai" },
-		inputMessageIds: [],
-		status: "complete",
-		usage: null,
-		finishReason: "stop",
-		error: null,
-		startedAt: 1000,
-		finishedAt: 2500,
-		messageId: "a1",
-		previousGenerationId: null,
-		previousVersionGenerationId: null,
-		output: null,
-		toolOptions: null,
-		projectContext: null,
-		llmCalls: [],
-		toolRuns: [],
-	};
-}
-
 const detailRoutes: ApiRoute[] = [
-	["GET", /^\/api\/generations\/g1$/, () => snapshot()],
+	["GET", /^\/api\/generations\/g1$/, () => generation.snapshot("g1")],
 	[
 		"GET",
 		/^\/api\/generations\/g1\/calls\/0\/raw$/,
@@ -633,18 +584,7 @@ describe("navigation between the list and the details", () => {
 			[
 				"GET",
 				/^\/api\/conversations\/c1$/,
-				() => ({
-					id: "c1",
-					title: "Trip plans",
-					createdAt: 1,
-					updatedAt: 1,
-					deletedAt: null,
-					running: false,
-					unseenResult: null,
-					activeLeafId: null,
-					defaultSettings: null,
-					messages: [],
-				}),
+				() => conversation.detail("c1", { title: "Trip plans" }),
 			],
 		]);
 		await renderApp("/c/c1");

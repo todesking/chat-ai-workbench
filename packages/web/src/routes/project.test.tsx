@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Project } from "../lib/api-types.ts";
+import { conversation, message, project } from "../test-fixtures.ts";
 import {
 	type ApiRoute,
 	appEvents,
@@ -13,45 +15,13 @@ vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-function project(overrides: Record<string, unknown> = {}) {
-	return {
-		id: "pr1",
-		name: "Research",
-		presetId: null,
-		instructions: null,
-		createdAt: 1,
-		updatedAt: 1,
-		lastActivityAt: 1,
-		deletedAt: null,
-		documentCount: 0,
-		conversationCount: 0,
-		...overrides,
-	};
-}
+const research = (overrides: Partial<Project> = {}) =>
+	project("pr1", { name: "Research", ...overrides });
 
-const conversation = {
-	id: "new1",
-	title: null,
-	createdAt: 1,
-	updatedAt: 1,
-	deletedAt: null,
-	running: false,
-	unseenResult: null,
-	activeLeafId: null,
-	defaultSettings: null,
-	projectId: "pr1",
-};
-
-const userMessage = {
-	id: "u1",
+const userMessage = message.user("u1", {
 	conversationId: "new1",
-	parentId: null,
-	role: "user",
-	content: [{ type: "text", text: "Hello" }],
-	createdAt: 2,
-	aside: null,
-	generation: null,
-};
+	text: "Hello",
+});
 
 const presets = [
 	{ id: "p1", name: "Default", settings: { provider: "p", model: "m" } },
@@ -81,8 +51,16 @@ describe("ProjectPage", () => {
 	it("starts a conversation in the project from its preset", async () => {
 		const api = mockApi([
 			...presetRoutes,
-			["GET", /^\/api\/projects\/pr1$/, () => project({ presetId: "p2" })],
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["GET", /^\/api\/projects\/pr1$/, () => research({ presetId: "p2" })],
+			[
+				"POST",
+				/^\/api\/conversations$/,
+				() =>
+					conversation.withoutMessages("new1", {
+						title: null,
+						projectId: "pr1",
+					}),
+			],
 			[
 				"POST",
 				/^\/api\/conversations\/new1\/messages$/,
@@ -91,7 +69,12 @@ describe("ProjectPage", () => {
 			[
 				"GET",
 				/^\/api\/conversations\/new1$/,
-				() => ({ ...conversation, messages: [userMessage] }),
+				() =>
+					conversation.detail("new1", {
+						title: null,
+						projectId: "pr1",
+						messages: [userMessage],
+					}),
 			],
 		]);
 		const { router } = await renderApp("/p/pr1");
@@ -117,7 +100,7 @@ describe("ProjectPage", () => {
 	it("tells when the project's preset does not exist", async () => {
 		mockApi([
 			...presetRoutes,
-			["GET", /^\/api\/projects\/pr1$/, () => project({ presetId: "gone" })],
+			["GET", /^\/api\/projects\/pr1$/, () => research({ presetId: "gone" })],
 		]);
 		await renderApp("/p/pr1");
 		expect(
@@ -127,7 +110,7 @@ describe("ProjectPage", () => {
 
 	it("lists the project's conversations and loads more", async () => {
 		const api = mockApi([
-			["GET", /^\/api\/projects\/pr1$/, () => project()],
+			["GET", /^\/api\/projects\/pr1$/, () => research()],
 			[
 				"GET",
 				/^\/api\/conversations$/,
@@ -137,11 +120,21 @@ describe("ProjectPage", () => {
 					}
 					return url.searchParams.get("cursor") === "next"
 						? {
-								items: [{ ...conversation, id: "c2", title: "Second" }],
+								items: [
+									conversation.summary("c2", {
+										title: "Second",
+										projectId: "pr1",
+									}),
+								],
 								nextCursor: null,
 							}
 						: {
-								items: [{ ...conversation, id: "c1", title: "First" }],
+								items: [
+									conversation.summary("c1", {
+										title: "First",
+										projectId: "pr1",
+									}),
+								],
 								nextCursor: "next",
 							};
 				},
@@ -168,7 +161,7 @@ describe("ProjectPage", () => {
 
 	it("keeps the chosen tab in the URL", async () => {
 		mockApi([
-			["GET", /^\/api\/projects\/pr1$/, () => project()],
+			["GET", /^\/api\/projects\/pr1$/, () => research()],
 			["GET", /^\/api\/projects\/pr1\/documents$/, () => ({ items: [] })],
 		]);
 		const { router } = await renderApp("/p/pr1");
@@ -188,7 +181,7 @@ describe("ProjectPage", () => {
 	});
 
 	it("saves the settings", async () => {
-		let current = project({ instructions: "Be brief." });
+		let current = research({ instructions: "Be brief." });
 		const api = mockApi([
 			...presetRoutes,
 			["GET", /^\/api\/projects\/pr1$/, () => current],
@@ -196,7 +189,7 @@ describe("ProjectPage", () => {
 				"PATCH",
 				/^\/api\/projects\/pr1$/,
 				() => {
-					current = project({
+					current = research({
 						name: "Renamed",
 						presetId: "p2",
 						instructions: "Answer in English.",
@@ -242,9 +235,9 @@ describe("ProjectPage", () => {
 			[
 				"GET",
 				/^\/api\/projects\/pr1$/,
-				() => project({ presetId: "p2", instructions: "Be brief." }),
+				() => research({ presetId: "p2", instructions: "Be brief." }),
 			],
-			["PATCH", /^\/api\/projects\/pr1$/, () => project()],
+			["PATCH", /^\/api\/projects\/pr1$/, () => research()],
 		]);
 		await renderApp("/p/pr1");
 		const user = userEvent.setup();
@@ -270,7 +263,7 @@ describe("ProjectPage", () => {
 			[
 				"GET",
 				/^\/api\/projects\/pr1$/,
-				() => project({ conversationCount: 3 }),
+				() => research({ conversationCount: 3 }),
 			],
 			["DELETE", /^\/api\/projects\/pr1$/, () => undefined],
 		]);
@@ -309,7 +302,7 @@ describe("ProjectPage", () => {
 
 	it("shows a failed deletion in the dialog", async () => {
 		mockApi([
-			["GET", /^\/api\/projects\/pr1$/, () => project()],
+			["GET", /^\/api\/projects\/pr1$/, () => research()],
 			[
 				"DELETE",
 				/^\/api\/projects\/pr1$/,
@@ -332,7 +325,7 @@ describe("ProjectPage", () => {
 
 	it("fetches the project again on its event", async () => {
 		let name = "Research";
-		mockApi([["GET", /^\/api\/projects\/pr1$/, () => project({ name })]]);
+		mockApi([["GET", /^\/api\/projects\/pr1$/, () => research({ name })]]);
 		await renderApp("/p/pr1");
 		expect(
 			await screen.findByRole("heading", { name: "Research" }),
@@ -346,7 +339,7 @@ describe("ProjectPage", () => {
 
 	describe("in the trash", () => {
 		it("shows only that it is in the trash and restores it", async () => {
-			let current = project({ deletedAt: 5, conversationCount: 1 });
+			let current = research({ deletedAt: 5, conversationCount: 1 });
 			const api = mockApi([
 				...presetRoutes,
 				["GET", /^\/api\/projects\/pr1$/, () => current],
@@ -355,7 +348,7 @@ describe("ProjectPage", () => {
 					"POST",
 					/^\/api\/projects\/pr1\/restore$/,
 					() => {
-						current = project({ conversationCount: 1 });
+						current = research({ conversationCount: 1 });
 						return current;
 					},
 				],
@@ -399,7 +392,7 @@ describe("ProjectPage", () => {
 		});
 
 		it("shows the normal page when restored elsewhere", async () => {
-			let current = project({ deletedAt: 5 });
+			let current = research({ deletedAt: 5 });
 			mockApi([
 				...presetRoutes,
 				["GET", /^\/api\/projects\/pr1$/, () => current],
@@ -408,7 +401,7 @@ describe("ProjectPage", () => {
 			expect(
 				await screen.findByRole("button", { name: "Restore" }),
 			).toBeInTheDocument();
-			current = project();
+			current = research();
 			appEvents().onEvent({ type: "project", projectId: "pr1" });
 			expect(
 				await screen.findByRole("textbox", { name: "Message" }),

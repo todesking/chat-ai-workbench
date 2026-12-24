@@ -1,102 +1,62 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-	ContentPart,
-	ConversationDetail,
-	Message,
-} from "../lib/api-types.ts";
+import type { Message } from "../lib/api-types.ts";
+import { conversation, message } from "../test-fixtures.ts";
 import { mockApi, renderApp } from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-function user(
-	id: string,
-	parentId: string | null,
-	text: string,
-	at: number,
-	quote?: string,
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "user",
-		content: [{ type: "text", text }],
-		createdAt: at,
-		aside: quote === undefined ? null : { quote },
-		importedModel: null,
-		generation: null,
-	};
-}
-
-function assistant(
-	id: string,
-	parentId: string,
-	at: number,
-	content: ContentPart[],
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "assistant",
-		content,
-		createdAt: at,
-		aside: null,
-		importedModel: null,
-		generation: {
-			id: `g-${id}`,
-			provider: "p",
-			model: "model-x",
-			status: "complete",
-			usage: null,
-			finishReason: "stop",
-			error: null,
-		},
-	};
-}
-
 // u1 ─ a1 ─ u2 ─ a2 (active)
 //       └ x1 [Intro] ─ xa1
 function messages(): Message[] {
 	return [
-		user("u1", null, "First question\nwith a second line", 1),
-		assistant("a1", "u1", 2, [
-			{ type: "reasoning", text: "# Thinking heading\n\nHmm." },
-			{
-				type: "text",
-				// The citation's text is not part of the heading's.
-				text: "# Intro\n\nText.\n\n## Detail with `code`\n\nMore.\n\n# Summary\ue200cite\ue202s1\ue201\n\nEnd.",
-			},
-			{ type: "source", sourceId: "s1", title: "Source", attribution: "Site" },
-		]),
-		user("u2", "a1", "Second question", 3),
-		assistant("a2", "u2", 4, [{ type: "text", text: "No headings here." }]),
-		user("x1", "a1", "Explain", 5, "Intro"),
-		assistant("xa1", "x1", 6, [
-			{ type: "text", text: "# Aside heading\n\nAside text." },
-		]),
+		message.user("u1", {
+			text: "First question\nwith a second line",
+			createdAt: 1,
+		}),
+		message.reply("a1", {
+			parentId: "u1",
+			content: [
+				{ type: "reasoning", text: "# Thinking heading\n\nHmm." },
+				{
+					type: "text",
+					// The citation's text is not part of the heading's.
+					text: "# Intro\n\nText.\n\n## Detail with `code`\n\nMore.\n\n# Summary\ue200cite\ue202s1\ue201\n\nEnd.",
+				},
+				{
+					type: "source",
+					sourceId: "s1",
+					title: "Source",
+					attribution: "Site",
+				},
+			],
+			createdAt: 2,
+		}),
+		message.user("u2", {
+			parentId: "a1",
+			text: "Second question",
+			createdAt: 3,
+		}),
+		message.reply("a2", {
+			parentId: "u2",
+			text: "No headings here.",
+			createdAt: 4,
+		}),
+		message.user("x1", {
+			parentId: "a1",
+			text: "Explain",
+			createdAt: 5,
+			aside: { quote: "Intro" },
+		}),
+		message.reply("xa1", {
+			parentId: "x1",
+			text: "# Aside heading\n\nAside text.",
+			createdAt: 6,
+		}),
 	];
-}
-
-function conversation(): ConversationDetail {
-	return {
-		id: "c1",
-		title: "Chat",
-		createdAt: 1,
-		updatedAt: 1,
-		deletedAt: null,
-		projectId: null,
-		source: null,
-		running: false,
-		unseenResult: null,
-		activeLeafId: "a2",
-		defaultSettings: null,
-		messages: messages(),
-	};
 }
 
 function stubWidth(wide: boolean) {
@@ -171,7 +131,14 @@ function tocOutline(): Outline {
 }
 
 async function openConversation(path = "/c/c1") {
-	mockApi([["GET", /^\/api\/conversations\/c1$/, () => conversation()]]);
+	mockApi([
+		[
+			"GET",
+			/^\/api\/conversations\/c1$/,
+			() =>
+				conversation.detail("c1", { activeLeafId: "a2", messages: messages() }),
+		],
+	]);
 	const app = await renderApp(path);
 	await screen.findByText("No headings here.");
 	return app;

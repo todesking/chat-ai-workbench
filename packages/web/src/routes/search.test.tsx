@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SearchHit, SearchItem, SearchPage } from "../lib/api-types.ts";
+import { conversation } from "../test-fixtures.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
@@ -33,17 +34,11 @@ function item(
 	title: string | null = "Trip plans",
 ): SearchItem {
 	return {
-		conversation: {
-			id,
+		conversation: conversation.summary(id, {
 			title,
 			createdAt: 1000,
 			updatedAt: 2000,
-			deletedAt: null,
-			projectId: null,
-			source: null,
-			running: false,
-			unseenResult: null,
-		},
+		}),
 		title: null,
 		hitCount: 1,
 		hits: [hit()],

@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
+import { conversation, message } from "../test-fixtures.ts";
 import type { ConversationDetail, Message } from "./api-types.ts";
 import {
 	addPostedMessages,
@@ -176,50 +177,24 @@ describe("regenerateBody", () => {
 });
 
 describe("addPostedMessages", () => {
-	function message(
-		id: string,
-		parentId: string | null,
-		role: "user" | "assistant",
-		aside: Message["aside"] = null,
-	): Message {
-		return {
-			id,
-			conversationId: "c1",
-			parentId,
-			role,
-			content: [],
-			createdAt: 1,
-			aside,
-			importedModel: null,
-			generation: null,
-		};
-	}
-
 	function cached(messages: Message[]) {
 		const queryClient = new QueryClient();
-		queryClient.setQueryData<ConversationDetail>(queryKeys.conversation("c1"), {
-			id: "c1",
-			title: null,
-			createdAt: 1,
-			updatedAt: 1,
-			deletedAt: null,
-			projectId: null,
-			source: null,
-			running: false,
-			unseenResult: null,
-			activeLeafId: "a1",
-			defaultSettings: null,
-			messages,
-		});
+		queryClient.setQueryData(
+			queryKeys.conversation("c1"),
+			conversation.detail("c1", { activeLeafId: "a1", messages }),
+		);
 		return queryClient;
 	}
 
-	const base = [message("u1", null, "user"), message("a1", "u1", "assistant")];
+	const base = [message.user("u1"), message.reply("a1", { parentId: "u1" })];
 
 	it("moves the active leaf to the new reply on the main thread", () => {
 		const queryClient = cached(base);
 		addPostedMessages(queryClient, "c1", {
-			messages: [message("u2", "a1", "user"), message("a2", "u2", "assistant")],
+			messages: [
+				message.user("u2", { parentId: "a1" }),
+				message.reply("a2", { parentId: "u2" }),
+			],
 			generation: { messageId: "a2" },
 		});
 		const detail = queryClient.getQueryData<ConversationDetail>(
@@ -232,20 +207,20 @@ describe("addPostedMessages", () => {
 	it("keeps the active leaf when the new reply is in an aside", () => {
 		const queryClient = cached([
 			...base,
-			message("x1", "a1", "user", { quote: "q" }),
-			message("xa1", "x1", "assistant"),
+			message.user("x1", { parentId: "a1", aside: { quote: "q" } }),
+			message.reply("xa1", { parentId: "x1" }),
 		]);
 		addPostedMessages(queryClient, "c1", {
 			messages: [
-				message("xu2", "xa1", "user"),
-				message("xa2", "xu2", "assistant"),
+				message.user("xu2", { parentId: "xa1" }),
+				message.reply("xa2", { parentId: "xu2" }),
 			],
 			generation: { messageId: "xa2" },
 		});
 		addPostedMessages(queryClient, "c1", {
 			messages: [
-				message("y1", "a1", "user", { quote: "r" }),
-				message("ya1", "y1", "assistant"),
+				message.user("y1", { parentId: "a1", aside: { quote: "r" } }),
+				message.reply("ya1", { parentId: "y1" }),
 			],
 			generation: { messageId: "ya1" },
 		});
@@ -263,8 +238,8 @@ describe("addPostedMessages", () => {
 			"c1",
 			{
 				messages: [
-					message("u2", "a1", "user"),
-					message("a2", "u2", "assistant"),
+					message.user("u2", { parentId: "a1" }),
+					message.reply("a2", { parentId: "u2" }),
 				],
 				generation: { messageId: "a2" },
 			},

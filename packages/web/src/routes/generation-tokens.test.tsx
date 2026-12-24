@@ -8,20 +8,19 @@ import type {
 	TokenEstimate,
 } from "../lib/api-types.ts";
 import { RUNNING_REFETCH_MS } from "../lib/generation-details.ts";
+import { llmCall, toolRun } from "../test-fixtures.ts";
 import { deferred, mockApi, Reply, renderApp } from "../test-utils.tsx";
 import {
 	context,
 	contextMessage,
 	fetchCall,
 	fetchResult,
-	llmCall,
 	openInput,
 	openSteps,
 	overview,
 	routes,
 	snapshot,
 	toolContext,
-	toolRun,
 	toolSnapshot,
 } from "./generation-test-utils.ts";
 

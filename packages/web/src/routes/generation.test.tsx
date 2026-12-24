@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LlmCall } from "../lib/api-types.ts";
 import { RUNNING_REFETCH_MS } from "../lib/generation-details.ts";
+import { llmCall } from "../test-fixtures.ts";
 import { mockApi, Reply, renderApp } from "../test-utils.tsx";
 import {
 	chooseStep,
 	contextPaths,
 	field,
-	llmCall,
 	openInput,
 	openRaw,
 	openSteps,
@@ -120,7 +120,12 @@ describe("generation page", () => {
 
 	it("fetches the raw data of the step chosen in Steps", async () => {
 		const call = (n: number) =>
-			llmCall({ call: n, startedAt: 1000 * (n + 1), finishedAt: null });
+			llmCall({
+				call: n,
+				startedAt: 1000 * (n + 1),
+				finishedAt: null,
+				finishReason: "stop",
+			});
 		const api = mockApi([
 			...routes(() => snapshot({ llmCalls: [call(0), call(1)] })),
 			[

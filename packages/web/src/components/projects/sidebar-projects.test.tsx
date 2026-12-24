@@ -1,40 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { conversation, project } from "../../test-fixtures.ts";
 import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
 
 vi.mock("../../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
-
-function project(id: string, name: string) {
-	return {
-		id,
-		name,
-		presetId: null,
-		instructions: null,
-		createdAt: 1,
-		updatedAt: 1,
-		lastActivityAt: 1,
-		deletedAt: null,
-		documentCount: 0,
-		conversationCount: 0,
-	};
-}
-
-const conversation = {
-	id: "c1",
-	title: "In a project",
-	createdAt: 1,
-	updatedAt: 1,
-	deletedAt: null,
-	running: false,
-	unseenResult: null,
-	activeLeafId: null,
-	defaultSettings: null,
-	projectId: "pr2",
-	messages: [],
-};
 
 function projectsSection() {
 	return screen.getByRole("region", { name: "Projects" });
@@ -47,7 +19,10 @@ describe("SidebarProjects", () => {
 	});
 
 	it("lists the projects in the order of the API", async () => {
-		let items = [project("pr1", "Beta"), project("pr2", "Alpha")];
+		let items = [
+			project("pr1", { name: "Beta" }),
+			project("pr2", { name: "Alpha" }),
+		];
 		mockApi([["GET", /^\/api\/projects$/, () => ({ items })]]);
 		await renderApp("/settings/general");
 		const section = projectsSection();
@@ -60,17 +35,20 @@ describe("SidebarProjects", () => {
 		);
 
 		// A conversation's activity may change the order.
-		items = [project("pr2", "Alpha"), project("pr1", "Beta")];
+		items = [
+			project("pr2", { name: "Alpha" }),
+			project("pr1", { name: "Beta" }),
+		];
 		appEvents().onEvent({ type: "conversation", id: "c1", detail: true });
 		await waitFor(async () => expect(await names()).toEqual(["Alpha", "Beta"]));
 	});
 
 	it("fetches the list again on a project event", async () => {
-		let items = [project("pr1", "Beta")];
+		let items = [project("pr1", { name: "Beta" })];
 		mockApi([["GET", /^\/api\/projects$/, () => ({ items })]]);
 		await renderApp("/settings/general");
 		await within(projectsSection()).findByRole("link", { name: "Beta" });
-		items = [project("pr1", "Renamed")];
+		items = [project("pr1", { name: "Renamed" })];
 		appEvents().onEvent({ type: "project", projectId: "pr1" });
 		expect(
 			await within(projectsSection()).findByRole("link", { name: "Renamed" }),
@@ -78,7 +56,7 @@ describe("SidebarProjects", () => {
 	});
 
 	it("creates a project and opens it", async () => {
-		const created = project("pr9", "New one");
+		const created = project("pr9", { name: "New one" });
 		const api = mockApi([
 			[
 				"POST",
@@ -122,7 +100,11 @@ describe("SidebarProjects", () => {
 
 	it("keeps the section folded across reloads", async () => {
 		mockApi([
-			["GET", /^\/api\/projects$/, () => ({ items: [project("pr1", "Beta")] })],
+			[
+				"GET",
+				/^\/api\/projects$/,
+				() => ({ items: [project("pr1", { name: "Beta" })] }),
+			],
 		]);
 		const first = await renderApp("/settings/general");
 		const user = userEvent.setup();
@@ -173,11 +155,24 @@ describe("SidebarProjects", () => {
 			[
 				"GET",
 				/^\/api\/projects$/,
-				() => ({ items: [project("pr1", "Beta"), project("pr2", "Alpha")] }),
+				() => ({
+					items: [
+						project("pr1", { name: "Beta" }),
+						project("pr2", { name: "Alpha" }),
+					],
+				}),
 			],
-			["GET", /^\/api\/projects\/pr1$/, () => project("pr1", "Beta")],
-			["GET", /^\/api\/projects\/pr2$/, () => project("pr2", "Alpha")],
-			["GET", /^\/api\/conversations\/c1$/, () => conversation],
+			["GET", /^\/api\/projects\/pr1$/, () => project("pr1", { name: "Beta" })],
+			[
+				"GET",
+				/^\/api\/projects\/pr2$/,
+				() => project("pr2", { name: "Alpha" }),
+			],
+			[
+				"GET",
+				/^\/api\/conversations\/c1$/,
+				() => conversation.detail("c1", { projectId: "pr2" }),
+			],
 		]);
 		const { router } = await renderApp("/p/pr1");
 		const link = (name: string) =>

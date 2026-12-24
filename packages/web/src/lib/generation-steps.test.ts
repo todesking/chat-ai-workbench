@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { LlmCall, ModelContext, ToolRun } from "./api-types.ts";
+import { llmCall, toolRun } from "../test-fixtures.ts";
+import type { LlmCall, ModelContext } from "./api-types.ts";
 import {
 	contextOverlap,
 	type GenerationStep,
@@ -9,30 +10,6 @@ import {
 	stepLabel,
 	stepOutput,
 } from "./generation-steps.ts";
-
-const llmCall = (overrides: Partial<LlmCall>): LlmCall => ({
-	call: 0,
-	startedAt: 1000,
-	finishedAt: 1500,
-	attempts: [],
-	usage: null,
-	finishReason: "stop",
-	outputStart: 0,
-	outputEnd: 1,
-	...overrides,
-});
-
-const toolRun = (overrides: Partial<ToolRun>): ToolRun => ({
-	call: 0,
-	toolCallId: "t",
-	toolName: "web_fetch",
-	callPart: 0,
-	resultPart: null,
-	startedAt: 1000,
-	finishedAt: null,
-	isError: null,
-	...overrides,
-});
 
 describe("generationSteps", () => {
 	it("is empty without LLM calls or tool runs", () => {

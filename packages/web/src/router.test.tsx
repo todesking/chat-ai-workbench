@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { conversation } from "./test-fixtures.ts";
 import { mockApi, renderApp } from "./test-utils.tsx";
 
 async function renderAt(path: string) {
@@ -66,18 +67,7 @@ describe("router", () => {
 			[
 				"GET",
 				/^\/api\/conversations\/abc$/,
-				() => ({
-					id: "abc",
-					title: "Loaded lazily",
-					createdAt: 1,
-					updatedAt: 1,
-					deletedAt: null,
-					running: false,
-					unseenResult: null,
-					activeLeafId: null,
-					defaultSettings: null,
-					messages: [],
-				}),
+				() => conversation.detail("abc", { title: "Loaded lazily" }),
 			],
 		]);
 		await renderAt("/c/abc?m=msg-1");

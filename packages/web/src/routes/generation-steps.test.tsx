@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelContextMessage } from "../lib/api-types.ts";
 import { RUNNING_REFETCH_MS } from "../lib/generation-details.ts";
+import { llmCall, toolRun } from "../test-fixtures.ts";
 import { mockApi, Reply, renderApp } from "../test-utils.tsx";
 import {
 	chooseStep,
@@ -11,7 +12,6 @@ import {
 	fetchCall,
 	fetchResult,
 	firstQuestion,
-	llmCall,
 	openInput,
 	openSteps,
 	overview,
@@ -22,7 +22,6 @@ import {
 	textPart,
 	toolCalls,
 	toolContext,
-	toolRun,
 	toolRuns,
 	toolSnapshot,
 } from "./generation-test-utils.ts";
@@ -709,7 +708,12 @@ describe("generation steps", () => {
 							{ type: "text", text: "Summary" },
 						],
 						llmCalls: [
-							llmCall({ startedAt: 1600, outputStart: 2, outputEnd: 3 }),
+							llmCall({
+								startedAt: 1600,
+								finishReason: "stop",
+								outputStart: 2,
+								outputEnd: 3,
+							}),
 						],
 						toolRuns: [
 							toolRun({

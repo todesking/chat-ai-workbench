@@ -3,42 +3,20 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type {
 	GenerationRaw,
 	GenerationSnapshot,
-	LlmCall,
 	LlmCallTokens,
 	ModelContext,
 	ModelContextMessage,
 	ModelContextPart,
-	ToolRun,
 } from "../lib/api-types.ts";
+import { generation, llmCall, toolRun } from "../test-fixtures.ts";
 import { type ApiRoute, type mockApi, Reply } from "../test-utils.tsx";
 
-export function llmCall(overrides: Partial<LlmCall> = {}): LlmCall {
-	return {
-		call: 0,
-		startedAt: 1000,
-		finishedAt: 2500,
-		attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
-		usage: null,
-		finishReason: "stop",
-		outputStart: 0,
-		outputEnd: 1,
-		...overrides,
-	};
-}
-
-export function toolRun(overrides: Partial<ToolRun> = {}): ToolRun {
-	return {
-		call: 0,
-		toolCallId: "t",
-		toolName: "web_fetch",
-		callPart: 0,
-		resultPart: null,
-		startedAt: 1000,
-		finishedAt: null,
-		isError: null,
-		...overrides,
-	};
-}
+const presetSettings = {
+	provider: "p",
+	model: "model-1",
+	system: "Be brief",
+	params: { temperature: 0.5 },
+};
 
 export function raw(
 	call: number,
@@ -48,45 +26,27 @@ export function raw(
 	return { generationId: "g1", call, requestBody, attempts };
 }
 
+// A reply given the messages of `context`, with the settings of the preset that
+// `routes` serves.
 export function snapshot(
 	overrides: Partial<GenerationSnapshot> = {},
 ): GenerationSnapshot {
-	return {
-		id: "g1",
-		conversationId: "c1",
-		purpose: "reply",
-		presetId: "p1",
-		provider: "p",
-		model: "model-1",
-		settings: {
-			provider: "p",
-			model: "model-1",
-			presetId: "p1",
-			system: "Be brief",
-			params: { temperature: 0.5 },
-		},
+	const usage = { inputTokens: 10, outputTokens: 20, totalTokens: 30 };
+	return generation.snapshot("g1", {
+		settings: { ...presetSettings, presetId: "p1" },
 		providerSnapshot: { type: "openai", baseURL: "https://api.example.com" },
 		inputMessageIds: ["u1", "a1", "u2"],
+		messageId: "a2",
+		output: [{ type: "text", text: "Second **answer**" }],
+		purpose: "reply",
 		status: "complete",
-		usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
 		finishReason: "stop",
-		error: null,
 		startedAt: 1000,
 		finishedAt: 2500,
-		messageId: "a2",
-		previousGenerationId: null,
-		previousVersionGenerationId: null,
-		output: [{ type: "text", text: "Second **answer**" }],
-		toolOptions: null,
-		projectContext: null,
-		llmCalls: [
-			llmCall({
-				usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
-			}),
-		],
-		toolRuns: [],
+		usage,
+		llmCalls: [llmCall({ usage })],
 		...overrides,
-	};
+	});
 }
 
 export function textPart(
@@ -122,7 +82,7 @@ export const context: ModelContext = {
 };
 
 export function routes(
-	generation: () => GenerationSnapshot | Reply,
+	shown: () => GenerationSnapshot | Reply,
 	callContext: (call: number) => ModelContext | Reply = () => context,
 	// No estimates by default; the steps are shown without token counts.
 	callTokens: (
@@ -131,7 +91,7 @@ export function routes(
 		new Reply(404, { error: { code: "not_found", message: "Not found" } }),
 ): ApiRoute[] {
 	return [
-		["GET", /^\/api\/generations\/([^/]+)$/, () => generation()],
+		["GET", /^\/api\/generations\/([^/]+)$/, () => shown()],
 		[
 			"GET",
 			/^\/api\/generations\/[^/]+\/calls\/(\d+)\/tokens$/,
@@ -150,18 +110,7 @@ export function routes(
 		[
 			"GET",
 			/^\/api\/presets$/,
-			() => [
-				{
-					id: "p1",
-					name: "Preset One",
-					settings: {
-						provider: "p",
-						model: "model-1",
-						system: "Be brief",
-						params: { temperature: 0.5 },
-					},
-				},
-			],
+			() => [{ id: "p1", name: "Preset One", settings: presetSettings }],
 		],
 	];
 }
@@ -239,7 +188,13 @@ export const toolCalls = [
 		outputStart: 2,
 		outputEnd: 3,
 	}),
-	llmCall({ call: 2, startedAt: 1800, outputStart: 4, outputEnd: 5 }),
+	llmCall({
+		call: 2,
+		startedAt: 1800,
+		finishReason: "stop",
+		outputStart: 4,
+		outputEnd: 5,
+	}),
 ];
 
 export const toolRuns = [

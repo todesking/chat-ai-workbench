@@ -1,8 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConversationSummary } from "../../lib/api-types.ts";
 import { SIDEBAR_INLINE_QUERY } from "../../lib/use-media-query.ts";
+import { conversation } from "../../test-fixtures.ts";
 import { mockApi, renderApp } from "../../test-utils.tsx";
 
 // Answers the sidebar's query as `inline` says; `resize` changes it and tells
@@ -33,26 +33,15 @@ function stubWidth(inline: boolean) {
 	};
 }
 
-function summary(id: string, title: string): ConversationSummary {
-	return {
-		id,
-		title,
-		createdAt: 1,
-		updatedAt: 1,
-		deletedAt: null,
-		projectId: null,
-		source: null,
-		running: false,
-		unseenResult: null,
-	};
-}
-
 function mockConversations() {
 	return mockApi([
 		[
 			"GET",
 			/^\/api\/conversations$/,
-			() => ({ items: [summary("a", "First chat")], nextCursor: null }),
+			() => ({
+				items: [conversation.summary("a", { title: "First chat" })],
+				nextCursor: null,
+			}),
 		],
 	]);
 }
