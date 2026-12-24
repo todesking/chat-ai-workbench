@@ -886,6 +886,98 @@ describe("GenerationSettingsEditor", () => {
 			);
 		});
 
+		it("warns while the chosen provider does not have a tool that is on", async () => {
+			mockApi([
+				[
+					"GET",
+					/^\/api\/providers$/,
+					() => [
+						{ id: "claude", name: "Claude", type: "anthropic" },
+						{ id: "plan", name: "Plan", type: "chatgpt" },
+					],
+				],
+				["GET", /^\/api\/providers\/[^/]+\/models$/, () => ({ models: [] })],
+				[
+					"GET",
+					/^\/api\/tools$/,
+					() => [
+						{
+							name: "web_fetch",
+							description: "Fetch a web page",
+							optionsSchema: webFetchSchema,
+							defaults: {},
+						},
+						{
+							name: "web_search",
+							description: "Search the web",
+							optionsSchema: { type: "object", properties: {} },
+							defaults: {},
+							providerTypes: ["openai", "chatgpt"],
+						},
+					],
+				],
+			]);
+			const original: GenerationSettings = { provider: "claude", model: "m" };
+			const latest = renderEditor(original);
+			const choose = async (name: string) => {
+				await userEvent.click(
+					screen.getByRole("combobox", { name: "Provider" }),
+				);
+				await userEvent.click(screen.getByRole("option", { name }));
+			};
+			const types =
+				"Available only with providers of these types: OpenAI, ChatGPT (plan usage).";
+			const warning = `The chosen provider does not have this tool, so generations will fail while it is on. ${types}`;
+
+			// Off: only told, and it can be turned on.
+			expect(await screen.findByText(types)).toBeInTheDocument();
+			const webSearch = screen.getByRole("switch", { name: "web_search" });
+			await userEvent.click(webSearch);
+			expect(screen.getByText(warning)).toBeInTheDocument();
+			expect(screen.queryByText(types)).toBeNull();
+			// The settings can still be applied.
+			expect(latest()).toMatchObject({
+				ok: true,
+				settings: { tools: { web_search: {} } },
+			});
+
+			await choose("Plan");
+			expect(screen.queryByText(/Available only/)).toBeNull();
+			await userEvent.click(webSearch);
+			expect(screen.queryByText(/Available only/)).toBeNull();
+			await userEvent.click(webSearch);
+
+			await choose("Claude");
+			expect(screen.getByText(warning)).toBeInTheDocument();
+			expect(webSearch).toBeChecked();
+		});
+
+		it("does not warn about a provider it does not know", async () => {
+			mockApi([
+				["GET", /^\/api\/providers$/, () => []],
+				["GET", /^\/api\/providers\/gone\/models$/, () => ({ models: [] })],
+				[
+					"GET",
+					/^\/api\/tools$/,
+					() => [
+						{
+							name: "web_search",
+							description: "Search the web",
+							optionsSchema: { type: "object", properties: {} },
+							defaults: {},
+							providerTypes: ["openai"],
+						},
+					],
+				],
+			]);
+			renderEditor({ provider: "gone", model: "m", tools: { web_search: {} } });
+			expect(await screen.findByText("Search the web")).toBeInTheDocument();
+			expect(
+				await screen.findByText("This provider is not configured"),
+			).toBeInTheDocument();
+			expect(screen.queryByText(/Available only/)).toBeNull();
+		});
+
 		it("shows a tool that is no longer available so that it can be turned off", async () => {
 			routes();
 			const original: GenerationSettings = {

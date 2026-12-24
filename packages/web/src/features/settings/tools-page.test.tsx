@@ -115,6 +115,26 @@ describe("tools settings page", () => {
 		);
 	});
 
+	it("tells which provider types have a tool the provider runs", async () => {
+		const [webFetch, search] = tools();
+		mockApi([
+			[
+				"GET",
+				/^\/api\/tools$/,
+				() => [webFetch, { ...search, providerTypes: ["openai", "chatgpt"] }],
+			],
+		]);
+		await renderApp("/settings/tools");
+		expect(
+			(await toolSection("search")).getByText(
+				"Available only with providers of these types: OpenAI, ChatGPT (plan usage).",
+			),
+		).toBeInTheDocument();
+		expect(
+			(await toolSection("web_fetch")).queryByText(/^Available only/),
+		).toBeNull();
+	});
+
 	it("saves only the options entered in the form", async () => {
 		const api = mockApi(toolRoutes());
 		await renderApp("/settings/tools");

@@ -351,6 +351,35 @@ scene(
 );
 
 scene(
+	"web-search-settings",
+	{
+		checks: [
+			"While web_search is off, a muted line under its description tells the types of the providers that have it.",
+			"Once it is on, that line is in the color of warnings and tells that generations will fail with the chosen provider.",
+			"On the settings page the types are told in a muted line between the description of web_search and its options.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const webSearch = dialog.getByRole("switch", { name: "web_search" });
+		await expect(dialog.getByText(/^Available only/)).toBeVisible();
+		await webSearch.scrollIntoViewIfNeeded();
+		await shot("off", { around: [dialog] });
+		await webSearch.click();
+		const warning = dialog.getByText(/^The chosen provider does not/);
+		await expect(warning).toBeVisible();
+		await warning.scrollIntoViewIfNeeded();
+		await shot("on", { around: [dialog] });
+		await page.goto("/settings/tools");
+		const section = page.getByRole("region", { name: "web_search" });
+		await expect(section).toBeVisible();
+		await shot("page", { of: section });
+	},
+);
+
+scene(
 	"prefetch-failed",
 	{
 		checks: [

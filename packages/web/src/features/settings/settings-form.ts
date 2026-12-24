@@ -10,6 +10,7 @@ import {
 	type PrefetchUrls,
 	type ReasoningLevel,
 } from "@caw/shared";
+import type { ProviderType } from "../../api/types.ts";
 import {
 	type ProviderOptionsDraft,
 	providerOptionsDraft,
@@ -383,6 +384,8 @@ export type ToolInfo = {
 	optionsSchema: JsonObject;
 	// The default options of config.json.
 	defaults: JsonObject;
+	// For a tool the provider runs: the provider types that have it.
+	providerTypes?: readonly ProviderType[] | undefined;
 };
 
 export type ToolRow = {
@@ -391,6 +394,8 @@ export type ToolRow = {
 	description: string | undefined;
 	optionsSchema: JsonObject | undefined;
 	defaults: JsonObject | undefined;
+	// Also undefined for a tool any provider can use.
+	providerTypes: readonly ProviderType[] | undefined;
 	enabled: boolean;
 	options: ToolOptionsDraft;
 };
@@ -402,13 +407,14 @@ export function toolRows(
 	tools: readonly ToolForm[],
 ): ToolRow[] {
 	const rows: ToolRow[] = available.map(
-		({ name, description, optionsSchema, defaults }) => {
+		({ name, description, optionsSchema, defaults, providerTypes }) => {
 			const enabled = tools.find((tool) => tool.name === name);
 			return {
 				name,
 				description,
 				optionsSchema,
 				defaults,
+				providerTypes,
 				enabled: enabled !== undefined,
 				options: enabled?.options ?? optionsDraft(),
 			};
@@ -421,6 +427,7 @@ export function toolRows(
 			description: undefined,
 			optionsSchema: undefined,
 			defaults: undefined,
+			providerTypes: undefined,
 			enabled: true,
 			options,
 		});

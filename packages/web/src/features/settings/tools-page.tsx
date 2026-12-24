@@ -6,6 +6,7 @@ import { updateToolOptions } from "../../api/mutations.ts";
 import { toolsQuery } from "../../api/queries.ts";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { providerTypeLabels } from "./provider-form.ts";
 import type { ToolInfo } from "./settings-form.ts";
 import {
 	optionIssueErrors,
@@ -67,6 +68,12 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 
 	return (
 		<Section title={tool.name} description={tool.description}>
+			{tool.providerTypes !== undefined && (
+				<p className="text-xs text-muted-foreground">
+					Available only with providers of these types:{" "}
+					{providerTypeLabels(tool.providerTypes)}.
+				</p>
+			)}
 			<ToolOptionsEditor
 				name={tool.name}
 				schema={tool.optionsSchema}

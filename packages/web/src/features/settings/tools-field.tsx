@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { errorMessage } from "../../api/client.ts";
 import { toolsQuery } from "../../api/queries.ts";
+import type { ProviderType } from "../../api/types.ts";
 import { TextField } from "../../components/common/field.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { providerTypeLabels } from "./provider-form.ts";
 import {
 	disableTool,
 	enableTool,
@@ -18,8 +20,28 @@ import {
 import type { ToolOptionErrors, ToolOptionsDraft } from "./tool-options.ts";
 import { ToolOptionsEditor } from "./tool-options-editor.tsx";
 
+// Shown for a tool that the chosen provider cannot run.
+function ProviderTypesNote({
+	types,
+	enabled,
+}: {
+	types: readonly ProviderType[];
+	enabled: boolean;
+}) {
+	const available = `Available only with providers of these types: ${providerTypeLabels(types)}.`;
+	return enabled ? (
+		<p className="text-xs text-warning">
+			The chosen provider does not have this tool, so generations will fail
+			while it is on. {available}
+		</p>
+	) : (
+		<p className="text-xs text-muted-foreground">{available}</p>
+	);
+}
+
 function ToolItem({
 	row,
+	providerType,
 	listed,
 	locked,
 	errors,
@@ -27,6 +49,7 @@ function ToolItem({
 	onOptionsChange,
 }: {
 	row: ToolRow;
+	providerType: ProviderType | undefined;
 	// Whether the list of available tools was loaded.
 	listed: boolean;
 	// Used by the URL prefetch, so it cannot be turned off.
@@ -70,6 +93,14 @@ function ToolItem({
 							{description}
 						</p>
 					)}
+					{row.providerTypes !== undefined &&
+						providerType !== undefined &&
+						!row.providerTypes.includes(providerType) && (
+							<ProviderTypesNote
+								types={row.providerTypes}
+								enabled={row.enabled}
+							/>
+						)}
 				</div>
 			</div>
 			{row.enabled && (
@@ -90,10 +121,13 @@ function ToolItem({
 export function ToolsField({
 	form,
 	errors,
+	providerType,
 	onChange,
 }: {
 	form: SettingsForm;
 	errors: FieldErrors;
+	// Of the chosen provider; undefined while it is not known.
+	providerType: ProviderType | undefined;
 	onChange: (form: SettingsForm) => void;
 }) {
 	const tools = useQuery(toolsQuery);
@@ -103,8 +137,9 @@ export function ToolsField({
 		<fieldset className="flex flex-col gap-3">
 			<legend className="mb-1 text-xs font-medium">Tools</legend>
 			<p className="text-xs text-muted-foreground">
-				Tools the model can call while writing a reply. The app runs them and
-				records the results. Options left empty use the defaults set on the{" "}
+				Tools the model can call while writing a reply. The app runs them,
+				except those the provider runs, and records the results. Options left
+				empty use the defaults set on the{" "}
 				<a
 					href="/settings/tools"
 					target="_blank"
@@ -133,6 +168,7 @@ export function ToolsField({
 				<ToolItem
 					key={row.name}
 					row={row}
+					providerType={providerType}
 					listed={tools.isSuccess}
 					locked={isToolLocked(form, row.name)}
 					errors={toolOptionErrors(errors, row.name)}
