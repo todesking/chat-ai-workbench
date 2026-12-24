@@ -9,6 +9,7 @@ import {
 } from "../components/chat/aside-pane.tsx";
 import { ConversationToc } from "../components/chat/conversation-toc.tsx";
 import { IconTooltip } from "../components/chat/icon-tooltip.tsx";
+import { LazyGenerationDetailsSheet } from "../components/chat/lazy.ts";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
 import { ThreadComposer } from "../components/chat/thread-composer.tsx";
 import { ThreadMessages } from "../components/chat/thread-messages.tsx";
@@ -23,7 +24,6 @@ import { RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { useDocumentTitle } from "../components/common/use-document-title.ts";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
-import { LazyGenerationDetailsSheet } from "../components/settings/lazy.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { conversationDraftKey } from "../lib/composer-draft.ts";

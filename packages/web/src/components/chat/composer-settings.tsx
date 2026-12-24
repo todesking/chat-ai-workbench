@@ -17,10 +17,7 @@ import {
 	isEmptyPatch,
 	settingsPatch,
 } from "../../lib/settings-form.ts";
-import {
-	LazyGenerationSettingsDialog,
-	LazyPresetDiffDialog,
-} from "../settings/lazy.ts";
+import { LazyGenerationSettingsDialog } from "../settings/lazy.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,
@@ -29,6 +26,7 @@ import {
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
 import { IconTooltip } from "./icon-tooltip.tsx";
+import { LazyPresetDiffDialog } from "./lazy.ts";
 
 function presetLabel(status: PresetStatus): string {
 	switch (status.kind) {
