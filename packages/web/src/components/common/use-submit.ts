@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { errorMessage } from "../../lib/api.ts";
-import { refreshConfigStatusOn } from "../../lib/query.ts";
+import { errorMessage } from "../../api/client.ts";
+import { refreshConfigStatusOn } from "../../api/query-client.ts";
 
 // Runs `action` one at a time. Its state is kept in the component only, not in
 // a mutation cache, since what is submitted may hold an API key.

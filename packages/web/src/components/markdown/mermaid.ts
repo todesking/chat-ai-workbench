@@ -1,4 +1,4 @@
-import type { ColorScheme } from "../../lib/use-color-scheme.ts";
+import type { ColorScheme } from "./use-color-scheme.ts";
 
 const MAX_ERROR_CHARS = 200;
 

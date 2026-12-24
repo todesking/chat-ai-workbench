@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { createQueryClient } from "../../lib/query.ts";
+import { createQueryClient } from "../../api/query-client.ts";
 import { deferred } from "../../test-utils.tsx";
 import { FormDialog } from "./form-dialog.tsx";
 

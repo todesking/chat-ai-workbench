@@ -10,7 +10,7 @@ import type {
 	ProjectDocument,
 	ProjectDocumentDetail,
 	ToolRun,
-} from "./lib/api-types.ts";
+} from "./api/types.ts";
 
 // The API's responses for tests. A test overrides what it is about, and passes
 // every value that it checks instead of expecting a default: only what follows

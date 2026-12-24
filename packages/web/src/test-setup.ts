@@ -1,12 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
-import { subscribeAppEvents } from "./lib/app-event-stream.ts";
+import { subscribeAppEvents } from "./api/app-event-stream.ts";
 import { SIDEBAR_INLINE_QUERY } from "./lib/use-media-query.ts";
 
 // jsdom has no EventSource. Tests reach the handlers with `appEvents` from
 // test-utils.tsx.
-vi.mock("./lib/app-event-stream.ts", () => ({
+vi.mock("./api/app-event-stream.ts", () => ({
 	subscribeAppEvents: vi.fn(() => vi.fn()),
 }));
 

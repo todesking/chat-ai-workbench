@@ -1,0 +1,59 @@
+// Loaded by the router and the sidebar, so nothing here may pull in the
+// schemas of `@caw/shared` (types only); see search-terms.ts.
+import type { ConversationSearchHit } from "@caw/shared";
+import { searchQueryParam } from "../../lib/search-query-param.ts";
+import type { ConversationSearch } from "../chat/conversation-search.ts";
+
+// The search page's URL search: the query as typed.
+export type SearchPageSearch = { q?: string };
+
+// How long the search page waits after typing before it searches.
+export const SEARCH_DEBOUNCE_MS = 300;
+
+export function validateSearchPageSearch(
+	search: Record<string, unknown>,
+): SearchPageSearch {
+	const q = searchQueryParam(search.q);
+	return q === undefined ? {} : { q };
+}
+
+export function searchTitleLink(conversationId: string, q: string) {
+	return {
+		to: "/c/$conversationId",
+		params: { conversationId },
+		search: { q } satisfies ConversationSearch,
+	} as const;
+}
+
+// The conversation page opened at a hit: `hit` scrolls to the message, and
+// the branch or aside containing it is chosen with `m` / `aside` when it is
+// not on the displayed branch.
+export function searchHitLink(
+	conversationId: string,
+	hit: Pick<ConversationSearchHit, "messageId" | "branch" | "asideSource">,
+	q: string,
+) {
+	const { messageId } = hit;
+	let search: ConversationSearch;
+	switch (hit.branch) {
+		case "active":
+			search = { hit: messageId, q };
+			break;
+		case "other":
+			search = { m: messageId, hit: messageId, q };
+			break;
+		case "aside": {
+			const source = hit.asideSource;
+			search =
+				source === null || source.onActiveBranch
+					? { aside: messageId, hit: messageId, q }
+					: { m: source.id, aside: messageId, hit: messageId, q };
+			break;
+		}
+	}
+	return {
+		to: "/c/$conversationId",
+		params: { conversationId },
+		search,
+	} as const;
+}
