@@ -24,10 +24,10 @@ export function Page({
 				wide ? "max-w-screen-2xl" : "max-w-3xl",
 			)}
 		>
-			{/* The actions go below the title where they would leave it less than
-			    its basis. */}
-			<div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-				<div className="flex grow basis-40 flex-col gap-1 wrap-anywhere">
+			{/* Wide actions take a row of their own with `basis-full` and a
+			    container query on this row's width. */}
+			<div className="@container flex flex-wrap items-start gap-x-4 gap-y-3">
+				<div className="flex flex-1 flex-col gap-1 wrap-anywhere">
 					<h1 className="text-xl font-semibold">{title}</h1>
 					{description !== undefined && (
 						<p className="text-sm text-muted-foreground">{description}</p>

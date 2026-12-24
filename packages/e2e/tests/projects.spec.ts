@@ -745,24 +745,84 @@ test("gives a document's name and the link back the width of a narrow screen", a
 	await page.goto(`/p/${id}/documents/${pdf.id}`);
 	await expect(heading).toHaveText(`${name}.pdf`);
 	await expect(back).toBeVisible();
-	const { width } = await boxOf(page.getByRole("textbox", { name: "Name" }));
-	expect((await boxOf(heading)).width).toBeCloseTo(width, 0);
-	const backBox = await boxOf(back);
-	expect(backBox.width).toBeCloseTo(width, 0);
 	const open = page.getByRole("link", { name: "Open original file" });
-	for (const action of [open, save]) {
-		expect((await boxOf(action)).y).toBeGreaterThanOrEqual(
-			backBox.y + backBox.height,
-		);
+	for (const screen of [390, 430, 440, 460, 480]) {
+		await page.setViewportSize({ width: screen, height: 844 });
+		const { width } = await boxOf(page.getByRole("textbox", { name: "Name" }));
+		expect((await boxOf(heading)).width).toBeCloseTo(width, 0);
+		// Shrunk to its text where that fits on one line.
+		const backBox = await boxOf(back);
+		if (backBox.height > 25) expect(backBox.width).toBeCloseTo(width, 0);
+		for (const action of [open, save]) {
+			expect((await boxOf(action)).y).toBeGreaterThanOrEqual(
+				backBox.y + backBox.height,
+			);
+		}
 	}
 
 	// Save alone leaves the name enough room beside it.
+	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`/p/${id}/documents/${text.id}`);
 	await expect(heading).toHaveText(name);
 	const headingBox = await boxOf(heading);
 	const saveBox = await boxOf(save);
 	expect(saveBox.x).toBeGreaterThanOrEqual(headingBox.x + headingBox.width);
 	expect(saveBox.y).toBeLessThan(headingBox.y + headingBox.height);
+});
+
+test("keeps a PDF's page in place while its name is being saved", async ({
+	page,
+	api,
+}) => {
+	const { id } = await createProject(api, "Garden");
+	const document = await parseResponse(
+		api.api.projects[":id"].documents.upload.$post({
+			param: { id },
+			form: {
+				file: new File([pdfBytes({ pages: [["Ferries"]] })], "a.pdf", {
+					type: "application/pdf",
+				}),
+			},
+		}),
+	);
+	let release = () => {};
+	await page.route(/\/documents\/[^/]+$/, async (route) => {
+		if (route.request().method() === "PATCH") {
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		}
+		await route.continue();
+	});
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/p/${id}/documents/${document.id}`);
+	const name = page.getByRole("textbox", { name: "Name" });
+	await expect(name).toHaveValue("a.pdf");
+	await expect(
+		page.getByRole("link", { name: "Back to Garden" }),
+	).toBeVisible();
+	for (const width of [390, 420, 430, 440, 480, 560, 570]) {
+		await test.step(`${width}px wide`, async () => {
+			await page.setViewportSize({ width, height: 844 });
+			await name.fill(`${width}.pdf`);
+			await nextFrames(page);
+			const stop = await recordFrames(page, "main form");
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			await expect(
+				page.getByRole("button", { name: "Saving..." }),
+			).toBeVisible();
+			await nextFrames(page);
+			release();
+			await expect(
+				page.getByRole("heading", { name: `${width}.pdf` }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "Save", exact: true }),
+			).toBeVisible();
+			const frames = await stop();
+			expect(new Set(frames.map((frame) => frame.top)).size).toBe(1);
+		});
+	}
 });
 
 for (const [screen, width] of [
