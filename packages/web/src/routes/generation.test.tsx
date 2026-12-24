@@ -14,7 +14,13 @@ import type {
 	ToolRun,
 } from "../lib/api-types.ts";
 import { RUNNING_REFETCH_MS } from "../lib/generation-details.ts";
-import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
+import {
+	type ApiRoute,
+	deferred,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../test-utils.tsx";
 
 function llmCall(overrides: Partial<LlmCall> = {}): LlmCall {
 	return {
@@ -132,7 +138,9 @@ function routes(
 	generation: () => GenerationSnapshot | Reply,
 	callContext: (call: number) => ModelContext | Reply = () => context,
 	// No estimates by default; the steps are shown without token counts.
-	callTokens: (call: number) => LlmCallTokens | Reply = () =>
+	callTokens: (
+		call: number,
+	) => LlmCallTokens | Reply | Promise<LlmCallTokens> = () =>
 		new Reply(404, { error: { code: "not_found", message: "Not found" } }),
 ): ApiRoute[] {
 	return [
@@ -781,9 +789,8 @@ describe("generation page", () => {
 			"Project instructions",
 			"Project documents",
 		]);
-		expect(sections[1]?.parentElement).toHaveTextContent("Use metric units");
-		expect(sections[2]?.parentElement).toHaveTextContent(
-			"d1: notes.md (text/markdown, 12 chars)",
+		expect(system).toHaveTextContent(
+			/Project instructions.*Use metric units.*Project documents.*d1: notes\.md \(text\/markdown, 12 chars\)/,
 		);
 	});
 
@@ -2417,6 +2424,46 @@ describe("token counts", () => {
 				within(input).getByRole("heading", { name: "Assistant (continued)" }),
 			),
 		).toBe("7 tokens");
+	});
+
+	it("keeps the elements and the focus when the counts arrive", async () => {
+		const held = deferred();
+		mockApi(
+			routes(
+				() => toolSnapshot(),
+				(call) => (call === 2 ? tokenContext : toolContext(call)),
+				async () => {
+					await held.promise;
+					return tokenEstimates;
+				},
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		const input = await openInput();
+		await userEvent.click(
+			within(input).getByRole("button", { name: /^web_fetch/ }),
+		);
+		const fold = within(input).getByRole("button", {
+			name: "Tools: same as step 2",
+		});
+		fold.focus();
+		const elements = () => [
+			...within(input).getAllByRole("heading"),
+			...within(input).getAllByRole("button"),
+			within(input).getByText("Elided"),
+		];
+		const before = elements();
+		expect(within(input).queryByText(/tokens/)).toBeNull();
+
+		held.resolve();
+		await within(input).findAllByText("50 tokens · cached");
+		expect(fold).toHaveFocus();
+		const after = elements();
+		expect(after).toHaveLength(before.length);
+		for (const [index, element] of after.entries()) {
+			expect(element).toBe(before[index]);
+		}
 	});
 
 	it("shows the input and output without counts when they cannot be loaded", async () => {

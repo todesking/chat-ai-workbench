@@ -7,6 +7,7 @@ import {
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
 import {
+	animationsFinished,
 	asidePane,
 	assistantMessages,
 	openGenerationDetails,
@@ -151,8 +152,8 @@ async function isCut(text: Locator): Promise<boolean> {
 }
 
 // The boxes of two elements, read at the same moment. The second is waited for
-// before the first is looked up, as the render that adds the second may replace
-// the first.
+// before the first is looked up, as the render that adds the second may move or
+// replace the first.
 async function boxesOf(first: Locator, second: Locator) {
 	const other = await second.elementHandle();
 	return first.evaluate((element, other) => {
@@ -337,7 +338,6 @@ test("aligns the tokens with the heading of a fold", async ({
 	);
 	await details.getByRole("tab", { name: "Steps" }).click();
 	const fold = details.getByRole("button", { name: /^Same as step 1/ });
-	// The arrival of the tokens replaces the fold's button.
 	const [label, tokens] = await boxesOf(
 		fold,
 		fold.locator("xpath=following-sibling::span"),
@@ -345,4 +345,47 @@ test("aligns the tokens with the heading of a fold", async ({
 	expect(
 		Math.abs(label.y + label.height / 2 - (tokens.y + tokens.height / 2)),
 	).toBeLessThan(1);
+});
+
+test("leaves a fold in place while it is used as its tokens arrive", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const conversation = await createConversation(api, { title: "Folds" });
+	llm.replyToolCalls([{ name: "web_fetch", arguments: { url: "none" } }]);
+	llm.reply("Looked up.");
+	await sendMessage(api, conversation.id, null, "Look it up.", {
+		tools: { web_fetch: {} },
+	});
+	await waitForConversation(api, conversation.id);
+	const { promise: held, resolve: release } = Promise.withResolvers<void>();
+	await page.route("**/tokens", async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/c/${conversation.id}`);
+	const details = await openGenerationDetails(
+		page,
+		assistantMessages(page).last(),
+	);
+	await details.getByRole("tab", { name: "Steps" }).click();
+	const fold = details.getByRole("button", { name: /^Same as step 1/ });
+	const tokens = fold.locator("xpath=following-sibling::span");
+	await expect(fold).toBeVisible();
+	await animationsFinished(details);
+	await expect(tokens).toHaveCount(0);
+
+	// Pressed before the tokens arrive, released after.
+	await fold.hover();
+	await page.mouse.down();
+	await expect(fold).toBeFocused();
+	await animationsFinished(fold);
+	const before = await fold.boundingBox();
+	release();
+	await expect(tokens).toBeVisible();
+	await expect(fold).toBeFocused();
+	expect(await fold.boundingBox()).toEqual(before);
+	await page.mouse.up();
+	await expect(fold).toHaveAttribute("aria-expanded", "true");
 });

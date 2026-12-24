@@ -18,7 +18,9 @@ export function TokenCount({
 }
 
 // A heading (or a line standing for one) followed by the tokens of what it
-// heads; the heading alone when that is not counted.
+// heads, if that is counted. The heading is wrapped either way: when the tokens
+// arrive later, a button in it must not be mounted again, which would drop its
+// focus and a click in progress.
 export function WithTokens({
 	estimate,
 	children,
@@ -26,7 +28,6 @@ export function WithTokens({
 	estimate: TokenEstimate | null | undefined;
 	children: ReactNode;
 }) {
-	if (estimate == null) return children;
 	return (
 		<div className="flex flex-wrap items-center gap-x-2">
 			{children}
