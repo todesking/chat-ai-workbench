@@ -33,20 +33,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "../ui/table.tsx";
+import { Block } from "./block.tsx";
 import { ProjectContextView } from "./project-context.tsx";
 
 export type GenerationData = Omit<GenerationSnapshot, "settings"> & {
 	settings: GenerationSettings;
 };
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-	return (
-		<section aria-label={title} className="flex flex-col gap-2">
-			<h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
-			{children}
-		</section>
-	);
-}
 
 type Field = [label: string, value: ReactNode];
 
