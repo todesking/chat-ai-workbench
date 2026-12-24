@@ -98,6 +98,7 @@ export type SettingsForm = {
 	// The enabled tools, in the order of the settings.
 	tools: ToolForm[];
 	maxSteps: string;
+	compactThreshold: string;
 	prefetch: PrefetchMode;
 	// Empty means the default; only used while `prefetch` is not "off".
 	prefetchMaxUrls: string;
@@ -119,6 +120,7 @@ export type SettingsField =
 	| "tools"
 	| ToolField
 	| "maxSteps"
+	| "compactThreshold"
 	| "prefetchUrls"
 	| "prefetchMaxUrls";
 
@@ -150,16 +152,27 @@ function isParamSet(form: SettingsForm, key: ParamKey): boolean {
 	return text.trim() !== "";
 }
 
-// Whether to show a common parameter: one that is not sent to the provider
-// ("unsent") is hidden once it is not set. `supported` is undefined when the
-// provider does not tell what it takes.
+// Whether to show a field: one the provider has no use for ("unsent") is
+// hidden once it is not set.
+type FieldState = "sent" | "unsent" | "hidden";
+
+// `supported` is undefined when the provider does not tell what it takes.
 export function paramState(
 	form: SettingsForm,
 	key: ParamKey,
 	supported: readonly ParamKey[] | undefined,
-): "sent" | "unsent" | "hidden" {
+): FieldState {
 	if (supported === undefined || supported.includes(key)) return "sent";
 	return isParamSet(form, key) ? "unsent" : "hidden";
+}
+
+// `provider` is undefined while it is not known what the provider supports.
+export function compactThresholdState(
+	form: SettingsForm,
+	provider: { supportsCompaction?: boolean | undefined } | undefined,
+): FieldState {
+	if (provider === undefined || provider.supportsCompaction) return "sent";
+	return form.compactThreshold.trim() === "" ? "hidden" : "unsent";
 }
 
 function jsonText(value: JsonValue | undefined): string {
@@ -195,6 +208,7 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 		extraBody: jsonText(settings.extraBody),
 		tools: toolForms(settings),
 		maxSteps: numberText(settings.maxSteps),
+		compactThreshold: numberText(settings.compactThreshold),
 		prefetch: settings.prefetchUrls?.onError ?? "off",
 		prefetchMaxUrls: numberText(settings.prefetchUrls?.maxUrls),
 		source: settings,
@@ -243,6 +257,7 @@ const FIELDS = new Set<string>([
 	"extraBody",
 	"tools",
 	"maxSteps",
+	"compactThreshold",
 	"prefetchUrls",
 	"prefetchMaxUrls",
 ]);
@@ -545,6 +560,13 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			form.maxSteps,
 			before.maxSteps,
 			original.maxSteps,
+			parseNumber,
+		),
+		compactThreshold: read(
+			"compactThreshold",
+			form.compactThreshold,
+			before.compactThreshold,
+			original.compactThreshold,
 			parseNumber,
 		),
 		prefetchUrls: readPrefetch(),

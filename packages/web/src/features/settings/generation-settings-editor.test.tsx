@@ -8,7 +8,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/query-client.ts";
-import { mockApi, Reply } from "../../test-utils.tsx";
+import { chooseModel, deferred, mockApi, Reply } from "../../test-utils.tsx";
 import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
@@ -418,6 +418,114 @@ describe("GenerationSettingsEditor", () => {
 			]) {
 				expect(screen.getByLabelText(label)).toBeInTheDocument();
 			}
+		});
+	});
+
+	describe("with a threshold for compacting the history", () => {
+		const LABEL = "Compact history above (tokens)";
+		const UNUSED = "Not used by this provider";
+		const routes = (providers: () => unknown) =>
+			mockApi([
+				["GET", /^\/api\/providers$/, providers],
+				["GET", /^\/api\/providers\/[^/]+\/models$/, () => ({ models: [] })],
+			]);
+		const providers = [
+			{ id: "p", name: "Named", type: "openai", supportsCompaction: true },
+			{ id: "other", name: "Other", type: "anthropic" },
+		];
+		const chooseProvider = async (name: string) => {
+			await userEvent.click(screen.getByRole("combobox", { name: "Provider" }));
+			await userEvent.click(await screen.findByRole("option", { name }));
+		};
+		const providersShown = () =>
+			waitFor(() =>
+				expect(
+					screen.getByRole("combobox", { name: "Provider" }),
+				).toHaveTextContent(/Named|Other/),
+			);
+
+		it("edits it", async () => {
+			routes(() => providers);
+			const latest = renderEditor({ provider: "p", model: "m" });
+			await providersShown();
+			const field = screen.getByLabelText(LABEL);
+			expect(screen.getByText(/loses its details/)).toBeInTheDocument();
+			await userEvent.type(field, "0");
+			expect(field).toHaveAttribute("aria-invalid", "true");
+			expect(latest()?.ok).toBe(false);
+			await userEvent.clear(field);
+			await userEvent.type(field, "5000");
+			await waitFor(() =>
+				expect(latest()).toEqual({
+					ok: true,
+					settings: { provider: "p", model: "m", compactThreshold: 5000 },
+				}),
+			);
+			await userEvent.clear(field);
+			await waitFor(() =>
+				expect(latest()).toEqual({
+					ok: true,
+					settings: { provider: "p", model: "m" },
+				}),
+			);
+		});
+
+		it("has no field for a provider that does not compact", async () => {
+			routes(() => providers);
+			renderEditor({ provider: "other", model: "m" });
+			await waitFor(() => expect(screen.queryByLabelText(LABEL)).toBeNull());
+			await chooseProvider("Named");
+			expect(screen.getByLabelText(LABEL)).toBeInTheDocument();
+		});
+
+		it("keeps a value that the chosen provider does not use until it is cleared", async () => {
+			routes(() => providers);
+			const latest = renderEditor({
+				provider: "p",
+				model: "m",
+				compactThreshold: 5000,
+			});
+			await providersShown();
+			expect(screen.queryByText(UNUSED)).toBeNull();
+			await chooseProvider("Other");
+			expect(screen.getByText(UNUSED)).toBeInTheDocument();
+			expect(screen.getByLabelText(LABEL)).toHaveValue("5000");
+			await chooseModel(screen.getByLabelText("Model"), "n");
+			await waitFor(() =>
+				expect(latest()).toEqual({
+					ok: true,
+					settings: { provider: "other", model: "n", compactThreshold: 5000 },
+				}),
+			);
+			await userEvent.clear(screen.getByLabelText(LABEL));
+			expect(screen.queryByLabelText(LABEL)).toBeNull();
+		});
+
+		it("does not tell that it is not used before the providers are known", async () => {
+			const loading = deferred();
+			routes(async () => {
+				await loading.promise;
+				return providers;
+			});
+			renderEditor({ provider: "other", model: "m", compactThreshold: 5000 });
+			expect(screen.getByLabelText(LABEL)).toHaveValue("5000");
+			expect(screen.queryByText(UNUSED)).toBeNull();
+			loading.resolve();
+			expect(await screen.findByText(UNUSED)).toBeInTheDocument();
+		});
+
+		it("does not tell that it is not used when the providers cannot be loaded", async () => {
+			const api = routes(
+				() => new Reply(500, { error: { code: "internal", message: "No" } }),
+			);
+			renderEditor({ provider: "other", model: "m", compactThreshold: 5000 });
+			await waitFor(() =>
+				expect(api.requests.map(({ path }) => path)).toContain(
+					"/api/providers",
+				),
+			);
+			expect(screen.getByLabelText(LABEL)).toHaveValue("5000");
+			expect(screen.queryByText(UNUSED)).toBeNull();
 		});
 	});
 
