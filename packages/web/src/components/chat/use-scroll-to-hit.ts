@@ -1,6 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
-import { historyKey } from "../layout/use-main-scroll-restoration.ts";
+import { historyKey } from "../../lib/history-key.ts";
+import { findMessageArticle } from "./message-elements.ts";
 
 // How long a hit not rendered yet (such as one in the narrow screen's aside
 // sheet, which mounts after the page) is waited for.
@@ -9,13 +10,6 @@ const HIT_WAIT_MS = 2000;
 // The history entries whose hit was already scrolled to, so that coming back
 // to one leaves the page where it would be instead of jumping again.
 const scrolledEntries = new Set<string>();
-
-function findMessage(id: string): HTMLElement | undefined {
-	const articles = document.querySelectorAll<HTMLElement>(
-		"article[data-message-id]",
-	);
-	return [...articles].find((article) => article.dataset.messageId === id);
-}
 
 // Scrolls to the message `hit` (on the main thread or in the aside pane) once
 // the page is `ready`, when a navigation brings a new `hit`. Later renders
@@ -44,7 +38,7 @@ export function useScrollToHit(hit: string | undefined, ready: boolean): void {
 			scrolledEntries.add(entry);
 		};
 		const scroll = () => {
-			const message = findMessage(hit);
+			const message = findMessageArticle(document, hit);
 			if (message === undefined) return false;
 			message.scrollIntoView({ block: "start" });
 			finish();

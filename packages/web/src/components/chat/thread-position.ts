@@ -1,3 +1,5 @@
+import { findMessageArticle, messageArticles } from "./message-elements.ts";
+
 // How far from the very end a thread may be and still count as at its end
 // (sub-pixel layout, a nudge of the wheel).
 const END_SLACK_PX = 4;
@@ -15,12 +17,6 @@ export function isAtEnd(scroller: HTMLElement): boolean {
 		scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <=
 		END_SLACK_PX
 	);
-}
-
-function messageArticles(scroller: HTMLElement): HTMLElement[] {
-	return [
-		...scroller.querySelectorAll<HTMLElement>("article[data-message-id]"),
-	];
 }
 
 // The position of `scroller`: the first message reaching below its top edge
@@ -45,9 +41,7 @@ export function placeMessage(
 	messageId: string,
 	offset: number,
 ): boolean {
-	const article = messageArticles(scroller).find(
-		(element) => element.dataset.messageId === messageId,
-	);
+	const article = findMessageArticle(scroller, messageId);
 	if (article === undefined) return false;
 	const delta =
 		article.getBoundingClientRect().top -

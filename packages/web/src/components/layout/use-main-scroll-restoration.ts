@@ -1,12 +1,8 @@
-import { type ParsedLocation, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { type RefObject, useEffect } from "react";
+import { historyKey } from "../../lib/history-key.ts";
 
 export const MAIN_ID = "app-main";
-
-// Identifies a history entry (kept across reloads by the history state).
-export function historyKey(location: ParsedLocation): string {
-	return location.state.__TSR_key ?? location.href;
-}
 
 // Restores the layout's scrolling `main` when coming back to a history entry
 // (back link, browser back or forward). Scrolling it to the top on other
