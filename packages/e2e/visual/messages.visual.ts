@@ -1,4 +1,4 @@
-import type { ContentPart } from "@caw/core";
+import type { ContentPart } from "@caw/shared";
 import { parseResponse } from "hono/client";
 import { type ApiClient, importConversation } from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";

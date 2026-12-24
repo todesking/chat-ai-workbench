@@ -1,4 +1,4 @@
-import type { Config, PresetSettings } from "@caw/core";
+import type { Config, PresetSettings } from "@caw/shared";
 import type { Locator } from "@playwright/test";
 import {
 	createConversation,

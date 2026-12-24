@@ -1,14 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createConversation } from "@caw/core";
 import {
 	AppSettingsSchema,
 	BackupResultSchema,
 	ConfigSchema,
 	ConfigStatusSchema,
-	createConversation,
 	ProviderSchema,
-} from "@caw/core";
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,

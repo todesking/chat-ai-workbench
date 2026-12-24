@@ -1,5 +1,5 @@
-import type { ContentPart, JsonObject } from "@caw/core";
 import type { AppType } from "@caw/server";
+import type { ContentPart, JsonObject } from "@caw/shared";
 import { expect } from "@playwright/test";
 import { hc, parseResponse } from "hono/client";
 

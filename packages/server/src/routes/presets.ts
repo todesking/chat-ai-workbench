@@ -2,7 +2,7 @@ import {
 	CreatePresetBodySchema,
 	PresetViewSchema,
 	UpdatePresetBodySchema,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
 import { IdParamSchema } from "../params.ts";

@@ -1,17 +1,19 @@
 import {
-	GenerationPageSchema,
-	GenerationPurposeSchema,
-	GenerationSchema,
-	GenerationStatusSchema,
 	getGeneration,
 	getLlmCallRaw,
 	getLlmCallTokens,
 	getResolvedLlmCallContext,
+	listGenerations,
+} from "@caw/core";
+import {
+	GenerationPageSchema,
+	GenerationPurposeSchema,
+	GenerationSchema,
+	GenerationStatusSchema,
 	LlmCallRawSchema,
 	LlmCallTokensSchema,
-	listGenerations,
 	ResolvedModelContextSchema,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";

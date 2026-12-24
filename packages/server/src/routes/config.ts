@@ -3,7 +3,7 @@ import {
 	AppSettingsSchema,
 	BackupResultSchema,
 	ConfigStatusSchema,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute } from "@hono/zod-openapi";
 import {
 	type AppDeps,

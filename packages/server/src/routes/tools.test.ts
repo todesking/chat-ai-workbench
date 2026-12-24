@@ -2,15 +2,17 @@ import {
 	createConversation,
 	createToolRegistry,
 	defineTool,
-	GenerationEventSchema,
-	GenerationSchema,
 	kagiSearchTool,
 	optionsJsonSchema,
-	PostMessagesResultSchema,
 	putBlob,
-	ToolInfoSchema,
 	webFetchTool,
 } from "@caw/core";
+import {
+	GenerationEventSchema,
+	GenerationSchema,
+	PostMessagesResultSchema,
+	ToolInfoSchema,
+} from "@caw/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import * as z from "zod";
 import {

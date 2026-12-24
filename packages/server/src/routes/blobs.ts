@@ -1,10 +1,9 @@
+import { getBlob, uploadAttachment } from "@caw/core";
 import {
 	ATTACHMENT_MAX_BYTES,
-	getBlob,
 	UploadBlobBodySchema,
 	UploadedBlobSchema,
-	uploadAttachment,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import {

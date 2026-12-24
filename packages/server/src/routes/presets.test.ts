@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigSchema, PresetViewSchema } from "@caw/core";
+import { ConfigSchema, PresetViewSchema } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,

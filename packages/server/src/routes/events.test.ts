@@ -1,15 +1,15 @@
 import { writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { createConversation } from "@caw/core";
+import { settle } from "@caw/core/testing";
 import {
 	type AppEvent,
 	ConversationSchema,
-	createConversation,
 	GenerationSchema,
 	PostMessagesResultSchema,
 	PresetViewSchema,
-} from "@caw/core";
-import { settle } from "@caw/core/testing";
+} from "@caw/shared";
 import { serve } from "@hono/node-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";

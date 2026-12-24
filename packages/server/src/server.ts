@@ -18,8 +18,8 @@ import {
 	Providers,
 	recoverInterruptedGenerations,
 	resolveDataPaths,
-	serverPort,
 } from "@caw/core";
+import { serverPort } from "@caw/shared";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 

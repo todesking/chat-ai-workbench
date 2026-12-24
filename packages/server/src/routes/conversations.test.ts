@@ -1,19 +1,21 @@
 import {
 	addMessage,
-	ConversationDetailSchema,
-	ConversationPageSchema,
-	ConversationSchema,
 	createConversation,
 	createGeneration,
 	createProject,
-	EffectiveSettingsSchema,
-	GenerationSchema,
 	getConversation,
 	markConversationSeen,
-	PostMessagesResultSchema,
 	softDeleteConversation,
 	updateGeneration,
 } from "@caw/core";
+import {
+	ConversationDetailSchema,
+	ConversationPageSchema,
+	ConversationSchema,
+	EffectiveSettingsSchema,
+	GenerationSchema,
+	PostMessagesResultSchema,
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,

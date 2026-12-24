@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	addMessage,
-	ConversationDetailSchema,
 	createConversation,
 	createGeneration,
 	migrateDatabase,
 	openMemoryDatabase,
 } from "@caw/core";
 import { migrationsBefore } from "@caw/core/testing";
+import { ConversationDetailSchema } from "@caw/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,

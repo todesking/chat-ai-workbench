@@ -1,16 +1,10 @@
 import {
-	type AppSettingsSchema,
-	type Config,
-	type ConversationSchema,
-	type ConversationSummarySchema,
 	type ConversationWithStatus,
 	type Db,
 	findAncestorGeneration,
 	findPreviousVersionGenerationId,
 	type Generation,
 	type GenerationListItem,
-	type GenerationSchema,
-	type GenerationSummarySchema,
 	getGeneration,
 	getLlmCalls,
 	getMessageByGenerationId,
@@ -18,16 +12,24 @@ import {
 	getToolRuns,
 	type LlmCall,
 	type Message,
+	type StoredToolRun,
+	stepTotals,
+} from "@caw/core";
+import {
+	type AppSettingsSchema,
+	type Config,
+	type ConversationSchema,
+	type ConversationSummarySchema,
+	type GenerationSchema,
+	type GenerationSummarySchema,
 	type MessageContent,
 	type MessageGenerationSchema,
 	type MessageSchema,
 	OUTPUT_PREVIEW_LENGTH,
 	type ProviderConfig,
 	type ProviderSchema,
-	type StoredToolRun,
-	stepTotals,
 	submitKey,
-} from "@caw/core";
+} from "@caw/shared";
 import type { z } from "@hono/zod-openapi";
 import { notFound } from "./errors.ts";
 import type { ProvidersApi } from "./router.ts";

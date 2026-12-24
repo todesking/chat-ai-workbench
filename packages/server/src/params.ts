@@ -1,4 +1,4 @@
-import { JsonValueSchema } from "@caw/core";
+import { JsonValueSchema } from "@caw/shared";
 import { z } from "@hono/zod-openapi";
 
 // The API's schemas are named in @caw/shared with `.meta({ id })`, but

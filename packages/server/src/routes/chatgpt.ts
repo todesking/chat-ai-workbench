@@ -1,4 +1,4 @@
-import { ChatGptLoginSchema, ChatGptStatusSchema } from "@caw/core";
+import { ChatGptLoginSchema, ChatGptStatusSchema } from "@caw/shared";
 import { createRoute } from "@hono/zod-openapi";
 import { ApiError, notFound } from "../errors.ts";
 import { ProviderIdParamSchema } from "../params.ts";

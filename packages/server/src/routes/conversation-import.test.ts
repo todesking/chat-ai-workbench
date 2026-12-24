@@ -1,16 +1,18 @@
 import {
-	ConversationDetailSchema,
-	ConversationPageSchema,
 	createConversation,
 	createProject,
 	getConversation,
-	ImportConversationResultSchema,
 	listSiblings,
-	PostMessagesResultSchema,
 	putBlob,
-	SearchPageSchema,
 	trashProject,
 } from "@caw/core";
+import {
+	ConversationDetailSchema,
+	ConversationPageSchema,
+	ImportConversationResultSchema,
+	PostMessagesResultSchema,
+	SearchPageSchema,
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,

@@ -1,4 +1,3 @@
-export * from "@caw/shared";
 export * from "./app-event-bus.ts";
 export * from "./attachments/index.ts";
 export * from "./chatgpt/index.ts";

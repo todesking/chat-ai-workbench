@@ -1,29 +1,31 @@
 import {
 	type Conversation,
+	createConversation,
+	getConversation,
+	importConversation,
+	listConversations,
+	listMessages,
+	markConversationSeen,
+	resolveEffectiveSettings,
+	restoreConversation,
+	softDeleteConversation,
+	updateConversation,
+	withConversationStatus,
+} from "@caw/core";
+import {
 	ConversationDetailSchema,
 	ConversationListStateSchema,
 	ConversationPageSchema,
 	ConversationSchema,
 	CreateConversationBodySchema,
-	createConversation,
 	EffectiveSettingsSchema,
 	GenerationSchema,
-	getConversation,
 	ImportConversationBodySchema,
 	ImportConversationResultSchema,
-	importConversation,
-	listConversations,
-	listMessages,
-	markConversationSeen,
 	PostMessagesBodySchema,
 	PostMessagesResultSchema,
-	resolveEffectiveSettings,
-	restoreConversation,
-	softDeleteConversation,
 	UpdateConversationBodySchema,
-	updateConversation,
-	withConversationStatus,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { ApiError, notFound } from "../errors.ts";
