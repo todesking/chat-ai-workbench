@@ -137,7 +137,7 @@ scene(
 		await expect(dialog.getByLabel("textVerbosity")).toHaveText("low");
 		await expect(dialog.getByText("Not in the model's list")).toBeVisible();
 		const { width } = page.viewportSize() ?? { width: 1280 };
-		await page.setViewportSize({ width, height: 2400 });
+		await page.setViewportSize({ width, height: 3000 });
 		await shot("", { of: dialog });
 
 		const json = dialog.getByLabel("Provider options");
