@@ -1,10 +1,10 @@
-import type { LlmMessage, LlmTool, LlmToolChoice } from "../llm/types.ts";
-import type { ContentPart } from "../shared/content.ts";
 import type {
+	ContentPart,
 	ContextPart,
 	ModelContext,
 	SystemSection,
-} from "../shared/context.ts";
+} from "@caw/shared";
+import type { LlmMessage, LlmTool, LlmToolChoice } from "../llm/types.ts";
 
 // Resolves the references of a context; undefined for a part that is not
 // found.

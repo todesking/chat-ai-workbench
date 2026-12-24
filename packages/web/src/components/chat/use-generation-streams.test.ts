@@ -1,4 +1,4 @@
-import type { GenerationEvent } from "@caw/core/shared";
+import type { GenerationEvent } from "@caw/shared";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GenerationStreamHandlers } from "../../lib/generation-stream.ts";

@@ -1,4 +1,4 @@
-import { hasConnectionFields } from "@caw/core/shared";
+import { hasConnectionFields } from "@caw/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";

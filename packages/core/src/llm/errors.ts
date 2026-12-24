@@ -1,3 +1,4 @@
+import type { JsonValue } from "@caw/shared";
 import {
 	APICallError,
 	InvalidResponseDataError,
@@ -6,7 +7,6 @@ import {
 	TypeValidationError,
 } from "ai";
 import { errorMessage } from "../error-message.ts";
-import type { JsonValue } from "../shared/json-value.ts";
 import {
 	isAbortError,
 	isQuotaError,

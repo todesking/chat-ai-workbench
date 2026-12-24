@@ -1,4 +1,12 @@
 import {
+	type GenerationStatus,
+	type MessageAside,
+	MessageAsideSchema,
+	type MessageContent,
+	MessageContentSchema,
+	type MessageRole,
+} from "@caw/shared";
+import {
 	and,
 	asc,
 	desc,
@@ -10,16 +18,6 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import {
-	type MessageContent,
-	MessageContentSchema,
-} from "../shared/content.ts";
-import {
-	type MessageAside,
-	MessageAsideSchema,
-	type MessageRole,
-} from "../shared/conversation.ts";
-import type { GenerationStatus } from "../shared/generation.ts";
 import { uuidv7 } from "../uuid.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";

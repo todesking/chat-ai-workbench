@@ -1,27 +1,21 @@
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import {
-	type MessageContent,
-	MessageContentSchema,
-} from "../shared/content.ts";
 import {
 	type GenerationErrorInfo,
 	GenerationErrorInfoSchema,
 	type GenerationPurpose,
+	type GenerationSettings,
+	GenerationSettingsSchema,
 	type GenerationStatus,
 	InputMessageIdsSchema,
+	type MessageContent,
+	MessageContentSchema,
+	type ProjectContext,
+	ProjectContextSchema,
 	type ProviderSnapshot,
 	ProviderSnapshotSchema,
 	type ToolOptions,
 	ToolOptionsSchema,
-} from "../shared/generation.ts";
-import {
-	type ProjectContext,
-	ProjectContextSchema,
-} from "../shared/projects.ts";
-import {
-	type GenerationSettings,
-	GenerationSettingsSchema,
-} from "../shared/settings.ts";
+} from "@caw/shared";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { uuidv7 } from "../uuid.ts";
 import {
 	type CursorConditions,

@@ -1,3 +1,4 @@
+export * from "@caw/shared";
 export * from "./app-event-bus.ts";
 export * from "./attachments/index.ts";
 export * from "./chatgpt/index.ts";
@@ -20,6 +21,5 @@ export * from "./logger.ts";
 export * from "./media-type.ts";
 export * from "./projects/index.ts";
 export * from "./settings-resolution.ts";
-export * from "./shared/index.ts";
 export * from "./tools/index.ts";
 export * from "./uuid.ts";

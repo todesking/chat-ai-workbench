@@ -1,3 +1,4 @@
+import type { ProjectListState } from "@caw/shared";
 import {
 	and,
 	asc,
@@ -9,7 +10,6 @@ import {
 	isNull,
 	sql,
 } from "drizzle-orm";
-import type { ProjectListState } from "../shared/projects.ts";
 import { uuidv7 } from "../uuid.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";

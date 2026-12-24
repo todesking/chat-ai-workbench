@@ -1,4 +1,4 @@
-import { CITE_FAMILY, findCitationMarkers } from "@caw/core/shared";
+import { CITE_FAMILY, findCitationMarkers } from "@caw/shared";
 import type {
 	Data,
 	Parent,

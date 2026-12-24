@@ -1,4 +1,4 @@
-import type { GenerationUsage } from "@caw/core/shared";
+import type { GenerationUsage } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";

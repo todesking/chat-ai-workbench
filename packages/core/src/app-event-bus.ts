@@ -1,7 +1,7 @@
+import type { AppEvent } from "@caw/shared";
 import { errorMessage } from "./error-message.ts";
 import type { EventObserver } from "./event-iterator.ts";
 import { consoleLogger, type Logger } from "./logger.ts";
-import type { AppEvent } from "./shared/app-events.ts";
 
 export type AppEventObserver = EventObserver<AppEvent>;
 

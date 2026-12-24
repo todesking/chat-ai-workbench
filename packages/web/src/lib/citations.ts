@@ -1,8 +1,4 @@
-import {
-	CITE_FAMILY,
-	findCitationMarkers,
-	type SourcePart,
-} from "@caw/core/shared";
+import { CITE_FAMILY, findCitationMarkers, type SourcePart } from "@caw/shared";
 import type { ContentPart } from "./api-types.ts";
 
 export type SourceMap = ReadonlyMap<string, SourcePart>;

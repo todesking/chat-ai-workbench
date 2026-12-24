@@ -1,6 +1,6 @@
+import type { JsonObject } from "@caw/shared";
 import { describe, expect, it, vi } from "vitest";
 import { ApiKeyError, ApiKeyResolver } from "../../config/api-key.ts";
-import type { JsonObject } from "../../shared/json-value.ts";
 import { createToolRegistry, optionsJsonSchema } from "../registry.ts";
 import { type TestToolContext, testToolContext } from "../test-helpers.ts";
 import type { ToolFetch, ToolFetchInit, ToolResult } from "../types.ts";

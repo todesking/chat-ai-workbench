@@ -1,4 +1,4 @@
-import { highlightSegments } from "@caw/core/shared";
+import { highlightSegments } from "@caw/shared";
 
 // The ranges of the occurrences of the terms in the text below `root`,
 // ignoring case and found as the search page marks them (see

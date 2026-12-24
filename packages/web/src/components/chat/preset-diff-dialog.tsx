@@ -1,4 +1,4 @@
-import type { GenerationSettings, Preset } from "@caw/core/shared";
+import type { GenerationSettings, Preset } from "@caw/shared";
 import { PresetDiff } from "../generations/diff-view.tsx";
 import {
 	Dialog,

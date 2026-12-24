@@ -1,5 +1,4 @@
-import type { JsonObject } from "../shared/json-value.ts";
-import { applyMergePatch } from "../shared/merge-patch.ts";
+import { applyMergePatch, type JsonObject } from "@caw/shared";
 import type {
 	FetchFunction,
 	LlmErrorCode,

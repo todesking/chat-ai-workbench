@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
-import type { LlmTool } from "../llm/types.ts";
-import type { ContentPart, ToolResultPart } from "../shared/content.ts";
 import {
+	type ContentPart,
 	type ModelContext,
 	ModelContextSchema,
+	type ProjectContext,
 	ResolvedModelContextSchema,
-} from "../shared/context.ts";
-import type { ProjectContext } from "../shared/projects.ts";
+	type ToolResultPart,
+} from "@caw/shared";
+import { describe, expect, it } from "vitest";
+import type { LlmTool } from "../llm/types.ts";
 import {
 	type BuildContextInput,
 	buildModelContext,

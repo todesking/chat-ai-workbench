@@ -1,6 +1,6 @@
 // Loaded by the router and the sidebar, so nothing here may pull in the
-// schemas of `@caw/core/shared` (types only); see search-terms.ts.
-import type { ConversationSearchHit } from "@caw/core/shared";
+// schemas of `@caw/shared` (types only); see search-terms.ts.
+import type { ConversationSearchHit } from "@caw/shared";
 import type { ConversationSearch } from "./conversation-search.ts";
 
 // The search page's URL search: the query as typed.

@@ -1,4 +1,4 @@
-import type { SourcePart } from "@caw/core/shared";
+import type { SourcePart } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import {
 	messageSources,

@@ -1,26 +1,24 @@
 import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { errorMessage } from "../error-message.ts";
-import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
-import { consoleLogger, type Logger } from "../logger.ts";
 import {
 	type Config,
 	ConfigSchema,
 	configJsonSchema,
 	createDefaultConfig,
+	formatIssues,
+	type JsonObject,
 	type Preset,
+	type PresetSettings,
+	type ProviderConfig,
+	type SettingsIssue,
 	type TitleGenerationConfig,
 	type UiConfig,
-} from "../shared/config.ts";
-import type { JsonObject } from "../shared/json-value.ts";
-import type { ProviderConfig } from "../shared/providers.ts";
-import {
-	formatIssues,
-	type PresetSettings,
-	type SettingsIssue,
 	zodIssues,
-} from "../shared/settings.ts";
+} from "@caw/shared";
+import { errorMessage } from "../error-message.ts";
+import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
+import { consoleLogger, type Logger } from "../logger.ts";
 import { uuidv7 } from "../uuid.ts";
 import {
 	type DataPathOptions,

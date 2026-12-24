@@ -1,8 +1,4 @@
-import type {
-	GenerationSettings,
-	Preset,
-	PresetSettings,
-} from "@caw/core/shared";
+import type { GenerationSettings, Preset, PresetSettings } from "@caw/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";

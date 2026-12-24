@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { JsonValue } from "../shared/json-value.ts";
+import type { JsonValue } from "@caw/shared";
 import type { ToolExecutionContext, ToolFetch } from "./types.ts";
 
 export type StoredTestBlob = { data: Uint8Array; mediaType: string };

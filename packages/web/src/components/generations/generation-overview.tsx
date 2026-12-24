@@ -2,7 +2,7 @@ import {
 	type GenerationSettings,
 	getPresetStatus,
 	type Preset,
-} from "@caw/core/shared";
+} from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { MouseEvent, ReactNode } from "react";

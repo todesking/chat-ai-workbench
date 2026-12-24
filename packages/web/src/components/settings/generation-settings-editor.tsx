@@ -2,7 +2,7 @@ import {
 	type GenerationSettings,
 	type Preset,
 	presetToSettings,
-} from "@caw/core/shared";
+} from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { type ApiError, errorMessage } from "../../lib/api.ts";

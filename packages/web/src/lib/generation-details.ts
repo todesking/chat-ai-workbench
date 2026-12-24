@@ -1,4 +1,4 @@
-import type { GenerationSettings } from "@caw/core/shared";
+import type { GenerationSettings } from "@caw/shared";
 import type { GenerationUsage, LlmCall, ToolRun } from "./api-types.ts";
 import { generationSteps } from "./generation-steps.ts";
 

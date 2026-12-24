@@ -1,3 +1,10 @@
+import {
+	type ImportConversationBody,
+	ImportConversationBodySchema,
+	type ImportMessage,
+	type MessageAside,
+	type MessageRole,
+} from "@caw/shared";
 import { and, eq } from "drizzle-orm";
 import { checkProject } from "./db/conversations.ts";
 import type { Db } from "./db/database.ts";
@@ -8,13 +15,6 @@ import {
 	checkSourceParts,
 	validateAside,
 } from "./generation/message-checks.ts";
-import {
-	type ImportConversationBody,
-	ImportConversationBodySchema,
-	type ImportMessage,
-	type MessageAside,
-	type MessageRole,
-} from "./shared/conversation.ts";
 import { uuidv7 } from "./uuid.ts";
 
 export type ImportErrorCode = "already_imported";

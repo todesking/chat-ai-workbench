@@ -1,3 +1,4 @@
+import type { Config, JsonObject, ProjectContext } from "@caw/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -9,9 +10,6 @@ import { getMessage } from "../db/messages.ts";
 import { createProject, updateProject } from "../db/projects.ts";
 import { generations } from "../db/schema.ts";
 import { createTextProjectDocument } from "../projects/documents.ts";
-import type { Config } from "../shared/config.ts";
-import type { JsonObject } from "../shared/json-value.ts";
-import type { ProjectContext } from "../shared/projects.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool } from "../tools/types.ts";
 import { GenerationRunner } from "./runner.ts";

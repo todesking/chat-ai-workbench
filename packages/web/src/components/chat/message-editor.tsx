@@ -1,4 +1,4 @@
-import type { FilePart } from "@caw/core/shared";
+import type { FilePart } from "@caw/shared";
 import { cn } from "cn";
 import { type ClipboardEvent, type KeyboardEvent, useState } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";

@@ -1,5 +1,5 @@
 import "katex/dist/katex.min.css";
-import { openCitationMarkerStart } from "@caw/core/shared";
+import { openCitationMarkerStart } from "@caw/shared";
 import { cn } from "cn";
 import type { Element, ElementContent } from "hast";
 import {

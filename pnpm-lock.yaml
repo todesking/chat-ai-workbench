@@ -193,6 +193,9 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.94
         version: 3.0.94(zod@4.6.7)
+      '@caw/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@joplin/turndown-plugin-gfm':
         specifier: ^1.0.71
         version: 1.0.71
@@ -263,6 +266,9 @@ importers:
       '@caw/server':
         specifier: workspace:*
         version: link:../server
+      '@caw/shared':
+        specifier: workspace:*
+        version: link:../shared
       hono:
         specifier: ^4.13.20
         version: 4.13.20
@@ -279,6 +285,9 @@ importers:
       '@caw/core':
         specifier: workspace:*
         version: link:../core
+      '@caw/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.20)
@@ -296,11 +305,17 @@ importers:
         specifier: ^24.19.2
         version: 24.19.2
 
+  packages/shared:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/web:
     dependencies:
-      '@caw/core':
+      '@caw/shared':
         specifier: workspace:*
-        version: link:../core
+        version: link:../shared
       '@tanstack/react-query':
         specifier: ^5.108.3
         version: 5.108.3(@types/react@19.3.0)(react@19.3.1)

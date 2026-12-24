@@ -1,6 +1,5 @@
+import type { ContentPart, ModelContext } from "@caw/shared";
 import { describe, expect, it } from "vitest";
-import type { ContentPart } from "../shared/content.ts";
-import type { ModelContext } from "../shared/context.ts";
 import type { ContextPartReader } from "./render.ts";
 import { loadTokenCounter } from "./token-counter.ts";
 import {

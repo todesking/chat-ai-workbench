@@ -1,10 +1,10 @@
+import type { GenerationEventData } from "@caw/shared";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import { getLlmCalls, stepTotals } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
 import { getMessageByGenerationId } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
-import type { GenerationEventData } from "../shared/generation-events.ts";
 import {
 	GenerationEventBuffer,
 	type GenerationEventObserver,

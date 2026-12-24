@@ -1,4 +1,4 @@
-import type { SearchSegment } from "@caw/core/shared";
+import type { SearchSegment } from "@caw/shared";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import type { SearchHit, SearchItem } from "../../lib/api-types.ts";

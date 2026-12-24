@@ -1,15 +1,15 @@
-import { pairedToolCallIds } from "../llm/messages.ts";
-import type { ContentPart } from "../shared/content.ts";
 import type {
+	ContentPart,
 	ContextMessage,
 	ContextPart,
 	ContextTool,
 	ContextToolChoice,
+	GenerationPurpose,
+	MessageRole,
 	ModelContext,
-} from "../shared/context.ts";
-import type { MessageRole } from "../shared/conversation.ts";
-import type { GenerationPurpose } from "../shared/generation.ts";
-import type { ProjectContext } from "../shared/projects.ts";
+	ProjectContext,
+} from "@caw/shared";
+import { pairedToolCallIds } from "../llm/messages.ts";
 import { projectSystemSections } from "./project-system.ts";
 import { TITLE_REQUEST } from "./title-request.ts";
 

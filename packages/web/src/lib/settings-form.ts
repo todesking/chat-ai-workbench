@@ -9,7 +9,7 @@ import {
 	MergePatchError,
 	type PrefetchUrls,
 	type ReasoningLevel,
-} from "@caw/core/shared";
+} from "@caw/shared";
 import type { GenerateRequest } from "./chat-api.ts";
 import {
 	optionsDraft,

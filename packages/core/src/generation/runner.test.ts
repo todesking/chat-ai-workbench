@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Config, GenerationEvent } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatGptAuth } from "../chatgpt/oauth.ts";
 import { Providers } from "../config/providers.ts";
@@ -18,8 +19,6 @@ import {
 import { getGeneration } from "../db/generations.ts";
 import { addMessage, getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
-import type { Config } from "../shared/config.ts";
-import type { GenerationEvent } from "../shared/generation-events.ts";
 import { GenerationRequestError, SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import {
 	type GenerationConfigSource,

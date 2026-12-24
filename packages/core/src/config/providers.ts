@@ -1,3 +1,10 @@
+import {
+	type ApiKeySource,
+	type Config,
+	hasConnectionFields,
+	type ProviderConfig,
+	providerLabel,
+} from "@caw/shared";
 import type { AppEventPublisher } from "../app-event-bus.ts";
 import { type ChatGptAuth, ChatGptAuthError } from "../chatgpt/oauth.ts";
 import { errorMessage } from "../error-message.ts";
@@ -9,13 +16,6 @@ import {
 } from "../llm/models.ts";
 import type { ResolvedProvider } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
-import type { Config } from "../shared/config.ts";
-import {
-	type ApiKeySource,
-	hasConnectionFields,
-	type ProviderConfig,
-	providerLabel,
-} from "../shared/providers.ts";
 import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
 import { SecretsFile } from "./secrets.ts";
 import { type ConfigStore, ConfigStoreError } from "./store.ts";

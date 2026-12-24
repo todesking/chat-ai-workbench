@@ -1,3 +1,4 @@
+import type { GenerationSettings, MessageRole, Preset } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createConversation, updateConversation } from "./db/conversations.ts";
 import { type Db, openMemoryDatabase } from "./db/database.ts";
@@ -10,9 +11,6 @@ import {
 	resolveGenerationSettings,
 	type SettingsContext,
 } from "./settings-resolution.ts";
-import type { Preset } from "./shared/config.ts";
-import type { MessageRole } from "./shared/conversation.ts";
-import type { GenerationSettings } from "./shared/settings.ts";
 
 const preset: Preset = {
 	id: "preset-1",

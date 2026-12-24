@@ -1,6 +1,5 @@
+import type { JsonObject, JsonValue, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
-import type { ToolResultBlob } from "../../shared/content.ts";
-import type { JsonObject, JsonValue } from "../../shared/json-value.ts";
 import {
 	isKagiAuthenticationStatus,
 	KagiApiKeyError,

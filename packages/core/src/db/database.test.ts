@@ -9,16 +9,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import type {
+	GenerationAttempt,
+	GenerationUsage,
+	JsonValue,
+	ResponseChunk,
+} from "@caw/shared";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type {
-	GenerationAttempt,
-	GenerationUsage,
-	ResponseChunk,
-} from "../shared/generation.ts";
-import type { JsonValue } from "../shared/json-value.ts";
 import {
 	type Db,
 	DEFAULT_MIGRATIONS_FOLDER,

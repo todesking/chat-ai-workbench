@@ -1,18 +1,19 @@
 import type {
+	ContentPart,
+	FilePart,
+	JsonObject,
+	JsonValue,
+	MessageContent,
+	ToolCallPart,
+	ToolResultPart,
+} from "@caw/shared";
+import type {
 	AssistantContent,
 	ModelMessage,
 	ToolResultPart as ModelToolResultPart,
 	ToolContent,
 } from "ai";
 import { isTextMediaType } from "../media-type.ts";
-import type {
-	ContentPart,
-	FilePart,
-	MessageContent,
-	ToolCallPart,
-	ToolResultPart,
-} from "../shared/content.ts";
-import type { JsonObject, JsonValue } from "../shared/json-value.ts";
 import { LlmConfigError } from "./errors.ts";
 import type { LlmMessage, LoadBlob, LoadFile } from "./types.ts";
 

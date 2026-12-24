@@ -4,7 +4,7 @@ import type {
 	GenerationUsage,
 	ToolCallPart,
 	ToolResultPart,
-} from "@caw/core/shared";
+} from "@caw/shared";
 import type {
 	ContentPart,
 	GenerationError,

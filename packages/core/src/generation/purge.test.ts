@@ -1,3 +1,4 @@
+import type { AppEvent, Config, MessageContent } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getBlob, putBlob } from "../db/blobs.ts";
 import {
@@ -14,9 +15,6 @@ import {
 	getProject,
 	trashProject,
 } from "../db/projects.ts";
-import type { AppEvent } from "../shared/app-events.ts";
-import type { Config } from "../shared/config.ts";
-import type { MessageContent } from "../shared/content.ts";
 import { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,

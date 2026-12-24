@@ -1,4 +1,4 @@
-import { splitSearchQuery } from "@caw/core/shared";
+import { splitSearchQuery } from "@caw/shared";
 
 // Whether the query has a term to search for (blank queries are not sent).
 export function hasSearchTerms(q: string | undefined): q is string {

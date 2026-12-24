@@ -1,4 +1,4 @@
-import type { JsonObject } from "@caw/core/shared";
+import type { JsonObject } from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";

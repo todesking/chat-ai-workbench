@@ -3,7 +3,7 @@ import {
 	type GenerationEvent,
 	GenerationEventSchema,
 	isTerminalEvent,
-} from "@caw/core/shared";
+} from "@caw/shared";
 
 export type GenerationStreamEnd = "terminal" | "failed";
 

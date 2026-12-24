@@ -1,4 +1,4 @@
-import type { SourcePart } from "@caw/core/shared";
+import type { SourcePart } from "@caw/shared";
 import { cn } from "cn";
 import {
 	formatPublishedAt,

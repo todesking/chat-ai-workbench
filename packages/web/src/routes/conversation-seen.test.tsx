@@ -1,4 +1,4 @@
-import type { GenerationEventData } from "@caw/core/shared";
+import type { GenerationEventData } from "@caw/shared";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

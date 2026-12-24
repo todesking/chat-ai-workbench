@@ -1,7 +1,7 @@
 import { JsonValueSchema } from "@caw/core";
 import { z } from "@hono/zod-openapi";
 
-// The API's schemas are named in @caw/core/shared with `.meta({ id })`, but
+// The API's schemas are named in @caw/shared with `.meta({ id })`, but
 // that makes the generator recurse forever on z.json(); `.openapi()` names
 // it in place. The schema predates the extension of zod, so it lacks the
 // method. Evaluated before any route is defined, as the routes import this

@@ -5,7 +5,7 @@ import {
 	type Preset,
 	type PresetStatus,
 	presetToSettings,
-} from "@caw/core/shared";
+} from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, FileDiff, SlidersHorizontal, Undo2 } from "lucide-react";

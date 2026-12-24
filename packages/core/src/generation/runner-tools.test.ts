@@ -1,3 +1,12 @@
+import {
+	type Config,
+	type GenerationEvent,
+	type JsonObject,
+	JsonObjectSchema,
+	type MessageContent,
+	type ToolCallPart,
+	type ToolResultPart,
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import { TITLE_REQUEST } from "../context/title-request.ts";
@@ -28,14 +37,6 @@ import {
 	sseChunks,
 } from "../llm/test-helpers.ts";
 import type { LlmMessage, LlmRequest } from "../llm/types.ts";
-import type { Config } from "../shared/config.ts";
-import type {
-	MessageContent,
-	ToolCallPart,
-	ToolResultPart,
-} from "../shared/content.ts";
-import type { GenerationEvent } from "../shared/generation-events.ts";
-import { type JsonObject, JsonObjectSchema } from "../shared/json-value.ts";
 import {
 	createKagiSearchTool,
 	KAGI_SEARCH_URL,

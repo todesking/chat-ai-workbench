@@ -1,4 +1,4 @@
-import type { ProviderType } from "../../shared/providers.ts";
+import type { ProviderType } from "@caw/shared";
 import { anthropicDriver } from "./anthropic.ts";
 import { chatgptDriver } from "./chatgpt.ts";
 import type { ProviderDriver } from "./driver.ts";

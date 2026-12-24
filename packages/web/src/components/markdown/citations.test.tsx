@@ -1,4 +1,4 @@
-import type { SourcePart } from "@caw/core/shared";
+import type { SourcePart } from "@caw/shared";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";

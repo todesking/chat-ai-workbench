@@ -1,4 +1,4 @@
-import type { GenerationEvent } from "@caw/core/shared";
+import type { GenerationEvent } from "@caw/shared";
 import {
 	type Dispatch,
 	type SetStateAction,

@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "@caw/core/shared";
+import type { JsonObject, JsonValue } from "@caw/shared";
 
 // Editing a tool's options with a form made from their JSON Schema (the
 // `optionsSchema` of `GET /api/tools`), or as JSON text when the form cannot

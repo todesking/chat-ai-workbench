@@ -1,14 +1,14 @@
+import type {
+	MessageContent,
+	ModelContext,
+	ResolvedContextMessage,
+	ResolvedModelContext,
+} from "@caw/shared";
 import type { Db } from "../db/database.ts";
 import { getLlmCallContext } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
 import { getMessageByGenerationId, getMessages } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
-import type { MessageContent } from "../shared/content.ts";
-import type {
-	ModelContext,
-	ResolvedContextMessage,
-	ResolvedModelContext,
-} from "../shared/context.ts";
 import { type ContextPartReader, resolveContextPart } from "./render.ts";
 
 export function resolveModelContext(

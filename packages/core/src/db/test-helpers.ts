@@ -1,7 +1,6 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ModelContext } from "../shared/context.ts";
-import type { GenerationAttempt } from "../shared/generation.ts";
+import type { GenerationAttempt, ModelContext } from "@caw/shared";
 import { type Db, DEFAULT_MIGRATIONS_FOLDER } from "./database.ts";
 import {
 	type LlmCallRecord,

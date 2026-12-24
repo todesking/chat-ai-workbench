@@ -1,4 +1,4 @@
-import type { GenerationEventData } from "@caw/core/shared";
+import type { GenerationEventData } from "@caw/shared";
 import {
 	act,
 	fireEvent,
