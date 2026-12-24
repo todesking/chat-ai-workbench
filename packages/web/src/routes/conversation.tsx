@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
+import { getRouteApi } from "@tanstack/react-router";
 import { Suspense, useCallback, useRef, useState } from "react";
 import { AsideFrame } from "../components/chat/aside-frame.tsx";
 import { AsideOpenerContext } from "../components/chat/aside-opener.ts";
@@ -8,8 +7,8 @@ import {
 	AsideInputProvider,
 	AsidePane,
 } from "../components/chat/aside-pane.tsx";
+import { ConversationHeader } from "../components/chat/conversation-header.tsx";
 import { ConversationToc } from "../components/chat/conversation-toc.tsx";
-import { IconTooltip } from "../components/chat/icon-tooltip.tsx";
 import { LazyGenerationDetailsSheet } from "../components/chat/lazy.ts";
 import { findMessageArticle } from "../components/chat/message-elements.ts";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
@@ -25,19 +24,11 @@ import { useThreadScrollRestoration } from "../components/chat/use-thread-scroll
 import { RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { useDocumentTitle } from "../components/common/use-document-title.ts";
-import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { conversationDraftKey } from "../lib/composer-draft.ts";
-import {
-	validateConversationSearch,
-	withoutSearchHit,
-} from "../lib/conversation-search.ts";
+import { validateConversationSearch } from "../lib/conversation-search.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
-import {
-	appSettingsQuery,
-	DEFAULT_SUBMIT_KEY,
-	projectQuery,
-} from "../lib/queries.ts";
+import { appSettingsQuery, DEFAULT_SUBMIT_KEY } from "../lib/queries.ts";
 import { readTocShown, writeTocShown } from "../lib/toc-state.ts";
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from "../lib/use-media-query.ts";
 
@@ -59,84 +50,6 @@ export function ConversationRoute() {
 			hitId={hit}
 			searchQuery={q}
 		/>
-	);
-}
-
-// The project a conversation is in, linking to the project's page; nothing
-// until the project is loaded.
-function ProjectCrumb({ projectId }: { projectId: string }) {
-	const project = useQuery(projectQuery(projectId));
-	if (project.data === undefined) return null;
-	return (
-		<>
-			<Link
-				to="/p/$projectId"
-				params={{ projectId }}
-				className="max-w-1/3 shrink-0 truncate text-sm text-muted-foreground hover:text-foreground hover:underline @max-xs:max-w-1/4"
-				title={project.data.name}
-			>
-				{project.data.name}
-			</Link>
-			<ChevronRight
-				aria-hidden
-				className="size-4 shrink-0 text-muted-foreground"
-			/>
-		</>
-	);
-}
-
-// The search a conversation was opened from, with a button that drops it
-// (`hit` and `q`) from the URL.
-function SearchChip({
-	query,
-	onClear,
-}: {
-	query: string;
-	onClear: () => void;
-}) {
-	return (
-		<div className="flex w-fit max-w-full items-center gap-1 rounded-md border bg-muted py-0.5 pr-0.5 pl-2 text-xs text-muted-foreground">
-			<Search className="size-3 shrink-0" />
-			<span className="truncate">Search: {query}</span>
-			<Button
-				variant="ghost"
-				size="icon-xs"
-				aria-label="Clear search"
-				title="Clear search"
-				onClick={onClear}
-			>
-				<X />
-			</Button>
-		</div>
-	);
-}
-
-// The link to the conversation's generations: an icon where the header has no
-// room for its label.
-function GenerationsLink({ conversationId }: { conversationId: string }) {
-	const label = useRef<HTMLSpanElement>(null);
-	return (
-		<IconTooltip
-			label="Generations"
-			needed={() =>
-				label.current !== null &&
-				getComputedStyle(label.current).position === "absolute"
-			}
-		>
-			<Button
-				asChild
-				variant="ghost"
-				size="sm"
-				className="shrink-0 @max-md:px-1.5"
-			>
-				<Link to="/generations" search={{ conversationId }}>
-					<Activity className="size-4 @md:size-3.5" />
-					<span ref={label} className="@max-md:sr-only">
-						Generations
-					</span>
-				</Link>
-			</Button>
-		</IconTooltip>
 	);
 }
 
@@ -181,7 +94,6 @@ export function ConversationPage({
 	);
 	useScrollToHit(hitId, loaded);
 	useSearchHighlight(searchQuery);
-	const navigate = useNavigate();
 	const composer = useHeightProperty("--composer-height");
 	const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
 	// Beside the main thread on wide screens (kept across pages), in a sheet
@@ -242,14 +154,6 @@ export function ConversationPage({
 		}
 	};
 
-	const clearSearch = () =>
-		void navigate({
-			to: "/c/$conversationId",
-			params: { conversationId },
-			search: withoutSearchHit,
-			replace: true,
-		});
-
 	const shared = {
 		submitKey,
 		liveOf: chat.liveOf,
@@ -274,42 +178,13 @@ export function ConversationPage({
 						className="min-w-0 flex-1 overflow-y-auto"
 					>
 						<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
-							{/* Where the thread is narrow, the search goes to a line of its
-							    own, to leave the first one to the title. */}
-							<header
+							<ConversationHeader
 								ref={headerRef}
-								className="@container sticky top-0 z-10 bg-background px-6 pt-6 pb-3"
-							>
-								<div className="flex items-center gap-4 @max-2xl:flex-wrap @max-2xl:gap-y-2 @max-md:gap-x-2">
-									<div className="flex min-w-0 flex-1 items-center gap-2 @max-md:gap-1">
-										{conversation.data.projectId !== null && (
-											<ProjectCrumb projectId={conversation.data.projectId} />
-										)}
-										<h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
-											{conversation.data.title ?? UNTITLED}
-										</h1>
-									</div>
-									{searchQuery !== undefined && (
-										<div className="max-w-1/3 min-w-0 @max-2xl:order-last @max-2xl:max-w-full @max-2xl:basis-full">
-											<SearchChip query={searchQuery} onClear={clearSearch} />
-										</div>
-									)}
-									<IconTooltip label="Table of contents">
-										<Button
-											variant="ghost"
-											size="icon-sm"
-											aria-label="Table of contents"
-											aria-pressed={
-												tocSheetMode === null ? tocShown : tocSheetOpen
-											}
-											onClick={toggleToc}
-										>
-											<ListTree />
-										</Button>
-									</IconTooltip>
-									<GenerationsLink conversationId={conversationId} />
-								</div>
-							</header>
+								conversation={conversation.data}
+								searchQuery={searchQuery}
+								tocPressed={tocSheetMode === null ? tocShown : tocSheetOpen}
+								onToggleToc={toggleToc}
+							/>
 							<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
 								<ThreadMessages thread={main} {...shared} />
 								<div ref={end.ref} />
