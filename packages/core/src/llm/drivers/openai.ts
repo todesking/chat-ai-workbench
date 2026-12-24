@@ -6,6 +6,7 @@ import {
 	type ProviderDriver,
 	sdkSettings,
 } from "./driver.ts";
+import { openaiHostedTools } from "./openai-web-search.ts";
 
 const OpenAIModelsSchema = z.looseObject({
 	data: z.array(z.looseObject({ id: z.string() })),
@@ -39,4 +40,5 @@ export const openaiDriver: ProviderDriver = {
 		createOpenAI(sdkSettings(provider, fetch))(modelId),
 	listRemoteModels: listOpenAIModels,
 	prepareCall: prepareOpenAICall,
+	hostedTools: openaiHostedTools,
 };

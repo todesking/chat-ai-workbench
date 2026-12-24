@@ -1,5 +1,9 @@
-import type { GenerationParams, GenerationSettings } from "@caw/shared";
-import type { LanguageModel } from "ai";
+import type {
+	GenerationParams,
+	GenerationSettings,
+	JsonObject,
+} from "@caw/shared";
+import type { LanguageModel, ToolSet } from "ai";
 import type * as z from "zod";
 import type { ModelListClient, RemoteModel } from "../models.ts";
 import type { FetchFunction, ResolvedProvider } from "../types.ts";
@@ -14,6 +18,9 @@ export type ProviderCallSettings = Pick<
 	GenerationSettings,
 	"model" | "extraBody"
 >;
+
+// Builds the SDK's tool from the options, valid for the tool's schema.
+export type HostedToolFactory = (options: JsonObject) => ToolSet[string];
 
 // What differs between provider types.
 export type ProviderDriver = {
@@ -35,6 +42,9 @@ export type ProviderDriver = {
 	// The options to offer for editing, under `namespace` in providerOptions.
 	// Settings are not checked against the schema.
 	options?: { namespace: string; schema: z.ZodObject };
+	// The tools the provider runs itself, by the name they have in the tool
+	// registry. Calls the provider runs of any other tool are ignored.
+	hostedTools?: Readonly<Record<string, HostedToolFactory>>;
 };
 
 export const MAX_MODEL_PAGES = 20;

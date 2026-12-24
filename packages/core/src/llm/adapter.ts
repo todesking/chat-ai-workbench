@@ -14,8 +14,8 @@ import {
 	type ToolSet,
 	tool,
 } from "ai";
-import { providerDriver } from "./drivers/index.ts";
-import { normalizeError } from "./errors.ts";
+import { type ProviderDriver, providerDriver } from "./drivers/index.ts";
+import { LlmConfigError, normalizeError } from "./errors.ts";
 import { toModelMessages } from "./messages.ts";
 import { RecordingFetch } from "./recording-fetch.ts";
 import type {
@@ -106,22 +106,28 @@ function toProviderUsage(usage: LanguageModelUsage): JsonValue | undefined {
 		: JSON.parse(JSON.stringify(usage.raw));
 }
 
-// Tools without execute: the SDK only returns the calls and never loops.
-function toToolSet(tools: readonly LlmTool[]): ToolSet {
-	return Object.fromEntries(
-		tools.map((definition) => [
-			definition.name,
-			tool({
-				description: definition.description,
-				inputSchema: jsonSchema(definition.inputSchema),
-			}),
-		]),
-	);
+type HostedTools = NonNullable<ProviderDriver["hostedTools"]>;
+
+function toSdkTool(
+	{ name, description, inputSchema, hosted }: LlmTool,
+	hostedTools: HostedTools,
+): ToolSet[string] {
+	// Without execute: the SDK only returns the calls and never loops.
+	if (hosted === undefined) {
+		return tool({ description, inputSchema: jsonSchema(inputSchema) });
+	}
+	const create = Object.hasOwn(hostedTools, name)
+		? hostedTools[name]
+		: undefined;
+	if (create === undefined) {
+		throw new LlmConfigError(`The provider has no tool ${name} of its own`);
+	}
+	return create(hosted.options);
 }
 
-function toToolInput(input: unknown): JsonValue {
-	if (input === undefined) return {};
-	const result = JsonValueSchema.safeParse(JSON.parse(JSON.stringify(input)));
+function toJsonValue(value: unknown): JsonValue {
+	if (value === undefined) return {};
+	const result = JsonValueSchema.safeParse(JSON.parse(JSON.stringify(value)));
 	return result.success ? result.data : null;
 }
 
@@ -138,6 +144,7 @@ async function run(
 ): Promise<void> {
 	const { settings } = request;
 	const driver = providerDriver(request.provider.type);
+	const hostedTools = driver.hostedTools ?? {};
 	const model = driver.createModel(
 		request.provider,
 		settings.model,
@@ -154,7 +161,12 @@ async function run(
 	const tools =
 		request.tools === undefined || request.tools.length === 0
 			? undefined
-			: toToolSet(request.tools);
+			: Object.fromEntries(
+					request.tools.map((definition) => [
+						definition.name,
+						toSdkTool(definition, hostedTools),
+					]),
+				);
 	const result = streamText({
 		model,
 		instructions: settings.system,
@@ -214,6 +226,22 @@ async function run(
 		});
 	};
 
+	const hostedResult = (
+		{ toolCallId, toolName }: { toolCallId: string; toolName: string },
+		output: unknown,
+		isError: boolean,
+	) => {
+		if (!Object.hasOwn(hostedTools, toolName)) return;
+		emit({
+			type: "tool-result",
+			index: nextIndex++,
+			toolCallId,
+			toolName,
+			output: toJsonValue(output),
+			isError,
+		});
+	};
+
 	for await (const part of result.fullStream) {
 		switch (part.type) {
 			case "text-start":
@@ -235,22 +263,38 @@ async function run(
 				end("reasoning", part.id, part.providerMetadata);
 				break;
 			case "tool-call": {
-				// Provider-executed tools are not supported yet.
-				if (part.providerExecuted === true) break;
+				const providerExecuted = part.providerExecuted === true;
+				// Such as those that only extraBody turned on, whose parts are not
+				// known to be accepted when sent back.
+				if (providerExecuted && !Object.hasOwn(hostedTools, part.toolName)) {
+					break;
+				}
 				// Calls whose input the SDK could not parse arrive here too, marked
 				// invalid and with the raw input text, followed by a tool-error that
-				// is ignored; the tool runner turns them into error results.
+				// is ignored (it is not marked as provider-executed); the tool
+				// runner turns them into error results.
 				const providerMetadata = toProviderMetadata(part.providerMetadata);
 				emit({
 					type: "tool-call",
 					index: nextIndex++,
 					toolCallId: part.toolCallId,
 					toolName: part.toolName,
-					input: toToolInput(part.input),
+					input: toJsonValue(part.input),
 					...(providerMetadata === undefined ? {} : { providerMetadata }),
+					...(providerExecuted ? { providerExecuted } : {}),
 				});
 				break;
 			}
+			case "tool-result":
+				if (part.providerExecuted === true) {
+					hostedResult(part, part.output, false);
+				}
+				break;
+			case "tool-error":
+				if (part.providerExecuted === true) {
+					hostedResult(part, part.error, true);
+				}
+				break;
 			case "finish-step":
 				finishMetadata = toProviderMetadata(part.providerMetadata);
 				break;

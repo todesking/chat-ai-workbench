@@ -10,12 +10,16 @@ import {
 	anthropicTextStream,
 	anthropicThinkingStream,
 	anthropicToolCallStream,
+	anthropicWebSearchStream,
 	type MockResponse,
 	mockFetch,
 	openaiCompatibleStream,
+	openaiFailedWebSearchStream,
 	openaiReasoningToolCallStream,
 	openaiResponsesStream,
 	openaiToolCallStream,
+	openaiWebSearchStream,
+	openaiWebSearchText,
 	type SseEvent,
 	sseChunks,
 } from "./test-helpers.ts";
@@ -25,6 +29,7 @@ import type {
 	LlmMessage,
 	LlmRequest,
 	LlmStream,
+	LlmTool,
 	ResolvedProvider,
 } from "./types.ts";
 
@@ -1975,5 +1980,195 @@ describe("streamLlm chatgpt errors", () => {
 		});
 		expect(events.at(-1)).toMatchObject({ type: "finish" });
 		expect(calls).toHaveLength(2);
+	});
+});
+
+describe("streamLlm hosted tools", () => {
+	const webSearch = (options: JsonObject = {}): LlmTool => ({
+		name: "web_search",
+		description: "Search",
+		inputSchema: { type: "object", properties: {} },
+		hosted: { options },
+	});
+	const found = {
+		action: { type: "search", queries: ["node.js latest lts"] },
+		sources: [
+			{ type: "url", url: "https://nodejs.org/en/download" },
+			{ type: "url", url: "https://example.com/node" },
+		],
+	};
+
+	it.each([openai, chatgpt])(
+		"sends the options in the provider's form next to the functions ($type)",
+		async (provider) => {
+			const { stream, calls } = start(
+				provider,
+				{ model: "gpt-6-luna" },
+				[{ kind: "stream", chunks: sseChunks(openaiResponsesStream) }],
+				{
+					tools: [
+						webFetch,
+						webSearch({
+							searchContextSize: "low",
+							externalWebAccess: false,
+							allowedDomains: "nodejs.org, example.com\nexample.org",
+							blockedDomains: "bad.example",
+							country: "jp",
+							timezone: "Asia/Tokyo",
+						}),
+					],
+				},
+			);
+			await collect(stream);
+			expect(bodyOf(calls)).toMatchObject({
+				store: false,
+				tool_choice: "auto",
+				include: expect.arrayContaining([
+					"web_search_call.action.sources",
+					"reasoning.encrypted_content",
+				]),
+			});
+			expect(bodyOf(calls)).toHaveProperty("tools", [
+				expect.objectContaining({ type: "function", name: "web_fetch" }),
+				{
+					type: "web_search",
+					search_context_size: "low",
+					external_web_access: false,
+					filters: {
+						allowed_domains: ["nodejs.org", "example.com", "example.org"],
+						blocked_domains: ["bad.example"],
+					},
+					user_location: {
+						type: "approximate",
+						country: "JP",
+						timezone: "Asia/Tokyo",
+					},
+				},
+			]);
+		},
+	);
+
+	it("sends nothing for options that are not set", async () => {
+		const unset: JsonObject[] = [
+			{},
+			{ allowedDomains: " ", blockedDomains: "" },
+		];
+		for (const options of unset) {
+			const { stream, calls } = start(
+				chatgpt,
+				{},
+				[{ kind: "stream", chunks: sseChunks(openaiResponsesStream) }],
+				{ tools: [webSearch(options)] },
+			);
+			await collect(stream);
+			expect(bodyOf(calls)).toHaveProperty("tools", [{ type: "web_search" }]);
+		}
+	});
+
+	it("returns the searches and opened pages with their results", async () => {
+		const { stream } = start(
+			chatgpt,
+			{},
+			[{ kind: "stream", chunks: sseChunks(openaiWebSearchStream) }],
+			{ tools: [webSearch()] },
+		);
+		const events = await collect(stream);
+		expect(events).toEqual([
+			{
+				type: "tool-call",
+				index: 0,
+				toolCallId: "ws_1",
+				toolName: "web_search",
+				input: {},
+				providerExecuted: true,
+			},
+			{
+				type: "tool-result",
+				index: 1,
+				toolCallId: "ws_1",
+				toolName: "web_search",
+				output: found,
+				isError: false,
+			},
+			{
+				type: "tool-call",
+				index: 2,
+				toolCallId: "ws_2",
+				toolName: "web_search",
+				input: {},
+				providerExecuted: true,
+			},
+			{
+				type: "tool-result",
+				index: 3,
+				toolCallId: "ws_2",
+				toolName: "web_search",
+				output: {
+					action: { type: "openPage", url: "https://nodejs.org/en/download" },
+				},
+				isError: false,
+			},
+			{ type: "part-start", index: 4, partType: "text" },
+			{ type: "delta", index: 4, text: openaiWebSearchText },
+			{
+				type: "part-end",
+				index: 4,
+				providerMetadata: {
+					openai: expect.objectContaining({
+						annotations: [expect.objectContaining({ type: "url_citation" })],
+					}),
+				},
+			},
+			expect.objectContaining({ type: "usage" }),
+			expect.objectContaining({ type: "finish", finishReason: "stop" }),
+		]);
+	});
+
+	it("returns a failed search as an error result", async () => {
+		const { stream } = start(
+			chatgpt,
+			{},
+			[{ kind: "stream", chunks: sseChunks(openaiFailedWebSearchStream) }],
+			{ tools: [webSearch()] },
+		);
+		const events = await collect(stream);
+		expect(events.slice(0, 2)).toEqual([
+			expect.objectContaining({ type: "tool-call", toolCallId: "ws_3" }),
+			{
+				type: "tool-result",
+				index: 1,
+				toolCallId: "ws_3",
+				toolName: "web_search",
+				output: { status: "failed" },
+				isError: true,
+			},
+		]);
+	});
+
+	it("ignores the web search of extraBody on Anthropic", async () => {
+		const tools = [{ type: "web_search_20250305", name: "web_search" }];
+		const { stream, calls } = start(anthropic, { extraBody: { tools } }, [
+			{ kind: "stream", chunks: sseChunks(anthropicWebSearchStream) },
+		]);
+		const events = await collect(stream);
+		expect(bodyOf(calls)).toMatchObject({ tools });
+		expect(events.map((event) => event.type)).toEqual([
+			"part-start",
+			"delta",
+			"delta",
+			"part-end",
+			"usage",
+			"finish",
+		]);
+	});
+
+	it("fails for a provider without the tool", async () => {
+		const { stream, calls } = start(anthropic, {}, [], {
+			tools: [webSearch()],
+		});
+		expect(await collect(stream)).toEqual([
+			expect.objectContaining({ type: "error", code: "invalid_config" }),
+		]);
+		expect(calls).toHaveLength(0);
 	});
 });
