@@ -31,6 +31,7 @@ describe("GenerationSettingsSchema", () => {
 			extraBody: { metadata: { user_id: "x" }, list: [1, null, "a"] },
 			tools: { web_fetch: { maxChars: 1000 }, other: {} },
 			maxSteps: 8,
+			compactThreshold: 200_000,
 		};
 		expect(GenerationSettingsSchema.parse(settings)).toEqual(settings);
 	});
@@ -95,6 +96,13 @@ describe("GenerationSettingsSchema tools and maxSteps", () => {
 		expect(parse({ maxSteps }).success).toBe(false);
 	});
 
+	it.each([0, -1, 1.5, "8", null])(
+		"rejects compactThreshold %j",
+		(compactThreshold) => {
+			expect(parse({ compactThreshold }).success).toBe(false);
+		},
+	);
+
 	it("is part of the preset settings", () => {
 		expect(
 			PresetSettingsSchema.parse({
@@ -102,12 +110,14 @@ describe("GenerationSettingsSchema tools and maxSteps", () => {
 				model: "m",
 				tools: { web_fetch: {} },
 				maxSteps: 3,
+				compactThreshold: 1000,
 			}),
 		).toEqual({
 			provider: "p",
 			model: "m",
 			tools: { web_fetch: {} },
 			maxSteps: 3,
+			compactThreshold: 1000,
 		});
 	});
 });

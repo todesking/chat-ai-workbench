@@ -115,6 +115,10 @@ export const ProviderSchema = z
 				description:
 					"The provider's own options to offer for editing. Generation settings are not checked against them: other keys and values in `providerOptions` are sent as they are. Absent when the provider's type does not declare any",
 			}),
+		supportsCompaction: z.boolean().optional().meta({
+			description:
+				"Whether the provider compacts the history above `compactThreshold` of the generation settings. The others, for which this is absent, ignore the threshold",
+		}),
 	})
 	.meta({ id: "Provider" });
 

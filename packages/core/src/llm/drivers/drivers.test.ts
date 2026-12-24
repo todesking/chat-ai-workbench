@@ -149,6 +149,49 @@ describe("prepareCall", () => {
 	});
 });
 
+describe("compactThreshold", () => {
+	const contextManagement = [{ type: "compaction", compactThreshold: 5000 }];
+
+	it.each(["openai", "chatgpt"] as const)(
+		"becomes the contextManagement of %s, replacing a configured one",
+		(type) => {
+			const prepare = (
+				openai: JsonObject | undefined,
+				compactThreshold?: number,
+			) =>
+				providerDriver(type).prepareCall(
+					{
+						params: undefined,
+						providerOptions: openai === undefined ? undefined : { openai },
+					},
+					{
+						model: "m",
+						...(compactThreshold === undefined ? {} : { compactThreshold }),
+					},
+				).providerOptions?.openai;
+			const configured = {
+				contextManagement: [{ type: "compaction", compactThreshold: 1 }],
+			};
+			expect(prepare(undefined, 5000)).toMatchObject({ contextManagement });
+			expect(prepare(configured, 5000)).toMatchObject({ contextManagement });
+			expect(prepare(configured)).toMatchObject(configured);
+			expect(prepare({})).not.toHaveProperty("contextManagement");
+		},
+	);
+
+	it.each(["anthropic", "google", "openai-compatible"] as const)(
+		"is ignored for %s",
+		(type) => {
+			expect(
+				providerDriver(type).prepareCall(structuredClone(call), {
+					model: "m",
+					compactThreshold: 5000,
+				}),
+			).toEqual(call);
+		},
+	);
+});
+
 describe("prepareCall of anthropic", () => {
 	const dropBlock = { prefixMismatchBehavior: "drop_block" };
 

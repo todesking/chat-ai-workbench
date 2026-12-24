@@ -28,10 +28,17 @@ export function hostedToolProviderTypes(tool: string): ProviderType[] {
 	return ProviderTypeSchema.options.filter((type) => hasHostedTool(type, tool));
 }
 
+export function supportsCompaction(type: ProviderType): boolean {
+	return providerDriver(type).supportsCompaction === true;
+}
+
 // What the provider type declares about the generation settings it takes.
 export function providerDeclaration(
 	type: ProviderType,
-): Pick<z.infer<typeof ProviderSchema>, "supportedParams" | "options"> {
+): Pick<
+	z.infer<typeof ProviderSchema>,
+	"supportedParams" | "options" | "supportsCompaction"
+> {
 	const { supportedParams, options } = providerDriver(type);
 	return {
 		...(supportedParams === undefined
@@ -45,5 +52,6 @@ export function providerDeclaration(
 						schema: jsonSchemaOf(options.schema),
 					},
 				}),
+		...(supportsCompaction(type) ? { supportsCompaction: true } : {}),
 	};
 }

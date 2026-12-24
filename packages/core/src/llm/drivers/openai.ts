@@ -3,9 +3,11 @@ import * as z from "zod";
 import type { ModelListClient, RemoteModel } from "../models.ts";
 import {
 	type ProviderCall,
+	type ProviderCallSettings,
 	type ProviderDriver,
 	sdkSettings,
 } from "./driver.ts";
+import { withCompaction } from "./openai-compaction.ts";
 import { openaiHostedTools } from "./openai-web-search.ts";
 
 const OpenAIModelsSchema = z.looseObject({
@@ -23,13 +25,19 @@ export async function listOpenAIModels(
 // With `store` on, the SDK sends earlier output back as references to what
 // OpenAI has stored. With it off, the SDK sends the output itself, and asks
 // reasoning models for encrypted reasoning.
-function prepareOpenAICall(call: ProviderCall): ProviderCall {
+function prepareOpenAICall(
+	call: ProviderCall,
+	settings: ProviderCallSettings,
+): ProviderCall {
 	const openai = call.providerOptions?.openai ?? {};
 	return {
 		...call,
 		providerOptions: {
 			...call.providerOptions,
-			openai: { ...openai, store: openai.store ?? false },
+			openai: {
+				...withCompaction(openai, settings),
+				store: openai.store ?? false,
+			},
 		},
 	};
 }
@@ -40,5 +48,6 @@ export const openaiDriver: ProviderDriver = {
 		createOpenAI(sdkSettings(provider, fetch))(modelId),
 	listRemoteModels: listOpenAIModels,
 	prepareCall: prepareOpenAICall,
+	supportsCompaction: true,
 	hostedTools: openaiHostedTools,
 };

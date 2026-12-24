@@ -311,6 +311,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -452,6 +457,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -660,6 +670,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -1579,6 +1594,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -1764,6 +1784,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -2936,6 +2961,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -4439,6 +4469,10 @@
 							"schema"
 						],
 						"description": "The provider's own options to offer for editing. Generation settings are not checked against them: other keys and values in `providerOptions` are sent as they are. Absent when the provider's type does not declare any"
+					},
+					"supportsCompaction": {
+						"type": "boolean",
+						"description": "Whether the provider compacts the history above `compactThreshold` of the generation settings. The others, for which this is absent, ignore the threshold"
 					}
 				},
 				"required": [
@@ -4784,6 +4818,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -4917,6 +4956,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -5045,6 +5089,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true

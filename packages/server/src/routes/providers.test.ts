@@ -118,6 +118,7 @@ describe("providers", () => {
 			name: "Work OpenAI",
 			type: "openai",
 			apiKey: { secret: "work-openai", hasSecret: false },
+			supportsCompaction: true,
 		});
 		expect(configFile().providers["work-openai"]).toEqual({
 			name: "Work OpenAI",
@@ -177,6 +178,9 @@ describe("providers", () => {
 			if (provider.type === "chatgpt") continue;
 			expect(provider).not.toHaveProperty("supportedParams");
 			expect(provider).not.toHaveProperty("options");
+			expect(provider.supportsCompaction).toBe(
+				provider.type === "openai" ? true : undefined,
+			);
 		}
 
 		const choice = (...values: string[]) => ({
@@ -201,6 +205,7 @@ describe("providers", () => {
 					},
 				},
 			},
+			supportsCompaction: true,
 		});
 		expect(listed.find((p) => p.id === "plan")).toEqual(saved);
 		expect(configFile().providers.plan).toEqual({ type: "chatgpt" });

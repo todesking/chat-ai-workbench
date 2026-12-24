@@ -16,7 +16,7 @@ export type ProviderCall = {
 // The settings a driver may look at to adjust a call.
 export type ProviderCallSettings = Pick<
 	GenerationSettings,
-	"model" | "extraBody"
+	"model" | "extraBody" | "compactThreshold"
 >;
 
 // Builds the SDK's tool from the options, valid for the tool's schema.
@@ -42,6 +42,9 @@ export type ProviderDriver = {
 	// The options to offer for editing, under `namespace` in providerOptions.
 	// Settings are not checked against the schema.
 	options?: { namespace: string; schema: z.ZodObject };
+	// Whether `prepareCall` applies `compactThreshold` and the provider takes
+	// back the compaction parts it wrote.
+	supportsCompaction?: boolean;
 	// The tools the provider runs itself, by the name they have in the tool
 	// registry. Calls the provider runs of any other tool are ignored.
 	hostedTools?: Readonly<Record<string, HostedToolFactory>>;
