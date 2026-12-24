@@ -5,6 +5,7 @@ import { prettyJson } from "../../lib/generation-details.ts";
 import type { GenerationStep } from "../../lib/generation-steps.ts";
 import { generationRawQuery } from "../../lib/queries.ts";
 import { JsonView, Status } from "../common/json-view.tsx";
+import { LoadError } from "../common/load-error.tsx";
 
 // The raw data of a step's LLM call; the prefetch has none.
 export function StepRawData({
@@ -34,7 +35,7 @@ function CallRawData({
 		staleTime: 0,
 	});
 	if (raw.isPending) return <Status>Loading...</Status>;
-	if (raw.isError) {
+	if (raw.data === undefined) {
 		return (
 			<Status>{`Failed to load the raw data: ${errorMessage(raw.error)}`}</Status>
 		);
@@ -42,6 +43,7 @@ function CallRawData({
 	const { requestBody, attempts } = raw.data;
 	return (
 		<div className="flex flex-col gap-4">
+			<LoadError message="Failed to load the raw data" error={raw.error} />
 			<section className="flex flex-col gap-2">
 				<h3 className="text-xs font-medium">Request body</h3>
 				{requestBody === null ? (

@@ -1,5 +1,6 @@
 import type { AppEvent } from "@caw/shared";
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
 	ConversationSummary,
@@ -90,6 +91,32 @@ const snapshot: GenerationSnapshot = {
 	toolRuns: [],
 };
 
+const callSnapshot: GenerationSnapshot = {
+	...snapshot,
+	llmCalls: [
+		{
+			call: 0,
+			startedAt: 1000,
+			finishedAt: 2500,
+			attempts: [{ startedAt: 1000, finishedAt: 2500, status: 200 }],
+			usage: null,
+			finishReason: "stop",
+			outputStart: 0,
+			outputEnd: 0,
+		},
+	],
+};
+
+const generationRoute = (reply: GenerationSnapshot): ApiRoute => [
+	"GET",
+	new RegExp(`^/api/generations/${reply.id}$`),
+	() => reply,
+];
+
+async function openTab(name: string) {
+	await userEvent.click(await screen.findByRole("tab", { name }));
+}
+
 const appSettings = {
 	defaultPresetId: null,
 	titleGeneration: null,
@@ -105,6 +132,11 @@ const conversationEvent: AppEvent = {
 };
 const projectEvent: AppEvent = { type: "project", projectId: "pr1" };
 const configEvent: AppEvent = { type: "config" };
+const generationEvent: AppEvent = {
+	type: "generation",
+	id: "g1",
+	conversationId: "c1",
+};
 
 type Case = {
 	name: string;
@@ -114,6 +146,8 @@ type Case = {
 	query?: [key: string, value: string];
 	reply: unknown;
 	others?: ApiRoute[];
+	// Opens what shows the reply, when the page does not at first.
+	open?: () => Promise<void>;
 	// What the page shows of the reply.
 	content: () => HTMLElement;
 	// The error of a first load, and of a later one when it is another text.
@@ -205,7 +239,7 @@ const cases: Case[] = [
 		reply: { items: [generation], nextCursor: null },
 		content: () => screen.getByRole("table", { name: "Generations" }),
 		error: "Could not load the generations: Broken",
-		event: { type: "generation", id: "g1", conversationId: "c1" },
+		event: generationEvent,
 	},
 	{
 		name: "generation details",
@@ -215,7 +249,73 @@ const cases: Case[] = [
 		content: () => screen.getByRole("tab", { name: "Overview" }),
 		error: "Failed to load the generation: Broken",
 		refetchError: "Could not get the latest version of this generation: Broken",
-		event: { type: "generation", id: "g1", conversationId: "c1" },
+		event: generationEvent,
+	},
+	{
+		name: "input of a generation's step",
+		path: "/generations/g1",
+		failing: "/api/generations/g1/calls/0/context",
+		reply: {
+			system: [{ source: "settings", text: "Be brief" }],
+			tools: [],
+			messages: [],
+		},
+		others: [generationRoute(callSnapshot)],
+		open: () => openTab("Steps"),
+		content: () => screen.getByRole("list", { name: "Input" }),
+		error: "Failed to load the input: Broken",
+		event: generationEvent,
+	},
+	{
+		name: "raw data of a generation's step",
+		path: "/generations/g1",
+		failing: "/api/generations/g1/calls/0/raw",
+		reply: { generationId: "g1", call: 0, requestBody: "{}", attempts: [] },
+		others: [generationRoute(callSnapshot)],
+		open: async () => {
+			await openTab("Steps");
+			await openTab("Raw data");
+		},
+		content: () => screen.getByRole("region", { name: "Request body" }),
+		error: "Failed to load the raw data: Broken",
+		event: generationEvent,
+	},
+	{
+		name: "presets of a generation's settings diff",
+		path: "/generations/g1",
+		failing: "/api/presets",
+		reply: [
+			{ id: "a", name: "Fast", settings: { provider: "p", model: "small" } },
+		],
+		others: [
+			generationRoute({
+				...snapshot,
+				presetId: "a",
+				settings: { ...snapshot.settings, presetId: "a" },
+			}),
+		],
+		open: () => openTab("Diff"),
+		content: () => screen.getByRole("table", { name: "Settings differences" }),
+		error: "Failed to load the presets: Broken",
+		event: configEvent,
+	},
+	{
+		name: "previous reply of a generation's settings diff",
+		path: "/generations/g2",
+		failing: "/api/generations/g1",
+		reply: snapshot,
+		others: [
+			generationRoute({
+				...snapshot,
+				id: "g2",
+				settings: { provider: "p", model: "model-2" },
+				previousGenerationId: "g1",
+			}),
+		],
+		open: () => openTab("Diff"),
+		content: () => screen.getByRole("table", { name: "Settings differences" }),
+		error: "Failed to load the previous reply: Broken",
+		event: generationEvent,
 	},
 	{
 		name: "providers",
@@ -290,6 +390,7 @@ describe("failed loads", () => {
 	it.each(cases)("shows only the error of a first load: $name", async (c) => {
 		mockCase(c, { failing: true });
 		await renderApp(c.path);
+		await c.open?.();
 		expect(await screen.findByText(c.error)).toBeInTheDocument();
 		expect(c.content).toThrow();
 	});
@@ -298,6 +399,7 @@ describe("failed loads", () => {
 		const state = { failing: false };
 		mockCase(c, state);
 		await renderApp(c.path);
+		await c.open?.();
 		const content = await waitFor(c.content);
 
 		state.failing = true;

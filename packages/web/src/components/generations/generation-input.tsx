@@ -32,6 +32,7 @@ import {
 	sumTokens,
 } from "../../lib/token-estimates.ts";
 import { CollapsibleJson, Status } from "../common/json-view.tsx";
+import { LoadError } from "../common/load-error.tsx";
 import { TokenCount, WithTokens } from "../common/token-count.tsx";
 import { Button } from "../ui/button.tsx";
 import {
@@ -72,7 +73,7 @@ export function CallInput({
 	if (context.isPending || (previous !== null && previousContext.isPending)) {
 		return <Status>Loading...</Status>;
 	}
-	if (context.isError) {
+	if (context.data === undefined) {
 		return (
 			<Status>{`Failed to load the input: ${errorMessage(context.error)}`}</Status>
 		);
@@ -85,7 +86,12 @@ export function CallInput({
 					overlap: contextOverlap(previousContext.data, context.data),
 				}
 			: null;
-	return <ContextView context={context.data} fold={fold} tokens={tokens} />;
+	return (
+		<>
+			<LoadError message="Failed to load the input" error={context.error} />
+			<ContextView context={context.data} fold={fold} tokens={tokens} />
+		</>
+	);
 }
 
 type Fold = { stepNumber: number; overlap: ContextOverlap };
