@@ -6,11 +6,13 @@ import {
 	activitySummary,
 	displayGroups,
 	displayItems,
+	isHttpUrl,
 	isMarkdownMediaType,
 	type ToolCallPart,
 	type ToolResultPart,
 	toolStatus,
 	toolSummary,
+	webSearchSources,
 } from "./tool-parts.ts";
 
 const fetchCall: ToolCallPart = {
@@ -513,6 +515,144 @@ describe("toolSummary", () => {
 		});
 	});
 
+	describe("web_search", () => {
+		const call: ToolCallPart = {
+			type: "tool-call",
+			toolCallId: "ws_1",
+			toolName: "web_search",
+			input: {},
+			providerExecuted: true,
+		};
+		const result = (
+			output: ToolResultPart["output"],
+			isError = false,
+		): ToolResultPart => ({
+			type: "tool-result",
+			toolCallId: "ws_1",
+			toolName: "web_search",
+			isError,
+			output,
+			providerExecuted: true,
+		});
+		const url = "https://nodejs.org/en/download";
+
+		it("shows the queries and the number of URLs of a search", () => {
+			const sources = [
+				{ type: "url", url },
+				{ type: "api", name: "oai-weather" },
+				{ type: "url", url: "https://example.com/node" },
+			];
+			expect(
+				toolSummary(
+					call,
+					result({
+						action: { type: "search", query: "node", queries: ["node", "lts"] },
+						sources,
+					}),
+				),
+			).toEqual({
+				title: "Search: node, lts",
+				url: null,
+				detail: "2 results",
+				cached: false,
+				fetchedAt: null,
+				kagiExtract: null,
+			});
+			expect(
+				toolSummary(
+					call,
+					result({
+						action: { type: "search", query: "node" },
+						sources: sources.slice(0, 1),
+					}),
+				),
+			).toMatchObject({ title: "Search: node", detail: "1 result" });
+			expect(
+				toolSummary(
+					call,
+					result({ action: { type: "search", query: "node", queries: [] } }),
+				),
+			).toMatchObject({ title: "Search: node", detail: null });
+		});
+
+		it("shows the page opened and the text looked for in a page", () => {
+			expect(
+				toolSummary(call, result({ action: { type: "openPage", url } })),
+			).toMatchObject({ title: `Open: ${url}`, url: null, detail: null });
+			expect(
+				toolSummary(
+					call,
+					result({ action: { type: "findInPage", url, pattern: "LTS" } }),
+				),
+			).toMatchObject({ title: "Find: LTS", url, detail: null });
+			expect(
+				toolSummary(
+					call,
+					result({ action: { type: "findInPage", url: null, pattern: "LTS" } }),
+				),
+			).toMatchObject({ title: "Find: LTS", url: null });
+		});
+
+		it("tells that it is searching only while the reply is written", () => {
+			expect(toolSummary(call, undefined, true)).toMatchObject({
+				title: "Searching the web",
+				url: null,
+				detail: null,
+			});
+			expect(toolSummary(call, undefined, false)).toBeNull();
+		});
+
+		it.each<[string, ToolResultPart]>([
+			["a failed search", result({ status: "failed" }, true)],
+			["no action", result({})],
+			["text", result("oops")],
+			["null", result(null)],
+			["an unknown action", result({ action: { type: "click", url } })],
+			["a search without a query", result({ action: { type: "search" } })],
+			[
+				"queries that are not text",
+				result({ action: { type: "search", queries: [1, "", null] } }),
+			],
+			["no URL", result({ action: { type: "openPage", url: null } })],
+			["a find without details", result({ action: { type: "findInPage" } })],
+		])("has no summary for %s", (_, part) => {
+			expect(toolSummary(call, part, true)).toBeNull();
+		});
+
+		it("has no summary for a call the provider did not run", () => {
+			const own = { ...call, providerExecuted: undefined };
+			const failed = result({ error: "unknown_tool", message: "x" }, true);
+			expect(toolSummary(own, undefined, true)).toBeNull();
+			expect(toolSummary(own, failed)).toBeNull();
+		});
+
+		it("gives the URLs found", () => {
+			const sources = (output: ToolResultPart["output"]) =>
+				webSearchSources(call, result(output));
+			expect(
+				sources({
+					sources: [
+						{ type: "url", url },
+						{ type: "api", name: "x" },
+						null,
+						"https://example.com",
+						{ type: "url", url: 1 },
+					],
+				}),
+			).toEqual([url]);
+			expect(sources({ sources: [] })).toEqual([]);
+			expect(sources({ sources: { url } })).toBeNull();
+			expect(sources({ status: "failed" })).toBeNull();
+			expect(webSearchSources(call, undefined)).toBeNull();
+			expect(
+				webSearchSources(
+					{ ...call, toolName: "other" },
+					result({ sources: [{ type: "url", url }] }),
+				),
+			).toBeNull();
+		});
+	});
+
 	it("has no summary for other tools or unreadable input", () => {
 		expect(
 			toolSummary(
@@ -521,6 +661,23 @@ describe("toolSummary", () => {
 			),
 		).toBeNull();
 		expect(toolSummary({ ...fetchCall, input: "oops" }, undefined)).toBeNull();
+	});
+});
+
+describe("isHttpUrl", () => {
+	it("takes only http and https", () => {
+		expect(isHttpUrl("https://example.com/a")).toBe(true);
+		expect(isHttpUrl("HTTP://example.com")).toBe(true);
+		for (const url of [
+			"javascript:alert(1)//https://example.com",
+			"data:text/html,x",
+			"//example.com",
+			"/settings",
+			"https:",
+			"",
+		]) {
+			expect(isHttpUrl(url)).toBe(false);
+		}
 	});
 });
 

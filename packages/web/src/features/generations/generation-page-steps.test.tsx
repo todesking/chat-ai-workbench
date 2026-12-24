@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ModelContextMessage } from "../../api/types.ts";
+import type { ModelContext, ModelContextMessage } from "../../api/types.ts";
 import { llmCall, toolRun } from "../../test-fixtures.ts";
 import {
 	appEvents,
@@ -155,6 +155,68 @@ describe("generation page", () => {
 		expect(
 			within(tools).getByRole("region", { name: "Input schema of web_fetch" }),
 		).toHaveTextContent('"url"');
+	});
+
+	it("shows the options of a tool the provider runs instead of its schema", async () => {
+		const inputSchema = { type: "object", properties: {} };
+		const given: ModelContext["tools"] = [
+			{ name: "web_fetch", description: "Fetch a web page", inputSchema },
+			{
+				name: "web_search",
+				description: "Search the web",
+				inputSchema,
+				hosted: { options: { country: "JP" } },
+			},
+			{
+				name: "other_search",
+				description: "Search",
+				inputSchema,
+				hosted: { options: {} },
+			},
+		];
+		const estimate = (tokens: number) => ({ tokens, cachedTokens: 0 });
+		mockApi(
+			routes(
+				() => snapshot(),
+				() => ({ ...context, tools: given, toolChoice: "auto" }),
+				() => ({
+					input: {
+						scaled: true,
+						unattributed: 0,
+						system: [estimate(3)],
+						tools: [estimate(77), estimate(0), estimate(0)],
+						messages: context.messages.map(({ parts }) => ({
+							parts: parts.map(() => estimate(5)),
+						})),
+					},
+					output: null,
+				}),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		const list = await openInput();
+		const tools = within(list)
+			.getAllByRole("listitem")
+			.find((item) => within(item).queryByRole("heading", { name: "Tools" }));
+		if (!tools) throw new Error("missing tools");
+		expect(
+			within(tools).getByRole("region", { name: "Options of web_search" }),
+		).toHaveTextContent('{ "country": "JP" }');
+		expect(
+			within(tools).getByText(/^Run by the provider with these options/),
+		).toBeInTheDocument();
+		expect(
+			within(tools).getByText(/^Run by the provider, without options/),
+		).toBeInTheDocument();
+		expect(
+			within(tools)
+				.getAllByRole("button")
+				.map((button) => button.textContent),
+		).toEqual(["Input schema of web_fetch"]);
+		// The size of the hosted tools is not known: not "0 tokens".
+		expect(await within(tools).findAllByText("77 tokens")).toHaveLength(2);
+		expect(within(tools).queryByText("0 tokens")).toBeNull();
 	});
 
 	it("leaves the tools out when there are none", async () => {

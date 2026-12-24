@@ -13,6 +13,10 @@ export function providerTypeLabel(type: ProviderType): string {
 	return PROVIDER_TYPES.find((t) => t.value === type)?.label ?? type;
 }
 
+export function providerTypeLabels(types: readonly ProviderType[]): string {
+	return types.map(providerTypeLabel).join(", ");
+}
+
 export type ApiKeyMode = "none" | "secret" | "env" | "command";
 
 export const API_KEY_MODES = [

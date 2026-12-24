@@ -119,6 +119,112 @@ describe("ToolCall", () => {
 	});
 });
 
+describe("ToolCall of a search the provider ran", () => {
+	const search: ToolCallPart = {
+		type: "tool-call",
+		toolCallId: "ws_1",
+		toolName: "web_search",
+		input: {},
+		providerExecuted: true,
+	};
+	const found = (
+		output: ToolResultPart["output"],
+		isError = false,
+	): ToolResultPart => ({
+		type: "tool-result",
+		toolCallId: "ws_1",
+		toolName: "web_search",
+		isError,
+		output,
+		providerExecuted: true,
+	});
+	const view = (part: ToolResultPart | undefined, generating: boolean) => (
+		<QueryClientProvider client={new QueryClient()}>
+			<ToolCall call={search} result={part} generating={generating} />
+		</QueryClientProvider>
+	);
+	const row = () => screen.getByRole("button", { name: /^web_search/ });
+
+	it("tells that it is searching until the result arrives", () => {
+		const { rerender } = render(view(undefined, true));
+		expect(row()).toHaveTextContent(/^web_searchSearching the webRunning$/);
+		rerender(
+			view(
+				found({
+					action: { type: "search", queries: ["node.js"] },
+					sources: [{ type: "url", url: "https://example.com/" }],
+				}),
+				true,
+			),
+		);
+		expect(row()).toHaveTextContent(/^web_searchSearch: node.js1 resultDone$/);
+	});
+
+	it("does not look busy when the reply ended without the result", () => {
+		render(view(undefined, false));
+		expect(row()).toHaveTextContent(/^web_searchAborted$/);
+	});
+
+	it("shows a failed search with its name and its output", async () => {
+		render(view(found({ status: "failed" }, true), false));
+		expect(row()).toHaveTextContent(/^web_searchError$/);
+		await userEvent.click(row());
+		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
+			'"status": "failed"',
+		);
+		expect(screen.queryByText("Search results")).toBeNull();
+	});
+
+	it("lists the URLs found, linking only to web pages", async () => {
+		const urls = [
+			"https://example.com/a",
+			"http://example.com/b",
+			"javascript:alert(1)",
+			"data:text/html,hi",
+		];
+		render(
+			view(
+				found({
+					action: { type: "search", queries: ["node.js"] },
+					sources: urls.map((url) => ({ type: "url", url })),
+				}),
+				false,
+			),
+		);
+		await userEvent.click(row());
+		expect(
+			screen.getByRole("heading", { name: "Search results" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getAllByRole("listitem").map((item) => item.textContent),
+		).toEqual(urls);
+		const links = screen.getAllByRole("link");
+		expect(links.map((link) => link.getAttribute("href"))).toEqual(
+			urls.slice(0, 2),
+		);
+		for (const link of links) {
+			expect(link).toHaveAttribute("target", "_blank");
+			expect(link).toHaveAttribute("rel", "noreferrer");
+		}
+		expect(
+			screen.getByText(
+				"Run by the provider. The text it read is not recorded.",
+			),
+		).toBeInTheDocument();
+		expect(screen.getByRole("region", { name: "Input" })).toBeInTheDocument();
+		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
+			'"queries"',
+		);
+	});
+
+	it("does not say so of a call the app ran", async () => {
+		renderCall(result({}));
+		await userEvent.click(screen.getByRole("button", { name: /web_fetch/ }));
+		expect(screen.getByRole("region", { name: "Input" })).toBeInTheDocument();
+		expect(screen.queryByText(/^Run by the provider/)).toBeNull();
+	});
+});
+
 describe("ToolCall body", () => {
 	const hash = "b".repeat(64);
 

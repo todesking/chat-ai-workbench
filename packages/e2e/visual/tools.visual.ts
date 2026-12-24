@@ -1,7 +1,8 @@
-import type { Config, PresetSettings } from "@caw/shared";
+import type { Config, JsonObject, PresetSettings } from "@caw/shared";
 import type { Locator } from "@playwright/test";
 import {
 	createConversation,
+	importConversation,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
@@ -246,6 +247,135 @@ scene(
 		await shot("body", { of: body });
 		await body.getByText("Pemba by ferry").scrollIntoViewIfNeeded();
 		await shot("body-end", { of: body });
+	},
+);
+
+scene(
+	"web-search",
+	{
+		checks: [
+			"Without opening a row it can be told whether the web was searched (Search:), a page was opened (Open:) or looked through (Find:).",
+			"Long queries and URLs are cut off with an ellipsis, and the number of results and the status are whole within the row's border.",
+			"The search without a result reads web_search and Aborted, and nothing in it looks as if it were still running; the failed one reads web_search and Error.",
+			"The open search tells in muted text that the provider ran it, then has a list headed Search results in a frame of its own, with Input and Output below.",
+			"The URLs of the list look like links, but for the one that is not a web address; long ones wrap within the frame.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const url = `https://ferries.example.com${LONG_PATH}`;
+		const searches: { output?: JsonObject; isError?: boolean }[] = [
+			{
+				output: {
+					action: {
+						type: "search",
+						queries: [
+							"timetable of the ferries between Dar es Salaam and Zanzibar in the rainy season",
+							"Pemba ferry",
+						],
+					},
+					sources: [
+						"https://example.com/ferries",
+						url,
+						"javascript:alert(1)",
+						...Array.from(
+							{ length: 12 },
+							(_, i) => `https://example.org/harbours/${i + 1}`,
+						),
+					].map((found) => ({ type: "url", url: found })),
+				},
+			},
+			{
+				output: {
+					action: { type: "search", queries: ["Pemba ferry"] },
+					sources: [{ type: "url", url }],
+				},
+			},
+			{ output: { action: { type: "openPage", url } } },
+			{
+				output: {
+					action: { type: "openPage", url: "https://example.com/ferries" },
+				},
+			},
+			{ output: { action: { type: "findInPage", url, pattern: "holidays" } } },
+			{ output: { status: "failed" }, isError: true },
+			{},
+		];
+		const { conversationId } = await importConversation(api, {
+			title: "Ferries",
+			messages: [
+				{ key: "ask", role: "user", content: "When do the ferries leave?" },
+				{
+					key: "reply",
+					role: "assistant",
+					content: [
+						...searches.flatMap(({ output, isError = false }, i) => {
+							const call = {
+								toolCallId: `ws_${i}`,
+								toolName: "web_search",
+								providerExecuted: true as const,
+							};
+							return [
+								{ type: "tool-call" as const, input: {}, ...call },
+								...(output === undefined
+									? []
+									: [
+											{
+												type: "tool-result" as const,
+												isError,
+												output,
+												...call,
+											},
+										]),
+							];
+						}),
+						{
+							type: "text",
+							text: "The first ferry leaves at seven. ([example.com](https://example.com/ferries))",
+						},
+					],
+				},
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		const reply = assistantMessages(page).first();
+		await activityGroup(reply).click();
+		const first = reply.getByRole("button", { name: /^web_search Search:/ });
+		await expect(first).toHaveCount(2);
+		await shot("rows", { of: reply });
+		await first.first().click();
+		await expect(
+			reply.getByRole("heading", { name: "Search results" }),
+		).toBeVisible();
+		await shot("open", { of: reply });
+	},
+);
+
+scene(
+	"web-search-settings",
+	{
+		checks: [
+			"While web_search is off, a muted line under its description tells the types of the providers that have it.",
+			"Once it is on, that line is in the color of warnings and tells that generations will fail with the chosen provider.",
+			"On the settings page the types are told in a muted line between the description of web_search and its options.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const webSearch = dialog.getByRole("switch", { name: "web_search" });
+		await expect(dialog.getByText(/^Available only/)).toBeVisible();
+		await webSearch.scrollIntoViewIfNeeded();
+		await shot("off", { around: [dialog] });
+		await webSearch.click();
+		const warning = dialog.getByText(/^The chosen provider does not/);
+		await expect(warning).toBeVisible();
+		await warning.scrollIntoViewIfNeeded();
+		await shot("on", { around: [dialog] });
+		await page.goto("/settings/tools");
+		const section = page.getByRole("region", { name: "web_search" });
+		await expect(section).toBeVisible();
+		await shot("page", { of: section });
 	},
 );
 

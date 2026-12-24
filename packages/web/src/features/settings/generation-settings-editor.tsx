@@ -231,7 +231,12 @@ export function GenerationSettingsEditor({
 				onChange={onChange}
 			/>
 			<PrefetchField form={form} errors={errors} onChange={onChange} />
-			<ToolsField form={form} errors={errors} onChange={onChange} />
+			<ToolsField
+				form={form}
+				errors={errors}
+				providerType={provider?.type}
+				onChange={onChange}
+			/>
 			<ProviderOptionsField
 				form={form}
 				errors={errors}

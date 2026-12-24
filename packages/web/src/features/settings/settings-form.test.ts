@@ -700,6 +700,7 @@ describe("toolRows", () => {
 			description: "Search",
 			optionsSchema: schema,
 			defaults: {},
+			providerTypes: ["openai"],
 		},
 	];
 
@@ -715,6 +716,7 @@ describe("toolRows", () => {
 				description: "Fetch a page",
 				optionsSchema: schema,
 				defaults: { maxChars: 10 },
+				providerTypes: undefined,
 				enabled: true,
 				options: editOptionsJson("{}"),
 			},
@@ -723,6 +725,7 @@ describe("toolRows", () => {
 				description: "Search",
 				optionsSchema: schema,
 				defaults: {},
+				providerTypes: ["openai"],
 				enabled: false,
 				options: optionsDraft(),
 			},
@@ -731,6 +734,7 @@ describe("toolRows", () => {
 				description: undefined,
 				optionsSchema: undefined,
 				defaults: undefined,
+				providerTypes: undefined,
 				enabled: true,
 				options: optionsDraft({ x: 1 }),
 			},

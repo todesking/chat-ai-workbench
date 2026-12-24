@@ -17,12 +17,14 @@ import {
 import { TokenCount, WithTokens } from "./token-count.tsx";
 import { sumTokens } from "./token-estimate.ts";
 import {
+	isHttpUrl,
 	isMarkdownMediaType,
 	type ToolCallPart,
 	type ToolResultPart,
 	type ToolStatus,
 	toolStatus,
 	toolSummary,
+	webSearchSources,
 } from "./tool-parts.ts";
 
 export function ToolStatusLabel({
@@ -118,6 +120,31 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 	);
 }
 
+function SourceList({ urls }: { urls: readonly string[] }) {
+	return (
+		<ul className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-md border border-border p-3 text-xs">
+			{urls.map((url, index) => (
+				// A recorded result never changes.
+				// biome-ignore lint/suspicious/noArrayIndexKey: see above
+				<li key={index} className="wrap-anywhere">
+					{isHttpUrl(url) ? (
+						<a
+							href={url}
+							target="_blank"
+							rel="noreferrer"
+							className="text-primary underline-offset-4 hover:underline"
+						>
+							{url}
+						</a>
+					) : (
+						url
+					)}
+				</li>
+			))}
+		</ul>
+	);
+}
+
 // A tool call with its result, collapsed to the tool's name, a summary and
 // the status. `generating` tells whether the reply is still being written.
 // `tokens`, the estimated tokens of the call and of the result (null: not
@@ -138,7 +165,8 @@ export function ToolCall({
 }) {
 	const [open, setOpen] = useState(false);
 	const status = toolStatus(result, generating);
-	const summary = toolSummary(call, result);
+	const summary = toolSummary(call, result, generating);
+	const sources = webSearchSources(call, result) ?? [];
 	return (
 		<Collapsible
 			open={open}
@@ -218,6 +246,16 @@ export function ToolCall({
 				</Button>
 			</CollapsibleTrigger>
 			<CollapsibleContent className="flex flex-col gap-3 border-t border-border p-3">
+				{call.providerExecuted && (
+					<p className="text-xs text-muted-foreground">
+						Run by the provider. The text it read is not recorded.
+					</p>
+				)}
+				{sources.length > 0 && (
+					<Section heading="Search results">
+						<SourceList urls={sources} />
+					</Section>
+				)}
 				<Section heading="Input" tokens={tokens?.call}>
 					<JsonView label="Input" value={call.input} />
 				</Section>

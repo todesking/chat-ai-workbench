@@ -158,6 +158,58 @@ scene(
 	},
 );
 
+// A provider that has web_search. The fake LLM does not answer its requests, so
+// the reply fails, but what it was given is recorded.
+function webSearchConfig(llmURL: string): Config {
+	return {
+		providers: {
+			openai: {
+				type: "openai",
+				baseURL: llmURL,
+				apiKey: { command: ["/bin/echo", "key"] },
+			},
+		},
+		presets: [
+			{
+				id: DEFAULT_PRESET_ID,
+				name: "Search",
+				settings: {
+					provider: "openai",
+					model: MODEL,
+					tools: {
+						web_fetch: {},
+						web_search: { country: "JP", timezone: "Asia/Tokyo" },
+					},
+				},
+			},
+		],
+		defaultPresetId: DEFAULT_PRESET_ID,
+	};
+}
+
+scene(
+	"hosted-tool",
+	{
+		checks: [
+			"web_fetch has its input schema folded; web_search has none, and tells in muted text that the provider runs it.",
+			"The options of web_search are shown as JSON in a frame of their own, within the frame of the tools.",
+		],
+		config: webSearchConfig,
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createConversation(api, { title: "Ferries" });
+		await sendMessage(api, id, null, "When do the ferries leave?");
+		await waitForConversation(api, id);
+		await page.goto(`/c/${id}`);
+		const details = await openSteps(page);
+		await expect(
+			details.getByRole("region", { name: "Options of web_search" }),
+		).toBeVisible();
+		await shot("", { of: generationTab(details) });
+	},
+);
+
 scene(
 	"later-step",
 	{
