@@ -3,6 +3,7 @@ import {
 	type Dispatch,
 	type SetStateAction,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -126,7 +127,10 @@ export function useGenerationStreams(
 ): Readonly<LiveState> {
 	const [live, setLive] = useState<LiveState>({});
 	const onEndRef = useRef(onEnd);
-	onEndRef.current = onEnd;
+	// Before the effect that subscribes.
+	useLayoutEffect(() => {
+		onEndRef.current = onEnd;
+	}, [onEnd]);
 	const streams = useRef<GenerationStreams | null>(null);
 	streams.current ??= createGenerationStreams(setLive, (...args) =>
 		onEndRef.current(...args),

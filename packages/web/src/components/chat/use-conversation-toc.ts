@@ -2,6 +2,7 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -121,7 +122,10 @@ export function useConversationToc({
 		return buildToc(toc);
 	}, [messages, headings]);
 	const flat = useRef<TocItem[]>([]);
-	flat.current = useMemo(() => flattenToc(items), [items]);
+	// Before the effects that call `updateActive`.
+	useLayoutEffect(() => {
+		flat.current = flattenToc(items);
+	}, [items]);
 
 	const viewTop = useCallback(
 		(root: HTMLElement) => {
