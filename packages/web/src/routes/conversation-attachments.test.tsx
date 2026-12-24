@@ -2,7 +2,7 @@ import type { FilePart } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConversationDetail, Message } from "../lib/api-types.ts";
+import { conversation, message } from "../test-fixtures.ts";
 import { type ApiRoute, mockApi, Reply, renderApp } from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
@@ -19,70 +19,6 @@ function hashOf(name: string): string {
 
 function filePart(name: string, mediaType: string): FilePart {
 	return { type: "file", blobHash: hashOf(name), mediaType, filename: name };
-}
-
-function user(
-	id: string,
-	parentId: string | null,
-	content: Message["content"],
-	at: number,
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "user",
-		content,
-		createdAt: at,
-		aside: null,
-		importedModel: null,
-		generation: null,
-	};
-}
-
-function assistant(
-	id: string,
-	parentId: string,
-	at: number,
-	status: "complete" | "running" = "complete",
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "assistant",
-		content:
-			status === "running" ? [] : [{ type: "text", text: `Reply ${id}` }],
-		createdAt: at,
-		aside: null,
-		importedModel: null,
-		generation: {
-			id: `g-${id}`,
-			provider: "p",
-			model: "model-x",
-			status,
-			usage: null,
-			finishReason: null,
-			error: null,
-		},
-	};
-}
-
-function conversation(messages: Message[]): ConversationDetail {
-	return {
-		id: "c1",
-		title: "Chat",
-		createdAt: 1,
-		updatedAt: 1,
-		deletedAt: null,
-		projectId: null,
-		source: null,
-		running: false,
-		unseenResult: null,
-		activeLeafId: messages.at(-1)?.id ?? null,
-		defaultSettings: null,
-		messages,
-	};
 }
 
 // Answers uploads with the blob of the file's name, after `gate` resolves
@@ -131,8 +67,11 @@ function postRoute(): ApiRoute {
 					: [];
 			return {
 				messages: [
-					user("u2", "a1", content, 3),
-					assistant("a2", "u2", 3, "running"),
+					message.user("u2", { parentId: "a1", content }),
+					message.reply("a2", {
+						parentId: "u2",
+						generation: { status: "running" },
+					}),
 				],
 				generation: { id: "g-a2", messageId: "a2" },
 			};
@@ -151,10 +90,12 @@ function postedBody(api: ReturnType<typeof mockApi>) {
 }
 
 const initial = () =>
-	conversation([
-		user("u1", null, [{ type: "text", text: "Question" }], 1),
-		assistant("a1", "u1", 2),
-	]);
+	conversation.detail("c1", {
+		messages: [
+			message.user("u1", { text: "Question" }),
+			message.reply("a1", { parentId: "u1", text: "Reply a1" }),
+		],
+	});
 
 describe("attachments", () => {
 	afterEach(() => {
@@ -283,19 +224,19 @@ describe("attachments", () => {
 				"GET",
 				/^\/api\/conversations\/c1$/,
 				() =>
-					conversation([
-						user(
-							"u1",
-							null,
-							[
-								filePart("a.png", "image/png"),
-								filePart("doc.pdf", "application/pdf"),
-								{ type: "text", text: "Question" },
-							],
-							1,
-						),
-						assistant("a1", "u1", 2),
-					]),
+					conversation.detail("c1", {
+						messages: [
+							message.user("u1", {
+								content: [
+									filePart("a.png", "image/png"),
+									filePart("doc.pdf", "application/pdf"),
+									{ type: "text", text: "Question" },
+								],
+								createdAt: 1,
+							}),
+							message.reply("a1", { parentId: "u1", createdAt: 2 }),
+						],
+					}),
 			],
 			uploadRoute(),
 			[
@@ -303,8 +244,12 @@ describe("attachments", () => {
 				/^\/api\/conversations\/c1\/messages$/,
 				() => ({
 					messages: [
-						user("u1b", null, [{ type: "text", text: "Edited" }], 3),
-						assistant("a1b", "u1b", 3, "running"),
+						message.user("u1b", { text: "Edited", createdAt: 3 }),
+						message.reply("a1b", {
+							parentId: "u1b",
+							createdAt: 3,
+							generation: { status: "running" },
+						}),
 					],
 					generation: { id: "g-a1b", messageId: "a1b" },
 				}),

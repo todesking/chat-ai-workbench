@@ -1,11 +1,11 @@
-import type { GenerationEventData } from "@caw/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationSummary } from "../../lib/api-types.ts";
 import { REFRESH_DELAY_MS } from "../../lib/app-event-refresh.ts";
-import type { GenerationStreamHandlers } from "../../lib/generation-stream.ts";
+import { conversation, generation, project } from "../../test-fixtures.ts";
+import { streams } from "../../test-generation-streams.ts";
 import {
 	type ApiRequest,
 	appEvents,
@@ -14,75 +14,26 @@ import {
 	renderApp,
 } from "../../test-utils.tsx";
 
-const streams = vi.hoisted(() => ({
-	handlers: new Map<string, GenerationStreamHandlers>(),
-}));
-
-vi.mock("../../lib/generation-stream.ts", () => ({
-	subscribeGeneration: (id: string, handlers: GenerationStreamHandlers) => {
-		streams.handlers.set(id, handlers);
-		return () => streams.handlers.delete(id);
-	},
-}));
+vi.mock(
+	"../../lib/generation-stream.ts",
+	() => import("../../test-generation-streams.ts"),
+);
 
 // Sends a terminal event, which ends the stream.
-function end(generationId: string, event: GenerationEventData) {
-	const handlers = streams.handlers.get(generationId);
-	if (handlers === undefined) {
-		throw new Error(`not subscribed: ${generationId}`);
-	}
-	act(() => {
-		handlers.onEvent({ ...event, seq: 1 });
-		handlers.onEnd("terminal");
-	});
-}
 
 function titleGeneration(id: string, conversationId: string) {
-	return {
-		id,
+	return generation.snapshot(id, {
 		conversationId,
 		purpose: "title",
-		presetId: null,
-		provider: "mock",
-		model: "model-1",
-		settings: { provider: "mock", model: "model-1" },
-		providerSnapshot: { type: "openai-compatible" },
-		inputMessageIds: [],
 		status: "running",
-		usage: null,
 		finishReason: null,
-		error: null,
-		startedAt: 1,
 		finishedAt: null,
 		messageId: null,
 		output: null,
-		llmCalls: [],
-		toolRuns: [],
-	};
+	});
 }
 
 const DAY = 24 * 60 * 60 * 1000;
-
-function summary(
-	id: string,
-	title: string | null,
-	updatedAt: number,
-	status: Pick<ConversationSummary, "running" | "unseenResult"> = {
-		running: false,
-		unseenResult: null,
-	},
-): ConversationSummary {
-	return {
-		id,
-		title,
-		createdAt: updatedAt,
-		updatedAt,
-		deletedAt: null,
-		projectId: null,
-		source: null,
-		...status,
-	};
-}
 
 describe("ConversationList", () => {
 	afterEach(() => {
@@ -98,16 +49,23 @@ describe("ConversationList", () => {
 				/^\/api\/conversations$/,
 				() => ({
 					items: [
-						summary("a", "Busy", now, { running: true, unseenResult: "error" }),
-						summary("b", "Answered", now, {
-							running: false,
-							unseenResult: "complete",
-						}),
-						summary("c", "Failed", now, {
-							running: false,
+						conversation.summary("a", {
+							title: "Busy",
+							updatedAt: now,
+							running: true,
 							unseenResult: "error",
 						}),
-						summary("d", "Quiet", now),
+						conversation.summary("b", {
+							title: "Answered",
+							updatedAt: now,
+							unseenResult: "complete",
+						}),
+						conversation.summary("c", {
+							title: "Failed",
+							updatedAt: now,
+							unseenResult: "error",
+						}),
+						conversation.summary("d", { title: "Quiet", updatedAt: now }),
 					],
 					nextCursor: null,
 				}),
@@ -133,11 +91,16 @@ describe("ConversationList", () => {
 				/^\/api\/conversations$/,
 				() => ({
 					items: [
-						summary("c1", "Open", now, {
-							running: false,
+						conversation.summary("c1", {
+							title: "Open",
+							updatedAt: now,
 							unseenResult: "complete",
 						}),
-						summary("c2", "Busy", now, { running: true, unseenResult: null }),
+						conversation.summary("c2", {
+							title: "Busy",
+							updatedAt: now,
+							running: true,
+						}),
 					],
 					nextCursor: null,
 				}),
@@ -145,12 +108,11 @@ describe("ConversationList", () => {
 			[
 				"GET",
 				/^\/api\/conversations\/(c1|c2)$/,
-				({ params }) => ({
-					...summary(params[0] ?? "", params[0] ?? "", now),
-					activeLeafId: null,
-					defaultSettings: null,
-					messages: [],
-				}),
+				({ params }) =>
+					conversation.detail(params[0] ?? "", {
+						title: params[0] ?? "",
+						updatedAt: now,
+					}),
 			],
 		]);
 		await renderApp("/c/c1");
@@ -179,7 +141,13 @@ describe("ConversationList", () => {
 				"GET",
 				/^\/api\/conversations$/,
 				() => ({
-					items: [summary("a", "Chat", now, status)],
+					items: [
+						conversation.summary("a", {
+							title: "Chat",
+							updatedAt: now,
+							...status,
+						}),
+					],
 					nextCursor: null,
 				}),
 			],
@@ -220,11 +188,22 @@ describe("ConversationList", () => {
 						await held.get(cursor);
 						return cursor === "next"
 							? {
-									items: [summary("b", "Second", now - 1000)],
+									items: [
+										conversation.summary("b", {
+											title: "Second",
+											updatedAt: now - 1000,
+										}),
+									],
 									nextCursor: null,
 								}
 							: {
-									items: [summary("a", "Busy", now, status)],
+									items: [
+										conversation.summary("a", {
+											title: "Busy",
+											updatedAt: now,
+											...status,
+										}),
+									],
 									nextCursor: "next",
 								};
 					},
@@ -300,8 +279,11 @@ describe("ConversationList", () => {
 				/^\/api\/conversations$/,
 				() => ({
 					items: [
-						summary("a", "Recent chat", now),
-						summary("b", null, now - 30 * DAY),
+						conversation.summary("a", { title: "Recent chat", updatedAt: now }),
+						conversation.summary("b", {
+							title: null,
+							updatedAt: now - 30 * DAY,
+						}),
 					],
 					nextCursor: null,
 				}),
@@ -340,8 +322,21 @@ describe("ConversationList", () => {
 				/^\/api\/conversations$/,
 				({ url }) =>
 					url.searchParams.get("cursor") === "next"
-						? { items: [summary("b", "Second", now - 1000)], nextCursor: null }
-						: { items: [summary("a", "First", now)], nextCursor: "next" },
+						? {
+								items: [
+									conversation.summary("b", {
+										title: "Second",
+										updatedAt: now - 1000,
+									}),
+								],
+								nextCursor: null,
+							}
+						: {
+								items: [
+									conversation.summary("a", { title: "First", updatedAt: now }),
+								],
+								nextCursor: "next",
+							},
 			],
 		]);
 		await renderApp("/settings/providers");
@@ -360,8 +355,21 @@ describe("ConversationList", () => {
 				/^\/api\/conversations$/,
 				({ url }) =>
 					url.searchParams.get("cursor") === "next"
-						? { items: [summary("b", "Second", now - DAY)], nextCursor: null }
-						: { items: [summary("a", "First", now)], nextCursor: "next" },
+						? {
+								items: [
+									conversation.summary("b", {
+										title: "Second",
+										updatedAt: now - DAY,
+									}),
+								],
+								nextCursor: null,
+							}
+						: {
+								items: [
+									conversation.summary("a", { title: "First", updatedAt: now }),
+								],
+								nextCursor: "next",
+							},
 			],
 		]);
 		await renderApp("/settings/providers");
@@ -397,10 +405,23 @@ describe("ConversationList", () => {
 						if (failing.has(cursor)) return broken;
 						return cursor === "next"
 							? {
-									items: [summary("b", "Second", now - 1000)],
+									items: [
+										conversation.summary("b", {
+											title: "Second",
+											updatedAt: now - 1000,
+										}),
+									],
 									nextCursor: null,
 								}
-							: { items: [summary("a", "First", now)], nextCursor: "next" };
+							: {
+									items: [
+										conversation.summary("a", {
+											title: "First",
+											updatedAt: now,
+										}),
+									],
+									nextCursor: "next",
+								};
 					},
 				],
 			]);
@@ -485,7 +506,9 @@ describe("ConversationList", () => {
 				"GET",
 				/^\/api\/conversations$/,
 				() => ({
-					items: deleted ? [] : [summary("a", "Doomed", now)],
+					items: deleted
+						? []
+						: [conversation.summary("a", { title: "Doomed", updatedAt: now })],
 					nextCursor: null,
 				}),
 			],
@@ -494,7 +517,11 @@ describe("ConversationList", () => {
 				/^\/api\/conversations\/([^/]+)$/,
 				() => {
 					deleted = true;
-					return { ...summary("a", "Doomed", now), deletedAt: now };
+					return conversation.summary("a", {
+						title: "Doomed",
+						updatedAt: now,
+						deletedAt: now,
+					});
 				},
 			],
 			[
@@ -502,7 +529,7 @@ describe("ConversationList", () => {
 				/^\/api\/conversations\/([^/]+)\/restore$/,
 				() => {
 					deleted = false;
-					return summary("a", "Doomed", now);
+					return conversation.summary("a", { title: "Doomed", updatedAt: now });
 				},
 			],
 		]);
@@ -538,22 +565,25 @@ describe("ConversationList", () => {
 			[
 				"GET",
 				/^\/api\/conversations$/,
-				() => ({ items: [summary("a", "Open", now)], nextCursor: null }),
+				() => ({
+					items: [conversation.summary("a", { title: "Open", updatedAt: now })],
+					nextCursor: null,
+				}),
 			],
 			[
 				"GET",
 				/^\/api\/conversations\/a$/,
-				() => ({
-					...summary("a", "Open", now),
-					activeLeafId: null,
-					defaultSettings: null,
-					messages: [],
-				}),
+				() => conversation.detail("a", { title: "Open", updatedAt: now }),
 			],
 			[
 				"DELETE",
 				/^\/api\/conversations\/a$/,
-				() => ({ ...summary("a", "Open", now), deletedAt: now }),
+				() =>
+					conversation.summary("a", {
+						title: "Open",
+						updatedAt: now,
+						deletedAt: now,
+					}),
 			],
 		]);
 		const { router } = await renderApp("/c/a");
@@ -567,7 +597,7 @@ describe("ConversationList", () => {
 
 	describe("Regenerate title", () => {
 		afterEach(() => {
-			streams.handlers.clear();
+			streams.reset();
 			vi.restoreAllMocks();
 		});
 
@@ -591,7 +621,10 @@ describe("ConversationList", () => {
 				[
 					"GET",
 					/^\/api\/conversations$/,
-					() => ({ items: [summary("a", title, now)], nextCursor: null }),
+					() => ({
+						items: [conversation.summary("a", { title, updatedAt: now })],
+						nextCursor: null,
+					}),
 				],
 				[
 					"POST",
@@ -603,7 +636,7 @@ describe("ConversationList", () => {
 			await renderApp("/settings/providers");
 			const { user, item } = await openMenu("Old title");
 			await user.click(item);
-			await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
+			await waitFor(() => expect(streams.has("g1")).toBe(true));
 			expect(
 				api.requests
 					.filter((r) => r.method !== "GET")
@@ -611,12 +644,14 @@ describe("ConversationList", () => {
 			).toEqual(["POST /api/conversations/a/title-generations"]);
 
 			title = "New title";
-			end("g1", {
-				type: "finished",
-				finishReason: "stop",
-				usage: null,
-				content: null,
-			});
+			act(() =>
+				streams.emit("g1", {
+					type: "finished",
+					finishReason: "stop",
+					usage: null,
+					content: null,
+				}),
+			);
 			expect(
 				await screen.findByRole("link", { name: /New title/ }),
 			).toBeInTheDocument();
@@ -628,7 +663,12 @@ describe("ConversationList", () => {
 				[
 					"GET",
 					/^\/api\/conversations$/,
-					() => ({ items: [summary("a", "Old title", now)], nextCursor: null }),
+					() => ({
+						items: [
+							conversation.summary("a", { title: "Old title", updatedAt: now }),
+						],
+						nextCursor: null,
+					}),
 				],
 				[
 					"POST",
@@ -639,12 +679,14 @@ describe("ConversationList", () => {
 			await renderApp("/settings/providers");
 			const { user, item } = await openMenu("Old title");
 			await user.click(item);
-			await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
-			end("g1", {
-				type: "error",
-				error: { code: "authentication_failed", message: "Invalid API key" },
-				content: null,
-			});
+			await waitFor(() => expect(streams.has("g1")).toBe(true));
+			act(() =>
+				streams.emit("g1", {
+					type: "error",
+					error: { code: "authentication_failed", message: "Invalid API key" },
+					content: null,
+				}),
+			);
 			expect(
 				await screen.findByText(
 					"Failed to regenerate the title: Invalid API key",
@@ -659,7 +701,10 @@ describe("ConversationList", () => {
 					"GET",
 					/^\/api\/conversations$/,
 					() => ({
-						items: [summary("a", "First", now), summary("b", "Second", now)],
+						items: [
+							conversation.summary("a", { title: "First", updatedAt: now }),
+							conversation.summary("b", { title: "Second", updatedAt: now }),
+						],
 						nextCursor: null,
 					}),
 				],
@@ -673,7 +718,7 @@ describe("ConversationList", () => {
 			const first = await openMenu("First");
 			expect(first.item).not.toHaveAttribute("aria-disabled");
 			await first.user.click(first.item);
-			await waitFor(() => expect(streams.handlers.has("g1")).toBe(true));
+			await waitFor(() => expect(streams.has("g1")).toBe(true));
 
 			const running = await openMenu("First");
 			expect(running.item).toHaveAttribute("aria-disabled", "true");
@@ -683,7 +728,7 @@ describe("ConversationList", () => {
 			await other.user.keyboard("{Escape}");
 
 			const toastError = vi.spyOn(toast, "error");
-			end("g1", { type: "aborted", content: null });
+			act(() => streams.emit("g1", { type: "aborted", content: null }));
 			expect(toastError).not.toHaveBeenCalled();
 			const ended = await openMenu("First");
 			expect(ended.item).not.toHaveAttribute("aria-disabled");
@@ -691,25 +736,10 @@ describe("ConversationList", () => {
 	});
 
 	describe("projects", () => {
-		function project(id: string, name: string) {
-			return {
-				id,
-				name,
-				presetId: null,
-				instructions: null,
-				createdAt: 1,
-				updatedAt: 1,
-				lastActivityAt: 1,
-				deletedAt: null,
-				documentCount: 0,
-				conversationCount: 0,
-			};
-		}
-
 		const projects = [
-			project("pr1", "Research"),
-			project("pr2", "Writing"),
-			project("pr3", "Travel"),
+			project("pr1", { name: "Research" }),
+			project("pr2", { name: "Writing" }),
+			project("pr3", { name: "Travel" }),
 		];
 
 		function routes(now: number) {
@@ -719,8 +749,12 @@ describe("ConversationList", () => {
 					/^\/api\/conversations$/,
 					() => ({
 						items: [
-							{ ...summary("a", "Inside", now), projectId: "pr1" },
-							summary("b", "Outside", now),
+							conversation.summary("a", {
+								title: "Inside",
+								updatedAt: now,
+								projectId: "pr1",
+							}),
+							conversation.summary("b", { title: "Outside", updatedAt: now }),
 						],
 						nextCursor: null,
 					}),
@@ -729,11 +763,11 @@ describe("ConversationList", () => {
 				[
 					"PATCH",
 					/^\/api\/conversations\/([^/]+)$/,
-					({ params }: ApiRequest) => ({
-						...summary(params[0] ?? "", "Moved", now),
-						activeLeafId: null,
-						defaultSettings: null,
-					}),
+					({ params }: ApiRequest) =>
+						conversation.withoutMessages(params[0] ?? "", {
+							title: "Moved",
+							updatedAt: now,
+						}),
 				],
 			] satisfies Parameters<typeof mockApi>[0];
 		}

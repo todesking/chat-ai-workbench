@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { LlmCall, ToolRun } from "./api-types.ts";
+import { llmCall, toolRun } from "../test-fixtures.ts";
+import type { ToolRun } from "./api-types.ts";
 import {
 	conversationLink,
 	displayedSettings,
@@ -138,27 +139,9 @@ describe("stepTokens", () => {
 });
 
 describe("stepRows", () => {
-	const call: LlmCall = {
-		call: 0,
-		startedAt: 1000,
-		finishedAt: 1500,
-		attempts: [{ startedAt: 1000, finishedAt: 1500, status: 200 }],
-		usage: null,
-		finishReason: "stop",
-		outputStart: 0,
-		outputEnd: 1,
-	};
-	const run = (overrides: Partial<ToolRun>): ToolRun => ({
-		call: 0,
-		toolCallId: "t",
-		toolName: "web_fetch",
-		callPart: 0,
-		resultPart: null,
-		startedAt: 1000,
-		finishedAt: null,
-		isError: null,
-		...overrides,
-	});
+	const call = llmCall({ startedAt: 1000, finishedAt: 1500 });
+	const run = (overrides: Partial<ToolRun>) =>
+		toolRun({ toolName: "web_fetch", ...overrides });
 	const generation = {
 		startedAt: 1000,
 		finishedAt: null,

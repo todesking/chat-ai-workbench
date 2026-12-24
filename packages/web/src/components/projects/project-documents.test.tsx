@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { project, projectDocument } from "../../test-fixtures.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
@@ -13,44 +14,15 @@ vi.mock("../../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-function project(overrides: Record<string, unknown> = {}) {
-	return {
-		id: "pr1",
-		name: "Research",
-		presetId: null,
-		instructions: null,
-		createdAt: 1,
-		updatedAt: 1,
-		lastActivityAt: 1,
-		deletedAt: null,
-		documentCount: 2,
-		conversationCount: 0,
-		...overrides,
-	};
-}
+const markdown = projectDocument.summary("d1", {
+	name: "Memo",
+	mediaType: "text/markdown",
+	chars: 1234,
+});
 
-function projectDocument(overrides: Record<string, unknown> = {}) {
-	return {
-		id: "d1",
-		projectId: "pr1",
-		name: "Memo",
-		mediaType: "text/markdown",
-		fileHash: "f1",
-		textHash: "f1",
-		chars: 1234,
-		editable: true,
-		createdAt: 1,
-		updatedAt: 1,
-		...overrides,
-	};
-}
-
-const scan = projectDocument({
-	id: "d2",
+const scan = projectDocument.summary("d2", {
 	name: "scan.pdf",
 	mediaType: "application/pdf",
-	fileHash: "f2",
-	textHash: "t2",
 	chars: 0,
 	editable: false,
 });
@@ -58,7 +30,11 @@ const scan = projectDocument({
 function routes(documents: () => unknown[]): ApiRoute[] {
 	return [
 		["GET", /^\/api\/presets$/, () => []],
-		["GET", /^\/api\/projects\/pr1$/, () => project()],
+		[
+			"GET",
+			/^\/api\/projects\/pr1$/,
+			() => project("pr1", { documentCount: 2 }),
+		],
 		[
 			"GET",
 			/^\/api\/projects\/pr1\/documents$/,
@@ -88,7 +64,7 @@ describe("project documents", () => {
 	});
 
 	it("lists the documents and marks a PDF without text", async () => {
-		mockApi(routes(() => [projectDocument(), scan]));
+		mockApi(routes(() => [markdown, scan]));
 		const tab = await documentsTab();
 		const table = await tab.findByRole("table", { name: "Documents" });
 		const rows = within(table).getAllByRole("row").slice(1);
@@ -117,7 +93,7 @@ describe("project documents", () => {
 	it("uploads the files one at a time and tells which failed", async () => {
 		const received: string[] = [];
 		const api = mockApi([
-			...routes(() => [projectDocument()]),
+			...routes(() => [markdown]),
 			[
 				"POST",
 				/^\/api\/projects\/pr1\/documents\/upload$/,
@@ -133,7 +109,7 @@ describe("project documents", () => {
 							},
 						});
 					}
-					return projectDocument({ id: file.name, name: file.name });
+					return projectDocument.summary(file.name, { name: file.name });
 				},
 			],
 		]);
@@ -168,13 +144,13 @@ describe("project documents", () => {
 			[
 				"POST",
 				/^\/api\/projects\/pr1\/documents$/,
-				() => projectDocument({ id: "new1", name: "Notes", chars: 0 }),
+				() => projectDocument.summary("new1", { name: "Notes", chars: 0 }),
 			],
 			[
 				"GET",
 				/^\/api\/projects\/pr1\/documents\/new1$/,
 				() => ({
-					...projectDocument({ id: "new1", name: "Notes", chars: 0 }),
+					...projectDocument.summary("new1", { name: "Notes", chars: 0 }),
 					text: "",
 				}),
 			],
@@ -204,7 +180,7 @@ describe("project documents", () => {
 	});
 
 	it("deletes a document after confirming", async () => {
-		let documents = [projectDocument(), scan];
+		let documents = [markdown, scan];
 		const api = mockApi([
 			...routes(() => documents),
 			[

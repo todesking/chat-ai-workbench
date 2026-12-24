@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../lib/queries.ts";
+import { conversation, message } from "../test-fixtures.ts";
 import {
 	appEvents,
 	deferred,
@@ -14,45 +15,23 @@ vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-const conversation = {
-	id: "new1",
-	title: null,
-	createdAt: 1,
-	updatedAt: 1,
-	deletedAt: null,
-	running: false,
-	unseenResult: null,
-	activeLeafId: null,
-	defaultSettings: null,
-};
+const created = conversation.withoutMessages("new1", { title: null });
 
-const userMessage = {
-	id: "u1",
+const userMessage = message.user("u1", {
 	conversationId: "new1",
-	parentId: null,
-	role: "user",
-	content: [{ type: "text", text: "Hello" }],
-	createdAt: 2,
-	aside: null,
-	generation: null,
-};
+	text: "Hello",
+});
 
-const assistantMessage = {
-	...userMessage,
-	id: "a1",
+const assistantMessage = message.reply("a1", {
+	conversationId: "new1",
 	parentId: "u1",
-	role: "assistant",
-	content: [],
-	generation: {
-		id: "g1",
-		provider: "p",
-		model: "m",
-		status: "running",
-		usage: null,
-		finishReason: null,
-		error: null,
-	},
-};
+	generation: { id: "g1", status: "running" },
+});
+
+const opened = conversation.detail("new1", {
+	title: null,
+	messages: [userMessage, assistantMessage],
+});
 
 // Lets a navigation started by a response take effect.
 async function settle() {
@@ -68,7 +47,7 @@ describe("HomePage", () => {
 	it("creates a conversation on the first send and opens it", async () => {
 		let failMessages = true;
 		const api = mockApi([
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["POST", /^\/api\/conversations$/, () => created],
 			[
 				"POST",
 				/^\/api\/conversations\/new1\/messages$/,
@@ -80,15 +59,7 @@ describe("HomePage", () => {
 								generation: { id: "g1", messageId: "a1" },
 							},
 			],
-			[
-				"GET",
-				/^\/api\/conversations\/new1$/,
-				() => ({
-					...conversation,
-					activeLeafId: "a1",
-					messages: [userMessage, assistantMessage],
-				}),
-			],
+			["GET", /^\/api\/conversations\/new1$/, () => opened],
 		]);
 		const { router } = await renderApp("/");
 		const user = userEvent.setup();
@@ -131,7 +102,7 @@ describe("HomePage", () => {
 	it.each([
 		{
 			state: "in the trash",
-			fetched: () => ({ ...conversation, deletedAt: 3, messages: [] }),
+			fetched: () => ({ ...created, deletedAt: 3, messages: [] }),
 		},
 		{
 			state: "gone",
@@ -143,14 +114,14 @@ describe("HomePage", () => {
 	])(
 		"sends again to a new conversation when the created one is $state",
 		async ({ fetched }) => {
-			let created = 0;
+			let count = 0;
 			const api = mockApi([
 				[
 					"POST",
 					/^\/api\/conversations$/,
 					() => {
-						created += 1;
-						return { ...conversation, id: `new${created}` };
+						count += 1;
+						return { ...created, id: `new${count}` };
 					},
 				],
 				[
@@ -171,12 +142,7 @@ describe("HomePage", () => {
 				[
 					"GET",
 					/^\/api\/conversations\/new2$/,
-					() => ({
-						...conversation,
-						id: "new2",
-						activeLeafId: "a1",
-						messages: [userMessage, assistantMessage],
-					}),
+					() => ({ ...opened, id: "new2" }),
 				],
 			]);
 			const { router } = await renderApp("/");
@@ -204,7 +170,7 @@ describe("HomePage", () => {
 
 	it("fails the send when the created conversation cannot be checked", async () => {
 		const api = mockApi([
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["POST", /^\/api\/conversations$/, () => created],
 			[
 				"POST",
 				/^\/api\/conversations\/new1\/messages$/,
@@ -235,14 +201,9 @@ describe("HomePage", () => {
 
 	it("stays on the conversation opened while the first message is being sent", async () => {
 		const gate = deferred();
-		const other = {
-			...conversation,
-			id: "c2",
-			title: "Other chat",
-			messages: [],
-		};
+		const other = conversation.detail("c2", { title: "Other chat" });
 		const api = mockApi([
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["POST", /^\/api\/conversations$/, () => created],
 			[
 				"POST",
 				/^\/api\/conversations\/new1\/messages$/,
@@ -303,7 +264,7 @@ describe("HomePage", () => {
 			filename: "paper.pdf",
 		};
 		const api = mockApi([
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["POST", /^\/api\/conversations$/, () => created],
 			[
 				"POST",
 				/^\/api\/blobs$/,
@@ -326,8 +287,7 @@ describe("HomePage", () => {
 				"GET",
 				/^\/api\/conversations\/new1$/,
 				() => ({
-					...conversation,
-					activeLeafId: "a1",
+					...opened,
 					messages: [{ ...userMessage, content: [file] }, assistantMessage],
 				}),
 			],
@@ -380,7 +340,7 @@ describe("HomePage", () => {
 			],
 			["GET", /^\/api\/providers$/, () => []],
 			["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["POST", /^\/api\/conversations$/, () => created],
 			[
 				"POST",
 				/^\/api\/conversations\/new1\/messages$/,
@@ -424,7 +384,7 @@ describe("HomePage", () => {
 	it("shows the title of a conversation whose reply is done by the time it is fetched", async () => {
 		let title: string | null = null;
 		mockApi([
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["POST", /^\/api\/conversations$/, () => created],
 			[
 				"POST",
 				/^\/api\/conversations\/new1\/messages$/,
@@ -436,23 +396,18 @@ describe("HomePage", () => {
 			[
 				"GET",
 				/^\/api\/conversations\/new1$/,
-				() => ({
-					...conversation,
-					title,
-					activeLeafId: "a1",
-					messages: [
-						userMessage,
-						{
-							...assistantMessage,
-							content: [{ type: "text", text: "Quick reply" }],
-							generation: {
-								...assistantMessage.generation,
-								status: "complete",
-								finishReason: "stop",
-							},
-						},
-					],
-				}),
+				() =>
+					conversation.detail("new1", {
+						title,
+						messages: [
+							userMessage,
+							message.reply("a1", {
+								conversationId: "new1",
+								parentId: "u1",
+								text: "Quick reply",
+							}),
+						],
+					}),
 			],
 		]);
 		const { router } = await renderApp("/");
@@ -473,7 +428,7 @@ describe("HomePage", () => {
 
 	it("keeps the unsent text across pages until it is sent", async () => {
 		mockApi([
-			["POST", /^\/api\/conversations$/, () => conversation],
+			["POST", /^\/api\/conversations$/, () => created],
 			[
 				"POST",
 				/^\/api\/conversations\/new1\/messages$/,
@@ -482,15 +437,7 @@ describe("HomePage", () => {
 					generation: { id: "g1", messageId: "a1" },
 				}),
 			],
-			[
-				"GET",
-				/^\/api\/conversations\/new1$/,
-				() => ({
-					...conversation,
-					activeLeafId: "a1",
-					messages: [userMessage, assistantMessage],
-				}),
-			],
+			["GET", /^\/api\/conversations\/new1$/, () => opened],
 		]);
 		const { router } = await renderApp("/");
 		const user = userEvent.setup();

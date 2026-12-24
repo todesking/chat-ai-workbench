@@ -1,47 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConversationSummary, Project } from "../lib/api-types.ts";
+import { conversation, project } from "../test-fixtures.ts";
 import { appEvents, mockApi, Reply, renderApp } from "../test-utils.tsx";
-
-function conversation(
-	id: string,
-	title: string | null,
-	deletedAt: number | null,
-): ConversationSummary {
-	return {
-		id,
-		title,
-		createdAt: 1,
-		updatedAt: 2,
-		deletedAt,
-		projectId: null,
-		source: null,
-		running: false,
-		unseenResult: null,
-	};
-}
-
-function project(
-	id: string,
-	name: string,
-	deletedAt: number | null,
-	overrides: Partial<Project> = {},
-): Project {
-	return {
-		id,
-		name,
-		presetId: null,
-		instructions: null,
-		createdAt: 1,
-		updatedAt: 1,
-		lastActivityAt: 1,
-		deletedAt,
-		documentCount: 0,
-		conversationCount: 0,
-		...overrides,
-	};
-}
 
 describe("trash page", () => {
 	afterEach(() => {
@@ -50,9 +11,15 @@ describe("trash page", () => {
 
 	it("lists the deleted conversations and restores one", async () => {
 		let all = [
-			conversation("live", "Still here", null),
-			conversation("gone", "Deleted chat", 1_700_000_000_000),
-			conversation("untitled", null, 1_700_000_000_000),
+			conversation.summary("live", { title: "Still here" }),
+			conversation.summary("gone", {
+				title: "Deleted chat",
+				deletedAt: 1_700_000_000_000,
+			}),
+			conversation.summary("untitled", {
+				title: null,
+				deletedAt: 1_700_000_000_000,
+			}),
 		];
 		const api = mockApi([
 			[
@@ -126,10 +93,15 @@ describe("trash page", () => {
 						return { items: [], nextCursor: null };
 					}
 					const cursor = url.searchParams.get("cursor");
-					const first = conversation("a", title, 1);
+					const first = conversation.summary("a", { title, deletedAt: 1 });
 					if (cursor === null) await held;
 					return cursor === "next"
-						? { items: [conversation("b", "Second", 1)], nextCursor: null }
+						? {
+								items: [
+									conversation.summary("b", { title: "Second", deletedAt: 1 }),
+								],
+								nextCursor: null,
+							}
 						: { items: [first], nextCursor: "next" };
 				},
 			],
@@ -162,8 +134,14 @@ describe("trash page", () => {
 	describe("deleting permanently", () => {
 		function setup(purge: (id: string) => unknown) {
 			let all = [
-				conversation("gone", "Deleted chat", 1_700_000_000_000),
-				conversation("other", "Another chat", 1_700_000_000_000),
+				conversation.summary("gone", {
+					title: "Deleted chat",
+					deletedAt: 1_700_000_000_000,
+				}),
+				conversation.summary("other", {
+					title: "Another chat",
+					deletedAt: 1_700_000_000_000,
+				}),
 			];
 			const api = mockApi([
 				[
@@ -308,12 +286,19 @@ describe("trash page", () => {
 	describe("projects", () => {
 		function setup() {
 			let all = [
-				project("live", "Active project", null),
-				project("garden", "Garden", 1_700_000_000_000, {
+				project("live", { name: "Active project" }),
+				project("garden", {
+					name: "Garden",
+					deletedAt: 1_700_000_000_000,
 					conversationCount: 2,
 					documentCount: 1,
 				}),
-				project("kitchen", "Kitchen", 1_700_000_000_000),
+				project("kitchen", {
+					name: "Kitchen",
+					conversationCount: 0,
+					documentCount: 0,
+					deletedAt: 1_700_000_000_000,
+				}),
 			];
 			const api = mockApi([
 				[

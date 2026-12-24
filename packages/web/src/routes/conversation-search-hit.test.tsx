@@ -1,98 +1,63 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConversationDetail, Message } from "../lib/api-types.ts";
+import type { Message } from "../lib/api-types.ts";
 import { queryKeys } from "../lib/queries.ts";
+import { conversation, message } from "../test-fixtures.ts";
 import { type ApiRoute, mockApi, renderApp } from "../test-utils.tsx";
 
 vi.mock("../lib/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
 }));
 
-function user(
-	id: string,
-	parentId: string | null,
-	text: string,
-	at: number,
-	quote?: string,
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "user",
-		content: [{ type: "text", text }],
-		createdAt: at,
-		aside: quote === undefined ? null : { quote },
-		importedModel: null,
-		generation: null,
-	};
-}
-
-function assistant(
-	id: string,
-	parentId: string,
-	text: string,
-	at: number,
-): Message {
-	return {
-		id,
-		conversationId: "c1",
-		parentId,
-		role: "assistant",
-		content: [{ type: "text", text }],
-		createdAt: at,
-		aside: null,
-		importedModel: null,
-		generation: {
-			id: `g-${id}`,
-			provider: "p",
-			model: "model-x",
-			status: "complete",
-			usage: null,
-			finishReason: "stop",
-			error: null,
-		},
-	};
-}
-
 // u1 ─ a1 ─ u2 ─ a2 (active)
 //    │    └ x1 [the quote] ─ xa1
 //    └ a1b ─ u3 ─ a3
 function messages(): Message[] {
 	return [
-		user("u1", null, "Plan a trip to Kyoto", 1),
-		assistant("a1", "u1", "Kyoto has many temples.", 2),
-		user("u2", "a1", "Which ones?", 3),
-		assistant("a2", "u2", "Kinkaku-ji and Ginkaku-ji.", 4),
-		user("x1", "a1", "Explain the temples", 5, "the quote"),
-		assistant("xa1", "x1", "Temples in KYOTO are old.", 6),
-		assistant("a1b", "u1", "Osaka is close.", 7),
-		user("u3", "a1b", "And food?", 8),
-		assistant("a3", "u3", "Try okonomiyaki in Osaka.", 9),
+		message.user("u1", { text: "Plan a trip to Kyoto", createdAt: 1 }),
+		message.reply("a1", {
+			parentId: "u1",
+			text: "Kyoto has many temples.",
+			createdAt: 2,
+		}),
+		message.user("u2", { parentId: "a1", text: "Which ones?", createdAt: 3 }),
+		message.reply("a2", {
+			parentId: "u2",
+			text: "Kinkaku-ji and Ginkaku-ji.",
+			createdAt: 4,
+		}),
+		message.user("x1", {
+			parentId: "a1",
+			text: "Explain the temples",
+			createdAt: 5,
+			aside: { quote: "the quote" },
+		}),
+		message.reply("xa1", {
+			parentId: "x1",
+			text: "Temples in KYOTO are old.",
+			createdAt: 6,
+		}),
+		message.reply("a1b", {
+			parentId: "u1",
+			text: "Osaka is close.",
+			createdAt: 7,
+		}),
+		message.user("u3", { parentId: "a1b", text: "And food?", createdAt: 8 }),
+		message.reply("a3", {
+			parentId: "u3",
+			text: "Try okonomiyaki in Osaka.",
+			createdAt: 9,
+		}),
 	];
-}
-
-function detail(): ConversationDetail {
-	return {
-		id: "c1",
-		title: "Trip",
-		createdAt: 1,
-		updatedAt: 1,
-		deletedAt: null,
-		projectId: null,
-		source: null,
-		running: false,
-		unseenResult: null,
-		activeLeafId: "a2",
-		defaultSettings: null,
-		messages: messages(),
-	};
 }
 
 // Serves the conversation and moves its active leaf on PATCH, like the server.
 function conversationApi(): ApiRoute[] {
-	let current = detail();
+	let current = conversation.detail("c1", {
+		activeLeafId: "a2",
+		messages: messages(),
+	});
 	return [
 		["GET", /^\/api\/conversations\/c1$/, () => current],
 		[
