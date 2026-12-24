@@ -6,57 +6,18 @@ import {
 	type GenerationListChange,
 	type GenerationListSearch,
 } from "../../lib/generation-list.ts";
+import { InlineSelect } from "../common/select-field.tsx";
 import { Button } from "../ui/button.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../ui/select.tsx";
 import { Switch } from "../ui/switch.tsx";
 
-// Select items cannot have an empty value.
-const ALL = "all";
-
-function FilterSelect<T extends string>({
-	label,
+const PURPOSE_OPTIONS = GENERATION_PURPOSES.map((value) => ({
 	value,
-	options,
-	onChange,
-}: {
-	label: string;
-	value: T | undefined;
-	options: readonly T[];
-	onChange: (value: T | undefined) => void;
-}) {
-	const id = useId();
-	return (
-		<div className="flex items-center gap-2">
-			<label htmlFor={id} className="text-xs font-medium">
-				{label}
-			</label>
-			<Select
-				value={value ?? ALL}
-				onValueChange={(next) =>
-					onChange(options.find((option) => option === next))
-				}
-			>
-				<SelectTrigger id={id} size="sm" className="w-32">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value={ALL}>All</SelectItem>
-					{options.map((option) => (
-						<SelectItem key={option} value={option}>
-							{option}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</div>
-	);
-}
+	label: value,
+}));
+const STATUS_OPTIONS = GENERATION_STATUSES.map((value) => ({
+	value,
+	label: value,
+}));
 
 function FilterChip({
 	label,
@@ -103,17 +64,21 @@ export function GenerationFilters({
 	return (
 		<div className="flex flex-col gap-3">
 			<div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-				<FilterSelect
+				<InlineSelect
 					label="Purpose"
-					value={search.purpose}
-					options={GENERATION_PURPOSES}
-					onChange={(purpose) => onChange({ purpose })}
+					className="w-32"
+					emptyLabel="All"
+					options={PURPOSE_OPTIONS}
+					value={search.purpose ?? null}
+					onChange={(purpose) => onChange({ purpose: purpose ?? undefined })}
 				/>
-				<FilterSelect
+				<InlineSelect
 					label="Status"
-					value={search.status}
-					options={GENERATION_STATUSES}
-					onChange={(status) => onChange({ status })}
+					className="w-32"
+					emptyLabel="All"
+					options={STATUS_OPTIONS}
+					value={search.status ?? null}
+					onChange={(status) => onChange({ status: status ?? undefined })}
 				/>
 				<div className="flex items-center gap-2">
 					<Switch

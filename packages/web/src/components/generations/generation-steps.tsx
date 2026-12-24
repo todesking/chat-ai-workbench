@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import type { GenerationSnapshot } from "../../lib/api-types.ts";
 import {
 	type GenerationStep,
@@ -13,13 +13,7 @@ import {
 	outputTokenSummary,
 } from "../../lib/token-estimates.ts";
 import { Placeholder } from "../common/page.tsx";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "../ui/select.tsx";
+import { InlineSelect } from "../common/select-field.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { CallInput } from "./generation-input.tsx";
 import { StepOutput } from "./generation-output.tsx";
@@ -31,40 +25,6 @@ type StepsGeneration = Pick<
 	GenerationSnapshot,
 	"id" | "status" | "output" | "llmCalls" | "toolRuns"
 >;
-
-function StepPicker({
-	steps,
-	step,
-	onChange,
-}: {
-	steps: GenerationStep[];
-	step: GenerationStep;
-	onChange: (number: number) => void;
-}) {
-	const id = useId();
-	return (
-		<div className="flex items-center gap-2">
-			<label htmlFor={id} className="text-xs font-medium">
-				Step
-			</label>
-			<Select
-				value={String(step.number)}
-				onValueChange={(value) => onChange(Number(value))}
-			>
-				<SelectTrigger id={id} size="sm">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{steps.map((item) => (
-						<SelectItem key={item.number} value={String(item.number)}>
-							{stepLabel(item)}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</div>
-	);
-}
 
 // A part of the step under its heading, with what `summary` tells beside it.
 function Section({
@@ -220,7 +180,15 @@ export function GenerationSteps({
 	return (
 		<div className="flex flex-col gap-3">
 			{steps.length >= 2 && (
-				<StepPicker steps={steps} step={step} onChange={onChooseStep} />
+				<InlineSelect
+					label="Step"
+					options={steps.map((item) => ({
+						value: String(item.number),
+						label: stepLabel(item),
+					}))}
+					value={String(step.number)}
+					onChange={(value) => onChooseStep(Number(value))}
+				/>
 			)}
 			<Tabs
 				value={view}
