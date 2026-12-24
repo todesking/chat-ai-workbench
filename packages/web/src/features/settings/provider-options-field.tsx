@@ -35,10 +35,14 @@ export function ProviderOptionsField({
 					<legend className="mb-1 text-xs font-medium">
 						Options of the provider
 					</legend>
-					{view.stale && (
+					{view.stale ? (
 						<p className="text-xs text-warning">
 							These are the options of the provider chosen before. They are kept
 							until the errors are fixed.
+						</p>
+					) : (
+						<p className="text-xs text-muted-foreground">
+							Leave an option unset to use the provider's default.
 						</p>
 					)}
 					<OptionInputs
