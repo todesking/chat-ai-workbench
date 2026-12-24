@@ -1,3 +1,4 @@
+import type { ReasoningLevel } from "@caw/shared";
 import type * as z from "zod";
 import { type ProviderDriver, providerDriver } from "./drivers/index.ts";
 import {
@@ -9,9 +10,14 @@ import {
 } from "./errors.ts";
 import type { FetchFunction, LlmError, ResolvedProvider } from "./types.ts";
 
-export type ModelInfo = {
+export type RemoteModel = {
 	id: string;
 	displayName?: string;
+	// The reasoning levels the model takes, when the provider tells them.
+	reasoningLevels?: ReasoningLevel[];
+};
+
+export type ModelInfo = RemoteModel & {
 	// Listed in the provider config's `models` (added by hand).
 	manual: boolean;
 };
@@ -27,8 +33,6 @@ export type ListModelsOptions = {
 	fetch?: FetchFunction;
 	signal?: AbortSignal;
 };
-
-export type RemoteModel = { id: string; displayName?: string };
 
 // Model list requests to the provider's base URL, with its auth and
 // configured headers; `headers` go under them.
@@ -144,15 +148,7 @@ export function mergeModels(
 		if (!byId.has(id)) byId.set(id, { id, manual: true });
 	}
 	for (const model of remote) {
-		const existing = byId.get(model.id);
-		if (existing === undefined) {
-			byId.set(model.id, { ...model, manual: false });
-		} else if (
-			existing.displayName === undefined &&
-			model.displayName !== undefined
-		) {
-			existing.displayName = model.displayName;
-		}
+		byId.set(model.id, { ...model, manual: false, ...byId.get(model.id) });
 	}
 	return [...byId.values()];
 }

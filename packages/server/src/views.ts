@@ -12,6 +12,7 @@ import {
 	getToolRuns,
 	type LlmCall,
 	type Message,
+	providerDeclaration,
 	type StoredToolRun,
 	stepTotals,
 } from "@caw/core";
@@ -224,11 +225,15 @@ export function providerView(
 	provider: ProviderConfig,
 ): ProviderView {
 	const { name, apiKey, ...rest } = provider;
-	const named = { id, name: name ?? null };
-	if (apiKey === undefined) return { ...named, ...rest };
-	return {
-		...named,
+	const view = {
+		id,
+		name: name ?? null,
 		...rest,
+		...providerDeclaration(provider.type),
+	};
+	if (apiKey === undefined) return view;
+	return {
+		...view,
 		apiKey:
 			"secret" in apiKey
 				? {

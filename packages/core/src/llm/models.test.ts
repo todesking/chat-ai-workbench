@@ -20,6 +20,27 @@ describe("mergeModels", () => {
 			{ id: "b", manual: false },
 		]);
 	});
+
+	it("gives manual models the display name and reasoning levels of the list", () => {
+		expect(
+			mergeModels(
+				[
+					{ id: "a", displayName: "A", reasoningLevels: ["none", "low"] },
+					{ id: "b", reasoningLevels: ["high"] },
+				],
+				["custom", "a"],
+			),
+		).toEqual([
+			{ id: "custom", manual: true },
+			{
+				id: "a",
+				displayName: "A",
+				reasoningLevels: ["none", "low"],
+				manual: true,
+			},
+			{ id: "b", reasoningLevels: ["high"], manual: false },
+		]);
+	});
 });
 
 describe("listModels", () => {
@@ -92,6 +113,75 @@ describe("listModels", () => {
 		expect(calls[0]?.url).toBe("https://api.openai.com/v1/models");
 		expect(calls[0]?.headers.authorization).toBe("Bearer access-token");
 	});
+
+	async function chatgptModels(...models: object[]) {
+		const { fetch } = mockFetch([
+			json({
+				models: models.map((model, i) => ({
+					slug: `gpt-${i}`,
+					visibility: "list",
+					...model,
+				})),
+			}),
+		]);
+		return listModels({ type: "chatgpt", apiKey: "access-token" }, [], {
+			fetch,
+		});
+	}
+
+	it("gives the ChatGPT plan's models the reasoning levels the API takes", async () => {
+		const levels = (...efforts: string[]) => ({
+			default_reasoning_level: "low",
+			supported_reasoning_levels: efforts.map((effort) => ({
+				effort,
+				description: `The ${effort} level`,
+			})),
+		});
+		expect(
+			await chatgptModels(
+				levels("persistent", "ultra", "max", "xhigh", "high", "medium", "low"),
+				levels("low", "medium"),
+			),
+		).toEqual({
+			models: [
+				{
+					id: "gpt-0",
+					reasoningLevels: ["none", "low", "medium", "high", "xhigh", "max"],
+					manual: false,
+				},
+				{
+					id: "gpt-1",
+					reasoningLevels: ["none", "low", "medium"],
+					manual: false,
+				},
+			],
+		});
+	});
+
+	it.each([
+		["missing", {}],
+		["null", { supported_reasoning_levels: null }],
+		["not a list", { supported_reasoning_levels: { low: true } }],
+		["a list of names", { supported_reasoning_levels: ["low", "high"] }],
+		["without efforts", { supported_reasoning_levels: [{ level: "low" }] }],
+		["empty", { supported_reasoning_levels: [] }],
+		[
+			"all unknown",
+			{
+				supported_reasoning_levels: [
+					{ effort: "ultra" },
+					{ effort: "persistent" },
+				],
+			},
+		],
+	])(
+		"lists the ChatGPT plan's models when their reasoning levels are %s",
+		async (_, model) => {
+			expect(await chatgptModels(model)).toEqual({
+				models: [{ id: "gpt-0", manual: false }],
+			});
+		},
+	);
 
 	it("follows Anthropic pagination", async () => {
 		const { fetch, calls } = mockFetch([

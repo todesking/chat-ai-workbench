@@ -1,5 +1,6 @@
-import type { GenerationSettings } from "@caw/shared";
+import type { GenerationParams, GenerationSettings } from "@caw/shared";
 import type { LanguageModel } from "ai";
+import type * as z from "zod";
 import type { ModelListClient, RemoteModel } from "../models.ts";
 import type { FetchFunction, ResolvedProvider } from "../types.ts";
 
@@ -29,6 +30,11 @@ export type ProviderDriver = {
 	listRemoteModels(client: ModelListClient): Promise<RemoteModel[]>;
 	// Adjusts the params and providerOptions sent to the provider.
 	prepareCall(call: ProviderCall, settings: ProviderCallSettings): ProviderCall;
+	// The common params sent to the provider, when it does not take them all.
+	supportedParams?: readonly (keyof GenerationParams)[];
+	// The options to offer for editing, under `namespace` in providerOptions.
+	// Settings are not checked against the schema.
+	options?: { namespace: string; schema: z.ZodObject };
 };
 
 export const MAX_MODEL_PAGES = 20;

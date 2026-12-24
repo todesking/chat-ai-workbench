@@ -8,8 +8,8 @@ import {
 	type ToolConfig,
 	zodIssues,
 } from "@caw/shared";
-import * as z from "zod";
 import { errorMessage } from "../error-message.ts";
+import { jsonSchemaOf } from "../json-schema.ts";
 import type { LlmTool } from "../llm/types.ts";
 import {
 	type Tool,
@@ -68,11 +68,6 @@ function errorResult(output: JsonObject): ToolResult {
 
 function issuesJson(issues: SettingsIssue[]): JsonValue {
 	return issues.map((issue) => ({ path: issue.path, message: issue.message }));
-}
-
-function jsonSchemaOf(type: z.ZodType): JsonObject {
-	const { $schema: _, ...schema } = z.toJSONSchema(type, { io: "input" });
-	return JsonObjectSchema.parse(schema);
 }
 
 export function inputJsonSchema(tool: Tool): JsonObject {
