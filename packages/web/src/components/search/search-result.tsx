@@ -2,9 +2,8 @@ import type { SearchSegment } from "@caw/shared";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import type { SearchHit, SearchItem } from "../../lib/api-types.ts";
+import { UNTITLED } from "../../lib/conversation-title.ts";
 import { searchHitLink, searchTitleLink } from "../../lib/search-page.ts";
-
-export const UNTITLED = "Untitled";
 
 const ROLE_LABELS: Record<SearchHit["role"], string> = {
 	user: "User",

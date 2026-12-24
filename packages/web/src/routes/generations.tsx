@@ -3,11 +3,11 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { LoadError } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
-import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { GenerationFilters } from "../components/generations/generation-filters.tsx";
 import { GenerationTable } from "../components/generations/generation-table.tsx";
 import { Button } from "../components/ui/button.tsx";
 import type { GenerationSummary } from "../lib/api-types.ts";
+import { UNTITLED } from "../lib/conversation-title.ts";
 import {
 	type GenerationListChange,
 	updateGenerationListSearch,

@@ -15,6 +15,7 @@ import {
 	type ConversationMark,
 	conversationMark,
 } from "../../lib/conversation-status.ts";
+import { UNTITLED } from "../../lib/conversation-title.ts";
 import { groupByDate } from "../../lib/date-groups.ts";
 import {
 	conversationListQuery,
@@ -33,8 +34,6 @@ import {
 } from "../ui/dropdown-menu.tsx";
 import { RenameConversationDialog } from "./rename-conversation-dialog.tsx";
 import { useTitleRegeneration } from "./use-title-regeneration.ts";
-
-export const UNTITLED = "New conversation";
 
 function useDeleteConversation() {
 	const queryClient = useQueryClient();

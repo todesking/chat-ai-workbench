@@ -11,7 +11,6 @@ import { toast } from "sonner";
 import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
 import { LoadError, RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
-import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { ProjectDocuments } from "../components/projects/project-documents.tsx";
 import { ProjectSettingsDialog } from "../components/projects/project-settings-dialog.tsx";
 import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
@@ -31,6 +30,7 @@ import {
 import { type ApiError, apiCall, client } from "../lib/api.ts";
 import type { Project } from "../lib/api-types.ts";
 import { projectDraftKey } from "../lib/composer-draft.ts";
+import { UNTITLED } from "../lib/conversation-title.ts";
 import { countLabel } from "../lib/message-text.ts";
 import { formatUpdatedAt } from "../lib/project-documents.ts";
 import { validateProjectSearch } from "../lib/project-search.ts";

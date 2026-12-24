@@ -177,11 +177,13 @@ describe("SearchPage", () => {
 		expect(screen.queryByText(/more$/)).toBeNull();
 	});
 
-	it("shows Untitled for a conversation without a title", async () => {
+	it("shows New conversation for a conversation without a title", async () => {
 		mockApi([searchRoute(() => page([item("c1", {}, null)]))]);
 		await renderApp("/search?q=train");
 		const list = await results();
-		expect(list.getByRole("link", { name: "Untitled" })).toBeInTheDocument();
+		expect(
+			list.getByRole("link", { name: "New conversation" }),
+		).toBeInTheDocument();
 	});
 
 	it("counts the hits beyond the shown ones", async () => {
