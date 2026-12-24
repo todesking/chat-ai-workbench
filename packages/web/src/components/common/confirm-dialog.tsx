@@ -1,8 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useState } from "react";
-import { errorMessage } from "../../lib/api.ts";
-import { refreshConfigStatusOn } from "../../lib/query.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -12,6 +8,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../ui/dialog.tsx";
+import { useSubmit } from "./use-submit.ts";
 
 // An open confirmation dialog; render it only while it should be shown.
 export function ConfirmDialog({
@@ -27,23 +24,10 @@ export function ConfirmDialog({
 	onConfirm: () => Promise<unknown>;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const queryClient = useQueryClient();
-	const [pending, setPending] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-
-	const confirm = async () => {
-		setPending(true);
-		setError(null);
-		try {
-			await onConfirm();
-			onOpenChange(false);
-		} catch (caught) {
-			refreshConfigStatusOn(queryClient, caught);
-			setError(errorMessage(caught));
-		} finally {
-			setPending(false);
-		}
-	};
+	const { submit, pending, error } = useSubmit(async () => {
+		await onConfirm();
+		onOpenChange(false);
+	});
 
 	return (
 		<Dialog open onOpenChange={onOpenChange}>
@@ -69,7 +53,7 @@ export function ConfirmDialog({
 						type="button"
 						variant="destructive"
 						disabled={pending}
-						onClick={() => void confirm()}
+						onClick={() => void submit()}
 					>
 						{confirmLabel}
 					</Button>

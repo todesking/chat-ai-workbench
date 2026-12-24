@@ -1,19 +1,9 @@
 import type { GenerationSettings, Preset, PresetSettings } from "@caw/shared";
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiCall, client, errorMessage } from "../../lib/api.ts";
-import { refreshConfigStatusOn } from "../../lib/query.ts";
+import { apiCall, client } from "../../lib/api.ts";
 import type { FieldErrors } from "../../lib/settings-form.ts";
 import { TextField } from "../common/field.tsx";
-import { Button } from "../ui/button.tsx";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "../ui/dialog.tsx";
+import { FormDialog } from "../common/form-dialog.tsx";
 import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
@@ -44,23 +34,25 @@ async function savePreset(
 
 const REQUIRED = "Required";
 
-function Body({
+// An open dialog creating a preset or editing `existing`; render it only
+// while it should be shown.
+export function PresetDialog({
 	existing,
-	initial,
+	defaultProvider,
 	onSaved,
 	onOpenChange,
 }: {
 	existing: Preset | undefined;
-	initial: GenerationSettings;
+	// The provider a new preset starts with.
+	defaultProvider: string;
 	onSaved: () => void;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const [name, setName] = useState(existing?.name ?? "");
-	const { form, setForm, result } = useSettingsDraft(initial);
+	const { form, setForm, result } = useSettingsDraft(
+		existing?.settings ?? { provider: defaultProvider, model: "" },
+	);
 	const [submitted, setSubmitted] = useState(false);
-	const queryClient = useQueryClient();
-	const [saving, setSaving] = useState(false);
-	const [saveError, setSaveError] = useState<string | null>(null);
 
 	const nameError = name.trim() === "" ? REQUIRED : undefined;
 	const allErrors: FieldErrors = result.ok ? {} : result.errors;
@@ -76,105 +68,32 @@ function Body({
 
 	const submit = async () => {
 		setSubmitted(true);
-		if (!result.ok || nameError !== undefined) return;
-		setSaving(true);
-		setSaveError(null);
-		try {
-			await savePreset(existing, name.trim(), presetSettings(result.settings));
-			onSaved();
-			onOpenChange(false);
-		} catch (error) {
-			refreshConfigStatusOn(queryClient, error);
-			setSaveError(errorMessage(error));
-		} finally {
-			setSaving(false);
-		}
+		if (!result.ok || nameError !== undefined) return false;
+		await savePreset(existing, name.trim(), presetSettings(result.settings));
+		onSaved();
 	};
 
 	return (
-		<form
-			className="flex min-h-0 flex-1 flex-col gap-4"
-			onSubmit={(event) => {
-				event.preventDefault();
-				void submit();
-			}}
+		<FormDialog
+			size="large"
+			title={existing === undefined ? "Add preset" : `Edit ${existing.name}`}
+			description="A named set of generation settings to start conversations from."
+			submitLabel="Save"
+			invalid={hasErrors}
+			onSubmit={submit}
+			onOpenChange={onOpenChange}
 		>
-			<div className="-mx-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-1">
-				<TextField
-					label="Name"
-					error={shownNameError}
-					value={name}
-					onChange={setName}
-				/>
-				<GenerationSettingsEditor
-					form={form}
-					errors={errors}
-					onChange={setForm}
-				/>
-			</div>
-			<DialogFooter className="mb-0 items-center">
-				{saveError !== null ? (
-					<p role="alert" className="mr-auto text-xs text-destructive">
-						{saveError}
-					</p>
-				) : (
-					hasErrors && (
-						<p className="mr-auto text-xs text-destructive">
-							Fix the highlighted fields first.
-						</p>
-					)
-				)}
-				<Button
-					type="button"
-					variant="outline"
-					onClick={() => onOpenChange(false)}
-				>
-					Cancel
-				</Button>
-				<Button type="submit" disabled={saving}>
-					Save
-				</Button>
-			</DialogFooter>
-		</form>
-	);
-}
-
-// An open dialog creating a preset or editing `existing`; render it only
-// while it should be shown.
-export function PresetDialog({
-	existing,
-	defaultProvider,
-	onSaved,
-	onOpenChange,
-}: {
-	existing: Preset | undefined;
-	// The provider a new preset starts with.
-	defaultProvider: string;
-	onSaved: () => void;
-	onOpenChange: (open: boolean) => void;
-}) {
-	const initial: GenerationSettings = existing?.settings ?? {
-		provider: defaultProvider,
-		model: "",
-	};
-	return (
-		<Dialog open onOpenChange={onOpenChange}>
-			<DialogContent className="flex max-h-11/12 flex-col pb-0 sm:max-w-2xl">
-				<DialogHeader>
-					<DialogTitle>
-						{existing === undefined ? "Add preset" : `Edit ${existing.name}`}
-					</DialogTitle>
-					<DialogDescription>
-						A named set of generation settings to start conversations from.
-					</DialogDescription>
-				</DialogHeader>
-				<Body
-					existing={existing}
-					initial={initial}
-					onSaved={onSaved}
-					onOpenChange={onOpenChange}
-				/>
-			</DialogContent>
-		</Dialog>
+			<TextField
+				label="Name"
+				error={shownNameError}
+				value={name}
+				onChange={setName}
+			/>
+			<GenerationSettingsEditor
+				form={form}
+				errors={errors}
+				onChange={setForm}
+			/>
+		</FormDialog>
 	);
 }

@@ -14,18 +14,9 @@ import {
 } from "../../lib/project-documents.ts";
 import { projectDocumentsQuery, queryKeys } from "../../lib/queries.ts";
 import { ConfirmDialog } from "../common/confirm-dialog.tsx";
-import { TextField } from "../common/field.tsx";
 import { LoadError } from "../common/load-error.tsx";
 import { Placeholder } from "../common/page.tsx";
 import { Button } from "../ui/button.tsx";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "../ui/dialog.tsx";
 import { Input } from "../ui/input.tsx";
 import {
 	Table,
@@ -35,6 +26,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../ui/table.tsx";
+import { NameDialog } from "./name-dialog.tsx";
 
 // The document list, the project (its document count) and the project list.
 function invalidateDocuments(
@@ -124,78 +116,33 @@ function NewDocumentDialog({
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const [name, setName] = useState("");
-	const [submitted, setSubmitted] = useState(false);
-	const create = useMutation({
-		mutationFn: (name: string) =>
-			apiCall(
-				client.api.projects[":id"].documents.$post({
-					param: { id: projectId },
-					json: { name, text: "" },
-				}),
-			),
-		meta: { suppressErrorToast: true },
-		onSuccess: (document) => {
-			queryClient.setQueryData(
-				queryKeys.projectDocument(projectId, document.id),
-				{ ...document, text: "" },
-			);
-			invalidateDocuments(queryClient, projectId);
-			onOpenChange(false);
-			void navigate({
-				to: "/p/$projectId/documents/$documentId",
-				params: { projectId, documentId: document.id },
-			});
-		},
-	});
-	const nameError = submitted && name.trim() === "" ? "Required" : undefined;
+
+	const create = async (name: string) => {
+		const document = await apiCall(
+			client.api.projects[":id"].documents.$post({
+				param: { id: projectId },
+				json: { name, text: "" },
+			}),
+		);
+		queryClient.setQueryData(
+			queryKeys.projectDocument(projectId, document.id),
+			{ ...document, text: "" },
+		);
+		invalidateDocuments(queryClient, projectId);
+		void navigate({
+			to: "/p/$projectId/documents/$documentId",
+			params: { projectId, documentId: document.id },
+		});
+	};
 
 	return (
-		<Dialog open onOpenChange={onOpenChange}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>New text document</DialogTitle>
-					<DialogDescription>
-						Create an empty Markdown document and open it for editing.
-					</DialogDescription>
-				</DialogHeader>
-				<form
-					className="flex flex-col gap-4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						setSubmitted(true);
-						if (name.trim() === "") return;
-						create.mutate(name.trim());
-					}}
-				>
-					<TextField
-						label="Name"
-						error={nameError}
-						autoFocus
-						maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
-						value={name}
-						onChange={setName}
-					/>
-					{create.isError && (
-						<p role="alert" className="text-xs text-destructive">
-							{create.error.message}
-						</p>
-					)}
-					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => onOpenChange(false)}
-						>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={create.isPending}>
-							Create
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+		<NameDialog
+			title="New text document"
+			description="Create an empty Markdown document and open it for editing."
+			maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
+			onCreate={create}
+			onOpenChange={onOpenChange}
+		/>
 	);
 }
 

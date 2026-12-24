@@ -1,15 +1,7 @@
 import type { GenerationSettings, JsonObject, Preset } from "@caw/shared";
 import { useState } from "react";
 import { type FieldErrors, settingsPatch } from "../../lib/settings-form.ts";
-import { Button } from "../ui/button.tsx";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "../ui/dialog.tsx";
+import { DialogForm, DialogFrame } from "../common/form-dialog.tsx";
 import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
@@ -45,7 +37,6 @@ function Body({
 	// Kept from the same time as `initial`, so that a change of the settings
 	// while the editor is open is not taken as an edit.
 	const [openedBase] = useState(base);
-	const [submitting, setSubmitting] = useState(false);
 	const patch =
 		result.ok && openedBase !== undefined
 			? settingsPatch(openedBase, result.settings)
@@ -55,56 +46,29 @@ function Body({
 		: patch !== undefined && !patch.ok
 			? patch.errors
 			: {};
-	const canSubmit = patch?.ok === true && !submitting;
 
 	const submit = async () => {
-		if (patch === undefined || !patch.ok) return;
-		setSubmitting(true);
-		try {
-			await onSubmit(patch.patch);
-			onOpenChange(false);
-		} catch {
-			// The caller shows the error.
-		} finally {
-			setSubmitting(false);
-		}
+		if (patch === undefined || !patch.ok) return false;
+		await onSubmit(patch.patch);
 	};
 
 	return (
-		<form
-			className="flex min-h-0 flex-1 flex-col gap-4"
-			onSubmit={(event) => {
-				event.preventDefault();
-				event.stopPropagation();
-				void submit();
-			}}
+		<DialogForm
+			size="large"
+			submitLabel={submitLabel}
+			submitDisabled={patch?.ok !== true}
+			invalid={Object.keys(errors).length > 0}
+			showError={false}
+			onSubmit={submit}
+			onOpenChange={onOpenChange}
 		>
-			<div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 py-1">
-				<GenerationSettingsEditor
-					form={form}
-					errors={errors}
-					onChange={setForm}
-					presets={presets}
-				/>
-			</div>
-			<DialogFooter className="mb-0 items-center">
-				{Object.keys(errors).length > 0 && (
-					<p className="mr-auto text-xs text-destructive">
-						Fix the highlighted fields first.
-					</p>
-				)}
-				<Button
-					type="button"
-					variant="outline"
-					onClick={() => onOpenChange(false)}
-				>
-					Cancel
-				</Button>
-				<Button type="submit" disabled={!canSubmit}>
-					{submitLabel}
-				</Button>
-			</DialogFooter>
-		</form>
+			<GenerationSettingsEditor
+				form={form}
+				errors={errors}
+				onChange={setForm}
+				presets={presets}
+			/>
+		</DialogForm>
 	);
 }
 
@@ -113,22 +77,21 @@ function Body({
 export function GenerationSettingsDialog(props: SettingsDialogProps) {
 	const { title, description, initial, error, onOpenChange } = props;
 	return (
-		<Dialog open onOpenChange={onOpenChange}>
-			<DialogContent className="flex max-h-11/12 flex-col pb-0 sm:max-w-2xl">
-				<DialogHeader>
-					<DialogTitle>{title}</DialogTitle>
-					<DialogDescription>{description}</DialogDescription>
-				</DialogHeader>
-				{error != null ? (
-					<p className="pb-4 text-sm text-destructive">{error}</p>
-				) : initial === undefined ? (
-					<p className="pb-4 text-sm text-muted-foreground">
-						Loading the settings...
-					</p>
-				) : (
-					<Body {...props} initial={initial} />
-				)}
-			</DialogContent>
-		</Dialog>
+		<DialogFrame
+			size="large"
+			title={title}
+			description={description}
+			onOpenChange={onOpenChange}
+		>
+			{error != null ? (
+				<p className="pb-4 text-sm text-destructive">{error}</p>
+			) : initial === undefined ? (
+				<p className="pb-4 text-sm text-muted-foreground">
+					Loading the settings...
+				</p>
+			) : (
+				<Body {...props} initial={initial} />
+			)}
+		</DialogFrame>
 	);
 }

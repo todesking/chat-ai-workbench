@@ -1,19 +1,9 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
 import { apiCall, client } from "../../lib/api.ts";
 import { queryKeys } from "../../lib/queries.ts";
-import { TextField } from "../common/field.tsx";
-import { Button } from "../ui/button.tsx";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "../ui/dialog.tsx";
+import { NameDialog } from "./name-dialog.tsx";
 
 // An open dialog creating a project, which is opened once created; render
 // it only while it should be shown.
@@ -24,69 +14,23 @@ export function NewProjectDialog({
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const [name, setName] = useState("");
-	const [submitted, setSubmitted] = useState(false);
-	const create = useMutation({
-		mutationFn: (name: string) =>
-			apiCall(client.api.projects.$post({ json: { name } })),
-		meta: { suppressErrorToast: true },
-		onSuccess: (project) => {
-			queryClient.setQueryData(queryKeys.project(project.id), project);
-			void queryClient.invalidateQueries({ queryKey: queryKeys.projectList });
-			onOpenChange(false);
-			void navigate({
-				to: "/p/$projectId",
-				params: { projectId: project.id },
-			});
-		},
-	});
-	const nameError = submitted && name.trim() === "" ? "Required" : undefined;
+
+	const create = async (name: string) => {
+		const project = await apiCall(
+			client.api.projects.$post({ json: { name } }),
+		);
+		queryClient.setQueryData(queryKeys.project(project.id), project);
+		void queryClient.invalidateQueries({ queryKey: queryKeys.projectList });
+		void navigate({ to: "/p/$projectId", params: { projectId: project.id } });
+	};
 
 	return (
-		<Dialog open onOpenChange={onOpenChange}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>New project</DialogTitle>
-					<DialogDescription>
-						Group conversations with shared instructions and documents.
-					</DialogDescription>
-				</DialogHeader>
-				<form
-					className="flex flex-col gap-4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						setSubmitted(true);
-						if (name.trim() === "") return;
-						create.mutate(name.trim());
-					}}
-				>
-					<TextField
-						label="Name"
-						error={nameError}
-						autoFocus
-						maxLength={PROJECT_NAME_MAX_LENGTH}
-						value={name}
-						onChange={setName}
-					/>
-					{create.isError && (
-						<p role="alert" className="text-xs text-destructive">
-							{create.error.message}
-						</p>
-					)}
-					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => onOpenChange(false)}
-						>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={create.isPending}>
-							Create
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+		<NameDialog
+			title="New project"
+			description="Group conversations with shared instructions and documents."
+			maxLength={PROJECT_NAME_MAX_LENGTH}
+			onCreate={create}
+			onOpenChange={onOpenChange}
+		/>
 	);
 }
