@@ -22,9 +22,24 @@
 			},
 			"nursery": {
 				"useTailwindSortedClasses": "error"
+			},
+			"performance": {
+				"noReExportAll": "error"
 			}
 		}
 	},
+	"overrides": [
+		{
+			"includes": ["packages/shared/src/index.ts"],
+			"linter": {
+				"rules": {
+					"performance": {
+						"noReExportAll": "off"
+					}
+				}
+			}
+		}
+	],
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "double"
