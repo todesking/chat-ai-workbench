@@ -1,8 +1,8 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { LoadError } from "../components/layout/load-error.tsx";
-import { Page, Placeholder } from "../components/layout/page.tsx";
+import { LoadError } from "../components/common/load-error.tsx";
+import { Page, Placeholder } from "../components/common/page.tsx";
 import { SearchResult } from "../components/search/search-result.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Input } from "../components/ui/input.tsx";

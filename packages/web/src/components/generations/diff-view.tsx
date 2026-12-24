@@ -17,6 +17,7 @@ import {
 	settingsDiffRows,
 	systemPromptDiff,
 } from "../../lib/settings-diff.ts";
+import { Status } from "../common/json-view.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Table,
@@ -26,7 +27,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "../ui/table.tsx";
-import { Status } from "./json-view.tsx";
 
 // What the compared settings are: the column header of their values and their
 // name in sentences ("this generation").

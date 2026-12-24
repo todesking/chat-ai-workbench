@@ -10,6 +10,7 @@ import { ApiError, errorMessage } from "../../lib/api.ts";
 import { presetLabel } from "../../lib/generation-details.ts";
 import { generationQuery, presetsQuery } from "../../lib/queries.ts";
 import { formatSettingsValue } from "../../lib/settings-diff.ts";
+import { Status } from "../common/json-view.tsx";
 import {
 	Select,
 	SelectContent,
@@ -19,7 +20,6 @@ import {
 } from "../ui/select.tsx";
 import { DiffView, PresetDiff } from "./diff-view.tsx";
 import type { GenerationData } from "./generation-overview.tsx";
-import { Status } from "./json-view.tsx";
 
 export type DiffBase = "preset" | "previous" | "version";
 

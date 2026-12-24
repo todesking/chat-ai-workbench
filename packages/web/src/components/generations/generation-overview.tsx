@@ -22,6 +22,7 @@ import {
 } from "../../lib/generation-details.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { presetsQuery, providersQuery } from "../../lib/queries.ts";
+import { CollapsibleJson, JsonView, Status } from "../common/json-view.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Table,
@@ -31,7 +32,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "../ui/table.tsx";
-import { CollapsibleJson, JsonView, Status } from "./json-view.tsx";
 import { ProjectContextView } from "./project-context.tsx";
 
 export type GenerationData = Omit<GenerationSnapshot, "settings"> & {

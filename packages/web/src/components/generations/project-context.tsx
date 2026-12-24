@@ -7,9 +7,9 @@ import {
 	textPreview,
 } from "../../lib/project-documents.ts";
 import { projectListQuery } from "../../lib/queries.ts";
+import { Status } from "../common/json-view.tsx";
 import { Button } from "../ui/button.tsx";
 import type { GenerationData } from "./generation-overview.tsx";
-import { Status } from "./json-view.tsx";
 
 type ProjectContext = NonNullable<GenerationData["projectContext"]>;
 

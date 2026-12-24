@@ -1,4 +1,4 @@
-import { Page, Placeholder } from "../components/layout/page.tsx";
+import { Page, Placeholder } from "../components/common/page.tsx";
 
 export function NotFoundPage() {
 	return (

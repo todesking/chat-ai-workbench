@@ -6,8 +6,8 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
+import { Page } from "../components/common/page.tsx";
 import { GenerationDetails } from "../components/generations/generation-details.tsx";
-import { Page } from "../components/layout/page.tsx";
 import { Button } from "../components/ui/button.tsx";
 
 const route = getRouteApi("/generations/$generationId");

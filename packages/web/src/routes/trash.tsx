@@ -7,9 +7,9 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
+import { LoadError } from "../components/common/load-error.tsx";
+import { Page, Placeholder } from "../components/common/page.tsx";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
-import { LoadError } from "../components/layout/load-error.tsx";
-import { Page, Placeholder } from "../components/layout/page.tsx";
 import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { apiCall, client } from "../lib/api.ts";

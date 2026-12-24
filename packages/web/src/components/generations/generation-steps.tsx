@@ -12,6 +12,7 @@ import {
 	inputTokenSummary,
 	outputTokenSummary,
 } from "../../lib/token-estimates.ts";
+import { Status } from "../common/json-view.tsx";
 import {
 	Select,
 	SelectContent,
@@ -22,7 +23,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { CallInput } from "./generation-input.tsx";
 import { StepOutput } from "./generation-output.tsx";
-import { Status } from "./json-view.tsx";
 import { StepRawData } from "./raw-data.tsx";
 
 export type StepView = "step" | "raw";
