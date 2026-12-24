@@ -4,7 +4,7 @@ import {
 	isSoleOutputItem,
 	stepOutputTokens,
 } from "../../lib/token-estimates.ts";
-import { Status } from "../common/json-view.tsx";
+import { Placeholder } from "../common/page.tsx";
 import { Button } from "../ui/button.tsx";
 import { ContentParts } from "./content-parts.tsx";
 
@@ -29,7 +29,7 @@ export function StepOutput({
 		const running = generation.status === "running";
 		return (
 			<div className="flex flex-col items-start gap-2">
-				<Status>
+				<Placeholder>
 					{running
 						? "The generation is running. The output is shown here once it finishes."
 						: "No output was recorded for this generation."}
@@ -37,7 +37,7 @@ export function StepOutput({
 						(running
 							? " Raw data has the response chunks received so far."
 							: " See the response chunks in Raw data for what the provider returned.")}
-				</Status>
+				</Placeholder>
 				{onOpenRaw !== undefined && (
 					<Button type="button" variant="outline" size="xs" onClick={onOpenRaw}>
 						Open Raw data
@@ -47,7 +47,9 @@ export function StepOutput({
 		);
 	}
 	const parts = stepOutput(output, step);
-	if (parts.length === 0) return <Status>This step wrote no output.</Status>;
+	if (parts.length === 0) {
+		return <Placeholder>This step wrote no output.</Placeholder>;
+	}
 	return (
 		<ol aria-label="Output" className="flex flex-col gap-2">
 			<ContentParts

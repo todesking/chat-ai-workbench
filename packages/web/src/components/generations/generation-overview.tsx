@@ -22,7 +22,8 @@ import {
 } from "../../lib/generation-details.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { presetsQuery, providersQuery } from "../../lib/queries.ts";
-import { CollapsibleJson, JsonView, Status } from "../common/json-view.tsx";
+import { CollapsibleJson, JsonView } from "../common/json-view.tsx";
+import { Placeholder } from "../common/page.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Table,
@@ -186,7 +187,9 @@ function Steps({
 }
 
 function ToolOptions({ rows }: { rows: ToolOptionsRow[] }) {
-	if (rows.length === 0) return <Status>No tools were enabled.</Status>;
+	if (rows.length === 0) {
+		return <Placeholder>No tools were enabled.</Placeholder>;
+	}
 	return (
 		<div className="flex flex-col gap-3">
 			{rows.map((row) => (
@@ -197,7 +200,7 @@ function ToolOptions({ rows }: { rows: ToolOptionsRow[] }) {
 				>
 					<h4 className="font-mono text-xs font-medium">{row.name}</h4>
 					{row.options.length === 0 ? (
-						<Status>No options.</Status>
+						<Placeholder>No options.</Placeholder>
 					) : (
 						<Fields
 							items={row.options.map(({ key, value }) => [
@@ -313,7 +316,7 @@ export function GenerationOverview({
 			/>
 			<Block title="Usage">
 				{usage.length === 0 ? (
-					<Status>Not reported.</Status>
+					<Placeholder>Not reported.</Placeholder>
 				) : (
 					<Fields
 						items={usage.map(({ label, value }) => [
@@ -353,7 +356,9 @@ export function GenerationOverview({
 			)}
 			<Block title="Settings">
 				{Object.keys(settings).length === 0 ? (
-					<Status>No parameters, provider options or extra body.</Status>
+					<Placeholder>
+						No parameters, provider options or extra body.
+					</Placeholder>
 				) : (
 					<JsonView label="Settings JSON" value={settings} />
 				)}

@@ -12,7 +12,7 @@ import {
 	inputTokenSummary,
 	outputTokenSummary,
 } from "../../lib/token-estimates.ts";
-import { Status } from "../common/json-view.tsx";
+import { Placeholder } from "../common/page.tsx";
 import {
 	Select,
 	SelectContent,
@@ -116,10 +116,10 @@ function StepDetails({
 	return (
 		<div className="flex flex-col gap-4">
 			<Section heading="Input">
-				<Status>
+				<Placeholder>
 					No input: the app fetched the URLs in the user message before calling
 					the LLM.
-				</Status>
+				</Placeholder>
 			</Section>
 			<Section heading="Output">
 				<StepOutput generation={generation} step={step} />
@@ -210,11 +210,11 @@ export function GenerationSteps({
 	const step = steps.find((item) => item.number === chosenStep) ?? steps.at(-1);
 	if (step === undefined) {
 		return (
-			<Status>
+			<Placeholder>
 				{generation.status === "running"
 					? "The first LLM call has not started yet."
 					: "The generation ended before calling the LLM."}
-			</Status>
+			</Placeholder>
 		);
 	}
 	return (

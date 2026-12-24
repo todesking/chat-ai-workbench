@@ -4,8 +4,9 @@ import type { GenerationRaw } from "../../lib/api-types.ts";
 import { prettyJson } from "../../lib/format.ts";
 import type { GenerationStep } from "../../lib/generation-steps.ts";
 import { generationRawQuery } from "../../lib/queries.ts";
-import { JsonView, Status } from "../common/json-view.tsx";
+import { JsonView } from "../common/json-view.tsx";
 import { LoadError } from "../common/load-error.tsx";
+import { Placeholder } from "../common/page.tsx";
 
 // The raw data of a step's LLM call; the prefetch has none.
 export function StepRawData({
@@ -17,7 +18,9 @@ export function StepRawData({
 }) {
 	if (step.kind === "prefetch") {
 		return (
-			<Status>The URL prefetch made no LLM call, so it has no raw data.</Status>
+			<Placeholder>
+				The URL prefetch made no LLM call, so it has no raw data.
+			</Placeholder>
 		);
 	}
 	return <CallRawData generationId={generationId} call={step.llmCall.call} />;
@@ -34,10 +37,10 @@ function CallRawData({
 		...generationRawQuery(generationId, call),
 		staleTime: 0,
 	});
-	if (raw.isPending) return <Status>Loading...</Status>;
+	if (raw.isPending) return <Placeholder>Loading...</Placeholder>;
 	if (raw.data === undefined) {
 		return (
-			<Status>{`Failed to load the raw data: ${errorMessage(raw.error)}`}</Status>
+			<Placeholder>{`Failed to load the raw data: ${errorMessage(raw.error)}`}</Placeholder>
 		);
 	}
 	const { requestBody, attempts } = raw.data;
@@ -47,7 +50,7 @@ function CallRawData({
 			<section className="flex flex-col gap-2">
 				<h3 className="text-xs font-medium">Request body</h3>
 				{requestBody === null ? (
-					<Status>Not recorded.</Status>
+					<Placeholder>Not recorded.</Placeholder>
 				) : (
 					<JsonView label="Request body" value={prettyJson(requestBody)} />
 				)}
@@ -94,7 +97,7 @@ function ResponseChunks({
 					: `Attempt ${attempt.number} of ${attempt.of}: response chunks (${chunks.length})`}
 			</h3>
 			{chunks.length === 0 ? (
-				<Status>No chunks recorded.</Status>
+				<Placeholder>No chunks recorded.</Placeholder>
 			) : (
 				<ol aria-label={label} className="flex flex-col gap-2">
 					{chunks.map((chunk, index) => (

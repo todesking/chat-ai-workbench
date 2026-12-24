@@ -1,5 +1,5 @@
 import { ChevronRight, Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { prettyJson } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
@@ -8,10 +8,6 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "../ui/collapsible.tsx";
-
-export function Status({ children }: { children: ReactNode }) {
-	return <p className="text-sm text-muted-foreground">{children}</p>;
-}
 
 export function JsonView({ value, label }: { value: unknown; label: string }) {
 	return (

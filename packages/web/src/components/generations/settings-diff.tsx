@@ -10,8 +10,8 @@ import { ApiError, errorMessage } from "../../lib/api.ts";
 import { presetLabel } from "../../lib/generation-details.ts";
 import { generationQuery, presetsQuery } from "../../lib/queries.ts";
 import { formatSettingsValue } from "../../lib/settings-diff.ts";
-import { Status } from "../common/json-view.tsx";
 import { LoadError } from "../common/load-error.tsx";
+import { Placeholder } from "../common/page.tsx";
 import {
 	Select,
 	SelectContent,
@@ -80,10 +80,10 @@ export function SettingsDiff({
 	onBaseChange: (base: DiffBase) => void;
 }) {
 	const presets = useQuery(presetsQuery);
-	if (presets.isPending) return <Status>Loading...</Status>;
+	if (presets.isPending) return <Placeholder>Loading...</Placeholder>;
 	if (presets.data === undefined) {
 		return (
-			<Status>{`Failed to load the presets: ${errorMessage(presets.error)}`}</Status>
+			<Placeholder>{`Failed to load the presets: ${errorMessage(presets.error)}`}</Placeholder>
 		);
 	}
 	const presetStatus = getPresetStatus(generation.settings, presets.data);
@@ -98,11 +98,11 @@ export function SettingsDiff({
 			<BaseSelect value={selected} onChange={onBaseChange} />
 			{selected === "preset" ? (
 				presetStatus.kind === "none" ? (
-					<Status>This generation has no preset.</Status>
+					<Placeholder>This generation has no preset.</Placeholder>
 				) : presetStatus.kind === "deleted" ? (
-					<Status>
+					<Placeholder>
 						{`The preset of this generation (${presetStatus.presetId}) has been deleted.`}
-					</Status>
+					</Placeholder>
 				) : (
 					<PresetDiff
 						preset={presetStatus.preset}
@@ -111,7 +111,7 @@ export function SettingsDiff({
 				)
 			) : selected === "previous" ? (
 				generation.previousGenerationId === null ? (
-					<Status>There is no previous reply in this branch.</Status>
+					<Placeholder>There is no previous reply in this branch.</Placeholder>
 				) : (
 					<GenerationDiff
 						key="previous"
@@ -122,7 +122,7 @@ export function SettingsDiff({
 					/>
 				)
 			) : generation.previousVersionGenerationId === null ? (
-				<Status>There is no previous version of this reply.</Status>
+				<Placeholder>There is no previous version of this reply.</Placeholder>
 			) : (
 				<GenerationDiff
 					key="version"
@@ -171,16 +171,16 @@ function GenerationDiff({
 	presets: readonly Preset[];
 }) {
 	const base = useQuery(generationQuery(baseGenerationId));
-	if (base.isPending) return <Status>Loading...</Status>;
+	if (base.isPending) return <Placeholder>Loading...</Placeholder>;
 	if (base.data === undefined) {
 		const notFound =
 			base.error instanceof ApiError && base.error.status === 404;
 		return (
-			<Status>
+			<Placeholder>
 				{notFound
 					? `The ${texts.name}'s generation does not exist.`
 					: `Failed to load the ${texts.name}: ${errorMessage(base.error)}`}
-			</Status>
+			</Placeholder>
 		);
 	}
 	const link = (
