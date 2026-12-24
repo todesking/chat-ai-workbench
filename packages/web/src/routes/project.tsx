@@ -9,11 +9,11 @@ import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
+import { ConfirmDialog } from "../components/common/confirm-dialog.tsx";
 import { LoadError, RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { ProjectDocuments } from "../components/projects/project-documents.tsx";
 import { ProjectSettingsDialog } from "../components/projects/project-settings-dialog.tsx";
-import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
 	DropdownMenu,
@@ -31,8 +31,7 @@ import { type ApiError, apiCall, client } from "../lib/api.ts";
 import type { Project } from "../lib/api-types.ts";
 import { projectDraftKey } from "../lib/composer-draft.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
-import { countLabel } from "../lib/message-text.ts";
-import { formatUpdatedAt } from "../lib/project-documents.ts";
+import { countLabel, formatDateTime } from "../lib/format.ts";
 import { validateProjectSearch } from "../lib/project-search.ts";
 import {
 	projectConversationsQuery,
@@ -79,7 +78,7 @@ function ProjectConversations({ projectId }: { projectId: string }) {
 							>
 								<span className="min-w-0 truncate font-medium">{title}</span>
 								<span className="shrink-0 text-xs text-muted-foreground">
-									{formatUpdatedAt(conversation.updatedAt)}
+									{formatDateTime(conversation.updatedAt)}
 								</span>
 							</Link>
 						</li>

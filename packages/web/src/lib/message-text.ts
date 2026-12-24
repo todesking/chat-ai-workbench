@@ -25,8 +25,3 @@ export function messageCopyText(content: readonly ContentPart[]): string {
 export function quotePreview(quote: string): string {
 	return quote.replace(/\s+/g, " ").trim();
 }
-
-// "1 aside", "3 asides".
-export function countLabel(count: number, noun: string): string {
-	return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}

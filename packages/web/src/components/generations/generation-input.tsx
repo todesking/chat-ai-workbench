@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { errorMessage } from "../../lib/api.ts";
 import type {
 	ContentPart,
@@ -31,15 +30,11 @@ import {
 	slicePartTokens,
 	sumTokens,
 } from "../../lib/token-estimates.ts";
-import { CollapsibleJson, Status } from "../common/json-view.tsx";
+import { Disclosure } from "../common/disclosure.tsx";
+import { CollapsibleJson } from "../common/json-view.tsx";
 import { LoadError } from "../common/load-error.tsx";
+import { Placeholder } from "../common/page.tsx";
 import { TokenCount, WithTokens } from "../common/token-count.tsx";
-import { Button } from "../ui/button.tsx";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "../ui/collapsible.tsx";
 import { ContentItem, PlainText } from "./content-item.tsx";
 import { ContentParts } from "./content-parts.tsx";
 
@@ -71,11 +66,11 @@ export function CallInput({
 		enabled: previous !== null,
 	});
 	if (context.isPending || (previous !== null && previousContext.isPending)) {
-		return <Status>Loading...</Status>;
+		return <Placeholder>Loading...</Placeholder>;
 	}
 	if (context.data === undefined) {
 		return (
-			<Status>{`Failed to load the input: ${errorMessage(context.error)}`}</Status>
+			<Placeholder>{`Failed to load the input: ${errorMessage(context.error)}`}</Placeholder>
 		);
 	}
 	// Shown unfolded when the previous context cannot be loaded.
@@ -125,7 +120,9 @@ function ContextView({
 	);
 	const tools = context.tools.length > 0 && (
 		<ContentItem heading="Tools" tokens={toolsTokens}>
-			{context.toolChoice === "none" && <Status>Tool choice: none</Status>}
+			{context.toolChoice === "none" && (
+				<Placeholder>Tool choice: none</Placeholder>
+			)}
 			<ul className="flex flex-col gap-2">
 				{context.tools.map((tool, index) => (
 					<li key={tool.name} className="flex flex-col gap-1">
@@ -148,11 +145,11 @@ function ContextView({
 	return (
 		<div className="flex flex-col gap-3">
 			{missing > 0 && (
-				<Status>
+				<Placeholder>
 					{missing === 1
 						? "1 input part no longer exists."
 						: `${missing} input parts no longer exist.`}
-				</Status>
+				</Placeholder>
 			)}
 			<ol aria-label="Input" className="flex flex-col gap-2">
 				{system !== false &&
@@ -265,24 +262,18 @@ function Folded({
 	tokens: TokenEstimate | null;
 	children: ReactNode;
 }) {
-	const [open, setOpen] = useState(false);
 	return (
 		<li className="rounded-md border border-dashed border-border p-2">
-			<Collapsible open={open} onOpenChange={setOpen}>
-				<WithTokens estimate={tokens}>
-					<CollapsibleTrigger asChild>
-						<Button type="button" variant="ghost" size="xs">
-							<ChevronRight className={open ? "rotate-90" : undefined} />
-							{label}
-						</Button>
-					</CollapsibleTrigger>
-				</WithTokens>
-				<CollapsibleContent className="pt-2">
-					<ol aria-label={label} className="flex flex-col gap-2">
-						{children}
-					</ol>
-				</CollapsibleContent>
-			</Collapsible>
+			<Disclosure
+				label={label}
+				header={(trigger) => (
+					<WithTokens estimate={tokens}>{trigger}</WithTokens>
+				)}
+			>
+				<ol aria-label={label} className="flex flex-col gap-2">
+					{children}
+				</ol>
+			</Disclosure>
 		</li>
 	);
 }
@@ -442,23 +433,13 @@ function OmittedParts({
 	parts: ContentPart[];
 	results: ContentPart[];
 }) {
-	const [open, setOpen] = useState(false);
-	const label = `Not sent: ${partTypesLabel(parts)}`;
 	return (
-		<Collapsible
-			open={open}
-			onOpenChange={setOpen}
+		<Disclosure
+			label={`Not sent: ${partTypesLabel(parts)}`}
 			className="rounded-md border border-dashed border-border p-2"
+			contentClassName="flex flex-col gap-1 text-muted-foreground"
 		>
-			<CollapsibleTrigger asChild>
-				<Button type="button" variant="ghost" size="xs">
-					<ChevronRight className={open ? "rotate-90" : undefined} />
-					{label}
-				</Button>
-			</CollapsibleTrigger>
-			<CollapsibleContent className="flex flex-col gap-1 pt-2 text-muted-foreground">
-				<ContentParts parts={parts} results={results} nested />
-			</CollapsibleContent>
-		</Collapsible>
+			<ContentParts parts={parts} results={results} nested />
+		</Disclosure>
 	);
 }

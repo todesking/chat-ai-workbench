@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";
 import type { Project } from "../../lib/api-types.ts";
 import { presetsQuery, queryKeys } from "../../lib/queries.ts";
-import { Field, invalidProps } from "../settings/field.tsx";
+import { Field, invalidProps } from "../common/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,

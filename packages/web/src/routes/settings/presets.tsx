@@ -2,10 +2,10 @@ import type { Preset } from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useId, useState } from "react";
+import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
+import { Field } from "../../components/common/field.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
-import { ConfirmDialog } from "../../components/settings/confirm-dialog.tsx";
-import { Field } from "../../components/settings/field.tsx";
 import { PresetDialog } from "../../components/settings/preset-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {

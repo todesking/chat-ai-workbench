@@ -5,7 +5,7 @@ import {
 } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { GenerationSnapshot, LlmCall } from "../../lib/api-types.ts";
 import {
 	conversationLink,
@@ -22,7 +22,9 @@ import {
 } from "../../lib/generation-details.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { presetsQuery, providersQuery } from "../../lib/queries.ts";
-import { CollapsibleJson, JsonView, Status } from "../common/json-view.tsx";
+import { CollapsibleJson, JsonView } from "../common/json-view.tsx";
+import { Placeholder } from "../common/page.tsx";
+import { rowClick } from "../common/row-click.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Table,
@@ -32,20 +34,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "../ui/table.tsx";
+import { Block } from "./block.tsx";
 import { ProjectContextView } from "./project-context.tsx";
 
 export type GenerationData = Omit<GenerationSnapshot, "settings"> & {
 	settings: GenerationSettings;
 };
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-	return (
-		<section aria-label={title} className="flex flex-col gap-2">
-			<h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
-			{children}
-		</section>
-	);
-}
 
 type Field = [label: string, value: ReactNode];
 
@@ -108,13 +102,6 @@ function Steps({
 	rows: StepRow[];
 	onOpenStep: (number: number) => void;
 }) {
-	const rowClick = (number: number) => (event: MouseEvent<HTMLElement>) => {
-		if (event.target instanceof Element && event.target.closest("button")) {
-			return;
-		}
-		if (window.getSelection()?.type === "Range") return;
-		onOpenStep(number);
-	};
 	return (
 		<Table aria-label="Steps">
 			<TableHeader>
@@ -133,7 +120,7 @@ function Steps({
 					<TableRow
 						key={row.number}
 						className="cursor-pointer"
-						onClick={rowClick(row.number)}
+						onClick={rowClick(() => onOpenStep(row.number))}
 					>
 						<TableCell>
 							<Button
@@ -186,7 +173,9 @@ function Steps({
 }
 
 function ToolOptions({ rows }: { rows: ToolOptionsRow[] }) {
-	if (rows.length === 0) return <Status>No tools were enabled.</Status>;
+	if (rows.length === 0) {
+		return <Placeholder>No tools were enabled.</Placeholder>;
+	}
 	return (
 		<div className="flex flex-col gap-3">
 			{rows.map((row) => (
@@ -197,7 +186,7 @@ function ToolOptions({ rows }: { rows: ToolOptionsRow[] }) {
 				>
 					<h4 className="font-mono text-xs font-medium">{row.name}</h4>
 					{row.options.length === 0 ? (
-						<Status>No options.</Status>
+						<Placeholder>No options.</Placeholder>
 					) : (
 						<Fields
 							items={row.options.map(({ key, value }) => [
@@ -313,7 +302,7 @@ export function GenerationOverview({
 			/>
 			<Block title="Usage">
 				{usage.length === 0 ? (
-					<Status>Not reported.</Status>
+					<Placeholder>Not reported.</Placeholder>
 				) : (
 					<Fields
 						items={usage.map(({ label, value }) => [
@@ -353,7 +342,9 @@ export function GenerationOverview({
 			)}
 			<Block title="Settings">
 				{Object.keys(settings).length === 0 ? (
-					<Status>No parameters, provider options or extra body.</Status>
+					<Placeholder>
+						No parameters, provider options or extra body.
+					</Placeholder>
 				) : (
 					<JsonView label="Settings JSON" value={settings} />
 				)}

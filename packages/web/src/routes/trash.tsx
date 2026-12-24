@@ -7,23 +7,16 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "../components/common/confirm-dialog.tsx";
 import { LoadError } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
-import { ConfirmDialog } from "../components/settings/confirm-dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { apiCall, client } from "../lib/api.ts";
 import type { ConversationSummary, Project } from "../lib/api-types.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
-import { countLabel } from "../lib/message-text.ts";
+import { countLabel, formatDateTime } from "../lib/format.ts";
 import { projectTrashQuery, queryKeys, trashQuery } from "../lib/queries.ts";
 import { useLoadMore } from "../lib/use-load-more.ts";
-
-function formatDeletedAt(deletedAt: number): string {
-	return new Date(deletedAt).toLocaleString(undefined, {
-		dateStyle: "medium",
-		timeStyle: "short",
-	});
-}
 
 function ItemActions({
 	busy,
@@ -79,7 +72,7 @@ function TrashItem({
 				<span className="truncate text-sm font-medium">{title}</span>
 				{conversation.deletedAt !== null && (
 					<span className="text-xs text-muted-foreground">
-						Deleted {formatDeletedAt(conversation.deletedAt)}
+						Deleted {formatDateTime(conversation.deletedAt)}
 					</span>
 				)}
 			</div>
@@ -108,7 +101,7 @@ function TrashedProjectItem({
 				<span className="truncate text-sm font-medium">{project.name}</span>
 				<span className="text-xs text-muted-foreground">
 					{project.deletedAt !== null &&
-						`Deleted ${formatDeletedAt(project.deletedAt)} · `}
+						`Deleted ${formatDateTime(project.deletedAt)} · `}
 					{countLabel(project.conversationCount, "conversation")} ·{" "}
 					{countLabel(project.documentCount, "document")}
 				</span>

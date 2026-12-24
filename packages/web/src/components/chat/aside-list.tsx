@@ -1,6 +1,7 @@
 import { MessagesSquare } from "lucide-react";
 import type { AsideGroup } from "../../lib/conversation-tree.ts";
-import { countLabel, quotePreview } from "../../lib/message-text.ts";
+import { countLabel } from "../../lib/format.ts";
+import { quotePreview } from "../../lib/message-text.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,

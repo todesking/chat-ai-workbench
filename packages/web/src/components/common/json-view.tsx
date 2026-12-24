@@ -1,17 +1,8 @@
-import { ChevronRight, Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
-import { prettyJson } from "../../lib/generation-details.ts";
+import { Copy } from "lucide-react";
+import { prettyJson } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "../ui/collapsible.tsx";
-
-export function Status({ children }: { children: ReactNode }) {
-	return <p className="text-sm text-muted-foreground">{children}</p>;
-}
+import { copyText } from "./copy-text.ts";
+import { Disclosure } from "./disclosure.tsx";
 
 export function JsonView({ value, label }: { value: unknown; label: string }) {
 	return (
@@ -21,17 +12,6 @@ export function JsonView({ value, label }: { value: unknown; label: string }) {
 			</pre>
 		</section>
 	);
-}
-
-async function copyText(text: string) {
-	try {
-		await navigator.clipboard.writeText(text);
-		toast.success("Copied to the clipboard");
-	} catch (error) {
-		toast.error("Could not copy the JSON", {
-			description: error instanceof Error ? error.message : undefined,
-		});
-	}
 }
 
 // JSON hidden until expanded.
@@ -44,32 +24,28 @@ export function CollapsibleJson({
 	value: unknown;
 	copyable?: boolean;
 }) {
-	const [open, setOpen] = useState(false);
 	const text = prettyJson(value);
 	return (
-		<Collapsible open={open} onOpenChange={setOpen}>
-			<div className="flex items-center gap-1">
-				<CollapsibleTrigger asChild>
-					<Button type="button" variant="ghost" size="xs">
-						<ChevronRight className={open ? "rotate-90" : undefined} />
-						{label}
-					</Button>
-				</CollapsibleTrigger>
-				{copyable && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						aria-label={`Copy ${label}`}
-						onClick={() => copyText(text)}
-					>
-						<Copy />
-					</Button>
-				)}
-			</div>
-			<CollapsibleContent className="pt-2">
-				<JsonView label={label} value={text} />
-			</CollapsibleContent>
-		</Collapsible>
+		<Disclosure
+			label={label}
+			header={(trigger) => (
+				<div className="flex items-center gap-1">
+					{trigger}
+					{copyable && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							aria-label={`Copy ${label}`}
+							onClick={() => copyText(text, "Could not copy the JSON")}
+						>
+							<Copy />
+						</Button>
+					)}
+				</div>
+			)}
+		>
+			<JsonView label={label} value={text} />
+		</Disclosure>
 	);
 }

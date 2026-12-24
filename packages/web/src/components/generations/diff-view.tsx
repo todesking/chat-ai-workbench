@@ -17,7 +17,7 @@ import {
 	settingsDiffRows,
 	systemPromptDiff,
 } from "../../lib/settings-diff.ts";
-import { Status } from "../common/json-view.tsx";
+import { Placeholder } from "../common/page.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Table,
@@ -27,6 +27,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../ui/table.tsx";
+import { Block } from "./block.tsx";
 
 // What the compared settings are: the column header of their values and their
 // name in sentences ("this generation").
@@ -96,14 +97,14 @@ export function DiffView({
 		[base.system, target.system],
 	);
 	if (rows.length === 0 && prompt.kind === "same") {
-		return <Status>{same}</Status>;
+		return <Placeholder>{same}</Placeholder>;
 	}
 	return (
 		<div className="flex flex-col gap-5">
-			<Status>{note}</Status>
+			<Placeholder>{note}</Placeholder>
 			<Block title="Settings">
 				{rows.length === 0 ? (
-					<Status>No differences.</Status>
+					<Placeholder>No differences.</Placeholder>
 				) : (
 					<SettingsTable
 						rows={rows}
@@ -115,7 +116,7 @@ export function DiffView({
 			</Block>
 			<Block title="System prompt">
 				{prompt.kind === "same" ? (
-					<Status>No differences.</Status>
+					<Placeholder>No differences.</Placeholder>
 				) : (
 					<PromptDiff
 						diff={prompt}
@@ -125,15 +126,6 @@ export function DiffView({
 				)}
 			</Block>
 		</div>
-	);
-}
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-	return (
-		<section aria-label={title} className="flex flex-col gap-2">
-			<h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
-			{children}
-		</section>
 	);
 }
 

@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { apiCall, client } from "../../lib/api.ts";
 import { queryKeys } from "../../lib/queries.ts";
-import { Field, invalidProps } from "../settings/field.tsx";
+import { Field, invalidProps } from "../common/field.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,

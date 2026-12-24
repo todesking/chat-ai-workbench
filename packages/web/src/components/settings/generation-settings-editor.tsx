@@ -20,6 +20,7 @@ import {
 	setPrefetch,
 	settingsFromForm,
 } from "../../lib/settings-form.ts";
+import { Field, invalidProps } from "../common/field.tsx";
 import { Input } from "../ui/input.tsx";
 import {
 	Select,
@@ -29,7 +30,6 @@ import {
 	SelectValue,
 } from "../ui/select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
-import { Field, invalidProps } from "./field.tsx";
 import { ModelCombobox } from "./model-combobox.tsx";
 import { ToolsField } from "./tools-field.tsx";
 

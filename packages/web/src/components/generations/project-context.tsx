@@ -7,7 +7,7 @@ import {
 	textPreview,
 } from "../../lib/project-documents.ts";
 import { projectListQuery } from "../../lib/queries.ts";
-import { Status } from "../common/json-view.tsx";
+import { Placeholder } from "../common/page.tsx";
 import { Button } from "../ui/button.tsx";
 import type { GenerationData } from "./generation-overview.tsx";
 
@@ -71,7 +71,7 @@ export function ProjectContextView({ context }: { context: ProjectContext }) {
 			<div className="flex flex-col gap-1">
 				<Heading>Instructions</Heading>
 				{context.instructions === null ? (
-					<Status>None.</Status>
+					<Placeholder>None.</Placeholder>
 				) : (
 					<Instructions text={context.instructions} />
 				)}
@@ -79,7 +79,7 @@ export function ProjectContextView({ context }: { context: ProjectContext }) {
 			<div className="flex flex-col gap-1">
 				<Heading>Documents</Heading>
 				{context.documents.length === 0 ? (
-					<Status>None.</Status>
+					<Placeholder>None.</Placeholder>
 				) : (
 					<ul aria-label="Project documents" className="flex flex-col gap-0.5">
 						{context.documents.map((document) => (
@@ -97,7 +97,7 @@ export function ProjectContextView({ context }: { context: ProjectContext }) {
 			<div className="flex flex-col gap-1">
 				<Heading>Document tools</Heading>
 				{context.tools.length === 0 ? (
-					<Status>None.</Status>
+					<Placeholder>None.</Placeholder>
 				) : (
 					<ul aria-label="Document tools" className="flex flex-col gap-0.5">
 						{context.tools.map((tool) => (

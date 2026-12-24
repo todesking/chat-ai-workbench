@@ -8,7 +8,6 @@ import {
 	formatShortTimestamp,
 	prefetchFailures,
 	presetLabel,
-	prettyJson,
 	RUNNING_REFETCH_MS,
 	refetchIntervalFor,
 	stepRows,
@@ -124,14 +123,6 @@ describe("refetchIntervalFor", () => {
 		expect(refetchIntervalFor({ status: "running" })).toBe(RUNNING_REFETCH_MS);
 		expect(refetchIntervalFor({ status: "complete" })).toBe(false);
 		expect(refetchIntervalFor(undefined)).toBe(false);
-	});
-});
-
-describe("prettyJson", () => {
-	it("indents values and JSON text and keeps other text", () => {
-		expect(prettyJson({ a: 1 })).toBe('{\n  "a": 1\n}');
-		expect(prettyJson('{"a":1}')).toBe('{\n  "a": 1\n}');
-		expect(prettyJson("not json")).toBe("not json");
 	});
 });
 

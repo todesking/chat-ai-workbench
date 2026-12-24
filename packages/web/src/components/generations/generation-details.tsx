@@ -4,8 +4,8 @@ import { useState } from "react";
 import { ApiError, errorMessage } from "../../lib/api.ts";
 import { refetchIntervalFor } from "../../lib/generation-details.ts";
 import { generationQuery } from "../../lib/queries.ts";
-import { Status } from "../common/json-view.tsx";
 import { RefetchNotice } from "../common/load-error.tsx";
+import { Placeholder } from "../common/page.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { GenerationOverview } from "./generation-overview.tsx";
 import { GenerationSteps, type StepView } from "./generation-steps.tsx";
@@ -32,7 +32,7 @@ export function GenerationDetails({
 	if (generation.isPending) {
 		return (
 			<div className={className}>
-				<Status>Loading...</Status>
+				<Placeholder>Loading...</Placeholder>
 			</div>
 		);
 	}
@@ -41,11 +41,11 @@ export function GenerationDetails({
 			generation.error instanceof ApiError && generation.error.status === 404;
 		return (
 			<div className={className}>
-				<Status>
+				<Placeholder>
 					{notFound
 						? "This generation does not exist."
 						: `Failed to load the generation: ${errorMessage(generation.error)}`}
-				</Status>
+				</Placeholder>
 			</div>
 		);
 	}

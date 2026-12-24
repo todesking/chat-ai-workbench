@@ -1,22 +1,11 @@
 import { Copy, Info, Pencil, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { toast } from "sonner";
 import type { Message } from "../../lib/api-types.ts";
 import type { RegenerateTarget } from "../../lib/chat-api.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageCopyText } from "../../lib/message-text.ts";
+import { copyText } from "../common/copy-text.ts";
 import type { MessageAction, MessageCommand } from "./message-action-bar.tsx";
 import { displayedContent } from "./message-view.tsx";
-
-async function copyText(text: string) {
-	try {
-		await navigator.clipboard.writeText(text);
-		toast.success("Copied to the clipboard");
-	} catch (error) {
-		toast.error("Could not copy the message", {
-			description: error instanceof Error ? error.message : undefined,
-		});
-	}
-}
 
 export type ActionContext = {
 	live: LiveGeneration | undefined;
@@ -41,7 +30,10 @@ export function messageActions(
 		label: "Copy",
 		icon: Copy,
 		onSelect: () =>
-			void copyText(messageCopyText(displayedContent(message, context.live))),
+			void copyText(
+				messageCopyText(displayedContent(message, context.live)),
+				"Could not copy the message",
+			),
 	};
 	if (message.role === "user") {
 		return [
