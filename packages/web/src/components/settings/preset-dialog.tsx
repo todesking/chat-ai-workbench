@@ -1,6 +1,7 @@
 import type { GenerationSettings, Preset, PresetSettings } from "@caw/shared";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiCall, client } from "../../lib/api.ts";
+import { savePreset } from "../../lib/mutations.ts";
 import type { FieldErrors } from "../../lib/settings-form.ts";
 import { TextField } from "../common/field.tsx";
 import { FormDialog } from "../common/form-dialog.tsx";
@@ -16,22 +17,6 @@ function presetSettings({
 	return settings;
 }
 
-async function savePreset(
-	existing: Preset | undefined,
-	name: string,
-	settings: PresetSettings,
-) {
-	if (existing === undefined) {
-		return apiCall(client.api.presets.$post({ json: { name, settings } }));
-	}
-	return apiCall(
-		client.api.presets[":id"].$patch({
-			param: { id: existing.id },
-			json: { name, settings },
-		}),
-	);
-}
-
 const REQUIRED = "Required";
 
 // An open dialog creating a preset or editing `existing`; render it only
@@ -39,15 +24,18 @@ const REQUIRED = "Required";
 export function PresetDialog({
 	existing,
 	defaultProvider,
-	onSaved,
 	onOpenChange,
 }: {
 	existing: Preset | undefined;
 	// The provider a new preset starts with.
 	defaultProvider: string;
-	onSaved: () => void;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const save = useMutation({
+		...savePreset,
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+	});
 	const [name, setName] = useState(existing?.name ?? "");
 	const { form, setForm, result } = useSettingsDraft(
 		existing?.settings ?? { provider: defaultProvider, model: "" },
@@ -69,8 +57,11 @@ export function PresetDialog({
 	const submit = async () => {
 		setSubmitted(true);
 		if (!result.ok || nameError !== undefined) return false;
-		await savePreset(existing, name.trim(), presetSettings(result.settings));
-		onSaved();
+		await save.mutateAsync({
+			id: existing?.id,
+			name: name.trim(),
+			settings: presetSettings(result.settings),
+		});
 	};
 
 	return (

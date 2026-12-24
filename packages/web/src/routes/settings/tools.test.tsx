@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ApiRequest,
+	type ApiRoute,
 	appEvents,
 	mockApi,
 	Reply,
@@ -46,10 +47,27 @@ function tools(webFetchDefaults: JsonObject = { cacheMaxAge: 60 }) {
 	];
 }
 
-// Answers the PUT with the tool as saved.
-function saved(request: ApiRequest) {
-	const tool = tools().find((t) => t.name === request.params[0]);
-	return { ...tool, defaults: request.body };
+// The routes of a server that keeps the options saved. `beforeSave` can hold
+// the response of a PUT.
+function toolRoutes(beforeSave?: () => Promise<void>): ApiRoute[] {
+	const saved = new Map<string | undefined, unknown>();
+	const list = () =>
+		tools().map((tool) => ({
+			...tool,
+			defaults: saved.get(tool.name) ?? tool.defaults,
+		}));
+	return [
+		["GET", /^\/api\/tools$/, list],
+		[
+			"PUT",
+			/^\/api\/tools\/([^/]+)\/options$/,
+			async ({ params, body }) => {
+				await beforeSave?.();
+				saved.set(params[0], body);
+				return list().find((tool) => tool.name === params[0]);
+			},
+		],
+	];
 }
 
 function puts(requests: ApiRequest[]) {
@@ -98,10 +116,7 @@ describe("tools settings page", () => {
 	});
 
 	it("saves only the options entered in the form", async () => {
-		const api = mockApi([
-			["GET", /^\/api\/tools$/, () => tools()],
-			["PUT", /^\/api\/tools\/([^/]+)\/options$/, saved],
-		]);
+		const api = mockApi(toolRoutes());
 		await renderApp("/settings/tools");
 		const webFetch = await toolSection("web_fetch");
 		await userEvent.type(webFetch.getByLabelText("maxChars"), "500");
@@ -142,10 +157,7 @@ describe("tools settings page", () => {
 	});
 
 	it("resets the options to the defaults", async () => {
-		const api = mockApi([
-			["GET", /^\/api\/tools$/, () => tools()],
-			["PUT", /^\/api\/tools\/([^/]+)\/options$/, saved],
-		]);
+		const api = mockApi(toolRoutes());
 		await renderApp("/settings/tools");
 		const webFetch = await toolSection("web_fetch");
 		await userEvent.click(
@@ -170,20 +182,13 @@ describe("tools settings page", () => {
 	function holdFirstPut() {
 		const { promise, resolve: release } = Promise.withResolvers<void>();
 		let held = false;
-		const api = mockApi([
-			["GET", /^\/api\/tools$/, () => tools()],
-			[
-				"PUT",
-				/^\/api\/tools\/([^/]+)\/options$/,
-				async (request) => {
-					if (!held) {
-						held = true;
-						await promise;
-					}
-					return saved(request);
-				},
-			],
-		]);
+		const api = mockApi(
+			toolRoutes(async () => {
+				if (held) return;
+				held = true;
+				await promise;
+			}),
+		);
 		return { api, release };
 	}
 

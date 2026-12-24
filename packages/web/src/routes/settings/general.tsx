@@ -1,15 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { apiCall, client } from "../../lib/api.ts";
 import type { SubmitKey } from "../../lib/api-types.ts";
-import {
-	appSettingsQuery,
-	configStatusQuery,
-	queryKeys,
-} from "../../lib/queries.ts";
+import { createBackup, updateAppSettings } from "../../lib/mutations.ts";
+import { appSettingsQuery, configStatusQuery } from "../../lib/queries.ts";
 
 const SUBMIT_KEYS = [
 	{ value: "mod+enter", label: "Cmd/Ctrl+Enter (Enter for a new line)" },
@@ -17,15 +13,8 @@ const SUBMIT_KEYS = [
 ] as const satisfies readonly { value: SubmitKey; label: string }[];
 
 function SubmitKeySetting() {
-	const queryClient = useQueryClient();
 	const settings = useQuery(appSettingsQuery);
-	const update = useMutation({
-		mutationFn: (submitKey: SubmitKey) =>
-			apiCall(client.api.config.app.$patch({ json: { ui: { submitKey } } })),
-		onSuccess: (updated) => {
-			queryClient.setQueryData(queryKeys.appSettings, updated);
-		},
-	});
+	const update = useMutation(updateAppSettings);
 	if (settings.isPending) return <Placeholder>Loading...</Placeholder>;
 	const loadError = (
 		<LoadError message="Could not load the settings" error={settings.error} />
@@ -40,7 +29,7 @@ function SubmitKeySetting() {
 				options={SUBMIT_KEYS}
 				value={settings.data.ui.submitKey}
 				disabled={update.isPending}
-				onChange={(submitKey) => update.mutate(submitKey)}
+				onChange={(submitKey) => update.mutate({ ui: { submitKey } })}
 			/>
 		</>
 	);
@@ -48,7 +37,7 @@ function SubmitKeySetting() {
 
 function Backup() {
 	const backup = useMutation({
-		mutationFn: () => apiCall(client.api.backup.$post()),
+		...createBackup,
 		meta: { suppressErrorToast: true },
 	});
 	return (
