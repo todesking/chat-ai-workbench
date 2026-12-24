@@ -45,6 +45,19 @@ describe("ToolCallPartSchema", () => {
 	});
 });
 
+describe("CompactionPartSchema", () => {
+	it("requires the provider's metadata", () => {
+		const part = {
+			type: "compaction",
+			providerMetadata: { openai: { itemId: "cmp_1" } },
+		};
+		expect(ContentPartSchema.parse(part)).toEqual(part);
+		expect(ContentPartSchema.safeParse({ type: "compaction" }).success).toBe(
+			false,
+		);
+	});
+});
+
 describe("ToolResultPartSchema", () => {
 	const valid: Record<string, unknown> = {
 		type: "tool-result",

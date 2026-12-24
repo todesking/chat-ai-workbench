@@ -112,6 +112,12 @@ export type LlmEvent =
 			isError: boolean;
 	  }
 	| {
+			// The provider has compacted the history up to here.
+			type: "compaction";
+			index: number;
+			providerMetadata: ProviderMetadata;
+	  }
+	| {
 			type: "usage";
 			usage: GenerationUsage;
 			// The usage as the provider returned it.

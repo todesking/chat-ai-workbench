@@ -156,6 +156,7 @@ function Part({
 		case "tool-call":
 		case "tool-result":
 		case "source":
+		case "compaction":
 			return null;
 	}
 }

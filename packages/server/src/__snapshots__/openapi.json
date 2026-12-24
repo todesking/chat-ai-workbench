@@ -997,6 +997,31 @@
 										"sourceId"
 									],
 									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"compaction"
+											]
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										}
+									},
+									"required": [
+										"type",
+										"providerMetadata"
+									],
+									"additionalProperties": false
 								}
 							]
 						}
@@ -1451,6 +1476,31 @@
 									"required": [
 										"type",
 										"sourceId"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"compaction"
+											]
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										}
+									},
+									"required": [
+										"type",
+										"providerMetadata"
 									],
 									"additionalProperties": false
 								}
@@ -2161,6 +2211,31 @@
 										"sourceId"
 									],
 									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"compaction"
+											]
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										}
+									},
+									"required": [
+										"type",
+										"providerMetadata"
+									],
+									"additionalProperties": false
 								}
 							]
 						}
@@ -2715,6 +2790,31 @@
 											"required": [
 												"type",
 												"sourceId"
+											],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": [
+														"compaction"
+													]
+												},
+												"providerMetadata": {
+													"type": "object",
+													"additionalProperties": {
+														"type": "object",
+														"additionalProperties": {
+															"$ref": "#/components/schemas/JsonValue"
+														}
+													}
+												}
+											},
+											"required": [
+												"type",
+												"providerMetadata"
 											],
 											"additionalProperties": false
 										}
@@ -3938,6 +4038,31 @@
 																			"sourceId"
 																		],
 																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"compaction"
+																				]
+																			},
+																			"providerMetadata": {
+																				"type": "object",
+																				"additionalProperties": {
+																					"type": "object",
+																					"additionalProperties": {
+																						"$ref": "#/components/schemas/JsonValue"
+																					}
+																				}
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"providerMetadata"
+																		],
+																		"additionalProperties": false
 																	}
 																]
 															}
@@ -4232,6 +4357,31 @@
 														"required": [
 															"type",
 															"sourceId"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"compaction"
+																]
+															},
+															"providerMetadata": {
+																"type": "object",
+																"additionalProperties": {
+																	"type": "object",
+																	"additionalProperties": {
+																		"$ref": "#/components/schemas/JsonValue"
+																	}
+																}
+															}
+														},
+														"required": [
+															"type",
+															"providerMetadata"
 														],
 														"additionalProperties": false
 													},

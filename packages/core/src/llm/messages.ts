@@ -29,6 +29,10 @@ type ModelFilePart = {
 	filename?: string;
 };
 
+// The SDK's kind for a compaction of OpenAI's, the only provider whose
+// compactions are recorded.
+export const OPENAI_COMPACTION_KIND = "openai.compaction";
+
 type AssistantPart = Exclude<AssistantContent, string>[number];
 
 async function toFilePart(
@@ -97,6 +101,7 @@ async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 		case "tool-call":
 		case "tool-result":
 		case "source":
+		case "compaction":
 			return undefined;
 	}
 }
@@ -144,6 +149,12 @@ async function toAssistantPart(
 			return toFilePart(part, loadFile);
 		case "tool-call":
 			return toToolCallPart(part);
+		case "compaction":
+			return {
+				type: "custom",
+				kind: OPENAI_COMPACTION_KIND,
+				providerOptions: part.providerMetadata,
+			};
 		case "source":
 			return undefined;
 	}

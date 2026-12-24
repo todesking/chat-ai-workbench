@@ -904,6 +904,125 @@ export function openaiWebSearchToolCallStream(
 	];
 }
 
+// A compaction, whose encrypted content is complete only when it is done.
+function openaiCompactionEvents(
+	sequenceStart: number,
+	outputIndex: number,
+	item: JsonObject,
+): SseEvent[] {
+	return [
+		{
+			event: "response.output_item.added",
+			data: {
+				type: "response.output_item.added",
+				sequence_number: sequenceStart,
+				output_index: outputIndex,
+				item: { type: "compaction", ...item, encrypted_content: "enc-part" },
+			},
+		},
+		{
+			event: "response.output_item.done",
+			data: {
+				type: "response.output_item.done",
+				sequence_number: sequenceStart + 1,
+				output_index: outputIndex,
+				item: { type: "compaction", ...item },
+			},
+		},
+	];
+}
+
+function openaiTextEvents(
+	sequenceStart: number,
+	outputIndex: number,
+	id: string,
+	text: string,
+): SseEvent[] {
+	const item = { type: "message", id, role: "assistant" };
+	return [
+		{
+			event: "response.output_item.added",
+			data: {
+				type: "response.output_item.added",
+				sequence_number: sequenceStart,
+				output_index: outputIndex,
+				item: { ...item, status: "in_progress", content: [] },
+			},
+		},
+		{
+			event: "response.output_text.delta",
+			data: {
+				type: "response.output_text.delta",
+				sequence_number: sequenceStart + 1,
+				item_id: id,
+				output_index: outputIndex,
+				content_index: 0,
+				delta: text,
+			},
+		},
+		{
+			event: "response.output_item.done",
+			data: {
+				type: "response.output_item.done",
+				sequence_number: sequenceStart + 2,
+				output_index: outputIndex,
+				item: {
+					...item,
+					status: "completed",
+					content: [{ type: "output_text", text, annotations: [] }],
+				},
+			},
+		},
+	];
+}
+
+export type OpenAIOutput =
+	| { compaction: JsonObject }
+	| { text: string }
+	| { call: { callId: string; name: string; input: JsonObject } }
+	// A web search with `openaiSearchAction`.
+	| { search: string };
+
+// The compaction item `name` as OpenAI gives and takes it.
+export function openaiCompactionItem(name: string) {
+	return { type: "compaction", id: name, encrypted_content: `enc-${name}` };
+}
+
+// A response with these output items, in this order.
+export function openaiOutputStream(...output: OpenAIOutput[]): SseEvent[] {
+	const events = [openaiCreatedEvent("resp_7")];
+	output.forEach((item, index) => {
+		const sequence = events.length;
+		if ("compaction" in item) {
+			events.push(...openaiCompactionEvents(sequence, index, item.compaction));
+		} else if ("text" in item) {
+			events.push(
+				...openaiTextEvents(sequence, index, `msg_${index}`, item.text),
+			);
+		} else if ("search" in item) {
+			events.push(
+				...openaiWebSearchCallEvents(
+					sequence,
+					index,
+					item.search,
+					openaiSearchAction,
+				),
+			);
+		} else {
+			const { callId, name, input } = item.call;
+			events.push(
+				...openaiFunctionCallEvents(sequence, index, {
+					id: `fc_${callId}`,
+					callId,
+					name,
+					arguments: JSON.stringify(input),
+				}),
+			);
+		}
+	});
+	return [...events, openaiCompletedEvent(events.length, "resp_7")];
+}
+
 // The web search Anthropic runs, turned on with `extraBody`.
 export const anthropicWebSearchStream: SseEvent[] = [
 	...anthropicTextStream.slice(0, 1),

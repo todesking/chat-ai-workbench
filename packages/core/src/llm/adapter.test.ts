@@ -13,8 +13,10 @@ import {
 	anthropicWebSearchStream,
 	type MockResponse,
 	mockFetch,
+	openaiCompactionItem,
 	openaiCompatibleStream,
 	openaiFailedWebSearchStream,
+	openaiOutputStream,
 	openaiReasoningToolCallStream,
 	openaiResponsesStream,
 	openaiToolCallStream,
@@ -2170,5 +2172,107 @@ describe("streamLlm hosted tools", () => {
 			expect.objectContaining({ type: "error", code: "invalid_config" }),
 		]);
 		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("streamLlm compaction", () => {
+	it.each([openai, chatgpt])(
+		"asks for it above the threshold ($type)",
+		async (provider) => {
+			const send = async (settings: Partial<GenerationSettings>) => {
+				const { stream, calls } = start(provider, settings, [
+					{ kind: "stream", chunks: sseChunks(openaiResponsesStream) },
+				]);
+				await collect(stream);
+				return bodyOf(calls);
+			};
+			const providerOptions = {
+				openai: {
+					contextManagement: [{ type: "compaction", compactThreshold: 1 }],
+				},
+			};
+			const sent = (threshold: number) => [
+				{ type: "compaction", compact_threshold: threshold },
+			];
+			expect(await send({ compactThreshold: 5000 })).toMatchObject({
+				context_management: sent(5000),
+			});
+			expect(
+				await send({ compactThreshold: 5000, providerOptions }),
+			).toMatchObject({ context_management: sent(5000) });
+			expect(await send({ providerOptions })).toMatchObject({
+				context_management: sent(1),
+			});
+			expect(await send({})).not.toHaveProperty("context_management");
+		},
+	);
+
+	it("changes nothing for Anthropic", async () => {
+		const send = async (settings: Partial<GenerationSettings>) => {
+			const { stream, calls } = start(anthropic, settings, [
+				{ kind: "stream", chunks: sseChunks(anthropicTextStream) },
+			]);
+			await collect(stream);
+			return calls[0]?.body;
+		};
+		expect(await send({ compactThreshold: 5000 })).toBe(await send({}));
+	});
+
+	it("returns the compactions in their order, with their final content", async () => {
+		const { stream } = start(chatgpt, {}, [
+			{
+				kind: "stream",
+				chunks: sseChunks(
+					openaiOutputStream(
+						{ compaction: openaiCompactionItem("cmp_1") },
+						{ text: "Hello" },
+						{ compaction: openaiCompactionItem("cmp_2") },
+					),
+				),
+			},
+		]);
+		const compaction = (index: number, itemId: string) => ({
+			type: "compaction",
+			index,
+			providerMetadata: {
+				openai: {
+					type: "compaction",
+					itemId,
+					encryptedContent: `enc-${itemId}`,
+				},
+			},
+		});
+		expect(await collect(stream)).toEqual([
+			compaction(0, "cmp_1"),
+			{ type: "part-start", index: 1, partType: "text" },
+			{ type: "delta", index: 1, text: "Hello" },
+			expect.objectContaining({ type: "part-end", index: 1 }),
+			compaction(2, "cmp_2"),
+			expect.objectContaining({ type: "usage" }),
+			expect.objectContaining({ type: "finish", finishReason: "stop" }),
+		]);
+	});
+
+	// The SDK itself fails a response whose compaction lacks the fields.
+	it("ignores a compaction with an empty ID or content", async () => {
+		const { stream } = start(chatgpt, {}, [
+			{
+				kind: "stream",
+				chunks: sseChunks(
+					openaiOutputStream(
+						{ compaction: { id: "", encrypted_content: "enc" } },
+						{ compaction: { id: "cmp_1", encrypted_content: "" } },
+						{ text: "Hello" },
+					),
+				),
+			},
+		]);
+		expect((await collect(stream)).map((event) => event.type)).toEqual([
+			"part-start",
+			"delta",
+			"part-end",
+			"usage",
+			"finish",
+		]);
 	});
 });

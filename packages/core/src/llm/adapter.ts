@@ -16,7 +16,7 @@ import {
 } from "ai";
 import { type ProviderDriver, providerDriver } from "./drivers/index.ts";
 import { LlmConfigError, normalizeError } from "./errors.ts";
-import { toModelMessages } from "./messages.ts";
+import { OPENAI_COMPACTION_KIND, toModelMessages } from "./messages.ts";
 import { RecordingFetch } from "./recording-fetch.ts";
 import type {
 	LlmAdapterOptions,
@@ -295,6 +295,18 @@ async function run(
 					hostedResult(part, part.error, true);
 				}
 				break;
+			case "custom": {
+				if (part.kind !== OPENAI_COMPACTION_KIND) break;
+				const providerMetadata = toProviderMetadata(part.providerMetadata);
+				const { itemId, encryptedContent } = providerMetadata?.openai ?? {};
+				// The SDK would silently leave it out when it is sent back, and the
+				// history it stands for with it.
+				if (providerMetadata === undefined || !itemId || !encryptedContent) {
+					break;
+				}
+				emit({ type: "compaction", index: nextIndex++, providerMetadata });
+				break;
+			}
 			case "finish-step":
 				finishMetadata = toProviderMetadata(part.providerMetadata);
 				break;

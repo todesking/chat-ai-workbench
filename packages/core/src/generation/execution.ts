@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+	type CompactionPart,
 	type ContentPart,
 	DEFAULT_PREFETCH_MAX_URLS,
 	formatIssues,
@@ -60,6 +61,7 @@ import type {
 	GenerationProviderSource,
 	StreamLlmFunction,
 } from "./runner.ts";
+import { withoutCompaction } from "./title.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
 
@@ -273,6 +275,9 @@ export class GenerationExecution implements GenerationProgress {
 			this.#env.toolsWithProjectDocuments
 				.llmTools({ [name]: {} })
 				.find((tool) => tool.hosted === undefined);
+		const callSettings = isTitle
+			? withoutCompaction(generation.settings)
+			: generation.settings;
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
 		for (const part of input.flatMap((message) => message.content)) {
@@ -306,7 +311,7 @@ export class GenerationExecution implements GenerationProgress {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
-				settings: withSystem(generation.settings, rendered.system),
+				settings: withSystem(callSettings, rendered.system),
 				messages: rendered.messages,
 				signal,
 				loadFile: this.#loadFile,
@@ -416,7 +421,7 @@ export class GenerationExecution implements GenerationProgress {
 	}
 
 	// Returns the part's position.
-	#addPart(part: ToolCallPart | ToolResultPart): number {
+	#addPart(part: ToolCallPart | ToolResultPart | CompactionPart): number {
 		const index = this.parts.length;
 		this.parts.push(part);
 		if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);
@@ -522,6 +527,12 @@ export class GenerationExecution implements GenerationProgress {
 					});
 					break;
 				}
+				case "compaction":
+					this.#addPart({
+						type: "compaction",
+						providerMetadata: event.providerMetadata,
+					});
+					break;
 				case "usage":
 					record.usage = event.usage;
 					if (event.providerUsage !== undefined) {
