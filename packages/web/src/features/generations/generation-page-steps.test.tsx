@@ -3,11 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelContextMessage } from "../../api/types.ts";
 import { llmCall, toolRun } from "../../test-fixtures.ts";
-import { mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import {
+	appEvents,
+	deferred,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../../test-utils.tsx";
 import { RUNNING_REFETCH_MS } from "./generation-details.ts";
 import {
 	chooseStep,
 	context,
+	contextMessage,
 	contextPaths,
 	fetchCall,
 	fetchResult,
@@ -695,6 +702,65 @@ describe("generation steps", () => {
 		expect(
 			within(folded).getByRole("button", { name: /web_fetch/ }),
 		).toHaveTextContent("https://example.com/a");
+	});
+
+	it("keeps the input shown while the previous call's context that failed to load is fetched again", async () => {
+		const held = deferred();
+		let refetching = false;
+		mockApi(
+			routes(
+				() => toolSnapshot({ llmCalls: toolCalls.slice(0, 2) }),
+				(call) => {
+					if (call === 0) {
+						return refetching
+							? held.promise.then(() => toolContext(0))
+							: new Reply(400, {
+									error: { code: "bad_request", message: "Broken" },
+								});
+					}
+					// Tells when the refetch is shown.
+					return refetching
+						? {
+								...toolContext(call),
+								messages: [
+									...toolContext(call).messages,
+									contextMessage("user", "u2", "Refetched"),
+								],
+							}
+						: toolContext(call);
+				},
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		const input = await openInput();
+		expect(headings(input)).toEqual(["System", "Tools", "User", "Assistant"]);
+		const call = within(input).getByRole("button", { name: /Page A/ });
+		await userEvent.click(call);
+		expect(call).toHaveAttribute("aria-expanded", "true");
+
+		refetching = true;
+		appEvents().onEvent({
+			type: "generation",
+			id: "g1",
+			conversationId: "c1",
+		});
+		await screen.findByText("Refetched");
+		expect(input).toBeInTheDocument();
+		expect(call).toBeInTheDocument();
+		expect(call).toHaveAttribute("aria-expanded", "true");
+
+		held.resolve();
+		await waitFor(() =>
+			expect(headings(input)).toEqual([
+				"System: same as step 1",
+				"Tools: same as step 1",
+				"Same as step 1 (1 message)",
+				"Assistant",
+				"User",
+			]),
+		);
+		expect(input).toBeInTheDocument();
 	});
 
 	it("shows the URL prefetch as a step without input or raw data", async () => {

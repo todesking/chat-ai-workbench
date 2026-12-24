@@ -65,7 +65,13 @@ export function CallInput({
 		...generationContextQuery(generationId, previous?.call ?? call),
 		enabled: previous !== null,
 	});
-	if (context.isPending || (previous !== null && previousContext.isPending)) {
+	// A query without data is pending again while it is refetched: once the
+	// previous context has failed to load, the input stays shown.
+	const awaitingPrevious =
+		previous !== null &&
+		previousContext.isPending &&
+		!previousContext.isFetchedAfterMount;
+	if (context.isPending || awaitingPrevious) {
 		return <Placeholder>Loading...</Placeholder>;
 	}
 	if (context.data === undefined) {

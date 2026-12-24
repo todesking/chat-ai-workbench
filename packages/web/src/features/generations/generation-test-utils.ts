@@ -83,7 +83,9 @@ export const context: ModelContext = {
 
 export function routes(
 	shown: () => GenerationSnapshot | Reply,
-	callContext: (call: number) => ModelContext | Reply = () => context,
+	callContext: (
+		call: number,
+	) => ModelContext | Reply | Promise<ModelContext> = () => context,
 	// No estimates by default; the steps are shown without token counts.
 	callTokens: (
 		call: number,
