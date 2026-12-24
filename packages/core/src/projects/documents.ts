@@ -8,14 +8,10 @@ import {
 	updateProjectDocument,
 } from "../db/projects.ts";
 import type { ProjectDocument } from "../db/schema.ts";
+import { isTextMediaType, PDF_MEDIA_TYPE } from "../media-type.ts";
 import { countCodePoints, splitText } from "../text-range.ts";
 import { DocumentError } from "./errors.ts";
-import {
-	documentMediaType,
-	isTextMediaType,
-	PDF_MEDIA_TYPE,
-	textDocumentMediaType,
-} from "./media-type.ts";
+import { documentMediaType, textDocumentMediaType } from "./media-type.ts";
 
 export const TEXT_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const PDF_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;

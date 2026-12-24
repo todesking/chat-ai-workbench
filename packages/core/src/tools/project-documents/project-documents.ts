@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { RepositoryError } from "../../db/errors.ts";
-import { isTextMediaType } from "../../projects/media-type.ts";
+import { isTextMediaType } from "../../media-type.ts";
 import type { JsonObject } from "../../shared/json-value.ts";
 import {
 	defineTool,
