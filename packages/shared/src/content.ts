@@ -38,6 +38,9 @@ export const ToolCallPartSchema = z.strictObject({
 	// "app": called by the application (e.g. prefetching URLs) rather than
 	// by the model. Never sent to the model.
 	origin: z.literal("app").optional(),
+	// Run by the provider within its response (a hosted tool), not by the
+	// application.
+	providerExecuted: z.literal(true).optional(),
 });
 
 export const ToolResultBlobSchema = z.strictObject({
@@ -55,6 +58,8 @@ export const ToolResultPartSchema = z.strictObject({
 	body: ToolResultBlobSchema.optional(),
 	// Kept for the record only; never sent to the model.
 	raw: ToolResultBlobSchema.optional(),
+	// The result of a call the provider ran.
+	providerExecuted: z.literal(true).optional(),
 });
 
 // A source that the citation markers of the message's text refer to by

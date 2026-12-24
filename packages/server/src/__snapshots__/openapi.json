@@ -856,6 +856,12 @@
 											"enum": [
 												"app"
 											]
+										},
+										"providerExecuted": {
+											"type": "boolean",
+											"enum": [
+												true
+											]
 										}
 									},
 									"required": [
@@ -924,6 +930,12 @@
 												"mediaType"
 											],
 											"additionalProperties": false
+										},
+										"providerExecuted": {
+											"type": "boolean",
+											"enum": [
+												true
+											]
 										}
 									},
 									"required": [
@@ -1300,6 +1312,12 @@
 											"enum": [
 												"app"
 											]
+										},
+										"providerExecuted": {
+											"type": "boolean",
+											"enum": [
+												true
+											]
 										}
 									},
 									"required": [
@@ -1368,6 +1386,12 @@
 												"mediaType"
 											],
 											"additionalProperties": false
+										},
+										"providerExecuted": {
+											"type": "boolean",
+											"enum": [
+												true
+											]
 										}
 									},
 									"required": [
@@ -1986,6 +2010,12 @@
 											"enum": [
 												"app"
 											]
+										},
+										"providerExecuted": {
+											"type": "boolean",
+											"enum": [
+												true
+											]
 										}
 									},
 									"required": [
@@ -2054,6 +2084,12 @@
 												"mediaType"
 											],
 											"additionalProperties": false
+										},
+										"providerExecuted": {
+											"type": "boolean",
+											"enum": [
+												true
+											]
 										}
 									},
 									"required": [
@@ -2530,6 +2566,12 @@
 													"enum": [
 														"app"
 													]
+												},
+												"providerExecuted": {
+													"type": "boolean",
+													"enum": [
+														true
+													]
 												}
 											},
 											"required": [
@@ -2598,6 +2640,12 @@
 														"mediaType"
 													],
 													"additionalProperties": false
+												},
+												"providerExecuted": {
+													"type": "boolean",
+													"enum": [
+														true
+													]
 												}
 											},
 											"required": [
@@ -3524,6 +3572,21 @@
 									"additionalProperties": {
 										"$ref": "#/components/schemas/JsonValue"
 									}
+								},
+								"hosted": {
+									"type": "object",
+									"properties": {
+										"options": {
+											"type": "object",
+											"additionalProperties": {
+												"$ref": "#/components/schemas/JsonValue"
+											}
+										}
+									},
+									"required": [
+										"options"
+									],
+									"additionalProperties": false
 								}
 							},
 							"required": [
@@ -3719,6 +3782,12 @@
 																				"enum": [
 																					"app"
 																				]
+																			},
+																			"providerExecuted": {
+																				"type": "boolean",
+																				"enum": [
+																					true
+																				]
 																			}
 																		},
 																		"required": [
@@ -3787,6 +3856,12 @@
 																					"mediaType"
 																				],
 																				"additionalProperties": false
+																			},
+																			"providerExecuted": {
+																				"type": "boolean",
+																				"enum": [
+																					true
+																				]
 																			}
 																		},
 																		"required": [
@@ -4003,6 +4078,12 @@
 																"enum": [
 																	"app"
 																]
+															},
+															"providerExecuted": {
+																"type": "boolean",
+																"enum": [
+																	true
+																]
 															}
 														},
 														"required": [
@@ -4071,6 +4152,12 @@
 																	"mediaType"
 																],
 																"additionalProperties": false
+															},
+															"providerExecuted": {
+																"type": "boolean",
+																"enum": [
+																	true
+																]
 															}
 														},
 														"required": [
@@ -4161,7 +4248,7 @@
 								"type": "integer",
 								"nullable": true,
 								"minimum": 0,
-								"description": "The reported input tokens given to no element, such as those of files whose tokens cannot be estimated (null without a reported count)"
+								"description": "The reported input tokens given to no element, such as those of files and hosted tools, whose tokens cannot be estimated (null without a reported count)"
 							},
 							"system": {
 								"type": "array",
@@ -4175,7 +4262,7 @@
 								"items": {
 									"$ref": "#/components/schemas/TokenEstimate"
 								},
-								"description": "In the order of the context's `tools`"
+								"description": "In the order of the context's `tools`; 0 for a hosted tool, which is not counted"
 							},
 							"messages": {
 								"type": "array",
