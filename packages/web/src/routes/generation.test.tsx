@@ -115,7 +115,7 @@ function contextMessage(
 	return { role, messageId, parts: [textPart(messageId, 0, text)] };
 }
 
-// The title generation's request, `TITLE_REQUEST` of @caw/core.
+// The title generation's request, the server's `TITLE_REQUEST`.
 const TITLE_REQUEST = "Write a title for the conversation above.";
 
 const firstQuestion = contextMessage(
