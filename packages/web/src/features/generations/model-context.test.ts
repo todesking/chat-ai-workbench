@@ -51,6 +51,27 @@ describe("contextSegments", () => {
 			{ kind: "elided", part: text("long"), placeholder: "(short)", index: 8 },
 		]);
 	});
+
+	it("keeps what a compaction stands for apart from what is not sent otherwise", () => {
+		const compaction = {
+			type: "compaction" as const,
+			providerMetadata: { openai: { itemId: "cmp_1" } },
+		};
+		const parts: ModelContextPart[] = [
+			{ ...sent(0, reasoning), treatment: { type: "omitted" } },
+			{ ...sent(1, text("a")), treatment: { type: "compacted" } },
+			{ ...sent(2, result), treatment: { type: "compacted" } },
+			sent(3, compaction),
+			sent(4, text("b")),
+			{ ...sent(5, compaction), treatment: { type: "omitted" } },
+		];
+		expect(contextSegments(parts)).toEqual([
+			{ kind: "omitted", parts: [reasoning], index: 0 },
+			{ kind: "compacted", parts: [text("a"), result], index: 1 },
+			{ kind: "sent", parts: [compaction, text("b")], index: 3 },
+			{ kind: "omitted", parts: [compaction], index: 5 },
+		]);
+	});
 });
 
 describe("sentResults", () => {

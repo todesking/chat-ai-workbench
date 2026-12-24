@@ -13,10 +13,20 @@ export const SYSTEM_SOURCE_LABELS: Record<SystemSource, string> = {
 	app: "App",
 };
 
+export function isPartSent({
+	treatment,
+}: Pick<ModelContextPart, "treatment">): boolean {
+	return treatment?.type !== "omitted" && treatment?.type !== "compacted";
+}
+
 // A run of a context message's parts that are shown the same way. `index` is
 // the position of its first part in the message.
 export type ContextSegment =
-	| { kind: "sent" | "inline" | "omitted"; parts: ContentPart[]; index: number }
+	| {
+			kind: "sent" | "inline" | "omitted" | "compacted";
+			parts: ContentPart[];
+			index: number;
+	  }
 	| { kind: "elided"; part: ContentPart; placeholder: string; index: number }
 	| { kind: "missing"; count: number; index: number };
 
@@ -44,8 +54,8 @@ export function contextSegments(
 			return;
 		}
 		const kind =
-			treatment?.type === "omitted"
-				? "omitted"
+			treatment !== undefined
+				? treatment.type
 				: "inline" in ref
 					? "inline"
 					: "sent";

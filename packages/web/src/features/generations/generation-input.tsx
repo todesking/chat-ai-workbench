@@ -448,7 +448,17 @@ function Segment({
 				</Frame>
 			);
 		case "omitted":
-			return <OmittedParts parts={segment.parts} results={results} />;
+			return (
+				<UnsentParts label="Not sent" parts={segment.parts} results={results} />
+			);
+		case "compacted":
+			return (
+				<UnsentParts
+					label="Not sent (compacted)"
+					parts={segment.parts}
+					results={results}
+				/>
+			);
 		case "elided":
 			return (
 				<Frame
@@ -471,16 +481,18 @@ function Segment({
 	}
 }
 
-function OmittedParts({
+function UnsentParts({
+	label,
 	parts,
 	results,
 }: {
+	label: string;
 	parts: ContentPart[];
 	results: ContentPart[];
 }) {
 	return (
 		<Disclosure
-			label={`Not sent: ${partTypesLabel(parts)}`}
+			label={`${label}: ${partTypesLabel(parts)}`}
 			className="rounded-md border border-dashed border-border p-2"
 			contentClassName="flex flex-col gap-1 text-muted-foreground"
 		>

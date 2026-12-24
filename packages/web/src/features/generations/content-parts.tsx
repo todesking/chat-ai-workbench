@@ -47,10 +47,18 @@ function PartBody({
 					</p>
 				</ContentItem>
 			);
+		case "compaction":
+			return (
+				<ContentItem nested={nested} heading="Compacted history">
+					<p className="text-sm text-muted-foreground">
+						A summary of the history before it, encrypted so that only the
+						provider can read it.
+					</p>
+				</ContentItem>
+			);
 		// Shown through `ToolCall` (see `displayItems`).
 		case "tool-call":
 		case "tool-result":
-		case "compaction":
 			return null;
 	}
 }

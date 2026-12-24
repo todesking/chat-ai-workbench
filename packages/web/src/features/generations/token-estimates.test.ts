@@ -11,6 +11,7 @@ import type { GenerationStep } from "./generation-steps.ts";
 import {
 	foldedMessageTokens,
 	inputTokenSummary,
+	isSoleMessageItem,
 	messagePartTokens,
 	outputTokenSummary,
 	slicePartTokens,
@@ -158,7 +159,7 @@ describe("inputTokenSummary", () => {
 		).toEqual([
 			"360 tokens",
 			"estimated with a generic tokenizer",
-			"300 tokens not broken down (files)",
+			"300 tokens not broken down (files, hosted tools or compacted history)",
 		]);
 		expect(
 			inputTokenSummary(
@@ -254,6 +255,53 @@ describe("outputTokenSummary", () => {
 			"estimated with a generic tokenizer",
 			"9 tokens not broken down (files)",
 		]);
+	});
+});
+
+describe("with a compaction", () => {
+	const text: ContentPart = { type: "text", text: "Answer" };
+	const compaction: ContentPart = {
+		type: "compaction",
+		providerMetadata: { openai: { itemId: "cmp_1" } },
+	};
+	const compacted = (index: number, part: ContentPart) => ({
+		ref: { message: "a1", part: index },
+		treatment: { type: "compacted" as const },
+		part,
+	});
+
+	it("does not count what it stands for as an item", () => {
+		const sent = { ref: { message: "a1", part: 2 }, part: text };
+		expect(isSoleMessageItem([compacted(0, text), sent])).toBe(true);
+		expect(
+			isSoleMessageItem([compacted(0, text), compacted(1, toolCall)]),
+		).toBe(false);
+	});
+
+	it("names it among the output that cannot be counted", () => {
+		const file: ContentPart = {
+			type: "file",
+			mediaType: "image/png",
+			blobHash: "h",
+		};
+		const note = (...written: ContentPart[]) =>
+			outputTokenSummary(
+				output({
+					scaled: false,
+					unattributed: 9,
+					start: 1,
+					parts: written.map(() => null),
+				}),
+				{ outputTokens: 9 },
+				[compaction, ...written],
+			).at(-1);
+		expect(note(text, compaction)).toBe(
+			"9 tokens not broken down (compacted history)",
+		);
+		expect(note(file, compaction)).toBe(
+			"9 tokens not broken down (files and compacted history)",
+		);
+		expect(note(file)).toBe("9 tokens not broken down (files)");
 	});
 });
 
