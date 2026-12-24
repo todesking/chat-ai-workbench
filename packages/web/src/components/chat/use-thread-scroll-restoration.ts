@@ -1,6 +1,6 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { type RefObject, useEffect, useMemo } from "react";
-import { historyKey } from "../layout/use-main-scroll-restoration.ts";
+import { historyKey } from "../../lib/history-key.ts";
 import { readThreadPosition, type ThreadPosition } from "./thread-position.ts";
 
 type SavedPosition = { conversationId: string; position: ThreadPosition };

@@ -1,6 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
-import { historyKey } from "../layout/use-main-scroll-restoration.ts";
+import { historyKey } from "../../lib/history-key.ts";
 import { findMessageArticle } from "./message-elements.ts";
 
 // How long a hit not rendered yet (such as one in the narrow screen's aside
