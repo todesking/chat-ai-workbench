@@ -7,6 +7,7 @@ export * from "./config/providers.ts";
 export * from "./config/secrets.ts";
 export * from "./config/store.ts";
 export * from "./context/resolve.ts";
+export * from "./context/title-request.ts";
 export * from "./context/tokens.ts";
 export * from "./conversation-import.ts";
 export * from "./data-dir-lock.ts";

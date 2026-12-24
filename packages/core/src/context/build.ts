@@ -1,5 +1,3 @@
-import { projectSystemSections } from "../generation/project-context.ts";
-import { TITLE_REQUEST } from "../generation/title.ts";
 import { pairedToolCallIds } from "../llm/messages.ts";
 import type { ContentPart } from "../shared/content.ts";
 import type {
@@ -12,6 +10,8 @@ import type {
 import type { MessageRole } from "../shared/conversation.ts";
 import type { GenerationPurpose } from "../shared/generation.ts";
 import type { ProjectContext } from "../shared/projects.ts";
+import { projectSystemSections } from "./project-system.ts";
+import { TITLE_REQUEST } from "./title-request.ts";
 
 export type ContextInputMessage = {
 	id: string;
