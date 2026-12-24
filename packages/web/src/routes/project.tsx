@@ -23,11 +23,12 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "../components/ui/tabs.tsx";
-import { type ApiError, apiCall, client } from "../lib/api.ts";
+import type { ApiError } from "../lib/api.ts";
 import type { Project } from "../lib/api-types.ts";
 import { projectDraftKey } from "../lib/composer-draft.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
 import { countLabel, formatDateTime } from "../lib/format.ts";
+import { deleteProject, restoreProject } from "../lib/mutations.ts";
 import { validateProjectSearch } from "../lib/project-search.ts";
 import {
 	projectConversationsQuery,
@@ -95,19 +96,13 @@ function useDeleteProject(project: Project) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	return useMutation({
-		mutationFn: () =>
-			apiCall(
-				client.api.projects[":id"].$delete({ param: { id: project.id } }),
-			),
+		...deleteProject,
 		// Errors are shown in the dialog.
 		meta: { suppressErrorToast: true },
 		onSuccess: async () => {
+			// First, as the page would fetch the project again.
 			await navigate({ to: "/" });
 			queryClient.removeQueries({ queryKey: queryKeys.project(project.id) });
-			void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversations,
-			});
 			toast(`Project "${project.name}" moved to the trash`);
 		},
 	});
@@ -152,34 +147,12 @@ function ProjectActions({ project }: { project: Project }) {
 						</>
 					}
 					confirmLabel="Delete project"
-					onConfirm={() => remove.mutateAsync()}
+					onConfirm={() => remove.mutateAsync(project.id)}
 					onOpenChange={setDeleting}
 				/>
 			)}
 		</div>
 	);
-}
-
-function useRestoreProject(project: Project) {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: () =>
-			apiCall(
-				client.api.projects[":id"].restore.$post({
-					param: { id: project.id },
-				}),
-			),
-		onSuccess: (restored) => {
-			queryClient.setQueryData(queryKeys.project(project.id), restored);
-			toast(`Project "${restored.name}" restored`);
-		},
-		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.conversations,
-			});
-		},
-	});
 }
 
 // A project in the trash can only be restored.
@@ -190,7 +163,12 @@ function TrashedProjectView({
 	project: Project;
 	refetchError: ApiError | null;
 }) {
-	const restore = useRestoreProject(project);
+	const restore = useMutation({
+		...restoreProject,
+		onSuccess: (restored) => {
+			toast(`Project "${restored.name}" restored`);
+		},
+	});
 	return (
 		<Page title={project.name}>
 			<RefetchNotice name="project" error={refetchError} />
@@ -211,7 +189,7 @@ function TrashedProjectView({
 				<Button
 					size="sm"
 					disabled={restore.isPending}
-					onClick={() => restore.mutate()}
+					onClick={() => restore.mutate(project.id)}
 				>
 					<ArchiveRestore />
 					{restore.isPending ? "Restoring..." : "Restore"}

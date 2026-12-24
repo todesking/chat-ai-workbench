@@ -1,5 +1,5 @@
 import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useBlocker } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -18,18 +18,15 @@ import {
 	DialogTitle,
 } from "../components/ui/dialog.tsx";
 import { Textarea } from "../components/ui/textarea.tsx";
-import { type ApiError, apiCall, client } from "../lib/api.ts";
+import type { ApiError } from "../lib/api.ts";
 import type { ProjectDocumentDetail } from "../lib/api-types.ts";
+import { updateProjectDocument } from "../lib/mutations.ts";
 import {
 	documentTypeLabel,
 	formatChars,
 	hasNoText,
 } from "../lib/project-documents.ts";
-import {
-	projectDocumentQuery,
-	projectQuery,
-	queryKeys,
-} from "../lib/queries.ts";
+import { projectDocumentQuery, projectQuery } from "../lib/queries.ts";
 import { blobUrl } from "../lib/tool-parts.ts";
 
 const route = getRouteApi("/p/$projectId/documents/$documentId");
@@ -108,7 +105,6 @@ function DocumentEditor({
 	refetchError: ApiError | null;
 }) {
 	const formId = useId();
-	const queryClient = useQueryClient();
 	const [draft, setDraft] = useState<Draft>({});
 	const name = draft.name ?? document.name;
 	const text = draft.text ?? document.text;
@@ -127,33 +123,32 @@ function DocumentEditor({
 	const nameError = name.trim() === "" ? "Required" : undefined;
 
 	const save = useMutation({
-		mutationFn: ({ changes }: { draft: Draft; changes: Draft }) =>
-			apiCall(
-				client.api.projects[":id"].documents[":documentId"].$patch({
-					param: { id: document.projectId, documentId: document.id },
-					json: changes,
-				}),
-			),
-		onSuccess: (updated, sent) => {
-			queryClient.setQueryData<ProjectDocumentDetail>(
-				queryKeys.projectDocument(document.projectId, document.id),
-				(current) =>
-					current && { ...updated, text: sent.changes.text ?? current.text },
-			);
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.projectDocuments(document.projectId),
-				exact: true,
-			});
-			// Edits made while saving stay unsaved.
-			setDraft((current) => {
-				const next = { ...current };
-				if (next.name === sent.draft.name) delete next.name;
-				if (next.text === sent.draft.text) delete next.text;
-				return next;
-			});
+		...updateProjectDocument,
+		onSuccess: () => {
 			toast.success("Saved");
 		},
 	});
+
+	const submit = () => {
+		if (!dirty || nameError !== undefined || save.isPending) return;
+		save.mutate(
+			{
+				projectId: document.projectId,
+				documentId: document.id,
+				patch: changes,
+			},
+			{
+				// Edits made while saving stay unsaved.
+				onSuccess: () =>
+					setDraft((current) => {
+						const next = { ...current };
+						if (next.name === draft.name) delete next.name;
+						if (next.text === draft.text) delete next.text;
+						return next;
+					}),
+			},
+		);
+	};
 
 	// A field put back to the document's value follows the document again, except
 	// while saving, when that value is about to change.
@@ -221,8 +216,7 @@ function DocumentEditor({
 				className="flex flex-col gap-4"
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (!dirty || nameError !== undefined || save.isPending) return;
-					save.mutate({ draft, changes });
+					submit();
 				}}
 			>
 				<TextField
