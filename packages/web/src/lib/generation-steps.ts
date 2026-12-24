@@ -5,6 +5,7 @@ import type {
 	ModelContextPart,
 	ToolRun,
 } from "./api-types.ts";
+import { countLabel } from "./format.ts";
 
 // A step of a generation: the URL prefetch (the tool runs without an LLM
 // call) or an LLM call with the tool runs it asked for. Numbered from 1.
@@ -88,10 +89,6 @@ export function previousCallStep(
 	return null;
 }
 
-function count(n: number, noun: string): string {
-	return `${n} ${noun}${n === 1 ? "" : "s"}`;
-}
-
 // The name of the folded messages and parts an LLM call's context shares with
 // the previous call's, e.g. "Same as step 2 (3 messages, 2 parts)".
 export function sameAsStepLabel(
@@ -99,8 +96,10 @@ export function sameAsStepLabel(
 	overlap: Pick<ContextOverlap, "sameMessages" | "sameParts">,
 ): string {
 	const counts = [
-		overlap.sameMessages > 0 ? count(overlap.sameMessages, "message") : null,
-		overlap.sameParts > 0 ? count(overlap.sameParts, "part") : null,
+		overlap.sameMessages > 0
+			? countLabel(overlap.sameMessages, "message")
+			: null,
+		overlap.sameParts > 0 ? countLabel(overlap.sameParts, "part") : null,
 	].filter((value) => value !== null);
 	return `Same as step ${stepNumber} (${counts.join(", ")})`;
 }

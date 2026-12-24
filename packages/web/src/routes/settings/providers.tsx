@@ -10,6 +10,7 @@ import { ProviderDialog } from "../../components/settings/provider-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { type ApiError, apiCall, client } from "../../lib/api.ts";
 import type { Provider } from "../../lib/api-types.ts";
+import { countLabel } from "../../lib/format.ts";
 import { describeApiKey, providerTypeLabel } from "../../lib/provider-form.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import {
@@ -70,7 +71,7 @@ function ConnectionStatus({ id, label }: { id: string; label: string }) {
 		const count = models.data.models.length;
 		status = (
 			<span className="text-success">
-				Connected: {count} {count === 1 ? "model" : "models"} available
+				Connected: {countLabel(count, "model")} available
 			</span>
 		);
 	}

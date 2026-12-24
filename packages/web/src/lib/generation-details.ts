@@ -101,17 +101,6 @@ export function displayedSettings(
 	return rest;
 }
 
-export function prettyJson(value: unknown): string {
-	if (typeof value === "string") {
-		try {
-			return JSON.stringify(JSON.parse(value), null, 2);
-		} catch {
-			return value;
-		}
-	}
-	return JSON.stringify(value, null, 2);
-}
-
 export type StepToolRun = {
 	key: string;
 	name: string;

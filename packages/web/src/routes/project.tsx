@@ -31,8 +31,7 @@ import { type ApiError, apiCall, client } from "../lib/api.ts";
 import type { Project } from "../lib/api-types.ts";
 import { projectDraftKey } from "../lib/composer-draft.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
-import { countLabel } from "../lib/message-text.ts";
-import { formatUpdatedAt } from "../lib/project-documents.ts";
+import { countLabel, formatDateTime } from "../lib/format.ts";
 import { validateProjectSearch } from "../lib/project-search.ts";
 import {
 	projectConversationsQuery,
@@ -79,7 +78,7 @@ function ProjectConversations({ projectId }: { projectId: string }) {
 							>
 								<span className="min-w-0 truncate font-medium">{title}</span>
 								<span className="shrink-0 text-xs text-muted-foreground">
-									{formatUpdatedAt(conversation.updatedAt)}
+									{formatDateTime(conversation.updatedAt)}
 								</span>
 							</Link>
 						</li>

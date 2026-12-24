@@ -1,7 +1,7 @@
 import { ChevronRight, Copy } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
-import { prettyJson } from "../../lib/generation-details.ts";
+import { prettyJson } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Collapsible,

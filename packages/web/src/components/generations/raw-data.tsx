@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../lib/api.ts";
 import type { GenerationRaw } from "../../lib/api-types.ts";
-import { prettyJson } from "../../lib/generation-details.ts";
+import { prettyJson } from "../../lib/format.ts";
 import type { GenerationStep } from "../../lib/generation-steps.ts";
 import { generationRawQuery } from "../../lib/queries.ts";
 import { JsonView, Status } from "../common/json-view.tsx";

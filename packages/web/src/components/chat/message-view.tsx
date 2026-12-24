@@ -13,6 +13,7 @@ import { asideMarks } from "../../lib/aside-marks.ts";
 import { generationErrorLinks } from "../../lib/chatgpt.ts";
 import { messageSources, type SourceMap } from "../../lib/citations.ts";
 import { runningGeneration } from "../../lib/conversation-status.ts";
+import { prettyJson } from "../../lib/format.ts";
 import { prefetchFailures } from "../../lib/generation-details.ts";
 import type { LiveGeneration } from "../../lib/generation-events.ts";
 import { messageFiles, messageText } from "../../lib/message-text.ts";
@@ -69,17 +70,6 @@ export function formatTokens(usage: GenerationUsage | null): string | null {
 	if (total === undefined) return null;
 	if (total < 1000) return `${total} tok`;
 	return `${(total / 1000).toFixed(1)}k tok`;
-}
-
-export function formatErrorDetails(details: unknown): string {
-	if (typeof details === "string") {
-		try {
-			return JSON.stringify(JSON.parse(details), null, 2);
-		} catch {
-			return details;
-		}
-	}
-	return JSON.stringify(details, null, 2);
 }
 
 function UserMessage({
@@ -238,7 +228,7 @@ function ErrorBox({
 						Provider response
 					</summary>
 					<pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">
-						{formatErrorDetails(error.details)}
+						{prettyJson(error.details)}
 					</pre>
 				</details>
 			)}

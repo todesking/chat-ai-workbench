@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	countLabel,
-	messageCopyText,
-	messageText,
-	quotePreview,
-} from "./message-text.ts";
+import { messageCopyText, messageText, quotePreview } from "./message-text.ts";
 
 describe("messageText", () => {
 	it("joins the text parts and skips reasoning and files", () => {
@@ -49,14 +44,6 @@ describe("messageText", () => {
 describe("quotePreview", () => {
 	it("puts the quote on one line", () => {
 		expect(quotePreview("  a\n\n  b\tc \n")).toBe("a b c");
-	});
-});
-
-describe("countLabel", () => {
-	it("uses the plural except for one", () => {
-		expect(countLabel(1, "aside")).toBe("1 aside");
-		expect(countLabel(2, "aside")).toBe("2 asides");
-		expect(countLabel(0, "question")).toBe("0 questions");
 	});
 });
 
