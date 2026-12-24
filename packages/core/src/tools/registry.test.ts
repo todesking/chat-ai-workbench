@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import { createToolRegistry } from "./registry.ts";
 import { testToolContext } from "./test-helpers.ts";
-import { defineTool } from "./types.ts";
+import { defineTool, type HostedTool } from "./types.ts";
 
 const echoTool = defineTool({
 	name: "echo",
@@ -33,6 +33,13 @@ const failingTool = defineTool({
 });
 
 const registry = createToolRegistry([echoTool, failingTool]);
+
+const hostedTool: HostedTool = {
+	kind: "hosted",
+	name: "hosted",
+	description: "Run by the provider.",
+	optionsSchema: z.strictObject({ size: z.string().default("low") }),
+};
 
 describe("createToolRegistry", () => {
 	it("looks tools up by name", () => {
@@ -331,5 +338,37 @@ describe("execute", () => {
 		);
 		controller.abort();
 		await expect(promise).rejects.toBe(abortError);
+	});
+});
+
+describe("hosted tools", () => {
+	const tools = createToolRegistry([echoTool, hostedTool]);
+
+	it("are given to the LLM with their resolved options", () => {
+		const resolved = tools.resolveOptions({ hosted: {} }, undefined);
+		if (!resolved.ok) throw new Error("invalid options");
+		expect(tools.llmTools(resolved.options)).toEqual([
+			{
+				name: "hosted",
+				description: "Run by the provider.",
+				inputSchema: { type: "object", properties: {} },
+				hosted: { options: { size: "low" } },
+			},
+		]);
+	});
+
+	it("are unknown when called as a function", async () => {
+		const result = await tools.execute(
+			{ toolName: "hosted", input: {} },
+			{ echo: {}, hosted: {} },
+			testToolContext(),
+		);
+		expect(result).toEqual({
+			isError: true,
+			output: {
+				error: "unknown_tool",
+				message: "Unknown tool: hosted. Available tools: echo",
+			},
+		});
 	});
 });

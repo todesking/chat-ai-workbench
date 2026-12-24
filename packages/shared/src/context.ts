@@ -27,6 +27,9 @@ export const ContextToolSchema = z.strictObject({
 	description: z.string(),
 	// A JSON Schema for the tool's input.
 	inputSchema: JsonObjectSchema,
+	// Set for a hosted tool: the provider defines and runs it, given these
+	// options. The description and the input schema are not sent.
+	hosted: z.strictObject({ options: JsonObjectSchema }).optional(),
 });
 export type ContextTool = z.infer<typeof ContextToolSchema>;
 
@@ -140,13 +143,14 @@ export const LlmCallInputTokensSchema = z.object({
 	}),
 	unattributed: z.number().int().nonnegative().nullable().meta({
 		description:
-			"The reported input tokens given to no element, such as those of files whose tokens cannot be estimated (null without a reported count)",
+			"The reported input tokens given to no element, such as those of files and hosted tools, whose tokens cannot be estimated (null without a reported count)",
 	}),
 	system: z.array(TokenEstimateSchema).meta({
 		description: "In the order of the context's `system`",
 	}),
 	tools: z.array(TokenEstimateSchema).meta({
-		description: "In the order of the context's `tools`",
+		description:
+			"In the order of the context's `tools`; 0 for a hosted tool, which is not counted",
 	}),
 	messages: z
 		.array(z.object({ parts: z.array(orNull(TokenEstimateSchema)) }))

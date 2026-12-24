@@ -35,7 +35,9 @@ export type BuildContextInput = {
 	tools: readonly ContextTool[];
 	// Used only when there are tools.
 	toolChoice: ContextToolChoice;
-	// The definition of a tool of the application, enabled or not.
+	// Whether the provider the context is sent to runs the tool itself.
+	hasHostedTool: (name: string) => boolean;
+	// The definition of a tool the application runs, enabled or not.
 	findTool: (name: string) => ContextTool | undefined;
 	// Whether the settings' `extraBody` sets the request's `tools`, replacing
 	// the definitions.
@@ -53,18 +55,29 @@ function titlePart(part: ContentPart, ref: ContextPart["ref"]): ContextPart {
 }
 
 // Reasoning is encrypted or signed for the account it was made with, so
-// another provider's is not sent.
-function replyPart(
+// another provider's is not sent. Nor are the calls another provider ran: only
+// the one that ran them takes them back.
+function isSentInReply(
 	part: ContentPart,
-	ref: ContextPart["ref"],
-	fromOtherProvider: boolean,
-): ContextPart {
-	return part.type === "reasoning" && fromOtherProvider
-		? { ref, treatment: { type: "omitted" } }
-		: { ref };
+	writtenBy: string | null,
+	input: Pick<BuildContextInput, "provider" | "hasHostedTool">,
+): boolean {
+	switch (part.type) {
+		case "reasoning":
+			return writtenBy === null || writtenBy === input.provider;
+		case "tool-call":
+		case "tool-result":
+			return (
+				part.providerExecuted !== true ||
+				(writtenBy === input.provider && input.hasHostedTool(part.toolName))
+			);
+		default:
+			return true;
+	}
 }
 
-// The names of the tools whose calls are sent, in the order they first occur.
+// The names of the tools whose calls are sent, in the order they first occur,
+// without those the provider ran, which need no definition.
 function sentToolNames(
 	inputs: readonly ContextInputMessage[],
 	messages: readonly ContextMessage[],
@@ -75,7 +88,9 @@ function sentToolNames(
 		const sent = content.filter((_, i) => parts?.[i]?.treatment === undefined);
 		const paired = pairedToolCallIds(sent);
 		return sent.flatMap((part) =>
-			part.type === "tool-call" && paired.has(part.toolCallId)
+			part.type === "tool-call" &&
+			part.providerExecuted !== true &&
+			paired.has(part.toolCallId)
 				? [part.toolName]
 				: [],
 		);
@@ -94,19 +109,16 @@ function unknownTool(name: string): ContextTool {
 
 export function buildModelContext(input: BuildContextInput): ModelContext {
 	const isTitle = input.purpose === "title";
-	const messages: ContextMessage[] = input.messages.map((message) => {
-		const fromOtherProvider =
-			message.provider !== null && message.provider !== input.provider;
-		return {
-			role: message.role,
-			parts: message.content.map((part, index) => {
-				const ref = { message: message.id, part: index };
-				return isTitle
-					? titlePart(part, ref)
-					: replyPart(part, ref, fromOtherProvider);
-			}),
-		};
-	});
+	const messages: ContextMessage[] = input.messages.map((message) => ({
+		role: message.role,
+		parts: message.content.map((part, index): ContextPart => {
+			const ref = { message: message.id, part: index };
+			if (isTitle) return titlePart(part, ref);
+			return isSentInReply(part, message.provider, input)
+				? { ref }
+				: { ref, treatment: { type: "omitted" } };
+		}),
+	}));
 	// Some providers refuse a history with calls of tools they were not given.
 	// With the tools of `extraBody`, such as a provider's web search, the
 	// definitions would be lost and the tool choice would turn those off.

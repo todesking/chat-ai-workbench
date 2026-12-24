@@ -3,8 +3,8 @@ import * as z from "zod";
 import { countCodePoints, textRange } from "../../text-range.ts";
 import { discardBody, readBody } from "../response-body.ts";
 import {
+	type AppTool,
 	defineTool,
-	type Tool,
 	type ToolContext,
 	type ToolFetchResponse,
 	type ToolResult,
@@ -769,7 +769,7 @@ function cachedKagiExtractResult(
 
 export function createWebFetchTool(
 	limits: WebFetchLimits = DEFAULT_WEB_FETCH_LIMITS,
-): Tool {
+): AppTool {
 	return defineTool({
 		name: WEB_FETCH_TOOL_NAME,
 		description:

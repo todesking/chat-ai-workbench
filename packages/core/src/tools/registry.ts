@@ -12,6 +12,7 @@ import { errorMessage } from "../error-message.ts";
 import { jsonSchemaOf } from "../json-schema.ts";
 import type { LlmTool } from "../llm/types.ts";
 import {
+	type AppTool,
 	type Tool,
 	type ToolExecutionContext,
 	type ToolResult,
@@ -50,11 +51,13 @@ export type ToolRegistry = {
 		tools: ToolSettings | undefined,
 		configs: ToolConfigs | undefined,
 	): ToolOptionsResolution;
-	// The definitions passed to the LLM for the enabled tools.
+	// The definitions passed to the LLM for the enabled tools, whose options
+	// are given as resolved by resolveOptions.
 	llmTools(tools: ToolSettings | undefined): LlmTool[];
 	// Runs one tool call against the enabled tools, whose options are given
-	// as resolved by resolveOptions. Invalid calls and failures become error
-	// results; only an abort of `ctx.signal` is rethrown.
+	// as resolved by resolveOptions. Hosted tools are unknown here. Invalid
+	// calls and failures become error results; only an abort of `ctx.signal` is
+	// rethrown.
 	execute(
 		call: ToolCallRequest,
 		tools: ToolSettings | undefined,
@@ -70,7 +73,7 @@ function issuesJson(issues: SettingsIssue[]): JsonValue {
 	return issues.map((issue) => ({ path: issue.path, message: issue.message }));
 }
 
-export function inputJsonSchema(tool: Tool): JsonObject {
+export function inputJsonSchema(tool: AppTool): JsonObject {
 	return jsonSchemaOf(tool.inputSchema);
 }
 
@@ -99,9 +102,9 @@ function validateOptions(tool: Tool, options: JsonValue): SettingsIssue[] {
 	return parsed.ok ? [] : parsed.issues;
 }
 
-function cachedPerTool(
-	build: (tool: Tool) => JsonObject,
-): (tool: Tool) => JsonObject {
+function cachedPerTool<T extends Tool>(
+	build: (tool: T) => JsonObject,
+): (tool: T) => JsonObject {
 	const cache = new Map<string, JsonObject>();
 	return (tool) => {
 		let value = cache.get(tool.name);
@@ -172,25 +175,29 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 		},
 
 		llmTools(settings) {
-			return Object.keys(settings ?? {}).flatMap((name) => {
+			return Object.entries(settings ?? {}).flatMap(([name, options]) => {
 				const tool = byName.get(name);
 				if (tool === undefined) return [];
-				return [
-					{
-						name: tool.name,
-						description: tool.description,
-						inputSchema: schemaOf(tool),
-					},
-				];
+				const { description } = tool;
+				return tool.kind === "app"
+					? [{ name, description, inputSchema: schemaOf(tool) }]
+					: [
+							{
+								name,
+								description,
+								inputSchema: { type: "object", properties: {} },
+								hosted: { options },
+							},
+						];
 			});
 		},
 
 		async execute(call, settings, ctx) {
 			const tool = byName.get(call.toolName);
 			const options = settings?.[call.toolName];
-			if (tool === undefined || options === undefined) {
-				const available = Object.keys(settings ?? {}).filter((name) =>
-					byName.has(name),
+			if (tool?.kind !== "app" || options === undefined) {
+				const available = Object.keys(settings ?? {}).filter(
+					(name) => byName.get(name)?.kind === "app",
 				);
 				return errorResult({
 					error: "unknown_tool",

@@ -6,6 +6,7 @@ import {
 } from "@caw/shared";
 import * as z from "zod";
 import type { ProviderCall, ProviderDriver } from "./driver.ts";
+import { openaiHostedTools } from "./openai-web-search.ts";
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 
@@ -132,4 +133,5 @@ export const chatgptDriver: ProviderDriver = {
 	}),
 	supportedParams: SUPPORTED_PARAMS,
 	options: { namespace: "openai", schema: ChatGptOptionsSchema },
+	hostedTools: openaiHostedTools,
 };

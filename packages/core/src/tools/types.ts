@@ -127,8 +127,9 @@ export type ToolBindResult =
 	| { ok: true; run(ctx: ToolContext): Promise<ToolResult> }
 	| { ok: false; target: "input" | "options"; issues: SettingsIssue[] };
 
-// A tool with its input and option types erased, as held by a registry.
-export type Tool = {
+// A tool the application runs, with its input and option types erased.
+export type AppTool = {
+	kind: "app";
 	name: string;
 	description: string;
 	inputSchema: z.ZodType;
@@ -137,10 +138,24 @@ export type Tool = {
 	bind(input: unknown, options: unknown): ToolBindResult;
 };
 
+// A tool a provider runs within its response. The drivers of the providers
+// that have it (`hostedTools`) turn its options into the provider's form.
+export type HostedTool = {
+	kind: "hosted";
+	name: string;
+	// Shown to the user only.
+	description: string;
+	optionsSchema: z.ZodType;
+};
+
+// A tool as held by a registry.
+export type Tool = AppTool | HostedTool;
+
 export function defineTool<Input, Options>(
 	definition: ToolDefinition<Input, Options>,
-): Tool {
+): AppTool {
 	return {
+		kind: "app",
 		name: definition.name,
 		description: definition.description,
 		inputSchema: definition.inputSchema,

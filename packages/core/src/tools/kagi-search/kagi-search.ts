@@ -13,8 +13,8 @@ import {
 } from "../kagi.ts";
 import { discardBody, readBody } from "../response-body.ts";
 import {
+	type AppTool,
 	defineTool,
-	type Tool,
 	type ToolContext,
 	type ToolFetchResponse,
 	type ToolResult,
@@ -562,7 +562,7 @@ function failureResult(query: string, error: unknown): ToolResult {
 
 export function createKagiSearchTool(
 	limits: KagiSearchLimits = DEFAULT_KAGI_SEARCH_LIMITS,
-): Tool {
+): AppTool {
 	return defineTool({
 		name: "kagi_search",
 		description:

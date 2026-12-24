@@ -117,6 +117,7 @@ function toToolCallPart(part: ToolCallPart): AssistantPart {
 		toolCallId: part.toolCallId,
 		toolName: part.toolName,
 		input: sentToolCallInput(part),
+		...(part.providerExecuted === true ? { providerExecuted: true } : {}),
 		...(part.providerMetadata === undefined
 			? {}
 			: { providerOptions: part.providerMetadata }),
@@ -185,6 +186,17 @@ async function toToolResultPart(
 	};
 }
 
+// The result of a call the provider ran, for the assistant message. As text,
+// the SDK could not turn it back into the provider's item.
+function toHostedResultPart(part: ToolResultPart): AssistantPart {
+	return {
+		type: "tool-result",
+		toolCallId: part.toolCallId,
+		toolName: part.toolName,
+		output: { type: "json", value: part.output },
+	};
+}
+
 // Tool calls whose result follows them in the same message. Calls without a
 // result (an interrupted reply) and results without a call are not sent.
 export function pairedToolCallIds(
@@ -204,6 +216,7 @@ export function pairedToolCallIds(
 // Splits an assistant message at its tool results:
 // [reasoning, text, call A, result A, text] becomes
 // assistant [reasoning, text, call A], tool [result A], assistant [text].
+// The results of calls the provider ran stay in the assistant message.
 async function toAssistantMessages(
 	content: MessageContent,
 	options: ToModelMessagesOptions,
@@ -227,7 +240,12 @@ async function toAssistantMessages(
 				continue;
 			}
 			sentResults.add(part.toolCallId);
-			tool.push(await toToolResultPart(part, options.loadBlob));
+			if (part.providerExecuted !== true) {
+				tool.push(await toToolResultPart(part, options.loadBlob));
+				continue;
+			}
+			if (tool.length > 0) flush();
+			assistant.push(toHostedResultPart(part));
 			continue;
 		}
 		if (part.type === "tool-call" && !paired.has(part.toolCallId)) continue;

@@ -138,6 +138,60 @@ describe("toModelMessages", () => {
 		]);
 	});
 
+	it("keeps the results of calls the provider ran in the assistant message", async () => {
+		const hostedCall = (id: string): ToolCallPart => ({
+			...call(id),
+			toolName: "web_search",
+			providerExecuted: true,
+		});
+		const hostedResult = (id: string): ToolResultPart => ({
+			...result(id),
+			toolName: "web_search",
+			providerExecuted: true,
+		});
+		const sentCall = (id: string) => ({
+			...modelCall(id),
+			toolName: "web_search",
+			providerExecuted: true,
+		});
+		const sentResult = (id: string) => ({
+			...modelResult(id),
+			toolName: "web_search",
+			output: { type: "json", value: { id } },
+		});
+		expect(
+			await toModelMessages([
+				user,
+				assistant(
+					hostedCall("ws_1"),
+					hostedResult("ws_1"),
+					call("call_1"),
+					result("call_1"),
+					hostedCall("ws_2"),
+					hostedResult("ws_2"),
+					{ type: "text", text: "Done" },
+					// Interrupted.
+					hostedCall("ws_3"),
+				),
+			]),
+		).toEqual([
+			{ role: "user", content: [{ type: "text", text: "Hi" }] },
+			{
+				role: "assistant",
+				content: [sentCall("ws_1"), sentResult("ws_1"), modelCall("call_1")],
+			},
+			{ role: "tool", content: [modelResult("call_1")] },
+			{
+				role: "assistant",
+				content: [
+					sentCall("ws_2"),
+					sentResult("ws_2"),
+					{ type: "text", text: "Done" },
+				],
+			},
+		]);
+	});
+
 	it("drops a result that comes before its call", async () => {
 		const messages = await toModelMessages([
 			user,

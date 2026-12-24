@@ -32,10 +32,12 @@ import { type CountTokens, loadTokenCounter } from "./token-counter.ts";
 // counted.
 export type InputSizes = {
 	system: number[];
+	// 0 for a hosted tool, which is not counted.
 	tools: number[];
 	messages: (number | null)[][];
-	// Whether a part was sent whose size cannot be counted (a file that is not
-	// text, or a text attachment whose blob is gone).
+	// Whether something was sent whose size cannot be counted: a file that is
+	// not text, a text attachment whose blob is gone, or a hosted tool (what the
+	// provider reads with it is part of the reported input).
 	uncounted: boolean;
 };
 
@@ -148,7 +150,7 @@ export function inputSizes(
 	source: SizeSource,
 ): InputSizes {
 	const { count } = source;
-	let uncounted = false;
+	let uncounted = context.tools.some((tool) => tool.hosted !== undefined);
 	const messages = context.messages.map((message) => {
 		const sizes = messageSizes(message, reader, source);
 		uncounted ||= sizes.uncounted;
@@ -156,11 +158,12 @@ export function inputSizes(
 	});
 	return {
 		system: context.system.map((section) => count(section.text)),
-		tools: context.tools.map(
-			(tool) =>
-				count(tool.name) +
-				count(tool.description) +
-				count(JSON.stringify(tool.inputSchema)),
+		tools: context.tools.map((tool) =>
+			tool.hosted === undefined
+				? count(tool.name) +
+					count(tool.description) +
+					count(JSON.stringify(tool.inputSchema))
+				: 0,
 		),
 		messages,
 		uncounted,
@@ -235,7 +238,7 @@ function taker<T>(values: readonly T[]): () => T {
 	};
 }
 
-// Scales the sizes to the reported input tokens when every sent part is
+// Scales the sizes to the reported input tokens when everything sent is
 // counted, and fills `cachedTokens` with the reported cached input tokens
 // from the start of the prompt: the tools, the system sections, then the
 // message parts.

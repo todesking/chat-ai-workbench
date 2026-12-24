@@ -40,6 +40,9 @@ export type LlmTool = {
 	description: string;
 	// A JSON Schema for the tool's input.
 	inputSchema: JsonObject;
+	// Set for a tool the provider runs, which the driver builds from the
+	// options.
+	hosted?: { options: JsonObject };
 };
 
 export type LlmToolChoice = "auto" | "none";
@@ -55,6 +58,7 @@ export type LlmRequest = {
 	loadBlob?: LoadBlob;
 	// Tools the model may call. They are never executed by the adapter: calls
 	// are returned as tool-call events and the stream ends after one LLM call.
+	// The calls of hosted tools are followed by the provider's results.
 	tools?: LlmTool[];
 	// Defaults to "auto".
 	toolChoice?: LlmToolChoice;
@@ -95,6 +99,17 @@ export type LlmEvent =
 			// The raw input text when the model's input could not be parsed as JSON.
 			input: JsonValue;
 			providerMetadata?: ProviderMetadata;
+			// Run by the provider, whose result follows as a tool-result event.
+			providerExecuted?: true;
+	  }
+	| {
+			// The result of a call the provider ran.
+			type: "tool-result";
+			index: number;
+			toolCallId: string;
+			toolName: string;
+			output: JsonValue;
+			isError: boolean;
 	  }
 	| {
 			type: "usage";
