@@ -1,5 +1,5 @@
 import { pdfBytes } from "@caw/core/testing";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {
 	createConversation,
@@ -785,15 +785,7 @@ test("keeps a PDF's page in place while its name is being saved", async ({
 			},
 		}),
 	);
-	let release = () => {};
-	await page.route(/\/documents\/[^/]+$/, async (route) => {
-		if (route.request().method() === "PATCH") {
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
-		}
-		await route.continue();
-	});
+	const release = await holdDocumentSaves(page);
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`/p/${id}/documents/${document.id}`);
 	const name = page.getByRole("textbox", { name: "Name" });
@@ -824,6 +816,64 @@ test("keeps a PDF's page in place while its name is being saved", async ({
 		});
 	}
 });
+
+// The widths are those where the heading or the link back is about to wrap.
+for (const { kind, field, widths } of [
+	{ kind: "text", field: "Text", widths: [440, 450, 710, 720, 960, 970, 980] },
+	{ kind: "PDF", field: "Name", widths: [580, 600, 840, 1020, 1280] },
+]) {
+	test(`keeps the lines above a ${kind} document's form while it is being saved`, async ({
+		page,
+		api,
+	}) => {
+		const project =
+			"Field notes and source documents of the East African coast survey";
+		const name =
+			"Interviews with the harbour master about the ferries of the coast";
+		const { id } = await createProject(api, project);
+		const documents = api.api.projects[":id"].documents;
+		const document = await parseResponse(
+			kind === "text"
+				? documents.$post({ param: { id }, json: { name, text: "Ferries" } })
+				: documents.upload.$post({
+						param: { id },
+						form: {
+							file: new File([pdfBytes({ pages: [["Ferries"]] })], name, {
+								type: "application/pdf",
+							}),
+						},
+					}),
+		);
+		const release = await holdDocumentSaves(page);
+		await page.goto(`/p/${id}/documents/${document.id}`);
+		const input = page.getByRole("textbox", { name: field, exact: true });
+		await expect(
+			page.getByRole("link", { name: `Back to ${project}` }),
+		).toBeVisible();
+		const save = page.getByRole("button", { name: "Save", exact: true });
+		for (const [index, width] of widths.entries()) {
+			await test.step(`${width}px wide`, async () => {
+				await page.setViewportSize({ width, height: 844 });
+				// Names of the same length, so that they wrap alike.
+				await input.fill(`${name.slice(0, -1)}${index % 2 === 0 ? "s" : "t"}`);
+				await nextFrames(page);
+				const stop = await recordFrames(page, "main form");
+				await save.click();
+				await expect(
+					page.getByRole("button", { name: "Saving...", exact: true }),
+				).toBeVisible();
+				await nextFrames(page);
+				const frames = await stop();
+				expect
+					.soft(new Set(frames.map((frame) => frame.top)).size, `${width}px`)
+					.toBe(1);
+				release();
+				await expect(page.getByText("Unsaved changes")).toBeHidden();
+				await expect(save).toBeVisible();
+			});
+		}
+	});
+}
 
 for (const [screen, width] of [
 	["wide", 1280],
@@ -865,6 +915,20 @@ for (const [screen, width] of [
 			ratio: 1,
 		});
 	});
+}
+
+// Holds the saves of documents; the function returned lets the held one go on.
+async function holdDocumentSaves(page: Page): Promise<() => void> {
+	let release = () => {};
+	await page.route(/\/documents\/[^/]+$/, async (route) => {
+		if (route.request().method() === "PATCH") {
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		}
+		await route.continue();
+	});
+	return () => release();
 }
 
 async function boxOf(locator: Locator) {

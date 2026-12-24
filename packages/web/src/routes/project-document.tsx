@@ -204,7 +204,16 @@ function DocumentEditor({
 						size="sm"
 						disabled={!dirty || nameError !== undefined || save.isPending}
 					>
-						{save.isPending ? "Saving..." : "Save"}
+						{/* As wide as "Saving..." all the time, so that saving does not
+						    wrap the title anew. */}
+						<span className="grid">
+							<span aria-hidden className="invisible col-start-1 row-start-1">
+								Saving...
+							</span>
+							<span className="col-start-1 row-start-1">
+								{save.isPending ? "Saving..." : "Save"}
+							</span>
+						</span>
 					</Button>
 				</div>
 			}
