@@ -1,6 +1,5 @@
 import { ChevronRight, Copy } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { prettyJson } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
 import {
@@ -8,6 +7,7 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "../ui/collapsible.tsx";
+import { copyText } from "./copy-text.ts";
 
 export function JsonView({ value, label }: { value: unknown; label: string }) {
 	return (
@@ -17,17 +17,6 @@ export function JsonView({ value, label }: { value: unknown; label: string }) {
 			</pre>
 		</section>
 	);
-}
-
-async function copyText(text: string) {
-	try {
-		await navigator.clipboard.writeText(text);
-		toast.success("Copied to the clipboard");
-	} catch (error) {
-		toast.error("Could not copy the JSON", {
-			description: error instanceof Error ? error.message : undefined,
-		});
-	}
 }
 
 // JSON hidden until expanded.
@@ -57,7 +46,7 @@ export function CollapsibleJson({
 						variant="ghost"
 						size="icon-xs"
 						aria-label={`Copy ${label}`}
-						onClick={() => copyText(text)}
+						onClick={() => copyText(text, "Could not copy the JSON")}
 					>
 						<Copy />
 					</Button>
