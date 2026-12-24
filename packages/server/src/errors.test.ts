@@ -1,4 +1,5 @@
-import { DocumentError, type DocumentErrorCode } from "@caw/core";
+import { DocumentError } from "@caw/core";
+import type { DocumentErrorCode } from "@caw/core/testing";
 import { describe, expect, it, vi } from "vitest";
 import { toApiError } from "./errors.ts";
 

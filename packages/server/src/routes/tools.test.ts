@@ -1,12 +1,12 @@
+import { createConversation } from "@caw/core";
 import {
-	createConversation,
 	createToolRegistry,
 	defineTool,
 	kagiSearchTool,
 	optionsJsonSchema,
 	putBlob,
 	webFetchTool,
-} from "@caw/core";
+} from "@caw/core/testing";
 import {
 	GenerationEventSchema,
 	GenerationSchema,

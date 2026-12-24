@@ -7,7 +7,7 @@ import {
 	CHATGPT_JWKS_URL,
 	CHATGPT_REVOKE_URL,
 	CHATGPT_TOKEN_URL,
-} from "@caw/core";
+} from "@caw/core/testing";
 import {
 	ChatGptLoginSchema,
 	ChatGptStatusSchema,

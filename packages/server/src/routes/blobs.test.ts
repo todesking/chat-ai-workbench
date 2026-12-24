@@ -1,9 +1,5 @@
-import {
-	createConversation,
-	getBlob,
-	putBlob,
-	UPLOADED_BLOB_GRACE_MS,
-} from "@caw/core";
+import { createConversation, getBlob } from "@caw/core";
+import { putBlob, UPLOADED_BLOB_GRACE_MS } from "@caw/core/testing";
 import { PostMessagesResultSchema, UploadedBlobSchema } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {

@@ -1,14 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createConversation } from "@caw/core";
 import {
 	addMessage,
-	createConversation,
 	createGeneration,
 	migrateDatabase,
+	migrationsBefore,
 	openMemoryDatabase,
-} from "@caw/core";
-import { migrationsBefore } from "@caw/core/testing";
+} from "@caw/core/testing";
 import { ConversationDetailSchema } from "@caw/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import {

@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TITLE_REQUEST } from "@caw/core";
+import { TITLE_REQUEST } from "@caw/core/testing";
 import type { Locator, Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {

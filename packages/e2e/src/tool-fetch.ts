@@ -1,4 +1,4 @@
-import { createGuardedFetch, type GuardedFetch } from "@caw/core";
+import { createGuardedFetch, type GuardedFetch } from "@caw/core/testing";
 
 // The host name under which tools reach the test site (`TestSite`). Tools
 // refuse loopback IP literals in URLs themselves, so the site needs a name.

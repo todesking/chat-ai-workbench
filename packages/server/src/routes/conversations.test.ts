@@ -1,13 +1,15 @@
 import {
-	addMessage,
 	createConversation,
-	createGeneration,
 	createProject,
 	getConversation,
 	markConversationSeen,
 	softDeleteConversation,
-	updateGeneration,
 } from "@caw/core";
+import {
+	addMessage,
+	createGeneration,
+	updateGeneration,
+} from "@caw/core/testing";
 import {
 	ConversationDetailSchema,
 	ConversationPageSchema,

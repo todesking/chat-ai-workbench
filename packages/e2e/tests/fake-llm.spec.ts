@@ -1,4 +1,4 @@
-import { TITLE_REQUEST } from "@caw/core";
+import { TITLE_REQUEST } from "@caw/core/testing";
 import { expect, test } from "@playwright/test";
 import { FakeLlm } from "../src/fake-llm.ts";
 
