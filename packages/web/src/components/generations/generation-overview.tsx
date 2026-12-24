@@ -5,7 +5,7 @@ import {
 } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { GenerationSnapshot, LlmCall } from "../../lib/api-types.ts";
 import {
 	conversationLink,
@@ -24,6 +24,7 @@ import { providerLabel } from "../../lib/provider-names.ts";
 import { presetsQuery, providersQuery } from "../../lib/queries.ts";
 import { CollapsibleJson, JsonView } from "../common/json-view.tsx";
 import { Placeholder } from "../common/page.tsx";
+import { rowClick } from "../common/row-click.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Table,
@@ -101,13 +102,6 @@ function Steps({
 	rows: StepRow[];
 	onOpenStep: (number: number) => void;
 }) {
-	const rowClick = (number: number) => (event: MouseEvent<HTMLElement>) => {
-		if (event.target instanceof Element && event.target.closest("button")) {
-			return;
-		}
-		if (window.getSelection()?.type === "Range") return;
-		onOpenStep(number);
-	};
 	return (
 		<Table aria-label="Steps">
 			<TableHeader>
@@ -126,7 +120,7 @@ function Steps({
 					<TableRow
 						key={row.number}
 						className="cursor-pointer"
-						onClick={rowClick(row.number)}
+						onClick={rowClick(() => onOpenStep(row.number))}
 					>
 						<TableCell>
 							<Button

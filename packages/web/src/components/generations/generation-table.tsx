@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, Trash2 } from "lucide-react";
-import type { MouseEvent } from "react";
 import type { GenerationSummary } from "../../lib/api-types.ts";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import {
@@ -19,6 +18,7 @@ import {
 	SIDEBAR_INLINE_QUERY,
 	useMediaQuery,
 } from "../../lib/use-media-query.ts";
+import { rowClick } from "../common/row-click.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,
@@ -216,16 +216,6 @@ export function GenerationTable({
 	onOpen: (id: string) => void;
 	onFilter: (change: FilterChange) => void;
 }) {
-	// Clicks on the row's own links and menus (whose content is portalled out
-	// of the row) do not open the generation, nor does selecting text.
-	const rowClick = (id: string) => (event: MouseEvent<HTMLElement>) => {
-		const target = event.target;
-		if (!(target instanceof Element)) return;
-		if (!event.currentTarget.contains(target)) return;
-		if (target.closest("a, button") !== null) return;
-		if (window.getSelection()?.type === "Range") return;
-		onOpen(id);
-	};
 	return (
 		<div className="@container">
 			<Table aria-label="Generations">
@@ -249,7 +239,7 @@ export function GenerationTable({
 						<TableRow
 							key={g.id}
 							className="cursor-pointer"
-							onClick={rowClick(g.id)}
+							onClick={rowClick(() => onOpen(g.id))}
 						>
 							<TableCell>
 								<Link
