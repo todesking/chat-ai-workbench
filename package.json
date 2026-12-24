@@ -9,7 +9,8 @@
 	"scripts": {
 		"dev": "pnpm --parallel --filter @caw/server --filter @caw/web run dev",
 		"start": "node packages/server/src/main.ts",
-		"lint": "biome check . && pnpm --filter @caw/web check:styles",
+		"lint": "biome check . && pnpm check:claude-md && pnpm --filter @caw/web check:styles",
+		"check:claude-md": "node scripts/check-claude-md.mjs",
 		"format": "biome format --write .",
 		"typecheck": "pnpm -r run typecheck",
 		"test": "vitest run",
