@@ -1,6 +1,6 @@
 import { getDocumentProxy } from "unpdf";
 
-// Loaded lazily by web_fetch, like article.ts.
+// Loaded lazily, like tools/web-fetch/article.ts.
 
 export type ExtractedPdf = {
 	title: string | null;

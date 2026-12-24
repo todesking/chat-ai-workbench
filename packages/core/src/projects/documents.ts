@@ -91,7 +91,7 @@ async function pdfContent(
 	if (bytes.byteLength > PDF_DOCUMENT_MAX_BYTES) {
 		throw tooLarge(PDF_DOCUMENT_MAX_BYTES);
 	}
-	const { extractPdf } = await import("../tools/web-fetch/pdf.ts");
+	const { extractPdf } = await import("../pdf.ts");
 	const pdf = await extractPdf(bytes, signal);
 	let text: string;
 	if (!("error" in pdf)) text = pdf.text;

@@ -1400,7 +1400,7 @@ describe("web_fetch PDF", () => {
 	it("rethrows the reason of the call's signal when aborted while extracting", async () => {
 		// Loaded beforehand so that the abort lands in the extraction rather
 		// than in the first import of the module.
-		await import("./pdf.ts");
+		await import("../../pdf.ts");
 		const controller = new AbortController();
 		const reason = new Error("stopped");
 		const many = pdfBytes({

@@ -443,7 +443,7 @@ async function extractBody(
 ): Promise<ExtractedBody> {
 	const { finalUrl, status, type, raw } = page;
 	if (type.kind === "pdf") {
-		const { extractPdf } = await import("./pdf.ts");
+		const { extractPdf } = await import("../../pdf.ts");
 		const pdf = await extractPdf(page.bytes, signal);
 		if ("error" in pdf) {
 			throw new WebFetchFailure("extraction_failed", pdf.error, {
