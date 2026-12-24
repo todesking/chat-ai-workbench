@@ -291,6 +291,65 @@ describe("SearchPage", () => {
 		expect(screen.getByText("New title")).toBeInTheDocument();
 	});
 
+	it("loads more of a new query while the previous one still does", async () => {
+		const next = deferred();
+		mockApi([
+			searchRoute(async (request) => {
+				const q = request.url.searchParams.get("q");
+				if (request.url.searchParams.has("cursor")) {
+					if (q === "aaa") await next.promise;
+					return page([item(`${q}-2`, {}, `More ${q}`)]);
+				}
+				return page([item(`${q}-1`, {}, `About ${q}`)], "cursor-1");
+			}),
+		]);
+		const { router } = await renderApp("/search?q=aaa");
+		await results();
+		await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+		expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+
+		await router.navigate({ to: "/search", search: { q: "bbb" } });
+		expect(await screen.findByText("About bbb")).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+		expect(await screen.findByText("More bbb")).toBeInTheDocument();
+		next.resolve();
+	});
+
+	it("still waits to load more when going back to a query", async () => {
+		let refetch: ReturnType<typeof deferred> | undefined;
+		mockApi([
+			searchRoute(async (request) => {
+				const q = request.url.searchParams.get("q");
+				if (request.url.searchParams.has("cursor")) {
+					return page([item(`${q}-2`, {}, `More ${q}`)]);
+				}
+				if (q === "aaa") await refetch?.promise;
+				return page([item(`${q}-1`, {}, `About ${q}`)], "cursor-1");
+			}),
+		]);
+		const { router } = await renderApp("/search?q=aaa");
+		await results();
+		await router.navigate({ to: "/settings/general" });
+		await waitFor(() =>
+			expect(screen.queryByRole("list", { name: "Search results" })).toBeNull(),
+		);
+		refetch = deferred();
+		await router.navigate({ to: "/search", search: { q: "aaa" } });
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Load more" }),
+		);
+
+		await router.navigate({ to: "/search", search: { q: "bbb" } });
+		expect(await screen.findByText("About bbb")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+
+		await router.navigate({ to: "/search", search: { q: "aaa" } });
+		expect(await screen.findByText("About aaa")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+		refetch.resolve();
+		expect(await screen.findByText("More aaa")).toBeInTheDocument();
+	});
+
 	it("keeps the results when the next page fails", async () => {
 		mockApi([
 			searchRoute((request) =>
