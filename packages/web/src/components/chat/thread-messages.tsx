@@ -7,7 +7,7 @@ import { messageActions } from "./message-actions.ts";
 import { MessageEditor } from "./message-editor.tsx";
 import { MessageView } from "./message-view.tsx";
 import { RegenerateDialog } from "./regenerate-dialog.tsx";
-import type { Thread } from "./use-conversation-chat.ts";
+import type { Thread } from "./use-thread.ts";
 
 // What the page gives to both of its threads: the main one and the aside's.
 export type ThreadContext = {

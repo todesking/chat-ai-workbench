@@ -208,35 +208,36 @@ export function compareAskedAt(a: AsideGroup, b: AsideGroup): number {
 			: 0;
 }
 
-// The asides opened from a reply, one group per quote, in the order the
-// quotes were first asked about.
+// The asides opened from each reply that has any, one group per quote, in
+// the order the quotes were first asked about.
+export function asideGroupsByReply<T extends TreeNode>(
+	messages: readonly T[],
+): Map<string, AsideGroup[]> {
+	const children = threadIndex(messages);
+	const byReply = new Map<string, AsideGroup[]>();
+	for (const [replyId, siblings] of childrenByParent(messages)) {
+		const quotes = new Set(siblings.flatMap((m) => m.aside?.quote ?? []));
+		if (replyId === null || quotes.size === 0) continue;
+		const groups = [...quotes].flatMap((quote) => {
+			const roots = siblings.filter((m) => m.aside?.quote === quote);
+			const newest = roots.at(-1);
+			if (newest === undefined) return [];
+			return {
+				quote,
+				count: roots.length,
+				latestLeafId: (latestLeafAmong(roots, children) ?? newest).id,
+				newestRoot: { id: newest.id, createdAt: newest.createdAt },
+			};
+		});
+		byReply.set(replyId, groups);
+	}
+	return byReply;
+}
+
+// The groups of one reply.
 export function asideGroups<T extends TreeNode>(
 	messages: readonly T[],
 	replyId: string,
 ): AsideGroup[] {
-	const kids = childrenByParent(messages).get(replyId) ?? [];
-	const children = threadIndex(messages);
-	const groups = new Map<string, { count: number; latest: T; newestRoot: T }>();
-	for (const root of kids) {
-		if (root.aside === null) continue;
-		const leaf = latestLeafUnder(root, children);
-		const group = groups.get(root.aside.quote);
-		if (group === undefined) {
-			groups.set(root.aside.quote, {
-				count: 1,
-				latest: leaf,
-				newestRoot: root,
-			});
-		} else {
-			group.count += 1;
-			if (isNewer(leaf, group.latest)) group.latest = leaf;
-			if (isNewer(root, group.newestRoot)) group.newestRoot = root;
-		}
-	}
-	return [...groups].map(([quote, { count, latest, newestRoot }]) => ({
-		quote,
-		count,
-		latestLeafId: latest.id,
-		newestRoot: { id: newestRoot.id, createdAt: newestRoot.createdAt },
-	}));
+	return asideGroupsByReply(messages).get(replyId) ?? [];
 }

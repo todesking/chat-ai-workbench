@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	asideBranch,
 	asideGroups,
+	asideGroupsByReply,
 	asideRootOf,
 	childrenByParent,
 	compareAskedAt,
@@ -316,6 +317,31 @@ describe("asides", () => {
 		]);
 		expect(asideGroups(tree, "u2")).toEqual([]);
 		expect(asideGroups(tree, "missing")).toEqual([]);
+	});
+
+	it("groups the asides of all replies at once", () => {
+		const byReply = asideGroupsByReply([...tree].reverse());
+		expect([...byReply.keys()].sort()).toEqual(["a1", "a2", "xa1"]);
+		expect(byReply.get("a1")).toEqual([
+			{
+				quote: "q",
+				count: 2,
+				latestLeafId: "xb1",
+				newestRoot: { id: "x2", createdAt: 11 },
+			},
+			{
+				quote: "r",
+				count: 1,
+				latestLeafId: "ya1",
+				newestRoot: { id: "y1", createdAt: 13 },
+			},
+		]);
+		expect(byReply.get("a2")).toMatchObject([{ quote: "s", count: 1 }]);
+		expect(byReply.get("xa1")).toMatchObject([
+			{ quote: "inner", latestLeafId: "na1" },
+		]);
+		expect(asideGroupsByReply(messages).size).toBe(0);
+		expect(asideGroupsByReply([]).size).toBe(0);
 	});
 
 	it("takes the newest leaf of a group across its roots", () => {

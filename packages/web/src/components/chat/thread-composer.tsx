@@ -2,7 +2,7 @@ import { errorMessage } from "../../lib/api.ts";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import { Composer, type ComposerInputProps } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
-import type { Thread } from "./use-conversation-chat.ts";
+import type { Thread } from "./use-thread.ts";
 
 // The composer of a thread with the settings the next message is generated
 // with.
