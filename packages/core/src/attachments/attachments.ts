@@ -4,7 +4,7 @@ import {
 	isTextMediaType,
 	PDF_MEDIA_TYPE,
 	uploadMediaType,
-} from "../projects/media-type.ts";
+} from "../media-type.ts";
 import {
 	ATTACHMENT_IMAGE_MEDIA_TYPES,
 	ATTACHMENT_MAX_BYTES,

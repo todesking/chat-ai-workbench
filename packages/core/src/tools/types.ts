@@ -1,6 +1,5 @@
 import type * as z from "zod";
-import type { ProjectDocumentRead } from "../projects/read.ts";
-import type { ProjectDocumentSearchHit } from "../projects/search.ts";
+import type { ProjectDocumentReader } from "../projects/reader.ts";
 import type { ToolResultBlob } from "../shared/content.ts";
 import type { JsonValue } from "../shared/json-value.ts";
 import { type SettingsIssue, zodIssues } from "../shared/settings.ts";
@@ -47,18 +46,6 @@ export type ToolCache = {
 export type ToolCacheStore = {
 	get(tool: string, key: string): JsonValue | undefined;
 	set(tool: string, key: string, value: JsonValue): void;
-};
-
-// The documents of the project a generation runs in, bound to that project.
-export type ProjectDocumentReader = {
-	// Throws RepositoryError invalid_query when the query has no terms (or too
-	// many).
-	search(query: string, limit: number): ProjectDocumentSearchHit[];
-	// Throws RepositoryError not_found for a document outside the project.
-	read(
-		documentId: string,
-		options: { offset: number; maxChars: number },
-	): ProjectDocumentRead;
 };
 
 export type ToolContext = {

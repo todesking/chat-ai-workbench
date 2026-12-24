@@ -7,7 +7,7 @@ import {
 	checkBlobReferences,
 	checkSourceParts,
 	validateAside,
-} from "./message-checks.ts";
+} from "./generation/message-checks.ts";
 import {
 	type ImportConversationBody,
 	ImportConversationBodySchema,

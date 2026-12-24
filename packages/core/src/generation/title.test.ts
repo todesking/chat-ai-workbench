@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TITLE_REQUEST } from "../context/title-request.ts";
 import {
 	createConversation,
 	getConversation,
@@ -21,7 +22,6 @@ import {
 	normalizeTitle,
 	TITLE_MAX_LENGTH,
 	TITLE_MAX_OUTPUT_TOKENS,
-	TITLE_REQUEST,
 	TITLE_SYSTEM_PROMPT,
 	titleGenerationSettings,
 } from "./title.ts";

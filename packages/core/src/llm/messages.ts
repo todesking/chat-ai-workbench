@@ -4,7 +4,7 @@ import type {
 	ToolResultPart as ModelToolResultPart,
 	ToolContent,
 } from "ai";
-import { isTextMediaType } from "../projects/media-type.ts";
+import { isTextMediaType } from "../media-type.ts";
 import type {
 	ContentPart,
 	FilePart,

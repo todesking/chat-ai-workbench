@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
+import { TITLE_REQUEST } from "../context/title-request.ts";
 import { getLlmCallTokens } from "../context/tokens.ts";
 import { getBlob } from "../db/blobs.ts";
 import {
@@ -51,7 +52,6 @@ import {
 	testProviders,
 	withStatus,
 } from "./test-helpers.ts";
-import { TITLE_REQUEST } from "./title.ts";
 
 const config: Config = {
 	providers: {

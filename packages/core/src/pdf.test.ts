@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { pdfBytes } from "./fixtures.ts";
 import { extractPdf, pdfDateToIso } from "./pdf.ts";
+import { pdfBytes } from "./tools/web-fetch/fixtures.ts";
 
 describe("pdfDateToIso", () => {
 	it.each([

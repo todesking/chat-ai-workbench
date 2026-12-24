@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { projectSystemPrompt } from "../generation/project-context.ts";
-import { TITLE_REQUEST } from "../generation/title.ts";
 import type { LlmTool } from "../llm/types.ts";
 import type { ContentPart, ToolResultPart } from "../shared/content.ts";
 import {
@@ -14,12 +12,14 @@ import {
 	buildModelContext,
 	type ContextInputMessage,
 } from "./build.ts";
+import { projectSystemPrompt } from "./project-system.ts";
 import {
 	type ContextPartReader,
 	renderModelContext,
 	renderSystem,
 } from "./render.ts";
 import { resolveModelContext } from "./resolve.ts";
+import { TITLE_REQUEST } from "./title-request.ts";
 
 const HASH = "a".repeat(64);
 

@@ -21,10 +21,6 @@ import type { GenerationConfigSource } from "./runner.ts";
 export const TITLE_SYSTEM_PROMPT =
 	"You write titles for chat conversations. Reply with a short title (at most 8 words) that summarizes the conversation, in the language the user writes in. Reply with the title only: no quotes, no trailing punctuation, no explanation.";
 
-// Appended as the final user message so that every provider receives a
-// conversation ending with a user turn.
-export const TITLE_REQUEST = "Write a title for the conversation above.";
-
 // Reasoning models spend output tokens on reasoning before the title, so the
 // limit leaves room for it; normalizeTitle bounds the title itself.
 export const TITLE_MAX_OUTPUT_TOKENS = 2048;
