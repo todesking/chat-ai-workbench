@@ -1,10 +1,9 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LoadError } from "../components/common/load-error.tsx";
+import { LoadMoreButton } from "../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { SearchResult } from "../components/search/search-result.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { searchQuery } from "../lib/queries.ts";
 import {
@@ -12,6 +11,7 @@ import {
 	validateSearchPageSearch,
 } from "../lib/search-page.ts";
 import { hasSearchTerms } from "../lib/search-terms.ts";
+import { usePagedQuery } from "../lib/use-paged-query.ts";
 
 const route = getRouteApi("/search");
 
@@ -44,8 +44,8 @@ function useQueryInput(q: string) {
 }
 
 function Results({ q }: { q: string }) {
-	const results = useInfiniteQuery(searchQuery(q));
-	const items = results.data?.pages.flatMap((page) => page.items);
+	const results = usePagedQuery(searchQuery(q));
+	const { items } = results;
 
 	let body: ReactNode;
 	if (results.isPending) body = <Placeholder>Searching...</Placeholder>;
@@ -69,17 +69,7 @@ function Results({ q }: { q: string }) {
 		<>
 			{body}
 			<LoadError message="Could not search" error={results.error} />
-			{results.hasNextPage && (
-				<Button
-					type="button"
-					variant="outline"
-					className="self-center"
-					disabled={results.isFetchingNextPage}
-					onClick={() => void results.fetchNextPage()}
-				>
-					{results.isFetchingNextPage ? "Loading..." : "Load more"}
-				</Button>
-			)}
+			<LoadMoreButton list={results} className="self-center" />
 		</>
 	);
 }

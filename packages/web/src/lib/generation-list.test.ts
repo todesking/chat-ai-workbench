@@ -79,7 +79,7 @@ describe("updateGenerationListSearch", () => {
 
 describe("generationListParams", () => {
 	it("builds the API query", () => {
-		expect(generationListParams({}, "")).toEqual({
+		expect(generationListParams({}, undefined)).toEqual({
 			limit: String(GENERATION_PAGE_SIZE),
 		});
 		expect(

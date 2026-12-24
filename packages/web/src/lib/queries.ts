@@ -7,6 +7,7 @@ import {
 import {
 	infiniteQueryOptions,
 	keepPreviousData,
+	type QueryKey,
 	queryOptions,
 } from "@tanstack/react-query";
 import { ApiError, apiCall, client } from "./api.ts";
@@ -74,53 +75,50 @@ export const healthQuery = queryOptions({
 	queryFn: () => apiCall(client.api.health.$get()),
 });
 
-export const conversationListQuery = infiniteQueryOptions({
-	queryKey: queryKeys.conversationList,
-	queryFn: ({ pageParam }) =>
-		apiCall(
-			client.api.conversations.$get({
-				query: {
-					limit: String(PAGE_SIZE),
-					...(pageParam === "" ? {} : { cursor: pageParam }),
-				},
-			}),
-		),
-	// "" requests the first page.
-	initialPageParam: "",
-	getNextPageParam: (page) => page.nextCursor ?? undefined,
-});
+// A list read page by page. `fetchPage` is given no cursor for the first page.
+function pagedQuery<
+	TPage extends { nextCursor: string | null },
+	TKey extends QueryKey,
+>(queryKey: TKey, fetchPage: (cursor: string | undefined) => Promise<TPage>) {
+	return infiniteQueryOptions({
+		queryKey,
+		queryFn: ({ pageParam }) =>
+			fetchPage(pageParam === "" ? undefined : pageParam),
+		initialPageParam: "",
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
+	});
+}
 
-export const trashQuery = infiniteQueryOptions({
-	queryKey: queryKeys.trash,
-	queryFn: ({ pageParam }) =>
+function conversationsQuery<TKey extends QueryKey>(
+	queryKey: TKey,
+	{
+		pageSize,
+		...filters
+	}: { pageSize: number; state?: "deleted"; projectId?: string },
+) {
+	return pagedQuery(queryKey, (cursor) =>
 		apiCall(
 			client.api.conversations.$get({
-				query: {
-					limit: String(TRASH_PAGE_SIZE),
-					state: "deleted",
-					...(pageParam === "" ? {} : { cursor: pageParam }),
-				},
+				query: { ...filters, limit: String(pageSize), cursor },
 			}),
 		),
-	initialPageParam: "",
-	getNextPageParam: (page) => page.nextCursor ?? undefined,
+	);
+}
+
+export const conversationListQuery = conversationsQuery(
+	queryKeys.conversationList,
+	{ pageSize: PAGE_SIZE },
+);
+
+export const trashQuery = conversationsQuery(queryKeys.trash, {
+	pageSize: TRASH_PAGE_SIZE,
+	state: "deleted",
 });
 
 export function projectConversationsQuery(projectId: string) {
-	return infiniteQueryOptions({
-		queryKey: queryKeys.projectConversations(projectId),
-		queryFn: ({ pageParam }) =>
-			apiCall(
-				client.api.conversations.$get({
-					query: {
-						limit: String(PAGE_SIZE),
-						projectId,
-						...(pageParam === "" ? {} : { cursor: pageParam }),
-					},
-				}),
-			),
-		initialPageParam: "",
-		getNextPageParam: (page) => page.nextCursor ?? undefined,
+	return conversationsQuery(queryKeys.projectConversations(projectId), {
+		pageSize: PAGE_SIZE,
+		projectId,
 	});
 }
 
@@ -174,40 +172,29 @@ export function effectiveSettingsQuery(
 }
 
 export function generationListQuery(filters: GenerationListSearch) {
-	return infiniteQueryOptions({
-		queryKey: queryKeys.generationList(filters),
-		queryFn: ({ pageParam }) =>
-			apiCall(
-				client.api.generations.$get({
-					query: generationListParams(filters, pageParam),
-				}),
-			),
-		initialPageParam: "",
-		getNextPageParam: (page) => page.nextCursor ?? undefined,
-	});
+	return pagedQuery(queryKeys.generationList(filters), (cursor) =>
+		apiCall(
+			client.api.generations.$get({
+				query: generationListParams(filters, cursor),
+			}),
+		),
+	);
 }
 
 // The previous query's results stay shown while the next one loads, so each
 // page carries the query it was found with.
 export function searchQuery(q: string) {
-	return infiniteQueryOptions({
-		queryKey: queryKeys.search(q),
-		queryFn: async ({ pageParam }) => {
+	return {
+		...pagedQuery(queryKeys.search(q), async (cursor) => {
 			const page = await apiCall(
 				client.api.search.$get({
-					query: {
-						q,
-						limit: String(SEARCH_PAGE_SIZE),
-						...(pageParam === "" ? {} : { cursor: pageParam }),
-					},
+					query: { q, limit: String(SEARCH_PAGE_SIZE), cursor },
 				}),
 			);
 			return { ...page, q };
-		},
-		initialPageParam: "",
-		getNextPageParam: (page) => page.nextCursor ?? undefined,
+		}),
 		placeholderData: keepPreviousData,
-	});
+	};
 }
 
 export function generationQuery(id: string) {

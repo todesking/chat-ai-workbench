@@ -1,9 +1,4 @@
-import {
-	useInfiniteQuery,
-	useMutation,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Ellipsis, LoaderCircle } from "lucide-react";
@@ -22,8 +17,9 @@ import {
 	projectListQuery,
 	queryKeys,
 } from "../../lib/queries.ts";
-import { useLoadMore } from "../../lib/use-load-more.ts";
+import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import { LoadError } from "../common/load-error.tsx";
+import { LoadMoreButton } from "../common/load-more-button.tsx";
 import { MoveToProjectDialog } from "../projects/move-to-project-dialog.tsx";
 import { Button } from "../ui/button.tsx";
 import {
@@ -224,7 +220,7 @@ function ConversationItem({
 }
 
 export function ConversationList() {
-	const list = useInfiniteQuery(conversationListQuery);
+	const list = usePagedQuery(conversationListQuery);
 	const remove = useDeleteConversation();
 	const titles = useTitleRegeneration();
 	const projects = useQuery(projectListQuery);
@@ -237,11 +233,7 @@ export function ConversationList() {
 	const openMatch = matchRoute({ to: "/c/$conversationId" });
 	const openId = openMatch === false ? undefined : openMatch.conversationId;
 	const sentinel = useRef<HTMLDivElement>(null);
-	const { hasNextPage, isError } = list;
-	const { loading: loadingMore, loadMore } = useLoadMore(
-		queryKeys.conversationList,
-		list,
-	);
+	const { items, hasNextPage, isError, loadingMore, loadMore } = list;
 
 	useEffect(() => {
 		const element = sentinel.current;
@@ -273,9 +265,8 @@ export function ConversationList() {
 			className="px-2 text-xs"
 		/>
 	);
-	if (list.data === undefined) return loadError;
+	if (items === undefined) return loadError;
 
-	const items = list.data.pages.flatMap((page) => page.items);
 	if (items.length === 0) {
 		return (
 			<>
@@ -321,16 +312,7 @@ export function ConversationList() {
 			))}
 			<div ref={sentinel} />
 			{loadError}
-			{hasNextPage && (
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={loadingMore}
-					onClick={() => void loadMore()}
-				>
-					{loadingMore ? "Loading..." : "Load more"}
-				</Button>
-			)}
+			<LoadMoreButton list={list} variant="ghost" size="sm" />
 			{renaming !== null && (
 				<RenameConversationDialog
 					currentTitle={renaming.title ?? ""}

@@ -1,11 +1,11 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { LoadError } from "../components/common/load-error.tsx";
+import { LoadMoreButton } from "../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { GenerationFilters } from "../components/generations/generation-filters.tsx";
 import { GenerationTable } from "../components/generations/generation-table.tsx";
-import { Button } from "../components/ui/button.tsx";
 import type { GenerationSummary } from "../lib/api-types.ts";
 import { UNTITLED } from "../lib/conversation-title.ts";
 import {
@@ -19,7 +19,7 @@ import {
 	generationListQuery,
 	providersQuery,
 } from "../lib/queries.ts";
-import { useLoadMore } from "../lib/use-load-more.ts";
+import { usePagedQuery } from "../lib/use-paged-query.ts";
 
 const route = getRouteApi("/generations");
 
@@ -52,10 +52,8 @@ export function GenerationsPage() {
 	// ones, so the search is validated again here.
 	const search = route.useSearch({ select: validateGenerationListSearch });
 	const navigate = route.useNavigate();
-	const listQuery = generationListQuery(search);
-	const list = useInfiniteQuery(listQuery);
-	const more = useLoadMore(listQuery.queryKey, list);
-	const generations = list.data?.pages.flatMap((page) => page.items);
+	const list = usePagedQuery(generationListQuery(search));
+	const generations = list.items;
 	const conversationTitle = useConversationTitle(
 		search.conversationId,
 		generations,
@@ -104,17 +102,7 @@ export function GenerationsPage() {
 			/>
 			{body}
 			<LoadError message="Could not load the generations" error={list.error} />
-			{list.hasNextPage && (
-				<Button
-					type="button"
-					variant="outline"
-					className="self-center"
-					disabled={more.loading}
-					onClick={() => void more.loadMore()}
-				>
-					{more.loading ? "Loading..." : "Load more"}
-				</Button>
-			)}
+			<LoadMoreButton list={list} className="self-center" />
 		</Page>
 	);
 }

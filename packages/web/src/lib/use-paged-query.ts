@@ -1,0 +1,69 @@
+import {
+	type InfiniteData,
+	type QueryKey,
+	type UndefinedInitialDataInfiniteOptions,
+	useInfiniteQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import type { ApiError } from "./api.ts";
+
+// Runs a query of a list read page by page. `items` holds those of the loaded
+// pages, or undefined before the first.
+//
+// `loadMore` loads the next page. A refetch of the loaded pages (as on the
+// application's events) is waited for rather than cancelled, as TanStack Query
+// does by default, which would drop its newer pages. Joins a next page that is
+// already loading. `loadingMore` includes the wait.
+export function usePagedQuery<
+	TPage extends { items: unknown[] },
+	TKey extends QueryKey,
+>(
+	options: UndefinedInitialDataInfiniteOptions<
+		TPage,
+		ApiError,
+		InfiniteData<TPage>,
+		TKey,
+		string
+	>,
+) {
+	const { queryKey } = options;
+	const queryClient = useQueryClient();
+	const list = useInfiniteQuery(options);
+	const [waiting, setWaiting] = useState(0);
+	const { fetchNextPage } = list;
+	const loadMore = useCallback(async () => {
+		setWaiting((n) => n + 1);
+		try {
+			for (;;) {
+				const state = queryClient.getQueryState(queryKey);
+				const refetching =
+					state !== undefined &&
+					state.fetchStatus !== "idle" &&
+					state.fetchMeta?.fetchMore === undefined;
+				// While refetching, this only waits for the refetch.
+				const result = await fetchNextPage({ cancelRefetch: false });
+				if (!refetching || !result.hasNextPage) return;
+			}
+		} finally {
+			setWaiting((n) => n - 1);
+		}
+	}, [queryClient, queryKey, fetchNextPage]);
+
+	const items = list.data?.pages.flatMap<TPage["items"][number]>(
+		(page) => page.items,
+	);
+	// Not `...list`: reading every property would render again whenever a
+	// refetch starts or ends.
+	return {
+		data: list.data,
+		error: list.error,
+		isPending: list.isPending,
+		isError: list.isError,
+		isLoadingError: list.isLoadingError,
+		hasNextPage: list.hasNextPage,
+		items,
+		loadMore,
+		loadingMore: list.isFetchingNextPage || waiting > 0,
+	};
+}

@@ -5,6 +5,7 @@ import type { SearchHit, SearchItem, SearchPage } from "../lib/api-types.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -262,6 +263,37 @@ describe("SearchPage", () => {
 			{ q: "train", cursor: "cursor-1" },
 		]);
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+	});
+
+	it("loads more results after a refetch that was running", async () => {
+		let title = "Old title";
+		let refetch: ReturnType<typeof deferred> | undefined;
+		mockApi([
+			searchRoute(async (request) => {
+				if (request.url.searchParams.has("cursor")) {
+					return page([item("c2", {}, "Second page")]);
+				}
+				await refetch?.promise;
+				return page([item("c1", {}, title)], "cursor-1");
+			}),
+		]);
+		const { router } = await renderApp("/search?q=train");
+		await results();
+		await router.navigate({ to: "/settings/general" });
+		await waitFor(() =>
+			expect(screen.queryByRole("list", { name: "Search results" })).toBeNull(),
+		);
+
+		title = "New title";
+		refetch = deferred();
+		await router.navigate({ to: "/search", search: { q: "train" } });
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Load more" }),
+		);
+		expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+		refetch.resolve();
+		expect(await screen.findByText("Second page")).toBeInTheDocument();
+		expect(screen.getByText("New title")).toBeInTheDocument();
 	});
 
 	it("keeps the results when the next page fails", async () => {

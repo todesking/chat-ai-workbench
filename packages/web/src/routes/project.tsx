@@ -1,9 +1,4 @@
-import {
-	useInfiniteQuery,
-	useMutation,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +6,7 @@ import { toast } from "sonner";
 import { NewChatComposer } from "../components/chat/new-chat-composer.tsx";
 import { ConfirmDialog } from "../components/common/confirm-dialog.tsx";
 import { LoadError, RefetchNotice } from "../components/common/load-error.tsx";
+import { LoadMoreButton } from "../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { ProjectDocuments } from "../components/projects/project-documents.tsx";
 import { ProjectSettingsDialog } from "../components/projects/project-settings-dialog.tsx";
@@ -38,7 +34,7 @@ import {
 	projectQuery,
 	queryKeys,
 } from "../lib/queries.ts";
-import { useLoadMore } from "../lib/use-load-more.ts";
+import { usePagedQuery } from "../lib/use-paged-query.ts";
 
 const route = getRouteApi("/p/$projectId");
 
@@ -48,14 +44,13 @@ export function ProjectRoute() {
 }
 
 function ProjectConversations({ projectId }: { projectId: string }) {
-	const list = useInfiniteQuery(projectConversationsQuery(projectId));
-	const more = useLoadMore(queryKeys.projectConversations(projectId), list);
+	const list = usePagedQuery(projectConversationsQuery(projectId));
+	const { items } = list;
 	if (list.isPending) return <Placeholder>Loading...</Placeholder>;
 	const loadError = (
 		<LoadError message="Could not load the conversations" error={list.error} />
 	);
-	if (list.data === undefined) return loadError;
-	const items = list.data.pages.flatMap((page) => page.items);
+	if (items === undefined) return loadError;
 	if (items.length === 0 && !list.hasNextPage) {
 		return (
 			<>
@@ -86,17 +81,12 @@ function ProjectConversations({ projectId }: { projectId: string }) {
 				})}
 			</ul>
 			{loadError}
-			{list.hasNextPage && (
-				<Button
-					variant="ghost"
-					size="sm"
-					className="self-center"
-					disabled={more.loading}
-					onClick={() => void more.loadMore()}
-				>
-					{more.loading ? "Loading..." : "Load more"}
-				</Button>
-			)}
+			<LoadMoreButton
+				list={list}
+				variant="ghost"
+				size="sm"
+				className="self-center"
+			/>
 		</div>
 	);
 }
