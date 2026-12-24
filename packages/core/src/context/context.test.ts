@@ -93,6 +93,7 @@ function input(overrides: Partial<BuildContextInput> = {}): BuildContextInput {
 		projectContext: null,
 		tools: [],
 		toolChoice: "auto",
+		hasHostedTool: () => false,
 		findTool: (name) => (name === tool.name ? tool : undefined),
 		toolsInExtraBody: false,
 		outputParts: 0,
@@ -174,6 +175,55 @@ describe("buildModelContext", () => {
 				}),
 			),
 		).toEqual([]);
+	});
+
+	it("sends the calls a provider ran only back to it", () => {
+		const hosted = { toolCallId: "ws_1", toolName: "web_search" };
+		const content: ContentPart[] = [
+			{ type: "tool-call", ...hosted, input: {}, providerExecuted: true },
+			{
+				type: "tool-result",
+				...hosted,
+				isError: false,
+				output: {},
+				providerExecuted: true,
+			},
+			{ type: "text", text: "Found" },
+		];
+		const sentParts = (
+			writtenBy: string | null,
+			overrides: Partial<BuildContextInput> = {},
+		) => {
+			const context = build({
+				messages: [
+					{ id: "a", role: "assistant", content, provider: writtenBy },
+				],
+				hasHostedTool: (name) => name === "web_search",
+				...overrides,
+			});
+			// They need no definition.
+			expect(context.tools).toEqual([]);
+			return context.messages[0]?.parts.flatMap(({ treatment }, index) =>
+				treatment === undefined ? [index] : [],
+			);
+		};
+		expect(sentParts("p")).toEqual([0, 1, 2]);
+		expect(sentParts("p", { hasHostedTool: () => false })).toEqual([2]);
+		expect(sentParts("other")).toEqual([2]);
+		expect(sentParts(null)).toEqual([2]);
+	});
+
+	it("records the options of a hosted tool", () => {
+		const hosted: LlmTool = {
+			name: "web_search",
+			description: "Search",
+			inputSchema: { type: "object", properties: {} },
+			hosted: { options: { country: "JP" } },
+		};
+		const context = build({ tools: [hosted] });
+		expect(context.tools).toEqual([hosted]);
+		expect(renderModelContext(context, reader()).tools).toEqual([hosted]);
+		expect(resolveModelContext(context, reader()).tools).toEqual([hosted]);
 	});
 
 	it("puts the project's sections after the settings' system prompt", () => {

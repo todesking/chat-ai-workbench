@@ -13,6 +13,7 @@ import {
 	type PrefetchUrls,
 	type ProjectContext,
 	type ReasoningPart,
+	type SettingsIssue,
 	type TextPart,
 	type ToolCallPart,
 	type ToolResultPart,
@@ -39,6 +40,7 @@ import type { Generation } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
+import { hasHostedTool, hostedToolProviderTypes } from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -197,20 +199,26 @@ export class GenerationExecution implements GenerationProgress {
 		// prefetch needs web_fetch, which the model may then call too. The
 		// options are resolved once, so that changes to config.json do not
 		// affect a running generation.
+		const toolSettings = isTitle
+			? undefined
+			: withPrefetchTool(generation.settings.tools, prefetch);
 		const resolution = this.#env.tools.resolveOptions(
-			isTitle
-				? undefined
-				: withPrefetchTool(generation.settings.tools, prefetch),
+			toolSettings,
 			this.#env.config.getConfig().tools,
 		);
+		const issues = [
+			...(resolution.ok ? [] : resolution.issues),
+			...this.#unsupportedTools(toolSettings),
+		];
+		const toolOptions =
+			resolution.ok && issues.length === 0 ? resolution.options : undefined;
 		this.#recorder.contextResolved({
-			...(resolution.ok && Object.keys(resolution.options).length > 0
-				? { toolOptions: resolution.options }
+			...(toolOptions !== undefined && Object.keys(toolOptions).length > 0
+				? { toolOptions }
 				: {}),
 			...(projectContext === null ? {} : { projectContext }),
 		});
-		if (!resolution.ok) {
-			const { issues } = resolution;
+		if (toolOptions === undefined) {
 			return {
 				status: "error",
 				error: {
@@ -232,7 +240,7 @@ export class GenerationExecution implements GenerationProgress {
 					? this.#env.tools
 					: this.#env.toolsWithProjectDocuments,
 			options: {
-				...resolution.options,
+				...toolOptions,
 				...Object.fromEntries(projectTools.map((name) => [name, {}])),
 			},
 			projectContext,
@@ -260,8 +268,11 @@ export class GenerationExecution implements GenerationProgress {
 		// The tools the model may call. Without any, the context may still define
 		// the tools of earlier calls (`buildModelContext`), which are never run.
 		const tools = enabled.registry.llmTools(enabled.options);
+		const hasAppTools = tools.some((tool) => tool.hosted === undefined);
 		const findTool = (name: string) =>
-			this.#env.toolsWithProjectDocuments.llmTools({ [name]: {} })[0];
+			this.#env.toolsWithProjectDocuments
+				.llmTools({ [name]: {} })
+				.find((tool) => tool.hosted === undefined);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
 		for (const part of input.flatMap((message) => message.content)) {
@@ -279,7 +290,10 @@ export class GenerationExecution implements GenerationProgress {
 				system: generation.settings.system,
 				projectContext,
 				tools,
-				toolChoice: last ? "none" : "auto",
+				// "none" would turn off the hosted tools too, which need no further
+				// step.
+				toolChoice: last && hasAppTools ? "none" : "auto",
+				hasHostedTool: (name) => hasHostedTool(provider.type, name),
 				findTool,
 				toolsInExtraBody: Object.hasOwn(
 					generation.settings.extraBody ?? {},
@@ -305,7 +319,9 @@ export class GenerationExecution implements GenerationProgress {
 			const call = this.llmCalls[index];
 			if (call === undefined) throw new Error(`LLM call ${index} is missing`);
 			const calls = this.parts.flatMap((part, position): PlacedCall[] =>
-				position >= call.record.outputStart && part.type === "tool-call"
+				position >= call.record.outputStart &&
+				part.type === "tool-call" &&
+				part.providerExecuted !== true
 					? [{ part, position }]
 					: [],
 			);
@@ -318,6 +334,26 @@ export class GenerationExecution implements GenerationProgress {
 			const results = await this.#runTools(index, calls, enabled);
 			if (results === undefined) return { status: "aborted" };
 		}
+	}
+
+	// The enabled hosted tools that the provider does not have. Leaving them out
+	// silently would make a reply without a search look like one with it.
+	#unsupportedTools(tools: GenerationSettings["tools"]): SettingsIssue[] {
+		const { providers } = this.#env.config.getConfig();
+		const id = this.#generation.provider;
+		const type = Object.hasOwn(providers, id) ? providers[id]?.type : undefined;
+		// A provider that is gone fails when it is resolved.
+		if (type === undefined) return [];
+		return Object.keys(tools ?? {})
+			.filter(
+				(name) =>
+					this.#env.tools.get(name)?.kind === "hosted" &&
+					!hasHostedTool(type, name),
+			)
+			.map((name) => ({
+				path: ["tools", name],
+				message: `${name} is run by the provider, and only providers of these types have it: ${hostedToolProviderTypes(name).join(", ")} (this one is ${type})`,
+			}));
 	}
 
 	// Fetches the URLs of the user message with web_fetch in a step of its
@@ -414,6 +450,8 @@ export class GenerationExecution implements GenerationProgress {
 			sumUsage(this.llmCalls.map((c) => c.record.usage)) ?? {};
 		// Adapter part indices start at 0 in each call.
 		const positions = new Map<number, number>();
+		// The recorded IDs of the calls the provider ran, by the received ones.
+		const hostedCallIds = new Map<string, string>();
 		const streamed = (adapterIndex: number) => {
 			const position = positions.get(adapterIndex);
 			const part = position === undefined ? undefined : parts[position];
@@ -452,18 +490,35 @@ export class GenerationExecution implements GenerationProgress {
 					break;
 				}
 				case "tool-call": {
-					const { toolCallId, toolName, input, providerMetadata } = event;
+					const { toolName, input, providerMetadata, providerExecuted } = event;
+					// Some servers number the calls of each response anew (call_0),
+					// while calls and results are matched by ID.
+					const toolCallId = this.#toolCallIds.has(event.toolCallId)
+						? newToolCallId("call")
+						: event.toolCallId;
+					if (providerExecuted) hostedCallIds.set(event.toolCallId, toolCallId);
 					positions.set(event.index, parts.length);
 					this.#addPart({
 						type: "tool-call",
-						// Some servers number the calls of each response anew (call_0),
-						// while calls and results are matched by ID.
-						toolCallId: this.#toolCallIds.has(toolCallId)
-							? newToolCallId("call")
-							: toolCallId,
+						toolCallId,
 						toolName,
 						input,
 						...(providerMetadata === undefined ? {} : { providerMetadata }),
+						...(providerExecuted ? { providerExecuted } : {}),
+					});
+					break;
+				}
+				case "tool-result": {
+					const { toolName, isError, output } = event;
+					const toolCallId = hostedCallIds.get(event.toolCallId);
+					if (toolCallId === undefined) break;
+					this.#addPart({
+						type: "tool-result",
+						toolCallId,
+						toolName,
+						isError,
+						output,
+						providerExecuted: true,
 					});
 					break;
 				}

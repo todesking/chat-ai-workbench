@@ -405,6 +405,35 @@ describe("inputSizes", () => {
 		expect(sizes.uncounted).toBe(false);
 	});
 
+	it("does not count a hosted tool, leaving the input unscaled", () => {
+		const context: ModelContext = {
+			system: [{ source: "settings", text: "Be brief" }],
+			tools: [
+				{ name: "fetch", description: "Fetch", inputSchema: {} },
+				{
+					name: "web_search",
+					description: "Search",
+					inputSchema: {},
+					hosted: { options: {} },
+				},
+			],
+			toolChoice: "auto",
+			messages: [],
+		};
+		const sizes = inputSizes(context, reader({}), source());
+		expect(sizes).toEqual({
+			system: [8],
+			tools: [12, 0],
+			messages: [],
+			uncounted: true,
+		});
+		expect(allocateInputTokens(sizes, { inputTokens: 9000 })).toMatchObject({
+			scaled: false,
+			unattributed: 8980,
+			tools: estimates([12, 0]),
+		});
+	});
+
 	it("marks files that are not text as uncounted", () => {
 		const sizes = inputSizes(
 			{
