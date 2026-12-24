@@ -8,6 +8,7 @@ import {
 	asideComposerText,
 	asideRootBody,
 	editMessageBody,
+	generateRequest,
 	regenerateBody,
 	userMessageBody,
 } from "./chat-api.ts";
@@ -250,5 +251,14 @@ describe("addPostedMessages", () => {
 		);
 		expect(detail?.activeLeafId).toBe("a1");
 		expect(detail?.messages).toHaveLength(4);
+	});
+});
+
+describe("generateRequest", () => {
+	it("leaves out an empty patch", () => {
+		expect(generateRequest({})).toEqual({});
+		expect(generateRequest({ model: "m" })).toEqual({
+			patch: { model: "m" },
+		});
 	});
 });

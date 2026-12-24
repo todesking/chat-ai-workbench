@@ -54,6 +54,16 @@ export function formatShortTimestamp(ms: number, now = Date.now()): string {
 	);
 }
 
+// "input / output", or empty when the provider reported neither.
+export function formatTokens(usage: GenerationUsage | null): string {
+	const input = usage?.inputTokens;
+	const output = usage?.outputTokens;
+	if (input === undefined && output === undefined) return "";
+	const show = (value: number | undefined) =>
+		value === undefined ? "-" : value.toLocaleString();
+	return `${show(input)} / ${show(output)}`;
+}
+
 const USAGE_FIELDS = [
 	["inputTokens", "Input tokens"],
 	["outputTokens", "Output tokens"],

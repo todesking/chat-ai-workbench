@@ -1,10 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, Trash2 } from "lucide-react";
-import {
-	formatTokens,
-	type GenerationListSearch,
-	type GenerationStatus,
+import type {
+	GenerationListSearch,
+	GenerationStatus,
 } from "../../api/generation-list.ts";
 import type { GenerationSummary } from "../../api/types.ts";
 import { Button } from "../../components/ui/button.tsx";
@@ -34,6 +33,7 @@ import {
 	formatElapsed,
 	formatShortTimestamp,
 	formatTimestamp,
+	formatTokens,
 } from "./generation-details.ts";
 import { rowClick } from "./row-click.ts";
 

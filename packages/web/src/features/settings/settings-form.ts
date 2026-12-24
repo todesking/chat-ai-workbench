@@ -10,7 +10,6 @@ import {
 	type PrefetchUrls,
 	type ReasoningLevel,
 } from "@caw/shared";
-import type { GenerateRequest } from "../chat/chat-api.ts";
 import {
 	optionsDraft,
 	readToolOptions,
@@ -542,11 +541,6 @@ export function settingsPatch(
 
 export function isEmptyPatch(patch: JsonObject): boolean {
 	return Object.keys(patch).length === 0;
-}
-
-// The `generate` member of a request carrying the changes.
-export function generateRequest(patch: JsonObject): GenerateRequest {
-	return isEmptyPatch(patch) ? {} : { patch };
 }
 
 // The base settings with the pending changes applied (the base when they do

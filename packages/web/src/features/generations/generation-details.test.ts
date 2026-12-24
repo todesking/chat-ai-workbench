@@ -7,6 +7,7 @@ import {
 	formatDuration,
 	formatElapsed,
 	formatShortTimestamp,
+	formatTokens,
 	prefetchFailures,
 	presetLabel,
 	RUNNING_REFETCH_MS,
@@ -331,5 +332,16 @@ describe("toolOptionsRows", () => {
 
 	it("gives nothing when the options were not recorded", () => {
 		expect(toolOptionsRows(null)).toBeNull();
+	});
+});
+
+describe("formatTokens", () => {
+	it("shows input and output tokens", () => {
+		expect(formatTokens(null)).toBe("");
+		expect(formatTokens({ totalTokens: 5 })).toBe("");
+		expect(formatTokens({ inputTokens: 1200, outputTokens: 30 })).toBe(
+			`${(1200).toLocaleString()} / 30`,
+		);
+		expect(formatTokens({ outputTokens: 30 })).toBe("- / 30");
 	});
 });

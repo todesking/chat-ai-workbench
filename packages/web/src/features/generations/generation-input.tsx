@@ -14,6 +14,7 @@ import { CollapsibleJson } from "../../components/common/json-view.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
 import { TokenCount, WithTokens } from "../tools/token-count.tsx";
+import { sumTokens } from "../tools/token-estimate.ts";
 import { ContentItem, PlainText } from "./content-item.tsx";
 import { ContentParts } from "./content-parts.tsx";
 import {
@@ -35,7 +36,6 @@ import {
 	messagePartTokens,
 	type PartTokens,
 	slicePartTokens,
-	sumTokens,
 } from "./token-estimates.ts";
 
 type InputTokens = LlmCallTokens["input"];

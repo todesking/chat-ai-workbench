@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { blobUrl } from "../../api/blob-url.ts";
 import type { ApiError } from "../../api/client.ts";
 import { updateProjectDocument } from "../../api/mutations.ts";
 import { projectDocumentQuery, projectQuery } from "../../api/queries.ts";
@@ -27,7 +28,6 @@ import {
 	formatChars,
 	hasNoText,
 } from "../../lib/project-documents.ts";
-import { blobUrl } from "../tools/tool-parts.ts";
 
 const route = getRouteApi("/p/$projectId/documents/$documentId");
 

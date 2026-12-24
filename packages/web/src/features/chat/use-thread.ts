@@ -8,12 +8,12 @@ import type {
 	PostMessagesBody,
 	PostMessagesResult,
 } from "../../api/types.ts";
-import { generateRequest } from "../settings/settings-form.ts";
 import {
 	abortGeneration,
 	addPostedMessages,
 	editMessageBody,
 	type GenerateRequest,
+	generateRequest,
 	type MessageInput,
 	postMessages,
 	type RegenerateTarget,

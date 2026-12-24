@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { TokenEstimate } from "../../api/types.ts";
-import { formatTokenEstimate } from "../generations/token-estimates.ts";
+import { formatTokenEstimate } from "./token-estimate.ts";
 
 // An element's estimated tokens with its cache mark; nothing when the element
 // is not counted.

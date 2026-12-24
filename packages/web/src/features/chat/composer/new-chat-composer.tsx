@@ -9,10 +9,10 @@ import {
 	DEFAULT_SUBMIT_KEY,
 	presetsQuery,
 } from "../../../api/queries.ts";
-import { generateRequest } from "../../settings/settings-form.ts";
 import {
 	createConversation,
 	fetchConversation,
+	generateRequest,
 	type MessageInput,
 	seedConversation,
 	sendUserMessage,

@@ -1,4 +1,4 @@
-import { searchQueryParam } from "../search/search-links.ts";
+import { searchQueryParam } from "../../lib/search-query-param.ts";
 
 // `m` focuses a branch of the main thread, `aside` a branch of an aside shown
 // in the aside pane. `hit` (a message to scroll to) and `q` (the terms to

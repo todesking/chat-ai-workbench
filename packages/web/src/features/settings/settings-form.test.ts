@@ -11,7 +11,6 @@ import {
 	enableTool,
 	fieldOf,
 	formFromSettings,
-	generateRequest,
 	isToolLocked,
 	type SettingsForm,
 	setPrefetch,
@@ -654,15 +653,6 @@ describe("clearing every parameter", () => {
 		expect(settingsPatch(settings, result.settings)).toEqual({
 			ok: true,
 			patch: { params: null },
-		});
-	});
-});
-
-describe("generateRequest", () => {
-	it("leaves out an empty patch", () => {
-		expect(generateRequest({})).toEqual({});
-		expect(generateRequest({ model: "m" })).toEqual({
-			patch: { model: "m" },
 		});
 	});
 });

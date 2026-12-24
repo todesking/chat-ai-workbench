@@ -10,7 +10,6 @@ import {
 	type QueryKey,
 	queryOptions,
 } from "@tanstack/react-query";
-import { SEARCH_PAGE_SIZE } from "../features/search/search-links.ts";
 import { ApiError, apiCall, client } from "./client.ts";
 import {
 	type GenerationListSearch,
@@ -20,6 +19,7 @@ import type { LlmCall, SubmitKey } from "./types.ts";
 
 const PAGE_SIZE = 50;
 const TRASH_PAGE_SIZE = 200;
+const SEARCH_PAGE_SIZE = 20;
 
 export const queryKeys = {
 	health: ["health"] as const,

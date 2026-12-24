@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	formatTokens,
 	GENERATION_PAGE_SIZE,
 	generationListParams,
 	updateGenerationListSearch,
@@ -94,16 +93,5 @@ describe("generationListParams", () => {
 			limit: String(GENERATION_PAGE_SIZE),
 			cursor: "next",
 		});
-	});
-});
-
-describe("formatTokens", () => {
-	it("shows input and output tokens", () => {
-		expect(formatTokens(null)).toBe("");
-		expect(formatTokens({ totalTokens: 5 })).toBe("");
-		expect(formatTokens({ inputTokens: 1200, outputTokens: 30 })).toBe(
-			`${(1200).toLocaleString()} / 30`,
-		);
-		expect(formatTokens({ outputTokens: 30 })).toBe("- / 30");
 	});
 });

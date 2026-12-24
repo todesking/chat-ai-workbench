@@ -4,7 +4,6 @@ import {
 	activityErrorCount,
 	activityStatus,
 	activitySummary,
-	blobUrl,
 	displayGroups,
 	displayItems,
 	isMarkdownMediaType,
@@ -739,12 +738,6 @@ describe("activityErrorCount", () => {
 			),
 		).toBe(2);
 		expect(activityErrorCount([tool(fetchResult, 0)], false)).toBe(0);
-	});
-});
-
-describe("blobUrl", () => {
-	it("points at the blob endpoint", () => {
-		expect(blobUrl("ab")).toBe("/api/blobs/ab");
 	});
 });
 

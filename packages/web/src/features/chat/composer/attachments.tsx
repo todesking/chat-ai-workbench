@@ -1,9 +1,9 @@
 import { ATTACHMENT_IMAGE_MEDIA_TYPES, type FilePart } from "@caw/shared";
 import { FileText, LoaderCircle, Paperclip, X } from "lucide-react";
 import { useRef } from "react";
+import { blobUrl } from "../../../api/blob-url.ts";
 import { Button } from "../../../components/ui/button.tsx";
 import { Input } from "../../../components/ui/input.tsx";
-import { blobUrl } from "../../tools/tool-parts.ts";
 import { IconTooltip } from "../icon-tooltip.tsx";
 import type { Attachments } from "./use-attachments.ts";
 

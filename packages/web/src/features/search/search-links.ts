@@ -1,6 +1,7 @@
 // Loaded by the router and the sidebar, so nothing here may pull in the
 // schemas of `@caw/shared` (types only); see search-terms.ts.
 import type { ConversationSearchHit } from "@caw/shared";
+import { searchQueryParam } from "../../lib/search-query-param.ts";
 import type { ConversationSearch } from "../chat/conversation-search.ts";
 
 // The search page's URL search: the query as typed.
@@ -8,17 +9,6 @@ export type SearchPageSearch = { q?: string };
 
 // How long the search page waits after typing before it searches.
 export const SEARCH_DEBOUNCE_MS = 300;
-
-export const SEARCH_PAGE_SIZE = 20;
-
-// A search query from the URL. The router parses numeric-looking values (and
-// `true` / `false`) as JSON, so those are turned back into text.
-export function searchQueryParam(value: unknown): string | undefined {
-	if (typeof value === "string") return value === "" ? undefined : value;
-	if (typeof value === "number" && Number.isFinite(value)) return String(value);
-	if (typeof value === "boolean") return String(value);
-	return undefined;
-}
 
 export function validateSearchPageSearch(
 	search: Record<string, unknown>,

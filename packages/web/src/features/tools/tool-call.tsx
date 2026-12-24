@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronRight, ExternalLink, LoaderCircle, Wrench } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
+import { blobUrl } from "../../api/blob-url.ts";
 import { errorMessage } from "../../api/client.ts";
 import { blobTextQuery } from "../../api/queries.ts";
 import type { TokenEstimate } from "../../api/types.ts";
@@ -13,10 +14,9 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "../../components/ui/collapsible.tsx";
-import { sumTokens } from "../generations/token-estimates.ts";
 import { TokenCount, WithTokens } from "./token-count.tsx";
+import { sumTokens } from "./token-estimate.ts";
 import {
-	blobUrl,
 	isMarkdownMediaType,
 	type ToolCallPart,
 	type ToolResultPart,

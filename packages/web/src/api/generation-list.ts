@@ -1,8 +1,4 @@
-import type {
-	GenerationListQuery,
-	GenerationSummary,
-	GenerationUsage,
-} from "./types.ts";
+import type { GenerationListQuery, GenerationSummary } from "./types.ts";
 
 export type GenerationPurpose = GenerationSummary["purpose"];
 export type GenerationStatus = GenerationSummary["status"];
@@ -94,14 +90,4 @@ export function generationListParams(
 		...(includeDeleted === true ? { includeDeleted: "true" } : {}),
 		cursor,
 	};
-}
-
-// "input / output", or empty when the provider reported neither.
-export function formatTokens(usage: GenerationUsage | null): string {
-	const input = usage?.inputTokens;
-	const output = usage?.outputTokens;
-	if (input === undefined && output === undefined) return "";
-	const show = (value: number | undefined) =>
-		value === undefined ? "-" : value.toLocaleString();
-	return `${show(input)} / ${show(output)}`;
 }

@@ -8,10 +8,15 @@ import type {
 	PostMessagesBody,
 	PostMessagesResult,
 } from "../../api/types.ts";
-import { generateRequest } from "../settings/settings-form.ts";
+import { isEmptyPatch } from "../settings/settings-form.ts";
 import { isInAside } from "./conversation-tree.ts";
 
 export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
+
+// The `generate` member of a request carrying the changes.
+export function generateRequest(patch: JsonObject): GenerateRequest {
+	return isEmptyPatch(patch) ? {} : { patch };
+}
 
 // What the user sends: the text and the attached files.
 export type MessageInput = {
