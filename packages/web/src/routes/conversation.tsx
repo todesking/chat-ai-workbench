@@ -10,6 +10,7 @@ import {
 import { ConversationToc } from "../components/chat/conversation-toc.tsx";
 import { IconTooltip } from "../components/chat/icon-tooltip.tsx";
 import { LazyGenerationDetailsSheet } from "../components/chat/lazy.ts";
+import { findMessageArticle } from "../components/chat/message-elements.ts";
 import { SelectionAsk } from "../components/chat/selection-ask.tsx";
 import { ThreadComposer } from "../components/chat/thread-composer.tsx";
 import { ThreadMessages } from "../components/chat/thread-messages.tsx";
@@ -271,10 +272,8 @@ export function ConversationPage({
 	// Scrolls the main thread to a message shown on it.
 	const showOnMain = (id: string) => {
 		if (!main.path.some((message) => message.id === id)) return;
-		const articles =
-			mainColumn.current?.querySelectorAll<HTMLElement>("[data-message-id]") ??
-			[];
-		const article = [...articles].find((a) => a.dataset.messageId === id);
+		if (mainColumn.current === null) return;
+		const article = findMessageArticle(mainColumn.current, id);
 		if (article === undefined) return;
 		end.release();
 		article.scrollIntoView({ block: "start", behavior: "smooth" });

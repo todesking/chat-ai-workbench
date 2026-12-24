@@ -18,6 +18,7 @@ import {
 } from "../../lib/conversation-toc.ts";
 import { messageText } from "../../lib/message-text.ts";
 import { CITATION_ATTRIBUTE } from "../markdown/citations.ts";
+import { messageArticles } from "./message-elements.ts";
 
 // The headings of a reply's text, as opposed to those of its reasoning and
 // tool results (which are not in its text elements).
@@ -54,9 +55,7 @@ function collect(thread: HTMLElement): Collected {
 	const headings = new Map<string, TocHeading[]>();
 	const elements = new Map<string, HTMLElement>();
 	const parts: string[] = [];
-	for (const article of thread.querySelectorAll<HTMLElement>(
-		"article[data-message-id]",
-	)) {
+	for (const article of messageArticles(thread)) {
 		const messageId = article.dataset.messageId;
 		if (messageId === undefined) continue;
 		elements.set(tocKey({ messageId }), article);
