@@ -5,6 +5,7 @@ import {
 	apiClient,
 	createConversation,
 	createProject,
+	postedMessage,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
@@ -251,6 +252,82 @@ scene(
 		await prompt.getByRole("button", { name: /lines unchanged$/ }).click();
 		await expect(prompt.getByText(/^規則 5/)).toBeVisible();
 		await shot("expanded", { of: prompt });
+	},
+);
+
+scene(
+	"refetch-failed",
+	{
+		checks: [
+			"In the diff, the error of the presets is above Compare with and the one of the previous reply is under it, each on lines of its own in a red readable on the background.",
+			"In the diff, the note, the settings' table and the system prompt are still shown under the errors.",
+			"In the step and in its raw data, the error is above the content, clear of it and of the heading or the tabs above.",
+		],
+		config: longConfig,
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createConversation(api, { title: "Ferries" });
+		const first = await sendMessage(api, id, null, "Question");
+		await waitForConversation(api, id);
+		await sendMessage(
+			api,
+			id,
+			postedMessage(first, "assistant").id,
+			"Another question",
+			{ model: `${LONG_MODEL}-with-vision`, system: CHANGED_PROMPT },
+		);
+		await waitForConversation(api, id);
+		await page.goto(`/c/${id}`);
+		const details = await openGenerationDetails(
+			page,
+			assistantMessages(page).last(),
+		);
+		const openTab = (name: string) =>
+			details.getByRole("tab", { name, exact: true }).click();
+		const table = details.getByRole("table", { name: "Settings differences" });
+		const input = details.getByRole("list", { name: "Input" });
+		const requestBody = details.getByRole("region", { name: "Request body" });
+
+		await openTab("Diff");
+		await details.getByRole("combobox", { name: "Compare with" }).click();
+		await page.getByRole("option", { name: "Previous reply" }).click();
+		await expect(table).toBeVisible();
+		await openTab("Steps");
+		await expect(input).toBeVisible();
+		await openTab("Raw data");
+		await expect(requestBody).toBeVisible();
+
+		// Opened again, a tab fetches the generation's data again.
+		await page.route(/\/api\/(presets$|generations\/)/, (route) =>
+			route.fulfill({
+				status: 400,
+				json: { error: { code: "bad_request", message: "Disk I/O error" } },
+			}),
+		);
+		await openTab("Step");
+		await expect(details.getByText(/^Failed to load the input/)).toBeVisible();
+		await expect(input).toBeVisible();
+		await shot("input", { of: generationTab(details) });
+		await openTab("Raw data");
+		await expect(
+			details.getByText(/^Failed to load the raw data/),
+		).toBeVisible();
+		await expect(requestBody).toBeVisible();
+		await shot("raw-data", { of: generationTab(details) });
+		await openTab("Diff");
+		// The presets are fetched again only when the configuration changes.
+		await api.api.config.app.$patch({
+			json: { ui: { submitKey: "enter" } },
+		});
+		await expect(
+			details.getByText(/^Failed to load the presets/),
+		).toBeVisible();
+		await expect(
+			details.getByText(/^Failed to load the previous reply/),
+		).toBeVisible();
+		await expect(table).toBeVisible();
+		await shot("diff", { of: generationTab(details) });
 	},
 );
 
