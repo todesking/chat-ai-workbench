@@ -1,13 +1,8 @@
-import { ChevronRight, Copy } from "lucide-react";
-import { useState } from "react";
+import { Copy } from "lucide-react";
 import { prettyJson } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "../ui/collapsible.tsx";
 import { copyText } from "./copy-text.ts";
+import { Disclosure } from "./disclosure.tsx";
 
 export function JsonView({ value, label }: { value: unknown; label: string }) {
 	return (
@@ -29,32 +24,28 @@ export function CollapsibleJson({
 	value: unknown;
 	copyable?: boolean;
 }) {
-	const [open, setOpen] = useState(false);
 	const text = prettyJson(value);
 	return (
-		<Collapsible open={open} onOpenChange={setOpen}>
-			<div className="flex items-center gap-1">
-				<CollapsibleTrigger asChild>
-					<Button type="button" variant="ghost" size="xs">
-						<ChevronRight className={open ? "rotate-90" : undefined} />
-						{label}
-					</Button>
-				</CollapsibleTrigger>
-				{copyable && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						aria-label={`Copy ${label}`}
-						onClick={() => copyText(text, "Could not copy the JSON")}
-					>
-						<Copy />
-					</Button>
-				)}
-			</div>
-			<CollapsibleContent className="pt-2">
-				<JsonView label={label} value={text} />
-			</CollapsibleContent>
-		</Collapsible>
+		<Disclosure
+			label={label}
+			header={(trigger) => (
+				<div className="flex items-center gap-1">
+					{trigger}
+					{copyable && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							aria-label={`Copy ${label}`}
+							onClick={() => copyText(text, "Could not copy the JSON")}
+						>
+							<Copy />
+						</Button>
+					)}
+				</div>
+			)}
+		>
+			<JsonView label={label} value={text} />
+		</Disclosure>
 	);
 }
