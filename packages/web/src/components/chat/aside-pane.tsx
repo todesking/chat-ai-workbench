@@ -8,12 +8,10 @@ import { Button } from "../ui/button.tsx";
 import { ThreadComposer } from "./thread-composer.tsx";
 import { type ThreadContext, ThreadMessages } from "./thread-messages.tsx";
 import { type ComposerInput, useComposerInput } from "./use-composer-input.ts";
-import type {
-	AsidePane as AsidePaneState,
-	Thread,
-} from "./use-conversation-chat.ts";
+import type { AsidePane as AsidePaneState } from "./use-conversation-chat.ts";
 import { useHeightProperty } from "./use-height-property.ts";
 import { useScrollToEnd } from "./use-scroll-to-end.ts";
+import type { Thread } from "./use-thread.ts";
 
 const AsideInputContext = createContext<ComposerInput | null>(null);
 

@@ -1,24 +1,11 @@
-import type { JsonObject } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type {
-	Message,
-	PostMessagesBody,
-	PostMessagesResult,
-} from "../../lib/api-types.ts";
+import { useMemo, useState } from "react";
+import type { Message } from "../../lib/api-types.ts";
 import { invalidateChanged } from "../../lib/changed-queries.ts";
 import {
-	abortGeneration,
-	addPostedMessages,
 	asideRootBody,
-	editMessageBody,
-	type GenerateRequest,
 	leafAfterPost,
-	type MessageInput,
-	postMessages,
-	type RegenerateTarget,
-	regenerateBody,
 	userMessageBody,
 } from "../../lib/chat-api.ts";
 import { withAside, withoutFocus } from "../../lib/conversation-search.ts";
@@ -32,24 +19,18 @@ import {
 	asideGroupsByReply,
 	childrenByParent,
 	isInAside,
-	leafAfterSwitch,
-	siblingsOf,
 	visiblePath,
 } from "../../lib/conversation-tree.ts";
-import type { LiveGeneration } from "../../lib/generation-events.ts";
-import {
-	conversationQuery,
-	effectiveSettingsQuery,
-} from "../../lib/queries.ts";
-import { generateRequest } from "../../lib/settings-form.ts";
+import { conversationQuery } from "../../lib/queries.ts";
 import { useMounted } from "../../lib/use-mounted.ts";
-import type { SiblingNavigation } from "./message-view.tsx";
-import {
-	type ConversationQueue,
-	useBranchSwitch,
-} from "./use-branch-switch.ts";
+import { useBranchSwitch } from "./use-branch-switch.ts";
 import { useGenerationStreams } from "./use-generation-streams.ts";
 import { useMarkSeen } from "./use-mark-seen.ts";
+import {
+	type Thread,
+	type ThreadConversation,
+	useThread,
+} from "./use-thread.ts";
 
 const NO_MESSAGES: readonly Message[] = [];
 const NO_ASIDES: readonly AsideGroup[] = [];
@@ -57,163 +38,6 @@ const NO_ASIDES: readonly AsideGroup[] = [];
 function streamingGenerations(path: readonly Message[]): string[] {
 	return path.flatMap((message) => runningGeneration(message)?.id ?? []);
 }
-
-type Post = {
-	body: PostMessagesBody;
-	// The thread's `target` when the post was made. It is a variable of the
-	// mutation, as TanStack Query replaces the callbacks of a running mutation
-	// with those of the latest render.
-	target: string | null;
-	// Whether the body has the unsent settings changes.
-	withSettings: boolean;
-};
-
-type ThreadOptions = {
-	conversationId: string;
-	messages: readonly Message[];
-	children: Map<string | null, Message[]>;
-	path: Message[];
-	live: Readonly<Record<string, LiveGeneration>>;
-	// What the thread shows, null for nothing. A post answered when it is no
-	// longer what it was made in leaves the thread alone.
-	target: string | null;
-	// Where the next message goes (and whose effective settings it starts
-	// from); null for a new root.
-	position: string | null;
-	// Whether the thread is shown (and its settings needed).
-	enabled: boolean;
-	sendBody: (
-		input: MessageInput,
-		generate: GenerateRequest,
-	) => PostMessagesBody;
-	onPosted: (result: PostMessagesResult) => void | Promise<void>;
-	onSwitch: (leafId: string) => void;
-	onRefresh: () => void;
-	queue: ConversationQueue;
-};
-
-// One displayed branch (the main thread or the aside pane) and the
-// operations on it. The conversation query and the generation streams are
-// shared by the threads.
-function useThread({
-	conversationId,
-	messages,
-	children,
-	path,
-	live,
-	target,
-	position,
-	enabled,
-	sendBody,
-	onPosted,
-	onSwitch,
-	onRefresh,
-	queue,
-}: ThreadOptions) {
-	const queryClient = useQueryClient();
-	// Unsent changes to the generation settings, kept as a merge patch so
-	// that they follow branch switches.
-	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
-	const [editingId, setEditingId] = useState<string | null>(null);
-	const shownTarget = useRef(target);
-	useLayoutEffect(() => {
-		shownTarget.current = target;
-	}, [target]);
-
-	const leaf = path.at(-1);
-	const effective = useQuery({
-		...effectiveSettingsQuery(conversationId, position),
-		enabled,
-	});
-	const leafLive =
-		leaf?.generation == null ? undefined : live[leaf.generation.id];
-	// The stream may tell that the reply is done before the refetch does.
-	const generatingId =
-		leaf !== undefined &&
-		(leafLive === undefined || leafLive.status === "running")
-			? (runningGeneration(leaf)?.id ?? null)
-			: null;
-
-	const post = useMutation({
-		scope: queue.scope,
-		mutationFn: ({ body }: Post) => postMessages(conversationId, body),
-		onSuccess: async (result, post) => {
-			addPostedMessages(queryClient, conversationId, result, {
-				keepActiveLeaf: queue.switchPending(),
-			});
-			// Not the conversation itself: see `ConversationQueue`.
-			void invalidateChanged(queryClient, {
-				type: "conversation",
-				id: conversationId,
-				detail: false,
-			});
-			if (shownTarget.current !== post.target) return;
-			setEditingId(null);
-			await onPosted(result);
-			if (post.withSettings) setSettingsPatch({});
-		},
-		onSettled: queue.onSettled,
-	});
-
-	const postOf = (body: PostMessagesBody): Post => ({
-		body,
-		target,
-		withSettings: false,
-	});
-
-	const selectSibling = (siblings: readonly Message[], index: number) => {
-		const target = siblings[index];
-		if (target === undefined) return;
-		const leafId = leafAfterSwitch(messages, target.id);
-		if (leafId === undefined) return;
-		setEditingId(null);
-		onSwitch(leafId);
-	};
-
-	const stopMutation = useMutation({
-		mutationFn: abortGeneration,
-		onSettled: onRefresh,
-	});
-
-	return {
-		path,
-		leafLive,
-		generatingId,
-		posting: post.isPending,
-		effective,
-		settingsPatch,
-		setSettingsPatch,
-		editingId,
-		setEditingId,
-		siblingNavigation: (message: Message): SiblingNavigation => {
-			const siblings = siblingsOf(children, message);
-			const index = siblings.findIndex((s) => s.id === message.id);
-			return {
-				index,
-				count: siblings.length,
-				onSelect: (next: number) => selectSibling(siblings, next),
-			};
-		},
-		send: (input: MessageInput) =>
-			post.mutateAsync({
-				body: sendBody(input, generateRequest(settingsPatch)),
-				target,
-				withSettings: true,
-			}),
-		submitEdit: (message: Message, input: MessageInput) =>
-			post.mutateAsync(postOf(editMessageBody(message, input))),
-		regenerate: (reply: RegenerateTarget) =>
-			post.mutate(postOf(regenerateBody(reply))),
-		regenerateWithChanges: (reply: RegenerateTarget, patch: JsonObject) =>
-			post.mutateAsync(postOf(regenerateBody(reply, patch))),
-		stopping: stopMutation.isPending,
-		stop: () => {
-			if (generatingId !== null) stopMutation.mutate(generatingId);
-		},
-	};
-}
-
-export type Thread = ReturnType<typeof useThread>;
 
 // A new aside not sent yet: the reply it asks about and the quote.
 type AsideDraft = { sourceId: string; quote: string };
@@ -287,6 +111,12 @@ export function useConversationChat(
 		[...streamingGenerations(path), ...streamingGenerations(asidePath)],
 		refresh,
 	);
+	const shared: ThreadConversation = {
+		id: conversationId,
+		messages,
+		children,
+		live,
+	};
 
 	useMarkSeen(conversationId, {
 		streaming: hasStreamingReply(messages),
@@ -322,11 +152,9 @@ export function useConversationChat(
 
 	const leaf = path.at(-1);
 	const main = useThread({
-		conversationId,
-		messages,
-		children,
+		conversation: shared,
+		queue,
 		path,
-		live,
 		target: "main",
 		position: leaf?.id ?? null,
 		enabled: conversation.data !== undefined,
@@ -335,7 +163,6 @@ export function useConversationChat(
 		onPosted: () => clearFocus(),
 		onSwitch: switchTo,
 		onRefresh: refresh,
-		queue,
 	});
 
 	const asideLeaf = asidePath.at(-1);
@@ -347,11 +174,9 @@ export function useConversationChat(
 				? null
 				: `${session}:${branch.root.id}`;
 	const aside = useThread({
-		conversationId,
-		messages,
-		children,
+		conversation: shared,
+		queue,
 		path: asidePath,
-		live,
 		target: asideTarget,
 		position: asidePosition ?? null,
 		enabled: conversation.data !== undefined && asidePosition !== undefined,
@@ -369,7 +194,6 @@ export function useConversationChat(
 		},
 		onSwitch: (leafId) => void showAside(leafId, true),
 		onRefresh: refresh,
-		queue,
 	});
 
 	const reset = () => {
