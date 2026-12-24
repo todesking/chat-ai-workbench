@@ -1,11 +1,11 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { LoadError } from "../components/common/load-error.tsx";
+import { Page, Placeholder } from "../components/common/page.tsx";
 import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { GenerationFilters } from "../components/generations/generation-filters.tsx";
 import { GenerationTable } from "../components/generations/generation-table.tsx";
-import { LoadError } from "../components/layout/load-error.tsx";
-import { Page, Placeholder } from "../components/layout/page.tsx";
 import { Button } from "../components/ui/button.tsx";
 import type { GenerationSummary } from "../lib/api-types.ts";
 import {

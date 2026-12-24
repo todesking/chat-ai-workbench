@@ -15,8 +15,8 @@ import {
 	toolStatus,
 	toolSummary,
 } from "../../lib/tool-parts.ts";
-import { JsonView } from "../generations/json-view.tsx";
-import { TokenCount, WithTokens } from "../generations/token-count.tsx";
+import { JsonView } from "../common/json-view.tsx";
+import { TokenCount, WithTokens } from "../common/token-count.tsx";
 import { LazyMarkdown } from "../markdown/lazy.ts";
 import { Button } from "../ui/button.tsx";
 import {

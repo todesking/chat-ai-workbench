@@ -4,11 +4,11 @@ import { useState } from "react";
 import { ApiError, errorMessage } from "../../lib/api.ts";
 import { refetchIntervalFor } from "../../lib/generation-details.ts";
 import { generationQuery } from "../../lib/queries.ts";
-import { RefetchNotice } from "../layout/load-error.tsx";
+import { Status } from "../common/json-view.tsx";
+import { RefetchNotice } from "../common/load-error.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { GenerationOverview } from "./generation-overview.tsx";
 import { GenerationSteps, type StepView } from "./generation-steps.tsx";
-import { Status } from "./json-view.tsx";
 import { type DiffBase, SettingsDiff } from "./settings-diff.tsx";
 
 // Overview, settings diff and steps of a generation. A running generation's

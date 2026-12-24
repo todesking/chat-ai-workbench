@@ -22,7 +22,7 @@ import {
 	queryKeys,
 } from "../../lib/queries.ts";
 import { useLoadMore } from "../../lib/use-load-more.ts";
-import { LoadError } from "../layout/load-error.tsx";
+import { LoadError } from "../common/load-error.tsx";
 import { MoveToProjectDialog } from "../projects/move-to-project-dialog.tsx";
 import { Button } from "../ui/button.tsx";
 import {

@@ -1,7 +1,7 @@
 import { type JsonObject, ToolInfoSchema } from "@caw/core/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Page, Placeholder, Section } from "../../components/layout/page.tsx";
+import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { ToolOptionsEditor } from "../../components/settings/tool-options-editor.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { apiCall, client, errorMessage, toApiError } from "../../lib/api.ts";

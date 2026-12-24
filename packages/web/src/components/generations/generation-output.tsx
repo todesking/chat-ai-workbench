@@ -4,9 +4,9 @@ import {
 	isSoleOutputItem,
 	stepOutputTokens,
 } from "../../lib/token-estimates.ts";
+import { Status } from "../common/json-view.tsx";
 import { Button } from "../ui/button.tsx";
 import { ContentParts } from "./content-parts.tsx";
-import { Status } from "./json-view.tsx";
 
 // The output parts a step wrote, as plain text, cut from those recorded when
 // the generation finished. Until then, or when none were recorded, says so

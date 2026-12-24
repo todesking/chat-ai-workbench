@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { TokenEstimate } from "../../lib/api-types.ts";
-import { TokenCount, WithTokens } from "./token-count.tsx";
+import { TokenCount, WithTokens } from "../common/token-count.tsx";
 
 // `tokens`: the estimated tokens of the item, shown beside its heading.
 export function ContentItem({

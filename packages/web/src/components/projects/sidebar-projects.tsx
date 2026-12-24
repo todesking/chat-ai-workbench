@@ -9,7 +9,7 @@ import {
 	readCollapsed,
 	writeCollapsed,
 } from "../../lib/sidebar-state.ts";
-import { LoadError } from "../layout/load-error.tsx";
+import { LoadError } from "../common/load-error.tsx";
 import { Button } from "../ui/button.tsx";
 import { NewProjectDialog } from "./new-project-dialog.tsx";
 

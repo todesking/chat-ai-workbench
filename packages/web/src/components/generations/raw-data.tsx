@@ -4,7 +4,7 @@ import type { GenerationRaw } from "../../lib/api-types.ts";
 import { prettyJson } from "../../lib/generation-details.ts";
 import type { GenerationStep } from "../../lib/generation-steps.ts";
 import { generationRawQuery } from "../../lib/queries.ts";
-import { JsonView, Status } from "./json-view.tsx";
+import { JsonView, Status } from "../common/json-view.tsx";
 
 // The raw data of a step's LLM call; the prefetch has none.
 export function StepRawData({
