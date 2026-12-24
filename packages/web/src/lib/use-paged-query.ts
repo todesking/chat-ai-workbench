@@ -7,7 +7,7 @@ import {
 	useInfiniteQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // Runs a query of a list read page by page. `items` holds those of the loaded
 // pages, or undefined before the first.
@@ -15,8 +15,8 @@ import { useCallback, useState } from "react";
 // `loadMore` loads the next page. A refetch of the loaded pages (as on the
 // application's events) is waited for rather than cancelled, as TanStack Query
 // does by default, which would drop its newer pages. Joins a next page that is
-// already loading. `loadingMore` includes the wait, but not the loads of
-// another query key.
+// already loading. Loads nothing if the query key is another one after the wait.
+// `loadingMore` includes the wait, but not the loads of another query key.
 export function usePagedQuery<
 	TPage extends { items: unknown[] },
 	TKey extends QueryKey,
@@ -35,6 +35,12 @@ export function usePagedQuery<
 	const keyHash = hashKey(queryKey);
 	// The key hash of each running `loadMore`.
 	const [waiting, setWaiting] = useState<string[]>([]);
+	// The key `fetchNextPage` acts on: set after the effect of `useInfiniteQuery`
+	// that changes it.
+	const currentHash = useRef(keyHash);
+	useEffect(() => {
+		currentHash.current = keyHash;
+	}, [keyHash]);
 	const { fetchNextPage } = list;
 	const loadMore = useCallback(async () => {
 		setWaiting((hashes) => [...hashes, keyHash]);
@@ -47,7 +53,8 @@ export function usePagedQuery<
 					state.fetchMeta?.fetchMore === undefined;
 				// While refetching, this only waits for the refetch.
 				const result = await fetchNextPage({ cancelRefetch: false });
-				if (!refetching || !result.hasNextPage) return;
+				if (!refetching || currentHash.current !== keyHash) return;
+				if (!result.hasNextPage) return;
 			}
 		} finally {
 			setWaiting((hashes) => hashes.toSpliced(hashes.indexOf(keyHash), 1));
