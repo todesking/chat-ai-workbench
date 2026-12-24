@@ -42,3 +42,46 @@ describe("MessageEditor paste", () => {
 		expect(notPrevented).toBe(true);
 	});
 });
+
+describe("MessageEditor keys", () => {
+	function setupKeys(props: { disabled?: boolean } = {}) {
+		const onSubmit = vi.fn(() => Promise.reject(new Error("failed")));
+		const onCancel = vi.fn();
+		render(
+			<MessageEditor
+				initialText="text"
+				submitKey="mod+enter"
+				onSubmit={onSubmit}
+				onCancel={onCancel}
+				{...props}
+			/>,
+		);
+		const textbox = screen.getByRole("textbox", { name: "Edit message" });
+		return { textbox, onSubmit, onCancel };
+	}
+
+	it("cancels on Escape, but not while an IME is composing", () => {
+		const { textbox, onCancel } = setupKeys();
+		fireEvent.keyDown(textbox, { key: "Escape", isComposing: true });
+		fireEvent.keyDown(textbox, { key: "Escape", keyCode: 229 });
+		expect(onCancel).not.toHaveBeenCalled();
+		fireEvent.keyDown(textbox, { key: "Escape" });
+		expect(onCancel).toHaveBeenCalledOnce();
+	});
+
+	it("keeps the text when sending fails", async () => {
+		const { textbox, onSubmit } = setupKeys();
+		await userEvent.type(textbox, " 2{Meta>}{Enter}{/Meta}");
+		expect(onSubmit).toHaveBeenCalledWith({ text: "text 2", files: [] });
+		await waitFor(() => expect(textbox).not.toHaveAttribute("readonly"));
+		expect(textbox).toHaveValue("text 2");
+	});
+
+	it("can be written in but not sent while disabled", async () => {
+		const { textbox, onSubmit } = setupKeys({ disabled: true });
+		await userEvent.type(textbox, " 2{Meta>}{Enter}{/Meta}");
+		expect(textbox).toHaveValue("text 2");
+		expect(onSubmit).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+	});
+});

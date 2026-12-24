@@ -1119,6 +1119,40 @@ describe("ConversationPage", () => {
 			expect(screen.queryByText("Reply a2")).toBeNull();
 		});
 
+		it("does not empty the editor before closing it when an edit is sent", async () => {
+			mockApi([
+				detailRoute(() => conversation(branched(), { activeLeafId: "a2" })),
+				[
+					"POST",
+					/^\/api\/conversations\/c1\/messages$/,
+					() => ({
+						messages: [
+							user("u2b", "a1", "Edited", 6),
+							streamingReply("a3", "u2b", 6),
+						],
+						generation: { id: "g-a3", messageId: "a3" },
+					}),
+				],
+			]);
+			await renderApp("/c/c1");
+			const followUp = (await screen.findByText("Follow-up")).closest(
+				"article",
+			);
+			if (followUp === null) throw new Error("no article");
+			await userEvent.click(
+				within(followUp).getByRole("button", { name: "Edit" }),
+			);
+			const editor = await screen.findByRole("textbox", {
+				name: "Edit message",
+			});
+			await userEvent.clear(editor);
+			await userEvent.type(editor, "Edited{Meta>}{Enter}{/Meta}");
+
+			await waitFor(() => expect(editor).not.toBeInTheDocument());
+			// The removed element keeps what it showed last.
+			expect(editor).toHaveValue("Edited");
+		});
+
 		it.each([
 			{
 				status: 404,

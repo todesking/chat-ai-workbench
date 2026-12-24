@@ -1,31 +1,19 @@
 import { cn } from "cn";
 import { ArrowUp, Square } from "lucide-react";
-import {
-	type ClipboardEvent,
-	type KeyboardEvent,
-	type ReactNode,
-	useEffect,
-	useRef,
-} from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { SubmitKey } from "../../lib/api-types.ts";
 import type { MessageInput } from "../../lib/chat-api.ts";
-import { isImeKeyEvent } from "../../lib/ime.ts";
-import {
-	isSubmitKey,
-	submitKeyDescription,
-	submitKeyHint,
-} from "../../lib/submit-key.ts";
+import { submitKeyDescription, submitKeyHint } from "../../lib/submit-key.ts";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AttachButton, PendingAttachmentList } from "./attachments.tsx";
 import { IconTooltip } from "./icon-tooltip.tsx";
-import { pastedFiles, useFileDrop } from "./use-attachments.ts";
 import {
 	type ComposerInput,
 	type ComposerInputOptions,
 	useComposerInput,
 } from "./use-composer-input.ts";
-import { useUrlCleaningPaste } from "./use-url-cleaning-paste.ts";
+import { useMessageForm } from "./use-message-form.ts";
 
 type ComposerFormProps = {
 	submitKey: SubmitKey;
@@ -75,7 +63,7 @@ function ComposerForm({
 	autoFocus = false,
 	toolbar,
 }: ComposerFormProps & { input: ComposerInput }) {
-	const { text, changeText, attachments, submitting } = input;
+	const { attachments, submitting } = input;
 	const textarea = useRef<HTMLTextAreaElement>(null);
 
 	useEffect(() => {
@@ -84,73 +72,22 @@ function ComposerForm({
 		element.focus();
 		element.setSelectionRange(element.value.length, element.value.length);
 	}, [autoFocus]);
-	const onUrlPaste = useUrlCleaningPaste(changeText);
-	const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-		const files = pastedFiles(event);
-		if (files.length === 0) {
-			onUrlPaste(event);
-			return;
-		}
-		event.preventDefault();
-		if (!disabled && !submitting) attachments.add(files);
-	};
-	const drop = useFileDrop(attachments.add, disabled || submitting);
-	const canSubmit =
-		(text.trim() !== "" || attachments.parts.length > 0) &&
-		!attachments.uploading &&
-		!submitting &&
-		!generating &&
-		!disabled;
-
-	const submit = async () => {
-		if (canSubmit) await input.submit(onSubmit);
-	};
-
-	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		const { nativeEvent } = event;
-		if (event.key === "Escape") {
-			if (
-				generating &&
-				onStop !== undefined &&
-				!stopping &&
-				!isImeKeyEvent(nativeEvent)
-			) {
-				event.preventDefault();
-				onStop();
-			}
-			return;
-		}
-		if (
-			isSubmitKey(
-				{
-					key: event.key,
-					metaKey: event.metaKey,
-					ctrlKey: event.ctrlKey,
-					shiftKey: event.shiftKey,
-					altKey: event.altKey,
-					isComposing: nativeEvent.isComposing,
-					keyCode: nativeEvent.keyCode,
-				},
-				submitKey,
-			)
-		) {
-			event.preventDefault();
-			void submit();
-		}
-	};
+	const form = useMessageForm({
+		input,
+		submitKey,
+		disabled,
+		blocked: generating,
+		onSubmit,
+		onEscape: generating && !stopping ? onStop : undefined,
+	});
 
 	return (
 		<form
 			className={cn(
 				"@container flex flex-col gap-2 rounded-xl border border-input bg-background p-2 shadow-sm",
-				drop.dragging && "ring-2 ring-ring",
+				form.dragging && "ring-2 ring-ring",
 			)}
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (event.target !== event.currentTarget) return;
-				void submit();
-			}}
-			{...drop.handlers}
+			{...form.formProps}
 		>
 			<PendingAttachmentList attachments={attachments} />
 			<Textarea
@@ -158,12 +95,8 @@ function ComposerForm({
 				aria-label="Message"
 				placeholder="Send a message"
 				className="max-h-64 resize-none border-0 shadow-none focus-visible:ring-0"
-				value={text}
-				onChange={(event) => changeText(event.target.value)}
-				onPaste={onPaste}
-				onKeyDown={onKeyDown}
 				disabled={disabled}
-				readOnly={submitting}
+				{...form.textareaProps}
 			/>
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center">
@@ -200,7 +133,7 @@ function ComposerForm({
 								type="submit"
 								size="icon"
 								aria-label="Send"
-								disabled={!canSubmit}
+								disabled={!form.canSubmit}
 							>
 								<ArrowUp />
 							</Button>

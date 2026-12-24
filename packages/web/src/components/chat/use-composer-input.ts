@@ -20,8 +20,8 @@ export type ComposerInputOptions = {
 	session?: number;
 };
 
-// The unsent message of a composer: its text and files, and whether it is
-// being sent. `Composer` keeps it by itself unless it is given one, kept by a
+// The unsent message of a composer or a message editor: its text and files,
+// and whether it is being sent. `Composer` keeps it by itself unless it is given one, kept by a
 // component that outlives the composer.
 export function useComposerInput({
 	initialText = "",
