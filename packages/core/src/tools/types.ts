@@ -55,7 +55,8 @@ export type ToolContext = {
 	signal: AbortSignal;
 	// Stores the bytes as a blob and returns its hash.
 	saveBlob(data: Uint8Array, mediaType: string): string | Promise<string>;
-	// Returns undefined for unknown hashes.
+	// Returns undefined for unknown hashes. The blob behind a hash in `cache`
+	// may have been deleted: take that as a cache miss.
 	readBlob(hash: string): { data: Uint8Array; mediaType: string } | undefined;
 	fetch: ToolFetch;
 	now(): Date;

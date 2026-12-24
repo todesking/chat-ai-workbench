@@ -46,7 +46,8 @@ export function resolveProjectContext(
 }
 
 // The registry of the generation settings' tools and the document tools,
-// used by replies whose project context enables the latter.
+// used by replies whose project context enables the latter. Throws when a tool
+// has the name of a document tool, so no other tool may take one.
 export function withProjectDocumentTools(tools: ToolRegistry): ToolRegistry {
 	return createToolRegistry([...tools.list(), ...projectDocumentTools]);
 }

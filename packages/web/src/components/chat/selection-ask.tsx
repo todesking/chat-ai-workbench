@@ -58,7 +58,8 @@ function formatCount(count: number): string {
 }
 
 // The "Ask" button shown next to a selection in a reply. It opens a new aside
-// about the selected Markdown source.
+// about the selected Markdown source. Not lazy-loaded: a load finishing during a
+// drag would show the button in the middle of it.
 export function SelectionAsk() {
 	const openAside = useAsideOpener();
 	const [target, setTarget] = useState<Target | null>(null);
@@ -89,7 +90,7 @@ export function SelectionAsk() {
 			selecting = false;
 			update();
 		};
-		// Loaded lazily, so there may be a selection already.
+		// There may be a selection already.
 		update();
 		document.addEventListener("selectionchange", onSelectionChange);
 		document.addEventListener("pointerdown", onPointerDown);

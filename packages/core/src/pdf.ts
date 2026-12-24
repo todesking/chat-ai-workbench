@@ -1,6 +1,8 @@
 import { getDocumentProxy } from "unpdf";
 
-// Loaded lazily, like tools/web-fetch/article.ts.
+// Loaded lazily, like tools/web-fetch/article.ts. unpdf reads the CMaps and
+// standard fonts from `pdfjs-dist`, which package.json pins to the version of
+// pdf.js that unpdf bundles: update the two together.
 
 export type ExtractedPdf = {
 	title: string | null;
