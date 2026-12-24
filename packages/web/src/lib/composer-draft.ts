@@ -1,3 +1,5 @@
+import { readStored, writeStored } from "./storage.ts";
+
 // Unsent composer text, kept in sessionStorage so that it survives leaving
 // the page and reloading it, and is dropped when the tab is closed.
 
@@ -20,22 +22,11 @@ export function asideDraftKey(
 	return `${PREFIX}aside:${conversationId}:${asideRootId}`;
 }
 
-// Undefined when there is no draft or sessionStorage cannot be used.
 export function readDraft(key: string): string | undefined {
-	try {
-		return window.sessionStorage.getItem(key) ?? undefined;
-	} catch {
-		return undefined;
-	}
+	return readStored("session", key);
 }
 
-// Empty text removes the draft. Failures are ignored: the composer keeps
-// working without saving.
+// Empty text removes the draft.
 export function writeDraft(key: string, text: string): void {
-	try {
-		if (text === "") window.sessionStorage.removeItem(key);
-		else window.sessionStorage.setItem(key, text);
-	} catch {
-		// sessionStorage is unavailable or full.
-	}
+	writeStored("session", key, text === "" ? undefined : text);
 }
