@@ -1,5 +1,6 @@
 import * as z from "zod";
 import {
+	CompactionPartSchema,
 	MessageContentSchema,
 	ProviderMetadataSchema,
 	ToolCallPartSchema,
@@ -40,13 +41,15 @@ export const GenerationEventDataSchema = z.discriminatedUnion("type", [
 		index,
 		providerMetadata: ProviderMetadataSchema.optional(),
 	}),
-	// A part that is not streamed (tool calls and results), complete.
+	// A part that is not streamed (tool calls and results, compactions),
+	// complete.
 	z.object({
 		type: z.literal("part"),
 		index,
 		part: z.discriminatedUnion("type", [
 			ToolCallPartSchema,
 			ToolResultPartSchema,
+			CompactionPartSchema,
 		]),
 	}),
 	// The generation's usage so far (summed over the LLM calls).

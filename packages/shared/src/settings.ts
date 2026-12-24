@@ -60,6 +60,9 @@ export const GenerationSettingsSchema = z.strictObject({
 	tools: z.record(z.string().min(1), JsonObjectSchema).optional(),
 	// The number of LLM calls of a reply.
 	maxSteps: z.number().int().positive().optional(),
+	// The input tokens above which the provider compacts the history. Ignored
+	// by the providers that cannot (see `supportsCompaction`).
+	compactThreshold: z.number().int().positive().optional(),
 	prefetchUrls: PrefetchUrlsSchema.optional(),
 });
 export type GenerationSettings = z.infer<typeof GenerationSettingsSchema>;

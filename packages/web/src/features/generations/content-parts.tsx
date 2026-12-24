@@ -50,6 +50,7 @@ function PartBody({
 		// Shown through `ToolCall` (see `displayItems`).
 		case "tool-call":
 		case "tool-result":
+		case "compaction":
 			return null;
 	}
 }

@@ -5,7 +5,12 @@ import {
 	type ReasoningLevel,
 } from "@caw/shared";
 import * as z from "zod";
-import type { ProviderCall, ProviderDriver } from "./driver.ts";
+import type {
+	ProviderCall,
+	ProviderCallSettings,
+	ProviderDriver,
+} from "./driver.ts";
+import { withCompaction } from "./openai-compaction.ts";
 import { openaiHostedTools } from "./openai-web-search.ts";
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
@@ -30,6 +35,7 @@ const ENCRYPTED_REASONING = "reasoning.encrypted_content";
 // encrypted; these settings override the configured ones.
 function chatgptProviderOptions(
 	options: ProviderCall["providerOptions"],
+	settings: ProviderCallSettings,
 ): NonNullable<ProviderCall["providerOptions"]> {
 	const openai = options?.openai ?? {};
 	const include = Array.isArray(openai.include)
@@ -38,7 +44,7 @@ function chatgptProviderOptions(
 	return {
 		...options,
 		openai: {
-			...openai,
+			...withCompaction(openai, settings),
 			store: false,
 			include: [...include, ENCRYPTED_REASONING],
 		},
@@ -127,11 +133,12 @@ export const chatgptDriver: ProviderDriver = {
 				};
 			});
 	},
-	prepareCall: (call) => ({
+	prepareCall: (call, settings) => ({
 		params: chatgptParams(call.params),
-		providerOptions: chatgptProviderOptions(call.providerOptions),
+		providerOptions: chatgptProviderOptions(call.providerOptions, settings),
 	}),
 	supportedParams: SUPPORTED_PARAMS,
 	options: { namespace: "openai", schema: ChatGptOptionsSchema },
+	supportsCompaction: true,
 	hostedTools: openaiHostedTools,
 };

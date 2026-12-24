@@ -93,10 +93,11 @@ function input(overrides: Partial<BuildContextInput> = {}): BuildContextInput {
 		projectContext: null,
 		tools: [],
 		toolChoice: "auto",
+		supportsCompaction: true,
 		hasHostedTool: () => false,
 		findTool: (name) => (name === tool.name ? tool : undefined),
 		toolsInExtraBody: false,
-		outputParts: 0,
+		output: [],
 		...overrides,
 	};
 }
@@ -154,11 +155,11 @@ describe("buildModelContext", () => {
 					treatment === undefined ? [] : [{ ref, treatment }],
 				),
 			);
-		const context = build({ provider: "other", outputParts: 1 });
+		const output: ContentPart = { type: "reasoning", text: "Own" };
+		const context = build({ provider: "other", output: [output] });
 		expect(omitted(context)).toEqual([
 			{ ref: { message: "m2", part: 0 }, treatment: { type: "omitted" } },
 		]);
-		const output: ContentPart = { type: "reasoning", text: "Own" };
 		expect(renderModelContext(context, reader([output])).messages).toEqual([
 			{ role: "user", content: messages[0]?.content },
 			{ role: "assistant", content: messages[1]?.content.slice(1) },
@@ -267,7 +268,7 @@ describe("buildModelContext", () => {
 		const context = build({
 			tools: [tool],
 			toolChoice: "none",
-			outputParts: output.length,
+			output,
 		});
 		expect(context.tools).toEqual([tool]);
 		expect(context.toolChoice).toBe("none");
@@ -373,6 +374,201 @@ describe("buildModelContext", () => {
 			const context = build({ purpose: "title" });
 			expect(context.tools).toEqual([]);
 			expect(context).not.toHaveProperty("toolChoice");
+		});
+	});
+
+	describe("compactions", () => {
+		const compaction = (id: string): ContentPart => ({
+			type: "compaction",
+			providerMetadata: { openai: { itemId: id, encryptedContent: "enc" } },
+		});
+		const text = (value: string): ContentPart => ({
+			type: "text",
+			text: value,
+		});
+		const call = (toolCallId: string, hosted = false): ContentPart => ({
+			type: "tool-call",
+			toolCallId,
+			toolName: hosted ? "web_search" : "web_fetch",
+			input: {},
+			...(hosted ? { providerExecuted: true } : {}),
+		});
+		const result = (toolCallId: string, hosted = false): ContentPart => ({
+			type: "tool-result",
+			toolCallId,
+			toolName: hosted ? "web_search" : "web_fetch",
+			isError: false,
+			output: null,
+			...(hosted ? { providerExecuted: true } : {}),
+		});
+		const user = (id: string): ContextInputMessage => ({
+			id,
+			role: "user",
+			content: [text(id)],
+			provider: null,
+		});
+		const reply = (
+			id: string,
+			content: ContentPart[],
+			provider: string | null = "p",
+		): ContextInputMessage => ({ id, role: "assistant", content, provider });
+		// How each part is sent, by message: "sent" or its treatment.
+		const treatments = (overrides: Partial<BuildContextInput>) =>
+			build({ hasHostedTool: () => true, ...overrides }).messages.map(
+				({ parts }) => parts.map(({ treatment }) => treatment?.type ?? "sent"),
+			);
+
+		it("stand for everything before the last one, the system prompt aside", () => {
+			const history = [
+				user("u1"),
+				reply("a1", [compaction("c1"), text("A"), compaction("c2")]),
+				user("u2"),
+				reply("a2", [
+					{ type: "reasoning", text: "R" },
+					compaction("c3"),
+					text("B"),
+				]),
+				user("u3"),
+			];
+			expect(treatments({ messages: history })).toEqual([
+				["compacted"],
+				["compacted", "compacted", "compacted"],
+				["compacted"],
+				["compacted", "sent", "sent"],
+				["sent"],
+			]);
+			const context = build({ messages: history, tools: [tool] });
+			expect(context.system).toEqual([
+				{ source: "settings", text: "Be brief." },
+			]);
+			expect(context.tools).toEqual([tool]);
+			const byId = new Map(history.map((message) => [message.id, message]));
+			expect(
+				renderModelContext(context, {
+					messagePart: (id, index) => byId.get(id)?.content[index],
+					outputPart: () => undefined,
+				}).messages,
+			).toEqual([
+				{ role: "assistant", content: [compaction("c3"), text("B")] },
+				{ role: "user", content: [text("u3")] },
+			]);
+		});
+
+		it("count in the generation's own output", () => {
+			expect(
+				treatments({
+					messages: [user("u1"), reply("a1", [compaction("c1")]), user("u2")],
+					output: [compaction("c2"), call("1"), result("1")],
+				}),
+			).toEqual([
+				["compacted"],
+				["compacted"],
+				["compacted"],
+				["sent", "sent", "sent"],
+			]);
+		});
+
+		it("leave the calls whose result comes after them", () => {
+			const parts = [
+				call("1"),
+				result("1"),
+				call("2"),
+				call("3"),
+				call("4"),
+				compaction("c1"),
+				result("2"),
+				result("3"),
+			];
+			const expected = [
+				"compacted",
+				"compacted",
+				"sent",
+				"sent",
+				// Without a result.
+				"compacted",
+				"sent",
+				"sent",
+				"sent",
+			];
+			expect(treatments({ messages: [user("u")], output: parts })).toEqual([
+				["compacted"],
+				expected,
+			]);
+			const messages = [reply("a", parts), user("u")];
+			expect(treatments({ messages })).toEqual([expected, ["sent"]]);
+			// Such calls need their definition when no tool is enabled.
+			expect(build({ messages }).tools).toEqual([tool]);
+			expect(
+				build({
+					messages: [
+						reply("a", [call("1"), result("1"), compaction("c1")]),
+						user("u"),
+					],
+				}).tools,
+			).toEqual([]);
+		});
+
+		it("treat the calls the provider ran like the others", () => {
+			expect(
+				treatments({
+					messages: [
+						reply("a", [
+							call("1", true),
+							result("1", true),
+							call("2", true),
+							compaction("c1"),
+							result("2", true),
+							call("3", true),
+							result("3", true),
+						]),
+						user("u"),
+					],
+				}),
+			).toEqual([
+				["compacted", "compacted", "sent", "sent", "sent", "sent", "sent"],
+				["sent"],
+			]);
+		});
+
+		it("are left out, with the whole history sent, where they cannot be used", () => {
+			const history = (provider: string | null) => [
+				user("u1"),
+				reply("a1", [text("A"), compaction("c1"), text("B")], provider),
+				user("u2"),
+			];
+			const whole = [["sent"], ["sent", "omitted", "sent"], ["sent"]];
+			// Written by another provider, or by hand.
+			expect(treatments({ messages: history("other") })).toEqual(whole);
+			expect(treatments({ messages: history(null) })).toEqual(whole);
+			// The provider's type was changed.
+			expect(
+				treatments({ messages: history("p"), supportsCompaction: false }),
+			).toEqual(whole);
+			// Of two, the one that can be used counts.
+			expect(
+				treatments({
+					messages: [
+						...history("p"),
+						reply("a2", [compaction("c2")], "other"),
+						user("u3"),
+					],
+				}),
+			).toEqual([
+				["compacted"],
+				["compacted", "sent", "sent"],
+				["sent"],
+				["omitted"],
+				["sent"],
+			]);
+		});
+
+		it("are left out for a title, which reads the whole history", () => {
+			expect(
+				treatments({
+					purpose: "title",
+					messages: [user("u1"), reply("a1", [text("A"), compaction("c1")])],
+				}),
+			).toEqual([["sent"], ["sent", "omitted"], ["sent"]]);
 		});
 	});
 
@@ -483,15 +679,13 @@ describe("renderModelContext", () => {
 
 describe("resolveModelContext", () => {
 	it("gives each part with its reference and treatment, by message", () => {
+		const output: ContentPart[] = [{ type: "text", text: "So far" }];
 		const context = build({
 			purpose: "title",
 			messages: messages.slice(0, 2),
-			outputParts: 1,
+			output,
 		});
-		const resolved = resolveModelContext(
-			context,
-			reader([{ type: "text", text: "So far" }]),
-		);
+		const resolved = resolveModelContext(context, reader(output));
 		expect(ResolvedModelContextSchema.parse(resolved)).toEqual(resolved);
 		expect(resolved.system).toEqual(context.system);
 		expect(resolved.messages).toEqual([

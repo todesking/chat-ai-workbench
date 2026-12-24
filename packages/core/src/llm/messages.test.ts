@@ -192,6 +192,67 @@ describe("toModelMessages", () => {
 		]);
 	});
 
+	it("sends a compaction where it is, next to a call it came after", async () => {
+		const providerMetadata = {
+			openai: { itemId: "cmp_1", encryptedContent: "enc" },
+		};
+		expect(
+			await toModelMessages([
+				{
+					role: "assistant",
+					content: [
+						{ type: "tool-call", toolCallId: "a", toolName: "f", input: {} },
+						{ type: "compaction", providerMetadata },
+						{
+							type: "tool-result",
+							toolCallId: "a",
+							toolName: "f",
+							isError: false,
+							output: 1,
+						},
+						{ type: "compaction", providerMetadata },
+					],
+				},
+				// Never sent in a user message.
+				{ role: "user", content: [{ type: "compaction", providerMetadata }] },
+			]),
+		).toEqual([
+			{
+				role: "assistant",
+				content: [
+					{ type: "tool-call", toolCallId: "a", toolName: "f", input: {} },
+					{
+						type: "custom",
+						kind: "openai.compaction",
+						providerOptions: providerMetadata,
+					},
+				],
+			},
+			{
+				role: "tool",
+				content: [
+					{
+						type: "tool-result",
+						toolCallId: "a",
+						toolName: "f",
+						output: { type: "text", value: "1" },
+					},
+				],
+			},
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "custom",
+						kind: "openai.compaction",
+						providerOptions: providerMetadata,
+					},
+				],
+			},
+			{ role: "user", content: [] },
+		]);
+	});
+
 	it("drops a result that comes before its call", async () => {
 		const messages = await toModelMessages([
 			user,

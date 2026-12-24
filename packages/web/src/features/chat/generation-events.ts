@@ -1,4 +1,5 @@
 import type {
+	CompactionPart,
 	GenerationEvent,
 	GenerationStatus,
 	GenerationUsage,
@@ -60,7 +61,7 @@ function appendDelta(
 function placePart(
 	state: LiveGeneration,
 	index: number,
-	part: ToolPart,
+	part: ToolPart | CompactionPart,
 ): LiveGeneration {
 	const known = state.partIndex[index];
 	const position = known ?? Math.min(index, state.content.length);

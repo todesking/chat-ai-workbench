@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+	type CompactionPart,
 	type ContentPart,
 	DEFAULT_PREFETCH_MAX_URLS,
 	formatIssues,
@@ -40,7 +41,11 @@ import type { Generation } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
-import { hasHostedTool, hostedToolProviderTypes } from "../llm/providers.ts";
+import {
+	hasHostedTool,
+	hostedToolProviderTypes,
+	supportsCompaction,
+} from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -60,6 +65,7 @@ import type {
 	GenerationProviderSource,
 	StreamLlmFunction,
 } from "./runner.ts";
+import { withoutCompaction } from "./title.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
 
@@ -273,6 +279,9 @@ export class GenerationExecution implements GenerationProgress {
 			this.#env.toolsWithProjectDocuments
 				.llmTools({ [name]: {} })
 				.find((tool) => tool.hosted === undefined);
+		const callSettings = isTitle
+			? withoutCompaction(generation.settings)
+			: generation.settings;
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
 		for (const part of input.flatMap((message) => message.content)) {
@@ -293,20 +302,21 @@ export class GenerationExecution implements GenerationProgress {
 				// "none" would turn off the hosted tools too, which need no further
 				// step.
 				toolChoice: last && hasAppTools ? "none" : "auto",
+				supportsCompaction: supportsCompaction(provider.type),
 				hasHostedTool: (name) => hasHostedTool(provider.type, name),
 				findTool,
 				toolsInExtraBody: Object.hasOwn(
 					generation.settings.extraBody ?? {},
 					"tools",
 				),
-				outputParts: this.parts.length,
+				output: this.parts,
 			});
 			const rendered = renderModelContext(context, reader);
 			const outcome = await this.#runLlmCall(index, context, {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
-				settings: withSystem(generation.settings, rendered.system),
+				settings: withSystem(callSettings, rendered.system),
 				messages: rendered.messages,
 				signal,
 				loadFile: this.#loadFile,
@@ -416,7 +426,7 @@ export class GenerationExecution implements GenerationProgress {
 	}
 
 	// Returns the part's position.
-	#addPart(part: ToolCallPart | ToolResultPart): number {
+	#addPart(part: ToolCallPart | ToolResultPart | CompactionPart): number {
 		const index = this.parts.length;
 		this.parts.push(part);
 		if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);
@@ -522,6 +532,12 @@ export class GenerationExecution implements GenerationProgress {
 					});
 					break;
 				}
+				case "compaction":
+					this.#addPart({
+						type: "compaction",
+						providerMetadata: event.providerMetadata,
+					});
+					break;
 				case "usage":
 					record.usage = event.usage;
 					if (event.providerUsage !== undefined) {

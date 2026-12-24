@@ -80,6 +80,14 @@ export const SourcePartSchema = z
 		message: "A source needs a url or a title",
 	});
 
+// Where the provider replaced the history so far, which includes the parts of
+// the message before this one, with a summary only it can read. Sent back to
+// the provider that wrote it, in place of that history.
+export const CompactionPartSchema = z.strictObject({
+	type: z.literal("compaction"),
+	providerMetadata: ProviderMetadataSchema,
+});
+
 export const ContentPartSchema = z.discriminatedUnion("type", [
 	TextPartSchema,
 	ReasoningPartSchema,
@@ -87,6 +95,7 @@ export const ContentPartSchema = z.discriminatedUnion("type", [
 	ToolCallPartSchema,
 	ToolResultPartSchema,
 	SourcePartSchema,
+	CompactionPartSchema,
 ]);
 export type TextPart = z.infer<typeof TextPartSchema>;
 export type ReasoningPart = z.infer<typeof ReasoningPartSchema>;
@@ -95,6 +104,7 @@ export type ToolCallPart = z.infer<typeof ToolCallPartSchema>;
 export type ToolResultBlob = z.infer<typeof ToolResultBlobSchema>;
 export type ToolResultPart = z.infer<typeof ToolResultPartSchema>;
 export type SourcePart = z.infer<typeof SourcePartSchema>;
+export type CompactionPart = z.infer<typeof CompactionPartSchema>;
 export type ContentPart = z.infer<typeof ContentPartSchema>;
 
 export const MessageContentSchema = z.array(ContentPartSchema);

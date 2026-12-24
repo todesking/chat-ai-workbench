@@ -81,6 +81,7 @@ const PART_TYPE_LABELS: Record<ContentPart["type"], string> = {
 	reasoning: "reasoning",
 	file: "file",
 	source: "source",
+	compaction: "compaction",
 	"tool-call": "tool call",
 	"tool-result": "tool result",
 };

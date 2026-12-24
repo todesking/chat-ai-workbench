@@ -311,6 +311,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -452,6 +457,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -660,6 +670,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -980,6 +995,31 @@
 									"required": [
 										"type",
 										"sourceId"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"compaction"
+											]
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										}
+									},
+									"required": [
+										"type",
+										"providerMetadata"
 									],
 									"additionalProperties": false
 								}
@@ -1438,6 +1478,31 @@
 										"sourceId"
 									],
 									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"compaction"
+											]
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										}
+									},
+									"required": [
+										"type",
+										"providerMetadata"
+									],
+									"additionalProperties": false
 								}
 							]
 						}
@@ -1575,6 +1640,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -1764,6 +1834,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -2134,6 +2209,31 @@
 									"required": [
 										"type",
 										"sourceId"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"compaction"
+											]
+										},
+										"providerMetadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "object",
+												"additionalProperties": {
+													"$ref": "#/components/schemas/JsonValue"
+												}
+											}
+										}
+									},
+									"required": [
+										"type",
+										"providerMetadata"
 									],
 									"additionalProperties": false
 								}
@@ -2692,6 +2792,31 @@
 												"sourceId"
 											],
 											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": [
+														"compaction"
+													]
+												},
+												"providerMetadata": {
+													"type": "object",
+													"additionalProperties": {
+														"type": "object",
+														"additionalProperties": {
+															"$ref": "#/components/schemas/JsonValue"
+														}
+													}
+												}
+											},
+											"required": [
+												"type",
+												"providerMetadata"
+											],
+											"additionalProperties": false
 										}
 									]
 								}
@@ -2936,6 +3061,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -3908,6 +4038,31 @@
 																			"sourceId"
 																		],
 																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": [
+																					"compaction"
+																				]
+																			},
+																			"providerMetadata": {
+																				"type": "object",
+																				"additionalProperties": {
+																					"type": "object",
+																					"additionalProperties": {
+																						"$ref": "#/components/schemas/JsonValue"
+																					}
+																				}
+																			}
+																		},
+																		"required": [
+																			"type",
+																			"providerMetadata"
+																		],
+																		"additionalProperties": false
 																	}
 																]
 															}
@@ -3947,6 +4102,21 @@
 																"type": "string",
 																"enum": [
 																	"omitted"
+																]
+															}
+														},
+														"required": [
+															"type"
+														],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"compacted"
 																]
 															}
 														},
@@ -4206,6 +4376,31 @@
 														"additionalProperties": false
 													},
 													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": [
+																	"compaction"
+																]
+															},
+															"providerMetadata": {
+																"type": "object",
+																"additionalProperties": {
+																	"type": "object",
+																	"additionalProperties": {
+																		"$ref": "#/components/schemas/JsonValue"
+																	}
+																}
+															}
+														},
+														"required": [
+															"type",
+															"providerMetadata"
+														],
+														"additionalProperties": false
+													},
+													{
 														"nullable": true
 													}
 												],
@@ -4248,7 +4443,7 @@
 								"type": "integer",
 								"nullable": true,
 								"minimum": 0,
-								"description": "The reported input tokens given to no element, such as those of files and hosted tools, whose tokens cannot be estimated (null without a reported count)"
+								"description": "The reported input tokens given to no element, such as those of files, hosted tools and compactions, whose tokens cannot be estimated (null without a reported count)"
 							},
 							"system": {
 								"type": "array",
@@ -4287,7 +4482,7 @@
 										"parts"
 									]
 								},
-								"description": "In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, a file that is not text, or reasoning without its text)"
+								"description": "In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, a file that is not text, a compaction, or reasoning without its text)"
 							}
 						},
 						"required": [
@@ -4324,7 +4519,7 @@
 									"nullable": true,
 									"minimum": 0
 								},
-								"description": "The output parts the call wrote; null for a part that is not counted (tool results, sources, files, and reasoning without its text unless it is the only reasoning part and reasoning tokens are reported)"
+								"description": "The output parts the call wrote; null for a part that is not counted (tool results, sources, files, compactions, and reasoning without its text unless it is the only reasoning part and reasoning tokens are reported)"
 							}
 						},
 						"required": [
@@ -4439,6 +4634,10 @@
 							"schema"
 						],
 						"description": "The provider's own options to offer for editing. Generation settings are not checked against them: other keys and values in `providerOptions` are sent as they are. Absent when the provider's type does not declare any"
+					},
+					"supportsCompaction": {
+						"type": "boolean",
+						"description": "Whether the provider compacts the history above `compactThreshold` of the generation settings. The others, for which this is absent, ignore the threshold"
 					}
 				},
 				"required": [
@@ -4784,6 +4983,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -4917,6 +5121,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -5045,6 +5254,11 @@
 								}
 							},
 							"maxSteps": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"compactThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
