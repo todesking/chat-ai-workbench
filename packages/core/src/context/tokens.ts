@@ -36,8 +36,8 @@ export type InputSizes = {
 	tools: number[];
 	messages: (number | null)[][];
 	// Whether something was sent whose size cannot be counted: a file that is
-	// not text, a text attachment whose blob is gone, or a hosted tool (what the
-	// provider reads with it is part of the reported input).
+	// not text, a text attachment whose blob is gone, a compaction, or a hosted
+	// tool (what the provider reads with it is part of the reported input).
 	uncounted: boolean;
 };
 
@@ -45,7 +45,8 @@ export type OutputPartSize = { tokens: number; reasoning: boolean };
 
 export type OutputSizes = {
 	parts: (OutputPartSize | null)[];
-	// Whether the call wrote a part whose size cannot be counted (a file).
+	// Whether the call wrote a part whose size cannot be counted (a file or a
+	// compaction).
 	uncounted: boolean;
 };
 
@@ -134,7 +135,8 @@ function messageSizes(
 				return sum(toolResultTexts(part, body).map(count));
 			}
 			case "file":
-				// Sent as a file part.
+			case "compaction":
+				// Sent as a file part, or encrypted.
 				return counted("uncounted");
 			default:
 				// Sources are not sent.
@@ -195,6 +197,7 @@ export function outputSizes(
 				};
 			}
 			case "file":
+			case "compaction":
 				uncounted = true;
 				return null;
 			default:

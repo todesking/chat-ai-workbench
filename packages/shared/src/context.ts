@@ -54,6 +54,8 @@ export const ContextPartTreatmentSchema = z.discriminatedUnion("type", [
 	z.strictObject({ type: z.literal("elided"), placeholder: z.string() }),
 	// Not sent.
 	z.strictObject({ type: z.literal("omitted") }),
+	// Not sent, as a compaction sent after it stands for it.
+	z.strictObject({ type: z.literal("compacted") }),
 ]);
 export type ContextPartTreatment = z.infer<typeof ContextPartTreatmentSchema>;
 
@@ -143,7 +145,7 @@ export const LlmCallInputTokensSchema = z.object({
 	}),
 	unattributed: z.number().int().nonnegative().nullable().meta({
 		description:
-			"The reported input tokens given to no element, such as those of files and hosted tools, whose tokens cannot be estimated (null without a reported count)",
+			"The reported input tokens given to no element, such as those of files, hosted tools and compactions, whose tokens cannot be estimated (null without a reported count)",
 	}),
 	system: z.array(TokenEstimateSchema).meta({
 		description: "In the order of the context's `system`",
@@ -156,7 +158,7 @@ export const LlmCallInputTokensSchema = z.object({
 		.array(z.object({ parts: z.array(orNull(TokenEstimateSchema)) }))
 		.meta({
 			description:
-				"In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, a file that is not text, or reasoning without its text)",
+				"In the order of the context's messages and parts; null for a part that is not counted (not sent, not found, a file that is not text, a compaction, or reasoning without its text)",
 		}),
 });
 export type LlmCallInputTokens = z.infer<typeof LlmCallInputTokensSchema>;
@@ -175,7 +177,7 @@ export const LlmCallOutputTokensSchema = z.object({
 	}),
 	parts: z.array(z.number().int().nonnegative().nullable()).meta({
 		description:
-			"The output parts the call wrote; null for a part that is not counted (tool results, sources, files, and reasoning without its text unless it is the only reasoning part and reasoning tokens are reported)",
+			"The output parts the call wrote; null for a part that is not counted (tool results, sources, files, compactions, and reasoning without its text unless it is the only reasoning part and reasoning tokens are reported)",
 	}),
 });
 export type LlmCallOutputTokens = z.infer<typeof LlmCallOutputTokensSchema>;

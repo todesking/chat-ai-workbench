@@ -434,6 +434,42 @@ describe("inputSizes", () => {
 		});
 	});
 
+	it("does not count a compaction, nor what it stands for", () => {
+		const sizes = inputSizes(
+			{
+				system: [],
+				tools: [],
+				messages: [
+					{
+						role: "assistant",
+						parts: [
+							{
+								ref: { message: "a", part: 0 },
+								treatment: { type: "compacted" },
+							},
+							{ ref: { message: "a", part: 1 } },
+							{ ref: { message: "a", part: 2 } },
+						],
+					},
+				],
+			},
+			reader({
+				a: [
+					{ type: "text", text: "earlier" },
+					{ type: "compaction", providerMetadata: {} },
+					{ type: "text", text: "later" },
+				],
+			}),
+			source(),
+		);
+		expect(sizes.messages).toEqual([[null, null, 5]]);
+		expect(sizes.uncounted).toBe(true);
+		expect(allocateInputTokens(sizes, { inputTokens: 100 })).toMatchObject({
+			scaled: false,
+			unattributed: 95,
+		});
+	});
+
 	it("marks files that are not text as uncounted", () => {
 		const sizes = inputSizes(
 			{
@@ -503,6 +539,9 @@ describe("outputSizes", () => {
 				[{ type: "file", blobHash: IMAGE, mediaType: "image/png" }],
 				count,
 			),
+		).toEqual({ parts: [null], uncounted: true });
+		expect(
+			outputSizes([{ type: "compaction", providerMetadata: {} }], count),
 		).toEqual({ parts: [null], uncounted: true });
 	});
 });

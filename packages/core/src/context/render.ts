@@ -39,13 +39,16 @@ export function resolveContextPart(
 	return reader.messagePart(ref.message, ref.part);
 }
 
-// The part as sent; undefined when it is not sent (omitted or not found).
+// The part as sent; undefined when it is not sent (omitted, compacted or
+// not found).
 export function renderContextPart(
 	part: ContextPart,
 	reader: ContextPartReader,
 ): ContentPart | undefined {
 	const { treatment } = part;
-	if (treatment?.type === "omitted") return undefined;
+	if (treatment?.type === "omitted" || treatment?.type === "compacted") {
+		return undefined;
+	}
 	const resolved = resolveContextPart(part, reader);
 	if (resolved === undefined || treatment === undefined) return resolved;
 	if (resolved.type === "tool-result") {
@@ -55,7 +58,7 @@ export function renderContextPart(
 	return { type: "text", text: treatment.placeholder };
 }
 
-// Parts that are omitted or not found are not sent, nor messages left
+// Parts that `renderContextPart` leaves out are not sent, nor messages left
 // without parts (some providers reject empty messages).
 export function renderModelContext(
 	context: ModelContext,

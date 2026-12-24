@@ -41,7 +41,11 @@ import type { Generation } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
-import { hasHostedTool, hostedToolProviderTypes } from "../llm/providers.ts";
+import {
+	hasHostedTool,
+	hostedToolProviderTypes,
+	supportsCompaction,
+} from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -298,13 +302,14 @@ export class GenerationExecution implements GenerationProgress {
 				// "none" would turn off the hosted tools too, which need no further
 				// step.
 				toolChoice: last && hasAppTools ? "none" : "auto",
+				supportsCompaction: supportsCompaction(provider.type),
 				hasHostedTool: (name) => hasHostedTool(provider.type, name),
 				findTool,
 				toolsInExtraBody: Object.hasOwn(
 					generation.settings.extraBody ?? {},
 					"tools",
 				),
-				outputParts: this.parts.length,
+				output: this.parts,
 			});
 			const rendered = renderModelContext(context, reader);
 			const outcome = await this.#runLlmCall(index, context, {
