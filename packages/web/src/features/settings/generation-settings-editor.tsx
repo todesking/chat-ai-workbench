@@ -13,12 +13,13 @@ import { Textarea } from "../../components/ui/textarea.tsx";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { ModelCombobox } from "./model-combobox.tsx";
 import type { ModelOption } from "./model-filter.ts";
+import { ParamsField } from "./params-field.tsx";
+import { optionsSpec } from "./provider-options.ts";
+import { ProviderOptionsField } from "./provider-options-field.tsx";
 import {
 	type FieldErrors,
 	formFromSettings,
-	NUMBER_PARAMS,
 	PREFETCH_OPTIONS,
-	REASONING_OPTIONS,
 	type SettingsForm,
 	type SettingsResult,
 	setPrefetch,
@@ -201,6 +202,10 @@ export function GenerationSettingsEditor({
 	onChange: (form: SettingsForm) => void;
 	presets?: readonly Preset[];
 }) {
+	const providers = useQuery(providersQuery);
+	const provider = providers.data?.find((p) => p.id === form.provider);
+	const options = provider?.options;
+	const spec = useMemo(() => optionsSpec(options), [options]);
 	return (
 		<div className="flex flex-col gap-4">
 			{presets !== undefined && (
@@ -219,60 +224,19 @@ export function GenerationSettingsEditor({
 					/>
 				)}
 			</Field>
-			<fieldset className="flex flex-col gap-3">
-				<legend className="mb-1 text-xs font-medium">Parameters</legend>
-				<p className="text-xs text-muted-foreground">
-					Leave a parameter empty to use the provider's default.
-				</p>
-				<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-					{NUMBER_PARAMS.map(({ key, label }) => (
-						<TextField
-							key={key}
-							label={label}
-							error={errors[key]}
-							inputMode="decimal"
-							placeholder="Default"
-							value={form.params[key]}
-							onChange={(value) =>
-								onChange({
-									...form,
-									params: { ...form.params, [key]: value },
-								})
-							}
-						/>
-					))}
-					<SelectField
-						label="Reasoning"
-						error={errors.reasoning}
-						emptyLabel="Default"
-						options={REASONING_OPTIONS}
-						value={form.reasoning === "" ? null : form.reasoning}
-						onChange={(reasoning) =>
-							onChange({ ...form, reasoning: reasoning ?? "" })
-						}
-					/>
-				</div>
-				<TextField
-					label="Stop sequences"
-					error={errors.stopSequences}
-					hint="A JSON array of strings"
-					className="font-mono"
-					placeholder="Default"
-					spellCheck={false}
-					value={form.stopSequences}
-					onChange={(stopSequences) => onChange({ ...form, stopSequences })}
-				/>
-			</fieldset>
+			<ParamsField
+				form={form}
+				errors={errors}
+				supported={provider?.supportedParams}
+				onChange={onChange}
+			/>
 			<PrefetchField form={form} errors={errors} onChange={onChange} />
 			<ToolsField form={form} errors={errors} onChange={onChange} />
-			<CodeField
-				className="min-h-20"
-				label="Provider options"
-				hint="Provider-specific options as JSON, keyed by provider"
-				placeholder={'{ "openai": { "reasoningEffort": "low" } }'}
-				value={form.providerOptions}
-				error={errors.providerOptions}
-				onChange={(providerOptions) => onChange({ ...form, providerOptions })}
+			<ProviderOptionsField
+				form={form}
+				errors={errors}
+				spec={spec}
+				onChange={onChange}
 			/>
 			<CodeField
 				className="min-h-20"

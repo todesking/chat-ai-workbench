@@ -3,8 +3,14 @@ import {
 	getPresetStatus,
 	type Preset,
 	presetToSettings,
+	REASONING_LEVELS,
 } from "@caw/shared";
 import { describe, expect, it } from "vitest";
+import {
+	editProviderOption,
+	editProviderOptionsJson,
+	providerOptionsView,
+} from "./provider-options.ts";
 import {
 	applyPatch,
 	disableTool,
@@ -12,6 +18,9 @@ import {
 	fieldOf,
 	formFromSettings,
 	isToolLocked,
+	paramState,
+	providerOptionErrors,
+	reasoningChoices,
 	type SettingsForm,
 	setPrefetch,
 	setToolOptions,
@@ -65,7 +74,7 @@ describe("formFromSettings", () => {
 		expect(form.params.temperature).toBe("");
 		expect(form.stopSequences).toBe("");
 		expect(form.reasoning).toBe("");
-		expect(form.providerOptions).toBe("");
+		expect(providerOptionsView(form.providerOptions, undefined).json).toBe("");
 		expect(form.extraBody).toBe("");
 	});
 
@@ -152,7 +161,10 @@ describe("settingsFromForm and settingsPatch", () => {
 	it("rejects invalid JSON", () => {
 		const result = edit(base, (form) => ({
 			...form,
-			providerOptions: "{",
+			providerOptions: editProviderOptionsJson(
+				providerOptionsView(form.providerOptions, undefined),
+				"{",
+			),
 			extraBody: "[1",
 		}));
 		expect(result.ok).toBe(false);
@@ -189,6 +201,151 @@ describe("settingsFromForm and settingsPatch", () => {
 			ok: false,
 			errors: { extraBody: expect.stringContaining("extraBody.stream") },
 		});
+	});
+});
+
+describe("providerOptions", () => {
+	const spec = {
+		namespace: "openai",
+		schema: {
+			type: "object",
+			properties: {
+				effort: { type: "integer" },
+				verbosity: { type: "string", enum: ["low", "high"] },
+			},
+		},
+	};
+	const settings: GenerationSettings = {
+		provider: "p",
+		model: "m",
+		providerOptions: { openai: { verbosity: "low", user: "me" } },
+	};
+	const setOption = (key: string, text: string) => (form: SettingsForm) => ({
+		...form,
+		providerOptions: editProviderOption(
+			providerOptionsView(form.providerOptions, spec),
+			key,
+			text,
+		),
+	});
+	const patchFrom = (
+		original: GenerationSettings,
+		change: (form: SettingsForm) => SettingsForm,
+	) => {
+		const result = edit(original, change);
+		if (!result.ok) throw new Error(JSON.stringify(result.errors));
+		return settingsPatch(original, result.settings);
+	};
+
+	it("sends only the options edited in the fields", () => {
+		expect(patchFrom(settings, setOption("verbosity", "high"))).toEqual({
+			ok: true,
+			patch: { providerOptions: { openai: { verbosity: "high" } } },
+		});
+		expect(patchFrom(settings, setOption("verbosity", ""))).toEqual({
+			ok: true,
+			patch: { providerOptions: { openai: { verbosity: null } } },
+		});
+	});
+
+	it("gives no change when an edit is undone", () => {
+		expect(
+			patchFrom(settings, (form) =>
+				setOption("verbosity", "low")(setOption("verbosity", "")(form)),
+			),
+		).toEqual({ ok: true, patch: {} });
+	});
+
+	it("removes them when the last option is unset", () => {
+		const only: GenerationSettings = {
+			...settings,
+			providerOptions: { openai: { verbosity: "low" } },
+		};
+		expect(edit(only, setOption("verbosity", ""))).toEqual({
+			ok: true,
+			settings: { provider: "p", model: "m" },
+		});
+	});
+
+	it("reports the errors on the fields and on the JSON text", () => {
+		const result = edit(settings, (form) => {
+			const edited = setOption("effort", "much")(form);
+			return {
+				...edited,
+				providerOptions: editProviderOptionsJson(
+					providerOptionsView(edited.providerOptions, spec),
+					'{"openai": 1}',
+				),
+			};
+		});
+		if (result.ok) throw new Error("valid");
+		expect(result.errors).toEqual({
+			"providerOptions.effort": "Enter a number",
+			providerOptions: expect.any(String),
+		});
+		expect(providerOptionErrors(result.errors)).toEqual({
+			options: result.errors.providerOptions,
+			fields: { effort: "Enter a number" },
+		});
+	});
+});
+
+describe("paramState", () => {
+	const form = formFromSettings({
+		provider: "p",
+		model: "m",
+		params: { topK: 5, stopSequences: [], reasoning: "low" },
+	});
+
+	it("shows every parameter when the provider does not tell what it takes", () => {
+		expect(paramState(form, "temperature", undefined)).toBe("sent");
+		expect(paramState(form, "stopSequences", undefined)).toBe("sent");
+	});
+
+	it("shows parameters that are not sent only while they are set", () => {
+		const supported = ["reasoning", "seed"] as const;
+		expect(paramState(form, "reasoning", supported)).toBe("sent");
+		expect(paramState(form, "seed", supported)).toBe("sent");
+		expect(paramState(form, "temperature", supported)).toBe("hidden");
+		expect(paramState(form, "topK", supported)).toBe("unsent");
+		expect(paramState(form, "stopSequences", supported)).toBe("unsent");
+		expect(paramState(form, "reasoning", [])).toBe("unsent");
+		expect(
+			paramState({ ...form, stopSequences: " " }, "stopSequences", supported),
+		).toBe("hidden");
+	});
+});
+
+describe("reasoningChoices", () => {
+	const values = (...args: Parameters<typeof reasoningChoices>) =>
+		reasoningChoices(...args).options.map(({ value }) => value);
+
+	it("offers every level when the model does not tell", () => {
+		expect(values("max", undefined)).toEqual(REASONING_LEVELS);
+		expect(reasoningChoices("max", undefined).unlisted).toBe(false);
+	});
+
+	it("offers the model's levels and the provider's default", () => {
+		const levels = ["none", "low", "high"] as const;
+		expect(values("", levels)).toEqual([
+			"provider-default",
+			"none",
+			"low",
+			"high",
+		]);
+		for (const current of ["", "provider-default", "low"] as const) {
+			expect(reasoningChoices(current, levels).unlisted).toBe(false);
+		}
+	});
+
+	it("keeps a current level the model does not list", () => {
+		expect(values("medium", ["low", "high"])).toEqual([
+			"provider-default",
+			"low",
+			"medium",
+			"high",
+		]);
+		expect(reasoningChoices("medium", ["low", "high"]).unlisted).toBe(true);
 	});
 });
 

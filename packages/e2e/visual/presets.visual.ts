@@ -78,3 +78,81 @@ scene(
 		await shot("", { of: dialog });
 	},
 );
+
+scene(
+	"editor-chatgpt",
+	{
+		checks: [
+			"Under Parameters there are only Temperature, with Not sent to this provider under it, and Reasoning, which shows Medium with a warning in another color under it.",
+			"Options of the provider has four selects (textVerbosity, reasoningSummary, reasoningContext and serviceTier), each with its label above and its description under it, in two columns on the wide screen and in one on the narrow one.",
+			"No text is cut off or runs into another field.",
+			"In the image of the whole dialog, Provider options shows only the user option as JSON.",
+			"In twice, Provider options has a red border and a red text naming textVerbosity under it.",
+			"In kept, where the provider was changed with invalid JSON, a warning in another color is above the four selects, and Provider options has a red border and a red text under it.",
+		],
+		config: (llmURL) => {
+			const config = e2eConfig(llmURL);
+			return {
+				...config,
+				providers: { ...config.providers, plan: { type: "chatgpt" } },
+				presets: [
+					{
+						id: DEFAULT_PRESET_ID,
+						name: PRESET,
+						settings: {
+							provider: "plan",
+							model: "gpt-x",
+							params: { temperature: 0.7, reasoning: "medium" },
+							providerOptions: {
+								openai: { textVerbosity: "low", user: "me" },
+							},
+						},
+					},
+				],
+			};
+		},
+	},
+	async ({ page, shot }) => {
+		// Listing them takes a sign-in.
+		await page.route("**/api/providers/plan/models", (route) =>
+			route.fulfill({
+				json: {
+					models: [
+						{
+							id: "gpt-x",
+							displayName: "GPT X",
+							manual: false,
+							reasoningLevels: ["none", "low", "high"],
+						},
+					],
+				},
+			}),
+		);
+		await page.goto("/settings/presets");
+		await page
+			.getByRole("listitem", { name: PRESET })
+			.getByRole("button", { name: "Edit" })
+			.click();
+		const dialog = page.getByRole("dialog", { name: `Edit ${PRESET}` });
+		await expect(dialog.getByLabel("textVerbosity")).toHaveText("low");
+		await expect(dialog.getByText("Not in the model's list")).toBeVisible();
+		const { width } = page.viewportSize() ?? { width: 1280 };
+		await page.setViewportSize({ width, height: 3000 });
+		await shot("", { of: dialog });
+
+		const json = dialog.getByLabel("Provider options");
+		const around = [
+			dialog.getByRole("group", { name: "Options of the provider" }),
+			json,
+		];
+		await json.fill('{ "openai": { "textVerbosity": "high" } }');
+		await expect(json).toHaveAttribute("aria-invalid", "true");
+		await shot("twice", { around, margin: 40 });
+
+		await json.fill("{");
+		await dialog.getByLabel("Provider", { exact: true }).click();
+		await page.getByRole("option", { name: PROVIDER }).click();
+		await expect(dialog.getByText("the provider chosen before")).toBeVisible();
+		await shot("kept", { around, margin: 40 });
+	},
+);

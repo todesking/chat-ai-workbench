@@ -1,4 +1,8 @@
-import type { GenerationSettings, JsonObject } from "@caw/shared";
+import {
+	type GenerationSettings,
+	type JsonObject,
+	REASONING_LEVELS,
+} from "@caw/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -356,6 +360,167 @@ describe("GenerationSettingsEditor", () => {
 		);
 	});
 
+	describe("with the parameters the provider takes", () => {
+		const routes = (supportedParams?: string[]) =>
+			mockApi([
+				[
+					"GET",
+					/^\/api\/providers$/,
+					() => [{ id: "p", name: "Named", type: "chatgpt", supportedParams }],
+				],
+				["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
+			]);
+
+		it("hides the others and lets those that are set be cleared", async () => {
+			routes(["reasoning"]);
+			const latest = renderEditor({
+				provider: "p",
+				model: "m",
+				params: { temperature: 0.5, stopSequences: ["END"] },
+			});
+			await waitFor(() => expect(screen.queryByLabelText("Top P")).toBeNull());
+			expect(screen.getByLabelText("Reasoning")).toBeInTheDocument();
+			expect(screen.getAllByText("Not sent to this provider")).toHaveLength(2);
+			expect(latest()).toMatchObject({
+				ok: true,
+				settings: { params: { temperature: 0.5, stopSequences: ["END"] } },
+			});
+
+			await userEvent.clear(screen.getByLabelText("Temperature"));
+			expect(screen.queryByLabelText("Temperature")).toBeNull();
+			await userEvent.clear(screen.getByLabelText("Stop sequences"));
+			expect(screen.queryByLabelText("Stop sequences")).toBeNull();
+			expect(screen.queryByText("Not sent to this provider")).toBeNull();
+			expect(latest()).toEqual({
+				ok: true,
+				settings: { provider: "p", model: "m" },
+			});
+		});
+
+		it("shows all of them when the provider does not tell", async () => {
+			routes();
+			renderEditor({ provider: "p", model: "m" });
+			await waitFor(() =>
+				expect(
+					screen.getByRole("combobox", { name: "Provider" }),
+				).toHaveTextContent("Named"),
+			);
+			for (const label of [
+				"Temperature",
+				"Top P",
+				"Top K",
+				"Max output tokens",
+				"Seed",
+				"Presence penalty",
+				"Frequency penalty",
+				"Reasoning",
+				"Stop sequences",
+			]) {
+				expect(screen.getByLabelText(label)).toBeInTheDocument();
+			}
+		});
+	});
+
+	describe("with the options the provider declares", () => {
+		const options = {
+			namespace: "openai",
+			schema: {
+				type: "object",
+				properties: {
+					verbosity: {
+						type: "string",
+						enum: ["low", "high"],
+						description: "How detailed the reply is",
+					},
+				},
+			},
+		};
+		const routes = () =>
+			mockApi([
+				[
+					"GET",
+					/^\/api\/providers$/,
+					() => [
+						{ id: "plan", name: null, type: "chatgpt", options },
+						{ id: "other", name: null, type: "openai" },
+					],
+				],
+				["GET", /^\/api\/providers\/[^/]+\/models$/, () => ({ models: [] })],
+			]);
+		const group = () =>
+			screen.queryByRole("group", { name: "Options of the provider" });
+		const json = () => screen.getByLabelText("Provider options");
+		const choose = async (field: string, option: string) => {
+			await userEvent.click(screen.getByRole("combobox", { name: field }));
+			await userEvent.click(
+				await screen.findByRole("option", { name: option }),
+			);
+		};
+
+		it("edits them in fields and the rest as JSON", async () => {
+			routes();
+			const original: GenerationSettings = {
+				provider: "plan",
+				model: "m",
+				providerOptions: { openai: { verbosity: "low", user: "me" } },
+			};
+			const latest = renderEditor(original);
+			const field = await screen.findByRole("combobox", { name: "verbosity" });
+			expect(field).toHaveTextContent("low");
+			expect(screen.getByText("How detailed the reply is")).toBeInTheDocument();
+			expect(json()).toHaveValue('{\n  "openai": {\n    "user": "me"\n  }\n}');
+			expect(latest()).toEqual({ ok: true, settings: original });
+
+			await choose("verbosity", "high");
+			expect(latest()).toMatchObject({
+				settings: {
+					providerOptions: { openai: { verbosity: "high", user: "me" } },
+				},
+			});
+			await userEvent.clear(json());
+			await userEvent.type(json(), '{{"openai": {{"verbosity": "low"}}');
+			expect(json()).toHaveAccessibleDescription(
+				"Set both here and in the fields above: verbosity",
+			);
+			expect(latest()?.ok).toBe(false);
+
+			await userEvent.clear(json());
+			await choose("verbosity", "Not set");
+			expect(latest()).toEqual({
+				ok: true,
+				settings: { provider: "plan", model: "m" },
+			});
+		});
+
+		it("keeps the values when the provider changes", async () => {
+			routes();
+			const latest = renderEditor({ provider: "plan", model: "m" });
+			await screen.findByRole("combobox", { name: "verbosity" });
+			await choose("verbosity", "high");
+			await choose("Provider", "other");
+			expect(group()).toBeNull();
+			expect(json()).toHaveValue(
+				'{\n  "openai": {\n    "verbosity": "high"\n  }\n}',
+			);
+
+			await choose("Provider", "plan");
+			expect(json()).toHaveValue("");
+			await userEvent.type(json(), "{{");
+			await choose("Provider", "other");
+			expect(group()).toHaveTextContent(
+				/options of the provider chosen before/,
+			);
+			expect(json()).toHaveValue("{");
+			expect(json()).toBeInvalid();
+			await userEvent.type(json(), "}");
+			expect(group()).toBeNull();
+			expect(json()).toHaveValue(
+				'{\n  "openai": {\n    "verbosity": "high"\n  }\n}',
+			);
+			expect(latest()).toMatchObject({ errors: { model: "Required" } });
+		});
+	});
+
 	it("edits the reasoning level", async () => {
 		mockApi([
 			["GET", /^\/api\/providers$/, () => []],
@@ -392,6 +557,69 @@ describe("GenerationSettingsEditor", () => {
 			ok: true,
 			patch: { params: { reasoning: null } },
 		});
+	});
+
+	it("offers the reasoning levels of the chosen model", async () => {
+		mockApi([
+			["GET", /^\/api\/providers$/, () => []],
+			[
+				"GET",
+				/^\/api\/providers\/p\/models$/,
+				() => ({
+					models: [
+						{ id: "few", manual: false, reasoningLevels: ["none", "low"] },
+						{ id: "unknown", manual: true },
+					],
+				}),
+			],
+		]);
+		const original: GenerationSettings = {
+			provider: "p",
+			model: "few",
+			params: { reasoning: "high" },
+		};
+		const latest = renderEditor(original);
+		const warning = "Not in the model's list of levels";
+		expect(await screen.findByText(warning)).toBeInTheDocument();
+		const select = screen.getByRole("combobox", { name: "Reasoning" });
+		expect(select).toHaveTextContent("High");
+		expect(latest()).toEqual({ ok: true, settings: original });
+
+		await userEvent.click(select);
+		expect(optionNames()).toEqual([
+			"Default",
+			"Provider default",
+			"None",
+			"Low",
+			"High",
+		]);
+		await userEvent.click(screen.getByRole("option", { name: "Low" }));
+		expect(screen.queryByText(warning)).toBeNull();
+		await userEvent.click(select);
+		expect(optionNames()).toEqual([
+			"Default",
+			"Provider default",
+			"None",
+			"Low",
+		]);
+		await userEvent.keyboard("{Escape}");
+
+		// A model without the information, and one typed by hand.
+		for (const model of ["unknown", "typed"]) {
+			await userEvent.click(screen.getByLabelText("Model"));
+			await userEvent.type(
+				screen.getByRole("combobox", { name: "Search models" }),
+				model,
+			);
+			await userEvent.click(
+				screen.getByRole("option", {
+					name: model === "typed" ? 'Use "typed"' : model,
+				}),
+			);
+			await userEvent.click(select);
+			expect(optionNames()).toHaveLength(REASONING_LEVELS.length + 1);
+			await userEvent.keyboard("{Escape}");
+		}
 	});
 
 	it("shows Default when no reasoning level is set", () => {

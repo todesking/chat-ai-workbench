@@ -1,5 +1,6 @@
 import type { Config } from "@caw/shared";
 import type { Locator, Page } from "@playwright/test";
+import { parseResponse } from "hono/client";
 import {
 	type ApiClient,
 	createConversation,
@@ -252,6 +253,61 @@ test.describe("with two providers and presets", () => {
 		await expect(dialog.getByLabel("System prompt")).toHaveValue("");
 		await expect(dialog.getByLabel("Temperature")).toHaveValue("");
 		await expect(dialog.getByLabel("Extra body")).toHaveValue("");
+	});
+});
+
+test.describe("with a provider that declares its options", () => {
+	const PLAN = "plan";
+
+	// Not signed in, so the reply fails before anything is sent to OpenAI.
+	useServerConfig((llmURL): Config => {
+		const config = e2eConfig(llmURL);
+		return {
+			...config,
+			providers: {
+				...config.providers,
+				[PLAN]: { type: "chatgpt" },
+			},
+		};
+	});
+
+	test("generates with an option chosen in its field", async ({
+		page,
+		api,
+	}) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		await expect(dialog.getByLabel("Temperature")).toBeVisible();
+		await expect(dialog.getByLabel("textVerbosity")).toBeHidden();
+		await dialog.getByLabel("Provider", { exact: true }).click();
+		await page.getByRole("option", { name: PLAN }).click();
+		await modelField(dialog).click();
+		await modelSearch(page).fill("plan-model");
+		await page.getByRole("option", { name: 'Use "plan-model"' }).click();
+		await expect(dialog.getByLabel("Temperature")).toBeHidden();
+
+		await dialog.getByLabel("textVerbosity").click();
+		await page.getByRole("option", { name: "high" }).click();
+		await dialog.getByRole("button", { name: "Apply" }).click();
+		await expect(dialog).toBeHidden();
+		await send(page, "Question");
+		await expect(
+			assistantMessages(page).getByText(/is not signed in to ChatGPT/),
+		).toBeVisible();
+
+		const id = new URL(page.url()).pathname.replace("/c/", "");
+		const { messages } = await waitForConversation(api, id);
+		const reply = messages.find((message) => message.role === "assistant");
+		const generation = await parseResponse(
+			api.api.generations[":id"].$get({
+				param: { id: reply?.generation?.id ?? "" },
+			}),
+		);
+		expect(generation.settings).toMatchObject({
+			provider: PLAN,
+			model: "plan-model",
+			providerOptions: { openai: { textVerbosity: "high" } },
+		});
 	});
 });
 

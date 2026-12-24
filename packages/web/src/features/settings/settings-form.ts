@@ -11,7 +11,14 @@ import {
 	type ReasoningLevel,
 } from "@caw/shared";
 import {
+	type ProviderOptionsDraft,
+	providerOptionsDraft,
+	readProviderOptions,
+} from "./provider-options.ts";
+import {
 	optionsDraft,
+	type Parsed,
+	parseJson,
 	readToolOptions,
 	type ToolOptionErrors,
 	type ToolOptionsDraft,
@@ -43,6 +50,24 @@ export const REASONING_OPTIONS = [
 	{ value: "max", label: "Max" },
 ] as const satisfies readonly { value: ReasoningLevel; label: string }[];
 
+// The levels to choose from: those the model takes (every one when it is not
+// known), with the current one even when the model does not list it.
+export function reasoningChoices(
+	current: ReasoningLevel | "",
+	modelLevels: readonly ReasoningLevel[] | undefined,
+) {
+	const listed = (level: ReasoningLevel) =>
+		modelLevels === undefined ||
+		level === "provider-default" ||
+		modelLevels.includes(level);
+	return {
+		options: REASONING_OPTIONS.filter(
+			({ value }) => value === current || listed(value),
+		),
+		unlisted: current !== "" && !listed(current),
+	};
+}
+
 export const PREFETCH_TOOL = "web_fetch";
 
 export type PrefetchMode = "off" | PrefetchUrls["onError"];
@@ -67,7 +92,7 @@ export type SettingsForm = {
 	reasoning: ReasoningLevel | "";
 	// A JSON array of strings.
 	stopSequences: string;
-	providerOptions: string;
+	providerOptions: ProviderOptionsDraft;
 	extraBody: string;
 	// The enabled tools, in the order of the settings.
 	tools: ToolForm[];
@@ -88,12 +113,17 @@ export type SettingsField =
 	| "reasoning"
 	| "stopSequences"
 	| "providerOptions"
+	| ProviderOptionField
 	| "extraBody"
 	| "tools"
 	| ToolField
 	| "maxSteps"
 	| "prefetchUrls"
 	| "prefetchMaxUrls";
+
+// An option of the provider with a field of its own; the errors of
+// "providerOptions" itself are about the JSON text.
+type ProviderOptionField = `providerOptions.${string}`;
 
 // The options of one tool (`tools.<name>`), or one of its options
 // (`tools.<name>.<key>`).
@@ -108,6 +138,28 @@ export function toolOptionField(name: string, key: string): ToolField {
 }
 
 export type FieldErrors = Partial<Record<SettingsField, string>>;
+
+export type ParamKey = keyof GenerationParams;
+
+function isParamSet(form: SettingsForm, key: ParamKey): boolean {
+	const text =
+		key === "reasoning" || key === "stopSequences"
+			? form[key]
+			: form.params[key];
+	return text.trim() !== "";
+}
+
+// Whether to show a common parameter: one that is not sent to the provider
+// ("unsent") is hidden once it is not set. `supported` is undefined when the
+// provider does not tell what it takes.
+export function paramState(
+	form: SettingsForm,
+	key: ParamKey,
+	supported: readonly ParamKey[] | undefined,
+): "sent" | "unsent" | "hidden" {
+	if (supported === undefined || supported.includes(key)) return "sent";
+	return isParamSet(form, key) ? "unsent" : "hidden";
+}
 
 function jsonText(value: JsonValue | undefined): string {
 	return value === undefined ? "" : JSON.stringify(value, null, 2);
@@ -138,7 +190,7 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 			params.stopSequences === undefined
 				? ""
 				: JSON.stringify(params.stopSequences),
-		providerOptions: jsonText(settings.providerOptions),
+		providerOptions: providerOptionsDraft(settings.providerOptions),
 		extraBody: jsonText(settings.extraBody),
 		tools: toolForms(settings),
 		maxSteps: numberText(settings.maxSteps),
@@ -213,20 +265,6 @@ export function fieldOf(path: readonly PropertyKey[]): SettingsField | null {
 	return isField(field) ? field : null;
 }
 
-type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
-
-function parseJson(text: string): Parsed<JsonValue> {
-	try {
-		const value: JsonValue = JSON.parse(text);
-		return { ok: true, value };
-	} catch (error) {
-		return {
-			ok: false,
-			error: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-		};
-	}
-}
-
 function parseNumber(text: string): Parsed<number> {
 	const value = Number(text);
 	return Number.isFinite(value)
@@ -268,39 +306,52 @@ function readTools(
 	const entries = tools.flatMap(({ name, options }): [string, JsonObject][] => {
 		const result = readToolOptions(options);
 		if (result.ok) return [[name, result.value]];
-		addToolOptionErrors(errors, name, result.errors);
+		addOptionErrors(errors, toolField(name), result.errors);
 		return [];
 	});
 	return Object.fromEntries(entries);
 }
 
-function addToolOptionErrors(
+type OptionsField = "providerOptions" | ToolField;
+
+function addOptionErrors(
 	errors: FieldErrors,
-	name: string,
+	field: OptionsField,
 	optionErrors: ToolOptionErrors,
 ) {
 	if (optionErrors.options !== undefined) {
-		errors[toolField(name)] = optionErrors.options;
+		errors[field] = optionErrors.options;
 	}
 	for (const [key, message] of Object.entries(optionErrors.fields)) {
-		errors[toolOptionField(name, key)] = message;
+		errors[`${field}.${key}`] = message;
 	}
 }
 
-// The errors of one tool's options, by option key.
-export function toolOptionErrors(
+// The errors of the options at `parent`, by option key.
+function optionErrorsOf(
 	errors: FieldErrors,
-	name: string,
+	parent: OptionsField,
 ): ToolOptionErrors {
-	const prefix = `${toolField(name)}.`;
+	const prefix = `${parent}.`;
 	const fields: Record<string, string> = {};
 	for (const [field, message] of Object.entries(errors)) {
 		if (message !== undefined && field.startsWith(prefix)) {
 			fields[field.slice(prefix.length)] = message;
 		}
 	}
-	const options = errors[toolField(name)];
+	const options = errors[parent];
 	return options === undefined ? { fields } : { options, fields };
+}
+
+export function toolOptionErrors(
+	errors: FieldErrors,
+	name: string,
+): ToolOptionErrors {
+	return optionErrorsOf(errors, toolField(name));
+}
+
+export function providerOptionErrors(errors: FieldErrors): ToolOptionErrors {
+	return optionErrorsOf(errors, "providerOptions");
 }
 
 export function enableTool(form: SettingsForm, name: string): SettingsForm {
@@ -452,6 +503,11 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 		return { onError: form.prefetch, maxUrls: value };
 	}
 
+	const providerOptions = readProviderOptions(form.providerOptions);
+	if (!providerOptions.ok) {
+		addOptionErrors(errors, "providerOptions", providerOptions.errors);
+	}
+
 	// Members left undefined count as not set.
 	const candidate = {
 		provider: form.provider,
@@ -468,13 +524,7 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			paramsSet || (!paramsTouched && original.params !== undefined)
 				? params
 				: undefined,
-		providerOptions: read(
-			"providerOptions",
-			form.providerOptions,
-			before.providerOptions,
-			original.providerOptions,
-			parseJson,
-		),
+		providerOptions: providerOptions.ok ? providerOptions.value : undefined,
 		extraBody: read(
 			"extraBody",
 			form.extraBody,

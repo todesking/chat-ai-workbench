@@ -114,6 +114,15 @@ function fits(field: OptionField, value: JsonValue): boolean {
 	}
 }
 
+// Whether the field's text gives the value back. Unlike `fits`, false for what
+// the field shows but would not take, such as an empty string.
+export function roundTrips(field: OptionField, value: JsonValue): boolean {
+	const text = optionText(value);
+	if (!fits(field, value) || text.trim() === "") return false;
+	const parsed = parseOption(field, text);
+	return parsed.ok && parsed.value === value;
+}
+
 // The text of a field for a value (empty when not set).
 export function optionText(value: JsonValue | undefined): string {
 	if (value === undefined) return "";
@@ -204,7 +213,7 @@ export type ToolOptionsResult =
 	| { ok: true; value: JsonObject }
 	| { ok: false; errors: ToolOptionErrors };
 
-type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
 function parseOption(field: OptionField, text: string): Parsed<JsonValue> {
 	switch (field.type) {
@@ -227,18 +236,23 @@ function parseOption(field: OptionField, text: string): Parsed<JsonValue> {
 	}
 }
 
-function parseJsonObject(text: string): Parsed<JsonObject> {
-	let value: JsonValue;
+export function parseJson(text: string): Parsed<JsonValue> {
 	try {
-		value = JSON.parse(text);
+		const value: JsonValue = JSON.parse(text);
+		return { ok: true, value };
 	} catch (error) {
 		return {
 			ok: false,
 			error: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
 		};
 	}
-	return isObject(value)
-		? { ok: true, value }
+}
+
+function parseJsonObject(text: string): Parsed<JsonObject> {
+	const json = parseJson(text);
+	if (!json.ok) return json;
+	return isObject(json.value)
+		? { ok: true, value: json.value }
 		: { ok: false, error: "Enter a JSON object" };
 }
 

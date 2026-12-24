@@ -62,9 +62,40 @@ function OptionInput({
 	);
 }
 
-// Edits one tool's options: a field per option when the schema allows it,
-// JSON text otherwise. Fields left empty are not set and show the default
+// A field per option. Those left empty are not set and show the default
 // (`defaults` before the schema's) as their placeholder.
+export function OptionInputs({
+	fields,
+	values,
+	defaults,
+	errors,
+	onChange,
+}: {
+	fields: readonly OptionField[];
+	// The texts and the errors, by option key.
+	values: Readonly<Record<string, string>>;
+	defaults?: JsonObject;
+	errors: Readonly<Record<string, string>>;
+	onChange: (key: string, text: string) => void;
+}) {
+	return (
+		<div className="grid gap-3 sm:grid-cols-2">
+			{fields.map((field) => (
+				<OptionInput
+					key={field.key}
+					field={field}
+					value={values[field.key] ?? ""}
+					defaultValue={optionDefault(field, defaults)}
+					error={errors[field.key]}
+					onChange={(text) => onChange(field.key, text)}
+				/>
+			))}
+		</div>
+	);
+}
+
+// Edits one tool's options: a field per option when the schema allows it,
+// JSON text otherwise.
 export function ToolOptionsEditor({
 	name,
 	schema,
@@ -112,20 +143,13 @@ export function ToolOptionsEditor({
 				<p className="text-xs text-destructive">{otherErrors}</p>
 			)}
 			{view.fields.length > 0 && (
-				<div className="grid gap-3 sm:grid-cols-2">
-					{view.fields.map((field) => (
-						<OptionInput
-							key={field.key}
-							field={field}
-							value={view.values[field.key] ?? ""}
-							defaultValue={optionDefault(field, defaults)}
-							error={errors.fields[field.key]}
-							onChange={(text) =>
-								onChange(editOptionField(view, field.key, text))
-							}
-						/>
-					))}
-				</div>
+				<OptionInputs
+					fields={view.fields}
+					values={view.values}
+					defaults={defaults}
+					errors={errors.fields}
+					onChange={(key, text) => onChange(editOptionField(view, key, text))}
+				/>
 			)}
 		</fieldset>
 	);
