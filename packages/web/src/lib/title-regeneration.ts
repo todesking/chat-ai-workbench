@@ -1,4 +1,4 @@
-import type { GenerationEvent } from "@caw/core/shared";
+import type { GenerationEvent } from "@caw/shared";
 import { apiCall, client } from "./api.ts";
 
 export function startTitleRegeneration(conversationId: string) {

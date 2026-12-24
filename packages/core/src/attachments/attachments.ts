@@ -1,3 +1,8 @@
+import {
+	ATTACHMENT_IMAGE_MEDIA_TYPES,
+	ATTACHMENT_MAX_BYTES,
+	type UploadedBlob,
+} from "@caw/shared";
 import { putBlob } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
 import {
@@ -5,11 +10,6 @@ import {
 	PDF_MEDIA_TYPE,
 	uploadMediaType,
 } from "../media-type.ts";
-import {
-	ATTACHMENT_IMAGE_MEDIA_TYPES,
-	ATTACHMENT_MAX_BYTES,
-	type UploadedBlob,
-} from "../shared/content.ts";
 import { AttachmentError } from "./errors.ts";
 
 const BOM = [0xef, 0xbb, 0xbf];

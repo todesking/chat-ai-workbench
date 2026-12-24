@@ -1,4 +1,4 @@
-import type { FilePart } from "@caw/core/shared";
+import type { FilePart } from "@caw/shared";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { MessageInput } from "../../lib/chat-api.ts";
 import { readDraft, writeDraft } from "../../lib/composer-draft.ts";

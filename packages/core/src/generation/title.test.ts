@@ -1,3 +1,4 @@
+import type { Config } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TITLE_REQUEST } from "../context/title-request.ts";
 import {
@@ -10,7 +11,6 @@ import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getGeneration } from "../db/generations.ts";
 import { addMessage, listMessages } from "../db/messages.ts";
 import { type Generation, generations } from "../db/schema.ts";
-import type { Config } from "../shared/config.ts";
 import { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,

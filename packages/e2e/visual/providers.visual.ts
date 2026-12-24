@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { type Config, resolveDataPaths } from "@caw/core";
+import { resolveDataPaths } from "@caw/core";
+import type { Config } from "@caw/shared";
 import {
 	createConversation,
 	sendMessage,

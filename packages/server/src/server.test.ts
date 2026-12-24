@@ -11,19 +11,21 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
 	addMessage,
-	ChatGptLoginSchema,
-	ConversationDetailSchema,
-	ConversationSchema,
 	createConversation,
 	createGeneration,
 	DataDirInUseError,
-	GenerationSchema,
 	openDatabase,
-	PostMessagesResultSchema,
 	putBlob,
 	type ToolFetch,
 } from "@caw/core";
 import { mockLlm } from "@caw/core/testing";
+import {
+	ChatGptLoginSchema,
+	ConversationDetailSchema,
+	ConversationSchema,
+	GenerationSchema,
+	PostMessagesResultSchema,
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import { type RunningServer, startServer } from "./server.ts";

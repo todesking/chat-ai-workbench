@@ -1,4 +1,4 @@
-import type { FilePart } from "@caw/core/shared";
+import type { FilePart } from "@caw/shared";
 import {
 	type ClipboardEvent,
 	type DragEvent,

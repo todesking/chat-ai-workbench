@@ -1,4 +1,4 @@
-import type { FilePart } from "@caw/core/shared";
+import type { FilePart } from "@caw/shared";
 import type { ContentPart } from "./api-types.ts";
 import { messageSources, textWithCitationLinks } from "./citations.ts";
 

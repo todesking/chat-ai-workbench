@@ -1,3 +1,10 @@
+import type {
+	Config,
+	GenerationEvent,
+	JsonObject,
+	ToolCallPart,
+	ToolResultPart,
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import { createConversation } from "../db/conversations.ts";
@@ -11,10 +18,6 @@ import {
 import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { toModelMessages } from "../llm/messages.ts";
-import type { Config } from "../shared/config.ts";
-import type { ToolCallPart, ToolResultPart } from "../shared/content.ts";
-import type { GenerationEvent } from "../shared/generation-events.ts";
-import type { JsonObject } from "../shared/json-value.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolResult } from "../tools/types.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";

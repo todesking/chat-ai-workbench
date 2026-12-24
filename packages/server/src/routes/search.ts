@@ -1,4 +1,5 @@
-import { SearchPageSchema, searchConversations } from "@caw/core";
+import { searchConversations } from "@caw/core";
+import { SearchPageSchema } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";
 import { conversationSummaryView } from "../views.ts";

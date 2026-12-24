@@ -1,5 +1,4 @@
-import type { FilePart } from "@caw/core/shared";
-import { ATTACHMENT_IMAGE_MEDIA_TYPES } from "@caw/core/shared";
+import { ATTACHMENT_IMAGE_MEDIA_TYPES, type FilePart } from "@caw/shared";
 import { FileText, LoaderCircle, Paperclip, X } from "lucide-react";
 import { useRef } from "react";
 import { blobUrl } from "../../lib/tool-parts.ts";

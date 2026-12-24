@@ -1,8 +1,8 @@
+import type { ProjectContext } from "@caw/shared";
 import { getConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { getProject, listProjectDocuments } from "../db/projects.ts";
 import type { Generation } from "../db/schema.ts";
-import type { ProjectContext } from "../shared/projects.ts";
 import {
 	projectDocumentTools,
 	READ_PROJECT_DOCUMENT_TOOL,

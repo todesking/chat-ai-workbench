@@ -1,10 +1,10 @@
-import type { LanguageModelCallOptions } from "ai";
-import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import type { JsonObject } from "../shared/json-value.ts";
 import type {
 	GenerationParams,
 	GenerationSettings,
-} from "../shared/settings.ts";
+	JsonObject,
+} from "@caw/shared";
+import type { LanguageModelCallOptions } from "ai";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { streamLlm } from "./adapter.ts";
 import {
 	anthropicTextStream,

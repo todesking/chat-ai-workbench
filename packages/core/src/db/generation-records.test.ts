@@ -1,5 +1,5 @@
+import type { ModelContext } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ModelContext } from "../shared/context.ts";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import {

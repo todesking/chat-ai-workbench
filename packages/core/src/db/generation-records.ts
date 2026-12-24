@@ -1,16 +1,18 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
-import * as z from "zod";
-import { type ModelContext, ModelContextSchema } from "../shared/context.ts";
 import {
 	type GenerationAttempt,
 	GenerationAttemptSchema,
 	type GenerationUsage,
 	GenerationUsageSchema,
+	type JsonValue,
+	JsonValueSchema,
+	type ModelContext,
+	ModelContextSchema,
 	type ResponseChunk,
 	ResponseChunksSchema,
-} from "../shared/generation.ts";
-import { type JsonValue, JsonValueSchema } from "../shared/json-value.ts";
+} from "@caw/shared";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import * as z from "zod";
 import type { Db } from "./database.ts";
 import {
 	generationAttempts,

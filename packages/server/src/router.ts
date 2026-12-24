@@ -8,7 +8,7 @@ import type {
 	Logger,
 	Providers,
 } from "@caw/core";
-import { type ApiErrorCode, apiErrorBodySchema } from "@caw/core";
+import { type ApiErrorCode, apiErrorBodySchema } from "@caw/shared";
 import { OpenAPIHono, type z } from "@hono/zod-openapi";
 import { type ErrorBody, errorResponse, validationError } from "./errors.ts";
 

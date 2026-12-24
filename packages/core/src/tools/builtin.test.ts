@@ -1,5 +1,5 @@
+import type { JsonObject } from "@caw/shared";
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../shared/json-value.ts";
 import { defaultToolRegistry } from "./builtin.ts";
 
 function settingsIssues(tools: Record<string, JsonObject>) {

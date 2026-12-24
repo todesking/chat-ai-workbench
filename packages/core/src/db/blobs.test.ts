@@ -1,5 +1,5 @@
+import type { MessageContent } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MessageContent } from "../shared/content.ts";
 import {
 	deleteUnreferencedBlobs,
 	getBlob,

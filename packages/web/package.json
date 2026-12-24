@@ -14,7 +14,7 @@
 		"check:styles": "node scripts/check-styles.ts src"
 	},
 	"dependencies": {
-		"@caw/core": "workspace:*",
+		"@caw/shared": "workspace:*",
 		"@tanstack/react-query": "^5.108.3",
 		"@tanstack/react-router": "^1.170.46",
 		"class-variance-authority": "^0.7.1",

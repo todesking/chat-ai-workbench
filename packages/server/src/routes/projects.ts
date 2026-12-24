@@ -1,6 +1,4 @@
 import {
-	CreateProjectBodySchema,
-	CreateProjectDocumentBodySchema,
 	createProject,
 	createTextProjectDocument,
 	deleteProjectDocument,
@@ -11,25 +9,29 @@ import {
 	listProjectDocuments,
 	listProjects,
 	PDF_DOCUMENT_MAX_BYTES,
-	PROJECT_DOCUMENT_NAME_MAX_LENGTH,
 	type ProjectDocument,
+	type ProjectWithActivity,
+	renameProjectDocument,
+	restoreProject,
+	trashProject,
+	updateProject,
+	updateProjectDocumentText,
+	uploadProjectDocument,
+} from "@caw/core";
+import {
+	CreateProjectBodySchema,
+	CreateProjectDocumentBodySchema,
+	PROJECT_DOCUMENT_NAME_MAX_LENGTH,
 	ProjectDocumentDetailSchema,
 	ProjectDocumentListSchema,
 	ProjectDocumentSchema,
 	ProjectListSchema,
 	ProjectListStateSchema,
 	ProjectSchema,
-	type ProjectWithActivity,
-	renameProjectDocument,
-	restoreProject,
-	trashProject,
 	UpdateProjectBodySchema,
 	UpdateProjectDocumentBodySchema,
 	UploadProjectDocumentBodySchema,
-	updateProject,
-	updateProjectDocumentText,
-	uploadProjectDocument,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { ApiError, errorResponse, validationError } from "../errors.ts";

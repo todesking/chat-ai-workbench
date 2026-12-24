@@ -1,4 +1,4 @@
-import { type GenerationSettings, getPresetStatus } from "@caw/core/shared";
+import { type GenerationSettings, getPresetStatus } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import {
 	DIFF_CONTEXT_LINES,

@@ -1,20 +1,22 @@
 import {
+	createConversation,
+	createProject,
+	getBlob,
+	softDeleteConversation,
+} from "@caw/core";
+import { pdfBytes } from "@caw/core/testing";
+import {
 	type AppEvent,
 	ConversationDetailSchema,
 	ConversationPageSchema,
 	ConversationSchema,
-	createConversation,
-	createProject,
-	getBlob,
 	PostMessagesResultSchema,
 	ProjectDocumentDetailSchema,
 	ProjectDocumentListSchema,
 	ProjectDocumentSchema,
 	ProjectListSchema,
 	ProjectSchema,
-	softDeleteConversation,
-} from "@caw/core";
-import { pdfBytes } from "@caw/core/testing";
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,

@@ -2,13 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	type AppEvent,
 	AppEventBus,
-	AppEventSchema,
 	backupDatabase,
 	ChatGptAuth,
 	type ChatGptAuthSource,
-	type Config,
 	ConfigStore,
 	type Db,
 	GenerationRunner,
@@ -19,6 +16,7 @@ import {
 	type ToolRegistry,
 } from "@caw/core";
 import { type MockLlm, type MockLlmStream, mockLlm } from "@caw/core/testing";
+import { type AppEvent, AppEventSchema, type Config } from "@caw/shared";
 import { expect } from "vitest";
 import * as z from "zod";
 import { type CreateAppOptions, createApp } from "./app.ts";

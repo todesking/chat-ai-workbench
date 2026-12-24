@@ -1,4 +1,4 @@
-import { MESSAGE_ASIDE_QUOTE_MAX_LENGTH } from "@caw/core/shared";
+import { MESSAGE_ASIDE_QUOTE_MAX_LENGTH } from "@caw/shared";
 import { MessageSquareQuote } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { quoteOfRange } from "../markdown/source-selection.ts";

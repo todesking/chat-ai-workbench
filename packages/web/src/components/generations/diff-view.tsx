@@ -3,7 +3,7 @@ import type {
 	JsonValue,
 	Preset,
 	PresetSettings,
-} from "@caw/core/shared";
+} from "@caw/shared";
 import { cn } from "cn";
 import { type ReactNode, useMemo, useState } from "react";
 import {

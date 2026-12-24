@@ -1,4 +1,4 @@
-import { type JsonObject, ToolInfoSchema } from "@caw/core/shared";
+import { type JsonObject, ToolInfoSchema } from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";

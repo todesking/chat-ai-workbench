@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
+import type { JsonObject } from "@caw/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { JsonObject } from "../../shared/json-value.ts";
 import { createToolRegistry, optionsJsonSchema } from "../registry.ts";
 import { type TestToolContext, testToolContext } from "../test-helpers.ts";
 import type { ToolFetch, ToolFetchInit, ToolResult } from "../types.ts";

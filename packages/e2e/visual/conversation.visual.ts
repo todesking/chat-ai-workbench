@@ -1,4 +1,4 @@
-import type { ContentPart } from "@caw/core";
+import type { ContentPart } from "@caw/shared";
 import type { Locator, Page } from "@playwright/test";
 import {
 	importConversation,

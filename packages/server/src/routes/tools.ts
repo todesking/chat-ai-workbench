@@ -1,12 +1,12 @@
+import type { Tool } from "@caw/core";
 import {
 	type Config,
 	formatIssues,
 	type JsonObject,
 	SettingsError,
-	type Tool,
 	ToolInfoSchema,
 	ToolOptionsBodySchema,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute } from "@hono/zod-openapi";
 import { notFound } from "../errors.ts";
 import { NameParamSchema } from "../params.ts";

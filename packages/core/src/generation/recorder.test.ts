@@ -1,3 +1,4 @@
+import type { ContentPart, ModelContext } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
@@ -9,8 +10,6 @@ import {
 } from "../db/generation-records.ts";
 import { createGeneration, getGeneration } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
-import type { ContentPart } from "../shared/content.ts";
-import type { ModelContext } from "../shared/context.ts";
 import { GenerationRecorder, type RecordedLlmCall } from "./recorder.ts";
 import { MockLlmStream } from "./test-helpers.ts";
 

@@ -5,7 +5,6 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
-		"./shared": "./src/shared/index.ts",
 		"./testing": "./src/generation/test-helpers.ts"
 	},
 	"scripts": {
@@ -17,6 +16,7 @@
 		"@ai-sdk/google": "^4.0.124",
 		"@ai-sdk/openai": "^4.0.122",
 		"@ai-sdk/openai-compatible": "^3.0.94",
+		"@caw/shared": "workspace:*",
 		"@joplin/turndown-plugin-gfm": "^1.0.71",
 		"@mozilla/readability": "^0.6.0",
 		"ai": "^7.0.179",

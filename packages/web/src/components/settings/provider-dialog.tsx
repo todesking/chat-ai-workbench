@@ -1,4 +1,4 @@
-import { hasConnectionFields } from "@caw/core/shared";
+import { hasConnectionFields } from "@caw/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";

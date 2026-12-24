@@ -1,5 +1,5 @@
-import type { Config } from "@caw/core";
 import { pdfBytes } from "@caw/core/testing";
+import type { Config } from "@caw/shared";
 import { parseResponse } from "hono/client";
 import {
 	type ApiClient,

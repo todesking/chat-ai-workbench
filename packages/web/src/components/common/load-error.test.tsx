@@ -1,4 +1,4 @@
-import type { AppEvent } from "@caw/core/shared";
+import type { AppEvent } from "@caw/shared";
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {

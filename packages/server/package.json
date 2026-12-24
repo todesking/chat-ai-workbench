@@ -13,6 +13,7 @@
 	},
 	"dependencies": {
 		"@caw/core": "workspace:*",
+		"@caw/shared": "workspace:*",
 		"@hono/node-server": "^2.1.11",
 		"@hono/zod-openapi": "^1.6.3",
 		"hono": "^4.13.20",

@@ -1,14 +1,15 @@
 // The rules a message must follow to be stored, shared by posting messages
 // and importing conversations.
-import { hasBlob } from "../db/blobs.ts";
-import type { Db } from "../db/database.ts";
-import { RepositoryError } from "../db/errors.ts";
-import type { MessageContent } from "../shared/content.ts";
+
 import {
 	type MessageAside,
 	MessageAsideSchema,
+	type MessageContent,
 	type MessageRole,
-} from "../shared/conversation.ts";
+} from "@caw/shared";
+import { hasBlob } from "../db/blobs.ts";
+import type { Db } from "../db/database.ts";
+import { RepositoryError } from "../db/errors.ts";
 import { GenerationRequestError } from "./errors.ts";
 
 type CheckedMessage = {

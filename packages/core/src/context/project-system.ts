@@ -1,5 +1,4 @@
-import type { SystemSection } from "../shared/context.ts";
-import type { ProjectContext } from "../shared/projects.ts";
+import type { ProjectContext, SystemSection } from "@caw/shared";
 import {
 	READ_PROJECT_DOCUMENT_TOOL,
 	SEARCH_PROJECT_DOCUMENTS_TOOL,

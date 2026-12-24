@@ -1,3 +1,15 @@
+import type {
+	GenerationErrorInfo,
+	GenerationSettings,
+	JsonValue,
+	MessageAside,
+	MessageContent,
+	ModelContext,
+	ProjectContext,
+	ProviderSnapshot,
+	ResponseChunk,
+	ToolOptions,
+} from "@caw/shared";
 import { sql } from "drizzle-orm";
 import {
 	type AnySQLiteColumn,
@@ -10,18 +22,6 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { MessageContent } from "../shared/content.ts";
-import type { ModelContext } from "../shared/context.ts";
-import type { MessageAside } from "../shared/conversation.ts";
-import type {
-	GenerationErrorInfo,
-	ProviderSnapshot,
-	ResponseChunk,
-	ToolOptions,
-} from "../shared/generation.ts";
-import type { JsonValue } from "../shared/json-value.ts";
-import type { ProjectContext } from "../shared/projects.ts";
-import type { GenerationSettings } from "../shared/settings.ts";
 
 export const projects = sqliteTable("projects", {
 	id: text("id").primaryKey(),

@@ -1,4 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
+import type {
+	ContentPart,
+	GenerationAttempt,
+	GenerationErrorInfo,
+	GenerationEventData,
+	MessageContent,
+	ProjectContext,
+	ToolOptions,
+} from "@caw/shared";
 import type { Db } from "../db/database.ts";
 import {
 	appendResponseChunks,
@@ -16,14 +25,6 @@ import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { LlmRawData, LlmStream } from "../llm/types.ts";
 import type { Logger } from "../logger.ts";
-import type { ContentPart, MessageContent } from "../shared/content.ts";
-import type {
-	GenerationAttempt,
-	GenerationErrorInfo,
-	ToolOptions,
-} from "../shared/generation.ts";
-import type { GenerationEventData } from "../shared/generation-events.ts";
-import type { ProjectContext } from "../shared/projects.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import type { Outcome } from "./execution.ts";
 import { saveTitle } from "./title.ts";

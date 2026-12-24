@@ -1,7 +1,7 @@
+import { ATTACHMENT_MAX_BYTES } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getBlob } from "../db/blobs.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
-import { ATTACHMENT_MAX_BYTES } from "../shared/content.ts";
 import { attachmentMediaType, uploadAttachment } from "./attachments.ts";
 
 let db: Db;

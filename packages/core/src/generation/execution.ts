@@ -1,4 +1,22 @@
 import { randomUUID } from "node:crypto";
+import {
+	type ContentPart,
+	DEFAULT_PREFETCH_MAX_URLS,
+	formatIssues,
+	type GenerationErrorInfo,
+	type GenerationEventData,
+	type GenerationSettings,
+	type JsonObject,
+	type JsonValue,
+	type MessageContent,
+	type ModelContext,
+	type PrefetchUrls,
+	type ProjectContext,
+	type ReasoningPart,
+	type TextPart,
+	type ToolCallPart,
+	type ToolResultPart,
+} from "@caw/shared";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import {
 	buildModelContext,
@@ -23,25 +41,6 @@ import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
-import type {
-	ContentPart,
-	MessageContent,
-	ReasoningPart,
-	TextPart,
-	ToolCallPart,
-	ToolResultPart,
-} from "../shared/content.ts";
-import type { ModelContext } from "../shared/context.ts";
-import type { GenerationErrorInfo } from "../shared/generation.ts";
-import type { GenerationEventData } from "../shared/generation-events.ts";
-import type { JsonObject, JsonValue } from "../shared/json-value.ts";
-import type { ProjectContext } from "../shared/projects.ts";
-import {
-	DEFAULT_PREFETCH_MAX_URLS,
-	formatIssues,
-	type GenerationSettings,
-	type PrefetchUrls,
-} from "../shared/settings.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
 import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/web-fetch.ts";

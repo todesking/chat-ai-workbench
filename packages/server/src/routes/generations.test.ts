@@ -8,19 +8,9 @@ import {
 	createTextProjectDocument,
 	createToolRegistry,
 	defineTool,
-	GenerationEventSchema,
-	GenerationPageSchema,
-	GenerationSchema,
-	type GenerationToolRun,
 	getMessage,
 	getMessageByGenerationId,
-	LlmCallRawSchema,
-	LlmCallTokensSchema,
-	type MessageContent,
-	PostMessagesResultSchema,
 	putBlob,
-	ResolvedModelContextSchema,
-	type ResponseChunk,
 	saveRequestBody,
 	softDeleteConversation,
 	TITLE_REQUEST,
@@ -32,6 +22,18 @@ import {
 	settle,
 	withStatus,
 } from "@caw/core/testing";
+import {
+	GenerationEventSchema,
+	GenerationPageSchema,
+	GenerationSchema,
+	type GenerationToolRun,
+	LlmCallRawSchema,
+	LlmCallTokensSchema,
+	type MessageContent,
+	PostMessagesResultSchema,
+	ResolvedModelContextSchema,
+	type ResponseChunk,
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import {

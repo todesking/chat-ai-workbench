@@ -1,4 +1,9 @@
 import {
+	type ConversationListState,
+	type GenerationSettings,
+	GenerationSettingsSchema,
+} from "@caw/shared";
+import {
 	and,
 	desc,
 	eq,
@@ -9,11 +14,6 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import type { ConversationListState } from "../shared/conversation.ts";
-import {
-	type GenerationSettings,
-	GenerationSettingsSchema,
-} from "../shared/settings.ts";
 import { uuidv7 } from "../uuid.ts";
 import {
 	type CursorConditions,

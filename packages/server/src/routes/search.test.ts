@@ -2,10 +2,10 @@ import {
 	addMessage,
 	createConversation,
 	type Message,
-	SearchPageSchema,
 	softDeleteConversation,
 	updateConversation,
 } from "@caw/core";
+import { SearchPageSchema } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createTestContext,

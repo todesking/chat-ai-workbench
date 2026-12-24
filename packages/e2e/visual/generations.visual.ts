@@ -1,4 +1,4 @@
-import type { Config } from "@caw/core";
+import type { Config } from "@caw/shared";
 import type { Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {

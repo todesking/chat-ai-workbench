@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AppEvent } from "@caw/shared";
 import {
 	type CryptoKey,
 	exportJWK,
@@ -10,7 +11,6 @@ import {
 	SignJWT,
 } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { AppEvent } from "../shared/app-events.ts";
 import { type ChatGptAccount, ChatGptAuthFile } from "./auth-file.ts";
 import {
 	CHATGPT_AUTHORIZE_URL,

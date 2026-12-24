@@ -1,14 +1,14 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { FetchFunction } from "@caw/core";
 import {
 	ConfigSchema,
 	ConversationSchema,
-	type FetchFunction,
 	GenerationSchema,
 	ModelListSchema,
 	PostMessagesResultSchema,
 	ProviderSchema,
-} from "@caw/core";
+} from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createTestContext,

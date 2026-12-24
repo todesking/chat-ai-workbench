@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { ConfigSchema } from "@caw/core";
+import { ConfigSchema } from "@caw/shared";
 import type { Locator, Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {

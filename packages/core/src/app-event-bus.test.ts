@@ -1,6 +1,6 @@
+import type { AppEvent } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import { AppEventBus, type AppEventObserver } from "./app-event-bus.ts";
-import type { AppEvent } from "./shared/app-events.ts";
 
 const config: AppEvent = { type: "config" };
 

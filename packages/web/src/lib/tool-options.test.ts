@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "@caw/core/shared";
+import type { JsonObject, JsonValue } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import {
 	combinedOptionErrors,

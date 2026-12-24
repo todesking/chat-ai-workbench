@@ -1,4 +1,4 @@
-import type { AppEvent } from "@caw/core/shared";
+import type { AppEvent } from "@caw/shared";
 import type { QueryClient, QueryFilters } from "@tanstack/react-query";
 import { queryKeys } from "./queries.ts";
 

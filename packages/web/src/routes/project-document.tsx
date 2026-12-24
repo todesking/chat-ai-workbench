@@ -1,4 +1,4 @@
-import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/core/shared";
+import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useBlocker } from "@tanstack/react-router";
 import { cn } from "cn";

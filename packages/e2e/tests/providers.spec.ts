@@ -1,7 +1,8 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Config, ConfigSchema, resolveDataPaths } from "@caw/core";
+import { resolveDataPaths } from "@caw/core";
+import { type Config, ConfigSchema } from "@caw/shared";
 import type { Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {

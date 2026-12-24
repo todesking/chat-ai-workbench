@@ -1,18 +1,16 @@
-import * as z from "zod";
-import { errorMessage } from "../error-message.ts";
-import type { LlmTool } from "../llm/types.ts";
-import type { ToolConfig } from "../shared/config.ts";
 import {
+	applyMergePatch,
+	formatIssues,
 	type JsonObject,
 	JsonObjectSchema,
 	type JsonValue,
-} from "../shared/json-value.ts";
-import { applyMergePatch } from "../shared/merge-patch.ts";
-import {
-	formatIssues,
 	type SettingsIssue,
+	type ToolConfig,
 	zodIssues,
-} from "../shared/settings.ts";
+} from "@caw/shared";
+import * as z from "zod";
+import { errorMessage } from "../error-message.ts";
+import type { LlmTool } from "../llm/types.ts";
 import {
 	type Tool,
 	type ToolExecutionContext,

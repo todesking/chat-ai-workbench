@@ -1,8 +1,4 @@
-import {
-	APP_EVENT_TYPES,
-	type AppEvent,
-	AppEventSchema,
-} from "@caw/core/shared";
+import { APP_EVENT_TYPES, type AppEvent, AppEventSchema } from "@caw/shared";
 
 export type AppEventStreamHandlers = {
 	// Connected, also after a dropped connection. Changes made while

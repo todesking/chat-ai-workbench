@@ -1,4 +1,4 @@
-import { PROJECT_NAME_MAX_LENGTH } from "@caw/core/shared";
+import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { apiCall, client, errorMessage } from "../../lib/api.ts";

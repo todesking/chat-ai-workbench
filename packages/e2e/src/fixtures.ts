@@ -1,4 +1,4 @@
-import type { Config } from "@caw/core";
+import type { Config } from "@caw/shared";
 import { test as base } from "@playwright/test";
 import { type ApiClient, apiClient } from "./api.ts";
 import { ChildServer } from "./child-server.ts";

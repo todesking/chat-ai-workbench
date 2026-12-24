@@ -1,7 +1,9 @@
+import {
+	type JsonObject,
+	ProviderTypeSchema,
+	type ReasoningLevel,
+} from "@caw/shared";
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../../shared/json-value.ts";
-import { ProviderTypeSchema } from "../../shared/providers.ts";
-import type { ReasoningLevel } from "../../shared/settings.ts";
 import { type ProviderCall, providerDriver } from "./index.ts";
 
 const call: ProviderCall = {

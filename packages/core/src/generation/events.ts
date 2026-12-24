@@ -1,9 +1,9 @@
-import type { EventObserver } from "../event-iterator.ts";
 import {
 	type GenerationEvent,
 	type GenerationEventData,
 	isTerminalEvent,
-} from "../shared/generation-events.ts";
+} from "@caw/shared";
+import type { EventObserver } from "../event-iterator.ts";
 
 export type GenerationEventObserver = EventObserver<GenerationEvent>;
 

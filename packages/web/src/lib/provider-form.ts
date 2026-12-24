@@ -1,4 +1,4 @@
-import { hasConnectionFields } from "@caw/core/shared";
+import { hasConnectionFields } from "@caw/shared";
 import type { Provider, ProviderBody, ProviderType } from "./api-types.ts";
 
 export const PROVIDER_TYPES = [

@@ -1,10 +1,11 @@
-import type { JsonValue, LlmError, LlmErrorCode, ModelInfo } from "@caw/core";
+import type { LlmError, LlmErrorCode, ModelInfo } from "@caw/core";
 import {
+	type JsonValue,
 	ModelListSchema,
 	ProviderBodySchema,
 	ProviderSchema,
 	SecretBodySchema,
-} from "@caw/core";
+} from "@caw/shared";
 import { createRoute } from "@hono/zod-openapi";
 import { ApiError, notFound } from "../errors.ts";
 import { NameParamSchema, ProviderIdParamSchema } from "../params.ts";

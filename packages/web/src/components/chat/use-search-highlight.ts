@@ -1,4 +1,4 @@
-import { splitSearchQuery } from "@caw/core/shared";
+import { splitSearchQuery } from "@caw/shared";
 import { useEffect } from "react";
 import { highlightRanges } from "../../lib/text-highlight.ts";
 

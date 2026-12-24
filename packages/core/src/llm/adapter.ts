@@ -1,4 +1,12 @@
 import {
+	type GenerationUsage,
+	type JsonValue,
+	JsonValueSchema,
+	type LlmPartType,
+	type ProviderMetadata,
+	ProviderMetadataSchema,
+} from "@caw/shared";
+import {
 	isStepCount,
 	jsonSchema,
 	type LanguageModelUsage,
@@ -6,12 +14,6 @@ import {
 	type ToolSet,
 	tool,
 } from "ai";
-import {
-	type ProviderMetadata,
-	ProviderMetadataSchema,
-} from "../shared/content.ts";
-import type { GenerationUsage } from "../shared/generation.ts";
-import { type JsonValue, JsonValueSchema } from "../shared/json-value.ts";
 import { providerDriver } from "./drivers/index.ts";
 import { normalizeError } from "./errors.ts";
 import { toModelMessages } from "./messages.ts";
@@ -19,7 +21,6 @@ import { RecordingFetch } from "./recording-fetch.ts";
 import type {
 	LlmAdapterOptions,
 	LlmEvent,
-	LlmPartType,
 	LlmRequest,
 	LlmStream,
 	LlmTool,

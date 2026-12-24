@@ -1,6 +1,6 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
+import type { JsonValue } from "@caw/shared";
 import * as z from "zod";
-import type { JsonValue } from "../../shared/json-value.ts";
 import { isJsonObject } from "../messages.ts";
 import type { RemoteModel } from "../models.ts";
 import {

@@ -1,11 +1,9 @@
+import type { AppEvent, Config, MessageContent } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getGeneration } from "../db/generations.ts";
 import { listMessages } from "../db/messages.ts";
-import type { AppEvent } from "../shared/app-events.ts";
-import type { Config } from "../shared/config.ts";
-import type { MessageContent } from "../shared/content.ts";
 import { GenerationRunner } from "./runner.ts";
 import { type MockLlm, mockLlm, testProviders } from "./test-helpers.ts";
 

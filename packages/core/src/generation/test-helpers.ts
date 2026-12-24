@@ -1,3 +1,12 @@
+import type {
+	Config,
+	GenerationAttempt,
+	GenerationStatus,
+	GenerationUsage,
+	JsonValue,
+	ProviderMetadata,
+	ResponseChunk,
+} from "@caw/shared";
 import { resolvedProvider } from "../config/providers.ts";
 import type { Db } from "../db/database.ts";
 import { getMessageStatus } from "../db/messages.ts";
@@ -9,15 +18,6 @@ import type {
 	LlmRequest,
 	LlmStream,
 } from "../llm/types.ts";
-import type { Config } from "../shared/config.ts";
-import type { ProviderMetadata } from "../shared/content.ts";
-import type {
-	GenerationAttempt,
-	GenerationStatus,
-	GenerationUsage,
-	ResponseChunk,
-} from "../shared/generation.ts";
-import type { JsonValue } from "../shared/json-value.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
 export {

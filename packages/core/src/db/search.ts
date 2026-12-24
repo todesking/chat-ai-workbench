@@ -1,14 +1,14 @@
-import { and, desc, eq, isNull, lt, or, type SQL, sql } from "drizzle-orm";
-import { stripCitationMarkers } from "../shared/citations.ts";
-import type { MessageAside } from "../shared/conversation.ts";
 import {
 	type ConversationSearchHit,
 	highlightSegments,
+	type MessageAside,
 	SEARCH_QUERY_MAX_LENGTH,
 	SEARCH_QUERY_MAX_TERMS,
 	type SearchSegment,
 	splitSearchQuery,
-} from "../shared/search.ts";
+	stripCitationMarkers,
+} from "@caw/shared";
+import { and, desc, eq, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import {
 	type ConversationWithStatus,
 	withConversationStatus,

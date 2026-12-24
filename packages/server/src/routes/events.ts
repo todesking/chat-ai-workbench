@@ -1,4 +1,5 @@
-import { type AppEvent, toEventIterator } from "@caw/core";
+import { toEventIterator } from "@caw/core";
+import type { AppEvent } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { type AppDeps, createRouter, errorResponses } from "../router.ts";

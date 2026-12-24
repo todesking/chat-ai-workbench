@@ -1,17 +1,15 @@
 import {
-	type ApiErrorCode,
 	ApiKeyError,
 	AttachmentError,
 	ConfigStoreError,
 	DocumentError,
 	GenerationRequestError,
 	ImportError,
-	type JsonValue,
 	type Logger,
 	RepositoryError,
 	SecretsFileError,
-	SettingsError,
 } from "@caw/core";
+import { type ApiErrorCode, type JsonValue, SettingsError } from "@caw/shared";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";

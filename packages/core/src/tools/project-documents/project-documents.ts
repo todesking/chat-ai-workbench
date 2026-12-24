@@ -1,8 +1,8 @@
+import type { JsonObject } from "@caw/shared";
 import * as z from "zod";
 import { RepositoryError } from "../../db/errors.ts";
 import { isTextMediaType } from "../../media-type.ts";
 import type { ProjectDocumentReader } from "../../projects/reader.ts";
-import type { JsonObject } from "../../shared/json-value.ts";
 import {
 	defineTool,
 	type Tool,

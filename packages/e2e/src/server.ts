@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Config, resolveDataPaths } from "@caw/core";
+import { resolveDataPaths } from "@caw/core";
 import { startServer } from "@caw/server";
+import type { Config } from "@caw/shared";
 import { createSiteToolFetch, type ToolAnswers } from "./tool-fetch.ts";
 
 export const WEB_ROOT = fileURLToPath(

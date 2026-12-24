@@ -1,5 +1,5 @@
-import type { ApiErrorCode } from "@caw/core/shared";
 import type { AppType } from "@caw/server";
+import type { ApiErrorCode } from "@caw/shared";
 import {
 	type ClientResponse,
 	DetailedError,

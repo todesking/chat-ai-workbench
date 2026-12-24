@@ -1,4 +1,4 @@
-import type { GenerationEventData as EventData } from "@caw/core/shared";
+import type { GenerationEventData as EventData } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import {
 	applyGenerationEvent,

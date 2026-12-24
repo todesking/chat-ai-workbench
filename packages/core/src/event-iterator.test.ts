@@ -1,7 +1,7 @@
+import type { GenerationEvent } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import { toEventIterator } from "./event-iterator.ts";
 import { GenerationEventBuffer } from "./generation/events.ts";
-import type { GenerationEvent } from "./shared/generation-events.ts";
 
 async function collect(
 	iterator: AsyncIterable<GenerationEvent>,
