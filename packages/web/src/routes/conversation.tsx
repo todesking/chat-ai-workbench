@@ -23,7 +23,6 @@ import { useThreadScrollRestoration } from "../components/chat/use-thread-scroll
 import { RefetchNotice } from "../components/common/load-error.tsx";
 import { Page, Placeholder } from "../components/common/page.tsx";
 import { useDocumentTitle } from "../components/common/use-document-title.ts";
-import { UNTITLED } from "../components/conversations/conversation-list.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { conversationDraftKey } from "../lib/composer-draft.ts";
@@ -31,6 +30,7 @@ import {
 	validateConversationSearch,
 	withoutSearchHit,
 } from "../lib/conversation-search.ts";
+import { UNTITLED } from "../lib/conversation-title.ts";
 import {
 	appSettingsQuery,
 	DEFAULT_SUBMIT_KEY,

@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { ChevronDown, Trash2 } from "lucide-react";
 import type { MouseEvent } from "react";
 import type { GenerationSummary } from "../../lib/api-types.ts";
+import { UNTITLED } from "../../lib/conversation-title.ts";
 import {
 	conversationLink,
 	formatElapsed,
@@ -18,7 +19,6 @@ import {
 	SIDEBAR_INLINE_QUERY,
 	useMediaQuery,
 } from "../../lib/use-media-query.ts";
-import { UNTITLED } from "../conversations/conversation-list.tsx";
 import { Button } from "../ui/button.tsx";
 import {
 	DropdownMenu,
