@@ -315,39 +315,102 @@ describe("SearchPage", () => {
 		next.resolve();
 	});
 
-	it("still waits to load more when going back to a query", async () => {
-		let refetch: ReturnType<typeof deferred> | undefined;
-		mockApi([
-			searchRoute(async (request) => {
-				const q = request.url.searchParams.get("q");
-				if (request.url.searchParams.has("cursor")) {
-					return page([item(`${q}-2`, {}, `More ${q}`)]);
-				}
-				if (q === "aaa") await refetch?.promise;
-				return page([item(`${q}-1`, {}, `About ${q}`)], "cursor-1");
-			}),
-		]);
-		const { router } = await renderApp("/search?q=aaa");
-		await results();
-		await router.navigate({ to: "/settings/general" });
-		await waitFor(() =>
-			expect(screen.queryByRole("list", { name: "Search results" })).toBeNull(),
-		);
-		refetch = deferred();
-		await router.navigate({ to: "/search", search: { q: "aaa" } });
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Load more" }),
-		);
+	describe("when Load more waits for a refetch", () => {
+		// Opens the results of "aaa" while they are refetched, until `resolve` is
+		// called, and presses "Load more".
+		async function loadMoreDuringRefetch() {
+			let refetch: ReturnType<typeof deferred> | undefined;
+			const api = mockApi([
+				searchRoute(async (request) => {
+					const q = request.url.searchParams.get("q");
+					if (request.url.searchParams.has("cursor")) {
+						return page([item(`${q}-2`, {}, `More ${q}`)]);
+					}
+					if (q === "aaa") await refetch?.promise;
+					return page([item(`${q}-1`, {}, `About ${q}`)], "cursor-1");
+				}),
+			]);
+			const { router, queryClient } = await renderApp("/search?q=aaa");
+			await results();
+			const search = async (q: string) => {
+				await router.navigate({ to: "/search", search: { q } });
+				expect(await screen.findByText(`About ${q}`)).toBeInTheDocument();
+			};
+			const leave = async () => {
+				await router.navigate({ to: "/settings/general" });
+				await waitFor(() =>
+					expect(
+						screen.queryByRole("list", { name: "Search results" }),
+					).toBeNull(),
+				);
+			};
+			await leave();
+			const held = deferred();
+			refetch = held;
+			await search("aaa");
+			await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+			expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+			return {
+				search,
+				leave,
+				resolve: async () => {
+					held.resolve();
+					await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+				},
+				loadedMore: () =>
+					searchRequests(api.requests)
+						.filter((query) => query.cursor !== undefined)
+						.map((query) => query.q),
+			};
+		}
 
-		await router.navigate({ to: "/search", search: { q: "bbb" } });
-		expect(await screen.findByText("About bbb")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+		it("still waits when going back to the query", async () => {
+			const { search, resolve, loadedMore } = await loadMoreDuringRefetch();
+			await search("bbb");
+			expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
 
-		await router.navigate({ to: "/search", search: { q: "aaa" } });
-		expect(await screen.findByText("About aaa")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
-		refetch.resolve();
-		expect(await screen.findByText("More aaa")).toBeInTheDocument();
+			await search("aaa");
+			expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+			await resolve();
+			expect(await screen.findByText("More aaa")).toBeInTheDocument();
+			expect(loadedMore()).toEqual(["aaa"]);
+		});
+
+		it("does not load more of another query shown by then", async () => {
+			const { search, resolve, loadedMore } = await loadMoreDuringRefetch();
+			await search("bbb");
+			await resolve();
+			expect(loadedMore()).toEqual([]);
+			expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+
+			// Nothing is left waiting for the first query either.
+			await search("aaa");
+			await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+			expect(await screen.findByText("More aaa")).toBeInTheDocument();
+			expect(loadedMore()).toEqual(["aaa"]);
+		});
+
+		it("loads more of no other query after leaving the page", async () => {
+			const { search, leave, resolve, loadedMore } =
+				await loadMoreDuringRefetch();
+			await leave();
+			await search("bbb");
+			await resolve();
+			await waitFor(() => expect(loadedMore()).toEqual(["aaa"]));
+			expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+			expect(screen.queryByText("More bbb")).toBeNull();
+		});
+
+		it("loads nothing after leaving the page from another query", async () => {
+			const { search, leave, resolve, loadedMore } =
+				await loadMoreDuringRefetch();
+			await search("bbb");
+			await leave();
+			await resolve();
+			expect(loadedMore()).toEqual([]);
+			await search("aaa");
+			expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+		});
 	});
 
 	it("keeps the results when the next page fails", async () => {
