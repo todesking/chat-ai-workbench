@@ -716,6 +716,97 @@ test("keeps the back link's arrow and tells a PDF's text from the name field on 
 	await expect(text).not.toHaveCSS("background-color", nameBackground);
 });
 
+test("gives a document's name and the link back the width of a narrow screen", async ({
+	page,
+	api,
+}) => {
+	const project = "Notes on the ferries of the East African coast in the rains";
+	const { id } = await createProject(api, project);
+	const documents = api.api.projects[":id"].documents;
+	const name = "Interviews with the harbour master about the ferries, final";
+	const pdf = await parseResponse(
+		documents.upload.$post({
+			param: { id },
+			form: {
+				file: new File([pdfBytes({ pages: [["Ferries"]] })], `${name}.pdf`, {
+					type: "application/pdf",
+				}),
+			},
+		}),
+	);
+	const text = await parseResponse(
+		documents.$post({ param: { id }, json: { name, text: "Ferries" } }),
+	);
+	await page.setViewportSize({ width: 390, height: 844 });
+	const heading = page.getByRole("main").getByRole("heading", { level: 1 });
+	const back = page.getByRole("link", { name: `Back to ${project}` });
+	const save = page.getByRole("button", { name: "Save" });
+
+	await page.goto(`/p/${id}/documents/${pdf.id}`);
+	await expect(heading).toHaveText(`${name}.pdf`);
+	await expect(back).toBeVisible();
+	const { width } = await boxOf(page.getByRole("textbox", { name: "Name" }));
+	expect((await boxOf(heading)).width).toBeCloseTo(width, 0);
+	const backBox = await boxOf(back);
+	expect(backBox.width).toBeCloseTo(width, 0);
+	const open = page.getByRole("link", { name: "Open original file" });
+	for (const action of [open, save]) {
+		expect((await boxOf(action)).y).toBeGreaterThanOrEqual(
+			backBox.y + backBox.height,
+		);
+	}
+
+	// Save alone leaves the name enough room beside it.
+	await page.goto(`/p/${id}/documents/${text.id}`);
+	await expect(heading).toHaveText(name);
+	const headingBox = await boxOf(heading);
+	const saveBox = await boxOf(save);
+	expect(saveBox.x).toBeGreaterThanOrEqual(headingBox.x + headingBox.width);
+	expect(saveBox.y).toBeLessThan(headingBox.y + headingBox.height);
+});
+
+for (const [screen, width] of [
+	["wide", 1280],
+	["narrow", 390],
+] as const) {
+	test(`wraps long unspaced names in the headings of a project and its document on a ${screen} screen`, async ({
+		page,
+		api,
+	}) => {
+		const project = "Ferries".repeat(20);
+		const name = "Harbour".repeat(20);
+		const { id } = await parseResponse(
+			api.api.projects.$post({ json: { name: project } }),
+		);
+		const document = await parseResponse(
+			api.api.projects[":id"].documents.$post({
+				param: { id },
+				json: { name, text: "Ferries" },
+			}),
+		);
+		await page.setViewportSize({ width, height: 844 });
+		const main = page.getByRole("main");
+		const overflow = () => main.evaluate((e) => e.scrollWidth - e.clientWidth);
+
+		await page.goto(`/p/${id}`);
+		await expect(main.getByRole("heading", { name: project })).toBeVisible();
+		expect(await overflow()).toBe(0);
+		await expect(
+			page.getByRole("button", { name: "Project actions" }),
+		).toBeInViewport({ ratio: 1 });
+
+		await page.goto(`/p/${id}/documents/${document.id}`);
+		await expect(main.getByRole("heading", { name })).toBeVisible();
+		await expect(
+			page.getByRole("link", { name: `Back to ${project}` }),
+		).toBeVisible();
+		expect(await overflow()).toBe(0);
+		await expect(page.getByRole("button", { name: "Save" })).toBeInViewport({
+			ratio: 1,
+		});
+	});
+}
+
 async function boxOf(locator: Locator) {
 	const box = await locator.boundingBox();
 	if (box === null) throw new Error("not shown");

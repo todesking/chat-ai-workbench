@@ -115,6 +115,7 @@ scene(
 	{
 		checks: [
 			"The document's name, the link back, Open original file and Save are clear of each other.",
+			"On the narrow screen the name and the link back have the width of the page, with the buttons on a row under them.",
 			"The extracted Japanese text is shown line by line, readable, in a box told apart from an editable one.",
 		],
 		views: ["light-wide", "dark-narrow"],
