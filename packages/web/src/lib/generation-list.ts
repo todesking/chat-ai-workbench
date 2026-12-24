@@ -83,17 +83,16 @@ export function updateGenerationListSearch(
 	return validateGenerationListSearch(merged);
 }
 
-// "" requests the first page.
 export function generationListParams(
 	search: GenerationListSearch,
-	cursor: string,
+	cursor: string | undefined,
 ): GenerationListQuery {
 	const { includeDeleted, ...filters } = search;
 	return {
 		...filters,
 		limit: String(GENERATION_PAGE_SIZE),
 		...(includeDeleted === true ? { includeDeleted: "true" } : {}),
-		...(cursor === "" ? {} : { cursor }),
+		cursor,
 	};
 }
 
