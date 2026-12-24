@@ -5,7 +5,7 @@ import {
 	type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
-import { TITLE_REQUEST } from "@caw/core";
+import { TITLE_REQUEST } from "@caw/core/testing";
 
 export type LlmRequestKind = "reply" | "title";
 

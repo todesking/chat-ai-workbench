@@ -3,19 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	AppEventBus,
-	backupDatabase,
 	ChatGptAuth,
-	type ChatGptAuthSource,
 	ConfigStore,
 	type Db,
 	GenerationRunner,
-	openMemoryDatabase,
 	Providers,
 	resolveDataPaths,
+} from "@caw/core";
+import {
+	backupDatabase,
+	type ChatGptAuthSource,
+	type MockLlm,
+	type MockLlmStream,
+	mockLlm,
+	openMemoryDatabase,
 	TITLE_REQUEST,
 	type ToolRegistry,
-} from "@caw/core";
-import { type MockLlm, type MockLlmStream, mockLlm } from "@caw/core/testing";
+} from "@caw/core/testing";
 import { type AppEvent, AppEventSchema, type Config } from "@caw/shared";
 import { expect } from "vitest";
 import * as z from "zod";

@@ -20,14 +20,6 @@ import type {
 } from "../llm/types.ts";
 import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
 
-export {
-	EMPTY_MODEL_CONTEXT,
-	migrationsBefore,
-	saveTestLlmCall,
-	saveTestToolRuns,
-} from "../db/test-helpers.ts";
-export { pdfBytes } from "../tools/web-fetch/fixtures.ts";
-
 // The raw data a MockLlmStream reports. The chunks of the emitted events
 // (`responseChunks`) belong to the last attempt, after its own.
 export type MockRawData = {
