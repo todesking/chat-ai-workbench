@@ -9,6 +9,7 @@ import {
 import { expect } from "../src/fixtures.ts";
 import { scene } from "../src/scene.ts";
 import { e2eConfig } from "../src/server.ts";
+import { projectsSection } from "../src/ui.ts";
 
 const LONG_PROJECT =
 	"Field notes and source documents of the East African coast survey";
@@ -16,6 +17,16 @@ const LONG_TITLE =
 	"How do the ferries between Dar es Salaam and Zanzibar run in the rainy season?";
 const LONG_FILE =
 	"2026-12-01-interview-transcripts-with-the-harbour-master-final-version.md";
+
+const SAVE_ERROR = {
+	status: 500,
+	json: {
+		error: {
+			code: "internal_error",
+			message: "The database could not be written: disk I/O error",
+		},
+	},
+};
 
 const PDF_LINES = [
 	"東アフリカ沿岸調査 報告書",
@@ -223,5 +234,82 @@ scene(
 		const dialog = page.getByRole("dialog", { name: "Project settings" });
 		await expect(dialog.getByText("This preset does not exist")).toBeVisible();
 		await shot("", { around: [dialog] });
+	},
+);
+
+scene(
+	"settings-save-failed",
+	{
+		checks: [
+			"The title and the buttons are whole at the top and the bottom of the dialog, and the fields scroll between them without showing through.",
+			"The error is in red in the row of the buttons, not cut off and not touching them.",
+			"The buttons' row reaches the dialog's bottom and side borders, without a gap.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createProject(api, LONG_PROJECT);
+		await page.route("**/api/projects/*", (route) =>
+			route.request().method() === "PATCH"
+				? route.fulfill(SAVE_ERROR)
+				: route.fallback(),
+		);
+		await page.goto(`/p/${id}`);
+		await page
+			.getByRole("main")
+			.getByRole("button", { name: "Settings", exact: true })
+			.click();
+		const { width } = page.viewportSize() ?? { width: 1280 };
+		await page.setViewportSize({ width, height: 480 });
+		const dialog = page.getByRole("dialog", { name: "Project settings" });
+		const instructions = dialog.getByLabel("Instructions");
+		await instructions.fill("Cite the documents.\n".repeat(12));
+		await dialog.getByRole("button", { name: "Save" }).click();
+		await expect(dialog.getByRole("alert")).toBeVisible();
+		await instructions.hover();
+		await shot("", { around: [dialog] });
+	},
+);
+
+scene(
+	"new-dialogs",
+	{
+		checks: [
+			"The title, the text, the field and the buttons are within the dialog, with even space between them.",
+			"Required is in red under the field, whose border is red.",
+			"The error of a failed creation is in red between the field and the buttons.",
+			"The buttons' row reaches the dialog's bottom and side borders, without a gap; the buttons are at its right on the wide screen, and as wide as the row on the narrow one.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot, view }) => {
+		const { id } = await createProject(api, "Survey");
+		await page.route("**/api/projects/*/documents", (route) =>
+			route.request().method() === "POST"
+				? route.fulfill(SAVE_ERROR)
+				: route.fallback(),
+		);
+		await page.goto(`/p/${id}?tab=documents`);
+		await page.getByRole("button", { name: "New text document" }).click();
+		const document = page.getByRole("dialog", { name: "New text document" });
+		await document.getByRole("button", { name: "Create" }).click();
+		await expect(document.getByText("Required")).toBeVisible();
+		await shot("document", { around: [document] });
+		await document.getByLabel("Name").fill("Interviews");
+		await document.getByRole("button", { name: "Create" }).click();
+		await expect(document.getByRole("alert")).toBeVisible();
+		await shot("document-failed", { around: [document] });
+		await document.getByRole("button", { name: "Cancel" }).click();
+		await expect(document).toBeHidden();
+
+		if (view.endsWith("narrow")) {
+			await page.getByRole("button", { name: "Open sidebar" }).click();
+		}
+		await projectsSection(page)
+			.getByRole("button", { name: "New project" })
+			.click();
+		const project = page.getByRole("dialog", { name: "New project" });
+		await expect(project).toBeVisible();
+		await shot("project", { around: [project] });
 	},
 );
