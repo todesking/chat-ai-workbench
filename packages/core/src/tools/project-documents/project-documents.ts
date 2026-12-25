@@ -3,6 +3,7 @@ import * as z from "zod";
 import { RepositoryError } from "../../db/errors.ts";
 import { isTextMediaType } from "../../media-type.ts";
 import type { ProjectDocumentReader } from "../../projects/reader.ts";
+import { invalidOffsetMessage, withPartNotes } from "../partial-text.ts";
 import {
 	defineTool,
 	type Tool,
@@ -104,21 +105,22 @@ export const readProjectDocumentTool = defineTool({
 			});
 		}
 		const { document, totalChars, nextOffset } = read;
-		if (offset > 0 && offset >= totalChars) {
+		const offsetError = invalidOffsetMessage(offset, totalChars);
+		if (offsetError !== undefined) {
 			return errorResult({
 				documentId,
 				error: "invalid_offset",
-				message: `Offset ${offset} is not before the end of the text, which has ${totalChars} characters`,
+				message: offsetError,
 				totalChars,
 			});
 		}
-		let bodyText = read.text;
-		if (offset > 0) {
-			bodyText = `[Continued from character ${offset} of ${totalChars}.]\n\n${bodyText}`;
-		}
-		if (nextOffset !== null) {
-			bodyText = `${bodyText}\n\n[Truncated at character ${nextOffset} of ${totalChars}. To read the rest, call ${READ_PROJECT_DOCUMENT_TOOL} again with the same documentId and offset: ${nextOffset}.]`;
-		}
+		const bodyText = withPartNotes(
+			read,
+			offset,
+			totalChars,
+			READ_PROJECT_DOCUMENT_TOOL,
+			"documentId",
+		);
 		const mediaType = isTextMediaType(document.mediaType)
 			? document.mediaType
 			: "text/plain";

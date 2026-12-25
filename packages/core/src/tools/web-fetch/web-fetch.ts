@@ -4,6 +4,7 @@ import { countCodePoints, textRange } from "../../text-range.ts";
 import { CachedBlobSchema, readCachedBlob } from "../blob-cache.ts";
 import { KagiApiKeyError } from "../kagi.ts";
 import { networkErrorMessage } from "../network-error.ts";
+import { invalidOffsetMessage, withPartNotes } from "../partial-text.ts";
 import { discardBody, readBodyWithin } from "../response-body.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
@@ -513,26 +514,23 @@ async function textResult(
 	const { text, mediaType } = body;
 	const { raw, status } = source;
 	const totalChars = countCodePoints(text);
-	if (offset > 0 && offset >= totalChars) {
-		throw new WebFetchFailure(
-			"invalid_offset",
-			`Offset ${offset} is not before the end of the text, which has ${totalChars} characters`,
-			{
-				status,
-				raw,
-				output: { totalChars, ...failureOutput },
-			},
-		);
+	const offsetError = invalidOffsetMessage(offset, totalChars);
+	if (offsetError !== undefined) {
+		throw new WebFetchFailure("invalid_offset", offsetError, {
+			status,
+			raw,
+			output: { totalChars, ...failureOutput },
+		});
 	}
 	const range = textRange(text, offset, maxChars);
 	const { nextOffset } = range;
-	let bodyText = range.text;
-	if (offset > 0) {
-		bodyText = `[Continued from character ${offset} of ${totalChars}.]\n\n${bodyText}`;
-	}
-	if (nextOffset !== null) {
-		bodyText = `${bodyText}\n\n[Truncated at character ${nextOffset} of ${totalChars}. To read the rest, call web_fetch again with the same url and offset: ${nextOffset}.]`;
-	}
+	const bodyText = withPartNotes(
+		range,
+		offset,
+		totalChars,
+		WEB_FETCH_TOOL_NAME,
+		"url",
+	);
 	const blob = {
 		blobHash: await ctx.saveBlob(new TextEncoder().encode(bodyText), mediaType),
 		mediaType,
