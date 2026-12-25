@@ -11,6 +11,7 @@ import {
 	parseJsonBytes,
 	readErrorBody,
 } from "../kagi.ts";
+import { networkErrorMessage } from "../network-error.ts";
 import { readBodyWithin } from "../response-body.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
@@ -517,10 +518,6 @@ async function searchResult(
 	return { output, body, raw: await listingRaw(listing.pages, ctx) };
 }
 
-function causeMessage(error: Error): string | undefined {
-	return error.cause instanceof Error ? error.cause.message : undefined;
-}
-
 function failureResult(query: string, error: unknown): ToolResult {
 	const blocked = findBlockedAddressError(error);
 	const failure =
@@ -528,14 +525,7 @@ function failureResult(query: string, error: unknown): ToolResult {
 			? error
 			: blocked !== undefined
 				? new KagiSearchFailure("blocked_address", blocked.message)
-				: new KagiSearchFailure(
-						"network_error",
-						error instanceof Error
-							? [error.message, causeMessage(error)]
-									.filter((m) => m !== undefined)
-									.join(": ")
-							: String(error),
-					);
+				: new KagiSearchFailure("network_error", networkErrorMessage(error));
 	const detail: JsonObject = { code: failure.code, message: failure.message };
 	if (failure.status !== undefined) detail.status = failure.status;
 	if (failure.details !== undefined) {

@@ -1,6 +1,7 @@
 import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import { countCodePoints, textRange } from "../../text-range.ts";
+import { networkErrorMessage } from "../network-error.ts";
 import { discardBody, readBodyWithin } from "../response-body.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
@@ -596,18 +597,6 @@ async function kagiExtractResult(
 		if (error instanceof WebFetchFailure) return failureResult(url, error);
 		throw error;
 	}
-}
-
-function causeMessage(error: Error): string | undefined {
-	return error.cause instanceof Error ? error.cause.message : undefined;
-}
-
-function networkErrorMessage(error: unknown): string {
-	return error instanceof Error
-		? [error.message, causeMessage(error)]
-				.filter((m) => m !== undefined)
-				.join(": ")
-		: String(error);
 }
 
 function toFailure(error: unknown): WebFetchFailure {
