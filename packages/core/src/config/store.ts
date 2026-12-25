@@ -26,6 +26,7 @@ import {
 	ensureDataDirs,
 	resolveDataPaths,
 } from "./paths.ts";
+import { providerIn } from "./provider-in.ts";
 
 export type ConfigIssue = SettingsIssue;
 
@@ -95,12 +96,6 @@ function readIfExists(path: string): string | undefined {
 		if (isErrnoException(error) && error.code === "ENOENT") return undefined;
 		throw error;
 	}
-}
-
-function providerIn(config: Config, name: string): ProviderConfig | undefined {
-	return Object.hasOwn(config.providers, name)
-		? config.providers[name]
-		: undefined;
 }
 
 export class ConfigStore {

@@ -776,6 +776,18 @@ describe("postMessages", () => {
 		expect(listMessages(db, conversationId)).toHaveLength(0);
 		expect(generationCount()).toBe(0);
 	});
+
+	it("reports a missing provider whose ID is a property of Object", () => {
+		expect(() =>
+			post({
+				parentId: null,
+				message: { role: "user", content: text("x") },
+				generate: { patch: { provider: "constructor" } },
+			}),
+		).toThrow(expect.objectContaining({ code: "provider_not_found" }));
+		expect(listMessages(db, conversationId)).toHaveLength(0);
+		expect(generationCount()).toBe(0);
+	});
 });
 
 describe("events", () => {

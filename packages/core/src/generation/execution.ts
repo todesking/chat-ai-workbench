@@ -20,6 +20,7 @@ import {
 	type ToolResultPart,
 } from "@caw/shared";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
+import { providerIn } from "../config/provider-in.ts";
 import {
 	buildModelContext,
 	type ContextInputMessage,
@@ -349,9 +350,10 @@ export class GenerationExecution implements GenerationProgress {
 	// The enabled hosted tools that the provider does not have. Leaving them out
 	// silently would make a reply without a search look like one with it.
 	#unsupportedTools(tools: GenerationSettings["tools"]): SettingsIssue[] {
-		const { providers } = this.#env.config.getConfig();
-		const id = this.#generation.provider;
-		const type = Object.hasOwn(providers, id) ? providers[id]?.type : undefined;
+		const type = providerIn(
+			this.#env.config.getConfig(),
+			this.#generation.provider,
+		)?.type;
 		// A provider that is gone fails when it is resolved.
 		if (type === undefined) return [];
 		return Object.keys(tools ?? {})

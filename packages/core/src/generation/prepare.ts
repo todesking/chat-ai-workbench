@@ -1,4 +1,5 @@
 import type { Config, GenerationSettings, ProviderSnapshot } from "@caw/shared";
+import { providerIn } from "../config/provider-in.ts";
 import {
 	getConversation,
 	markConversationSeen,
@@ -33,7 +34,7 @@ function providerSnapshot(
 	config: Config,
 	providerName: string,
 ): ProviderSnapshot {
-	const provider = config.providers[providerName];
+	const provider = providerIn(config, providerName);
 	if (provider === undefined) {
 		throw new GenerationRequestError(
 			"provider_not_found",
