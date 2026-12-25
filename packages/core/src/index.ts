@@ -86,7 +86,6 @@ export {
 	type GenerationRunnerOptions,
 } from "./generation/runner.ts";
 
-export type { ModelInfo } from "./llm/models.ts";
 export {
 	hostedToolProviderTypes,
 	providerDeclaration,

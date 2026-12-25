@@ -136,22 +136,22 @@ export const SecretBodySchema = z
 	.strictObject({ value: z.string().min(1) })
 	.meta({ id: "SecretBody" });
 
+const ModelInfoSchema = z.object({
+	id: z.string(),
+	displayName: z.string().optional(),
+	// Added by hand.
+	manual: z.boolean().meta({
+		description: "Listed in the provider's `models` config",
+	}),
+	reasoningLevels: z.array(ReasoningLevelSchema).optional().meta({
+		description:
+			"The values of `params.reasoning` the model takes. Absent when the provider does not tell",
+	}),
+});
+export type ModelInfo = z.infer<typeof ModelInfoSchema>;
+
 export const ModelListSchema = z
-	.object({
-		models: z.array(
-			z.object({
-				id: z.string(),
-				displayName: z.string().optional(),
-				manual: z.boolean().meta({
-					description: "Listed in the provider's `models` config",
-				}),
-				reasoningLevels: z.array(ReasoningLevelSchema).optional().meta({
-					description:
-						"The values of `params.reasoning` the model takes. Absent when the provider does not tell",
-				}),
-			}),
-		),
-	})
+	.object({ models: z.array(ModelInfoSchema) })
 	.meta({ id: "ModelList" });
 
 export const ChatGptStatusSchema = z
@@ -167,6 +167,7 @@ export const ChatGptStatusSchema = z
 		}),
 	})
 	.meta({ id: "ChatGptStatus" });
+export type ChatGptSignInStatus = z.infer<typeof ChatGptStatusSchema>;
 
 export const ChatGptLoginSchema = z
 	.object({

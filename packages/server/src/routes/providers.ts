@@ -2,11 +2,11 @@ import {
 	ApiKeyError,
 	type LlmError,
 	type LlmErrorCode,
-	type ModelInfo,
 	type SecretsFileError,
 } from "@caw/core";
 import {
 	type JsonValue,
+	type ModelInfo,
 	ModelListSchema,
 	ProviderBodySchema,
 	ProviderSchema,

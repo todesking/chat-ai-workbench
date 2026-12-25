@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { ChatGptSignInStatus } from "@caw/shared";
 import {
 	createRemoteJWKSet,
 	customFetch,
@@ -102,12 +103,6 @@ export type ChatGptLoginStart = {
 	authorizationUrl: string;
 	state: string;
 	expiresAt: number;
-};
-
-export type ChatGptSignInStatus = {
-	status: "signed-out" | "signed-in" | "needs-sign-in";
-	email: string | null;
-	expiresAt: number | null;
 };
 
 export type ChatGptAuthOptions = {
