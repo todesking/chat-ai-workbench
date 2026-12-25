@@ -6,7 +6,7 @@ export {
 	CHATGPT_JWKS_URL,
 	CHATGPT_REVOKE_URL,
 	CHATGPT_TOKEN_URL,
-} from "./chatgpt/oauth.ts";
+} from "./chatgpt/oauth-client.ts";
 
 export type { ChatGptAuthSource } from "./config/providers.ts";
 

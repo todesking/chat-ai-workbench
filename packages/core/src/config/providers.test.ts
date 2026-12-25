@@ -9,11 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppEvent, Config, ProviderConfig } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	CHATGPT_TOKEN_URL,
-	ChatGptAuth,
-	ChatGptAuthError,
-} from "../chatgpt/oauth.ts";
+import { ChatGptAuth, ChatGptAuthError } from "../chatgpt/oauth.ts";
+import { CHATGPT_TOKEN_URL } from "../chatgpt/oauth-client.ts";
 import {
 	type ChatGptAuthSource,
 	Providers,

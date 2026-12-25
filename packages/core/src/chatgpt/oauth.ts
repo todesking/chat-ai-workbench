@@ -1,13 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { ChatGptSignInStatus } from "@caw/shared";
-import {
-	createRemoteJWKSet,
-	customFetch,
-	type JWTVerifyGetKey,
-	errors as joseErrors,
-	jwtVerify,
-} from "jose";
-import * as z from "zod";
 import type { AppEventPublisher } from "../app-event-bus.ts";
 import type { Logger } from "../logger.ts";
 import {
@@ -15,34 +7,18 @@ import {
 	ChatGptAuthFile,
 	type ChatGptSignedInAccount,
 } from "./auth-file.ts";
-
-export const CHATGPT_ISSUER = "https://auth.openai.com";
-export const CHATGPT_AUTHORIZE_URL =
-	"https://auth.openai.com/api/accounts/authorize";
-export const CHATGPT_TOKEN_URL =
-	"https://auth.openai.com/api/accounts/oauth/token";
-export const CHATGPT_REVOKE_URL =
-	"https://auth.openai.com/api/accounts/oauth/revoke";
-export const CHATGPT_JWKS_URL = "https://auth.openai.com/.well-known/jwks.json";
-export const CHATGPT_RESOURCE = "https://api.openai.com/v1";
-export const CHATGPT_SCOPES: readonly string[] = [
-	"openid",
-	"profile",
-	"email",
-	"offline_access",
-	"resource.invoke",
-	"chatgpt.tokens.use.direct",
-];
-export const CHATGPT_REQUIRED_SCOPE = "chatgpt.tokens.use.direct";
-export const CHATGPT_APP_NAME = "chat-ai-workbench";
-export const CHATGPT_DYNAMIC_CLIENT_ID = "dynamic_agent_client";
+import {
+	authorizationUrl,
+	CHATGPT_DYNAMIC_CLIENT_ID,
+	CHATGPT_REQUIRED_SCOPE,
+	ChatGptOAuthClient,
+	type ChatGptOAuthClientOptions,
+	OAuthRequestError,
+	type TokenResponse,
+} from "./oauth-client.ts";
 
 export const CHATGPT_LOGIN_TTL_MS = 10 * 60_000;
-export const CHATGPT_REFRESH_MARGIN_MS = 5 * 60_000;
-export const CHATGPT_REVOKE_RETRY_DELAYS_MS: readonly number[] = [
-	500, 1_000, 2_000,
-];
-const REQUEST_TIMEOUT_MS = 30_000;
+const CHATGPT_REFRESH_MARGIN_MS = 5 * 60_000;
 
 const TERMINAL_REFRESH_ERRORS = new Set([
 	"invalid_grant",
@@ -105,13 +81,9 @@ export type ChatGptLoginStart = {
 	expiresAt: number;
 };
 
-export type ChatGptAuthOptions = {
+export type ChatGptAuthOptions = ChatGptOAuthClientOptions & {
 	path: string;
 	logger: Logger;
-	fetch?: typeof fetch;
-	now?: () => number;
-	sleep?: (ms: number) => Promise<void>;
-	revokeRetryDelaysMs?: readonly number[];
 	// Told about sign-ins, sign-outs and sign-ins that are no longer valid.
 	events?: AppEventPublisher;
 };
@@ -125,72 +97,13 @@ type PendingLogin = {
 	expiresAt: number;
 };
 
-const TokenResponseSchema = z.object({
-	access_token: z.string().min(1),
-	refresh_token: z.string().min(1).optional(),
-	id_token: z.string().min(1).optional(),
-	expires_in: z.number().positive(),
-	scope: z.string().optional(),
-	earliest_refresh_at: z.number().optional(),
-});
-
-type TokenResponse = z.infer<typeof TokenResponseSchema>;
-
-const OAuthErrorSchema = z.object({
-	error: z.union([
-		z.string(),
-		z.object({ code: z.string().optional() }).loose(),
-	]),
-});
-
-class OAuthRequestError extends Error {
-	readonly status: number | undefined;
-	readonly oauthError: string | undefined;
-
-	constructor(status: number | undefined, oauthError: string | undefined) {
-		super(
-			status === undefined
-				? "network error"
-				: `HTTP ${status}${oauthError === undefined ? "" : ` (${oauthError})`}`,
-		);
-		this.status = status;
-		this.oauthError = oauthError;
-	}
-
-	get transient(): boolean {
-		return this.status === undefined || this.status >= 500;
-	}
-}
-
-function base64url(bytes: Buffer): string {
-	return bytes.toString("base64url");
-}
-
-function codeChallenge(verifier: string): string {
-	return base64url(createHash("sha256").update(verifier).digest());
+function randomToken(): string {
+	return randomBytes(32).toString("base64url");
 }
 
 function splitScopes(scope: string | undefined): string[] | undefined {
 	if (scope === undefined) return undefined;
 	return scope.split(" ").filter((s) => s !== "");
-}
-
-async function oauthErrorCode(response: Response): Promise<string | undefined> {
-	let json: unknown;
-	try {
-		json = await response.json();
-	} catch {
-		return undefined;
-	}
-	const parsed = OAuthErrorSchema.safeParse(json);
-	if (!parsed.success) return undefined;
-	const { error } = parsed.data;
-	return typeof error === "string" ? error : error.code;
-}
-
-function idTokenErrorMessage(error: unknown): string {
-	if (error instanceof joseErrors.JOSEError) return error.message;
-	return "verification failed";
 }
 
 function registrationOf(account: ChatGptAccount): ChatGptAccount {
@@ -201,17 +114,13 @@ function registrationOf(account: ChatGptAccount): ChatGptAccount {
 	};
 }
 
-// Sign in with ChatGPT: login (authorization code + PKCE), ID token
-// verification, token refresh and revocation. Token values never appear in
-// errors or logs.
+// The ChatGPT sign-ins of the providers: logins in progress, stored tokens and
+// their refreshes. Token values never appear in errors or logs.
 export class ChatGptAuth {
 	readonly #file: ChatGptAuthFile;
 	readonly #logger: Logger;
-	readonly #fetch: typeof fetch;
+	readonly #client: ChatGptOAuthClient;
 	readonly #now: () => number;
-	readonly #sleep: (ms: number) => Promise<void>;
-	readonly #revokeRetryDelaysMs: readonly number[];
-	readonly #jwks: JWTVerifyGetKey;
 	readonly #events: AppEventPublisher | undefined;
 	readonly #pending = new Map<string, PendingLogin>();
 	readonly #refreshing = new Map<string, Promise<string>>();
@@ -220,18 +129,9 @@ export class ChatGptAuth {
 	constructor(options: ChatGptAuthOptions) {
 		this.#file = new ChatGptAuthFile(options.path, options.logger);
 		this.#logger = options.logger;
-		const fetchImpl = options.fetch ?? globalThis.fetch;
-		this.#fetch = fetchImpl;
+		this.#client = new ChatGptOAuthClient(options);
 		this.#now = options.now ?? Date.now;
-		this.#sleep =
-			options.sleep ??
-			((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-		this.#revokeRetryDelaysMs =
-			options.revokeRetryDelaysMs ?? CHATGPT_REVOKE_RETRY_DELAYS_MS;
 		this.#events = options.events;
-		this.#jwks = createRemoteJWKSet(new URL(CHATGPT_JWKS_URL), {
-			[customFetch]: (url, init) => fetchImpl(url, init),
-		});
 	}
 
 	startLogin(provider: string, redirectUri: string): ChatGptLoginStart {
@@ -239,36 +139,27 @@ export class ChatGptAuth {
 		this.#prunePending(now);
 		const hostId = this.#file.hostId();
 		const savedClientId = this.#file.get(provider)?.clientId;
-		const clientId = savedClientId ?? CHATGPT_DYNAMIC_CLIENT_ID;
-		const state = base64url(randomBytes(32));
-		const nonce = base64url(randomBytes(32));
-		const verifier = base64url(randomBytes(32));
+		const state = randomToken();
+		const nonce = randomToken();
+		const verifier = randomToken();
 		const expiresAt = now + CHATGPT_LOGIN_TTL_MS;
 		this.#pending.set(state, {
 			provider,
 			redirectUri,
-			clientId,
+			clientId: savedClientId ?? CHATGPT_DYNAMIC_CLIENT_ID,
 			nonce,
 			verifier,
 			expiresAt,
 		});
-		const params = new URLSearchParams({
-			client_id: clientId,
-			ext_agent_host_id: hostId,
-			...(savedClientId === undefined
-				? { agent_name_hint: CHATGPT_APP_NAME }
-				: {}),
-			response_type: "code",
-			redirect_uri: redirectUri,
-			scope: CHATGPT_SCOPES.join(" "),
-			resource: CHATGPT_RESOURCE,
-			state,
-			nonce,
-			code_challenge_method: "S256",
-			code_challenge: codeChallenge(verifier),
-		});
 		return {
-			authorizationUrl: `${CHATGPT_AUTHORIZE_URL}?${params}`,
+			authorizationUrl: authorizationUrl({
+				clientId: savedClientId,
+				hostId,
+				redirectUri,
+				state,
+				nonce,
+				verifier,
+			}),
 			state,
 			expiresAt,
 		};
@@ -316,13 +207,11 @@ export class ChatGptAuth {
 
 		let tokens: TokenResponse;
 		try {
-			tokens = await this.#tokenRequest({
-				grant_type: "authorization_code",
-				client_id: clientId,
+			tokens = await this.#client.exchangeCode({
+				clientId,
 				code: params.code,
-				code_verifier: pending.verifier,
-				redirect_uri: pending.redirectUri,
-				resource: CHATGPT_RESOURCE,
+				verifier: pending.verifier,
+				redirectUri: pending.redirectUri,
 			});
 		} catch (error) {
 			if (error instanceof OAuthRequestError) {
@@ -343,30 +232,14 @@ export class ChatGptAuth {
 			);
 		}
 
-		let subject: string;
-		let email: string | undefined;
-		try {
-			const { payload } = await jwtVerify(tokens.id_token, this.#jwks, {
-				issuer: CHATGPT_ISSUER,
-				audience: clientId,
-				algorithms: ["RS256"],
-				requiredClaims: ["exp", "sub", "nonce"],
-				currentDate: new Date(this.#now()),
-			});
-			if (payload.nonce !== pending.nonce) {
-				return fail("invalid-id-token", "Invalid ID token: nonce mismatch");
-			}
-			if (typeof payload.sub !== "string" || payload.sub === "") {
-				return fail("invalid-id-token", "Invalid ID token: missing subject");
-			}
-			subject = payload.sub;
-			email = typeof payload.email === "string" ? payload.email : undefined;
-		} catch (error) {
-			return fail(
-				"invalid-id-token",
-				`Invalid ID token: ${idTokenErrorMessage(error)}`,
-			);
+		const identity = await this.#client.verifyIdToken(tokens.id_token, {
+			clientId,
+			nonce: pending.nonce,
+		});
+		if (!identity.ok) {
+			return fail("invalid-id-token", `Invalid ID token: ${identity.reason}`);
 		}
+		const { subject, email } = identity;
 
 		const scopes = splitScopes(tokens.scope ?? params.scope) ?? [];
 		if (!scopes.includes(CHATGPT_REQUIRED_SCOPE)) {
@@ -505,12 +378,7 @@ export class ChatGptAuth {
 	): Promise<string> {
 		let tokens: TokenResponse;
 		try {
-			tokens = await this.#tokenRequest({
-				grant_type: "refresh_token",
-				client_id: account.clientId,
-				refresh_token: account.refreshToken,
-				resource: CHATGPT_RESOURCE,
-			});
+			tokens = await this.#client.refresh(account);
 		} catch (error) {
 			const terminal =
 				error instanceof OAuthRequestError &&
@@ -565,74 +433,14 @@ export class ChatGptAuth {
 		);
 	}
 
-	async #tokenRequest(form: Record<string, string>): Promise<TokenResponse> {
-		const response = await this.#post(CHATGPT_TOKEN_URL, form);
-		if (!response.ok) {
-			throw new OAuthRequestError(
-				response.status,
-				await oauthErrorCode(response),
-			);
-		}
-		const parsed = TokenResponseSchema.safeParse(
-			await response.json().catch(() => undefined),
-		);
-		if (!parsed.success) throw new Error("Unexpected token response");
-		return parsed.data;
-	}
-
-	async #post(url: string, form: Record<string, string>): Promise<Response> {
-		try {
-			return await this.#fetch(url, {
-				method: "POST",
-				headers: {
-					"content-type": "application/x-www-form-urlencoded",
-					accept: "application/json",
-				},
-				body: new URLSearchParams(form).toString(),
-				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-			});
-		} catch {
-			throw new OAuthRequestError(undefined, undefined);
-		}
-	}
-
 	async #revokeStored(provider: string): Promise<boolean> {
 		await this.#refreshing.get(provider)?.catch(() => undefined);
 		const account = this.#file.get(provider);
 		if (account?.status !== "signed-in") return true;
-		return this.#revoke(provider, account);
-	}
-
-	async #revoke(
-		provider: string,
-		account: ChatGptSignedInAccount,
-	): Promise<boolean> {
-		const form = {
-			token: account.refreshToken,
-			token_type_hint: "refresh_token",
-			client_id: account.clientId,
-		};
-		let lastError: OAuthRequestError | undefined;
-		for (let attempt = 0; ; attempt++) {
-			try {
-				const response = await this.#post(CHATGPT_REVOKE_URL, form);
-				if (response.ok) return true;
-				lastError = new OAuthRequestError(
-					response.status,
-					await oauthErrorCode(response),
-				);
-			} catch (error) {
-				lastError =
-					error instanceof OAuthRequestError
-						? error
-						: new OAuthRequestError(undefined, undefined);
-			}
-			const delay = this.#revokeRetryDelaysMs[attempt];
-			if (!lastError.transient || delay === undefined) break;
-			await this.#sleep(delay);
-		}
+		const result = await this.#client.revoke(account);
+		if (result.ok) return true;
 		this.#logger.warn(
-			`Failed to revoke the ChatGPT refresh token for provider "${provider}" (${lastError.message}); the tokens were removed locally`,
+			`Failed to revoke the ChatGPT refresh token for provider "${provider}" (${result.reason}); the tokens were removed locally`,
 		);
 		return false;
 	}

@@ -13,15 +13,17 @@ import {
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ChatGptAccount, ChatGptAuthFile } from "./auth-file.ts";
 import {
-	CHATGPT_AUTHORIZE_URL,
-	CHATGPT_JWKS_URL,
 	CHATGPT_LOGIN_TTL_MS,
-	CHATGPT_REVOKE_URL,
-	CHATGPT_TOKEN_URL,
 	ChatGptAuth,
 	ChatGptAuthError,
 	type ChatGptCallbackResult,
 } from "./oauth.ts";
+import {
+	CHATGPT_AUTHORIZE_URL,
+	CHATGPT_JWKS_URL,
+	CHATGPT_REVOKE_URL,
+	CHATGPT_TOKEN_URL,
+} from "./oauth-client.ts";
 
 const REDIRECT_URI = "http://127.0.0.1:8787/auth/callback";
 const T0 = 1_800_000_000_000;
