@@ -1,7 +1,7 @@
 import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import { countCodePoints, textRange } from "../../text-range.ts";
-import { discardBody, readBody } from "../response-body.ts";
+import { discardBody, readBodyWithin } from "../response-body.ts";
 import {
 	type AppTool,
 	defineTool,
@@ -355,13 +355,7 @@ async function fetchPage(
 		declared === "html" || declared === "text"
 			? limits.maxBytes
 			: limits.maxPdfBytes;
-	const contentLength = Number(response.headers.get("content-length"));
-	if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-		await discardBody(response);
-		throw tooLarge(maxBytes, status);
-	}
-
-	const bytes = await readBody(response, maxBytes, signal, () =>
+	const bytes = await readBodyWithin(response, maxBytes, signal, () =>
 		tooLarge(maxBytes, status),
 	);
 	const type = pageType(contentTypeHeader, bytes);

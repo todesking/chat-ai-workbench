@@ -11,7 +11,7 @@ import {
 	parseJsonBytes,
 	readErrorBody,
 } from "../kagi.ts";
-import { discardBody, readBody } from "../response-body.ts";
+import { readBodyWithin } from "../response-body.ts";
 import {
 	type AppTool,
 	defineTool,
@@ -274,12 +274,12 @@ async function fetchResponse(
 		if (isKagiAuthenticationStatus(status)) ctx.invalidateApiKey();
 		throw await errorStatusFailure(response, limits, signal);
 	}
-	const contentLength = Number(response.headers.get("content-length"));
-	if (Number.isFinite(contentLength) && contentLength > limits.maxBytes) {
-		await discardBody(response);
-		throw tooLarge();
-	}
-	const bytes = await readBody(response, limits.maxBytes, signal, tooLarge);
+	const bytes = await readBodyWithin(
+		response,
+		limits.maxBytes,
+		signal,
+		tooLarge,
+	);
 	const raw = {
 		blobHash: await ctx.saveBlob(bytes, RAW_MEDIA_TYPE),
 		mediaType: RAW_MEDIA_TYPE,

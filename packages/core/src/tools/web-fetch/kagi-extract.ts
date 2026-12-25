@@ -12,7 +12,7 @@ import {
 	parseJsonBytes,
 	readErrorBody,
 } from "../kagi.ts";
-import { discardBody, readBody } from "../response-body.ts";
+import { readBodyWithin } from "../response-body.ts";
 import type { ToolContext } from "../types.ts";
 
 // The Kagi Extract API client used by web_fetch when a direct fetch fails.
@@ -204,12 +204,7 @@ export async function fetchKagiExtract(
 			`The response body exceeds ${maxBytes} bytes`,
 			{ status },
 		);
-	const contentLength = Number(response.headers.get("content-length"));
-	if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-		await discardBody(response);
-		throw tooLarge();
-	}
-	const bytes = await readBody(response, maxBytes, signal, tooLarge);
+	const bytes = await readBodyWithin(response, maxBytes, signal, tooLarge);
 	const raw = await saveRaw(bytes, RAW_MEDIA_TYPE, ctx);
 	const markdown = responsePage(url, bytes, status, raw);
 	return { url, markdown, raw, fetchedAt, cached: false };
