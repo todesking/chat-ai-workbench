@@ -1,6 +1,6 @@
 import type { GenerationEventData } from "@caw/shared";
 import type { Db } from "../db/database.ts";
-import { getLlmCalls, stepTotals } from "../db/generation-records.ts";
+import { withStepTotals } from "../db/generation-records.ts";
 import { requireGeneration } from "../db/generations.ts";
 import { getMessageByGenerationId } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
@@ -87,12 +87,15 @@ export class GenerationEventHub {
 function finalStateEvent(db: Db, generation: Generation): GenerationEventData {
 	const content = getMessageByGenerationId(db, generation.id)?.content ?? null;
 	switch (generation.status) {
-		case "complete":
+		case "complete": {
+			const [totals] = withStepTotals(db, [{ id: generation.id }]);
 			return {
 				type: "finished",
-				...stepTotals(getLlmCalls(db, generation.id)),
+				usage: totals?.usage ?? null,
+				finishReason: totals?.finishReason ?? null,
 				content,
 			};
+		}
 		case "aborted":
 			return { type: "aborted", content };
 		case "error":
