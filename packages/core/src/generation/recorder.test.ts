@@ -10,6 +10,8 @@ import {
 } from "../db/generation-records.ts";
 import { createGeneration, getGeneration } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
+import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
+import { type GenerationPlan, replyPlan } from "./plan.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { MockLlmStream } from "./test-helpers.ts";
 import type { RecordedLlmCall } from "./types.ts";
@@ -57,6 +59,7 @@ beforeEach(() => {
 		db,
 		generation,
 		messageId: null,
+		plan: replyPlan(generation.settings),
 		now: () => 1000,
 		logger: { warn: (message) => warnings.push(message) },
 	});
@@ -126,6 +129,7 @@ function recordToReply(): void {
 		db,
 		generation,
 		messageId: "reply",
+		plan: replyPlan(generation.settings),
 		now: () => 1000,
 		logger: { warn: (message) => warnings.push(message) },
 	});
@@ -729,5 +733,52 @@ describe("raw data", () => {
 		expect(getGeneration(db, generationId)?.status).toBe("complete");
 		expectStored(0, first);
 		expectStored(1, second);
+	});
+});
+
+describe("the plan's saveResult", () => {
+	function recordWith(saveResult: GenerationPlan["saveResult"]): void {
+		const generation = getGeneration(db, generationId);
+		if (generation === undefined) throw new Error("no generation");
+		recorder = new GenerationRecorder({
+			db,
+			generation,
+			messageId: null,
+			plan: { ...replyPlan(generation.settings), saveResult },
+			now: () => 1000,
+			logger: { warn: (message) => warnings.push(message) },
+		});
+		progress.parts.push({ type: "text", text: "result" });
+	}
+
+	it("gets the output of a completed generation", () => {
+		const results: (readonly ContentPart[])[] = [];
+		recordWith((parts) => results.push(parts));
+		recorder.finalize(progress, { status: "complete" });
+		expect(results).toEqual([[{ type: "text", text: "result" }]]);
+	});
+
+	it.each([
+		{ status: "aborted" as const },
+		{ status: "error" as const, error: { code: "x", message: "x" } },
+	])("is not called when the generation ends as $status", (outcome) => {
+		const results: (readonly ContentPart[])[] = [];
+		recordWith((parts) => results.push(parts));
+		recorder.finalize(progress, outcome);
+		expect(results).toEqual([]);
+	});
+
+	it("shares the transaction that saves the output", () => {
+		recordWith(() => {
+			throw new Error("not saved");
+		});
+		expect(recorder.finalize(progress, { status: "complete" })).toMatchObject({
+			type: "error",
+			error: { code: SAVE_FAILED_ERROR_CODE },
+		});
+		expect(getGeneration(db, generationId)).toMatchObject({
+			status: "error",
+			output: null,
+		});
 	});
 });

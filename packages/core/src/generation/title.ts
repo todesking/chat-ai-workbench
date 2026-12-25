@@ -17,6 +17,7 @@ import { errorMessage } from "../error-message.ts";
 import type { Logger } from "../logger.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import { GenerationRequestError } from "./errors.ts";
+import type { GenerationPlan } from "./plan.ts";
 import { createGenerationRecord } from "./prepare.ts";
 import type { GenerationConfigSource } from "./types.ts";
 
@@ -117,14 +118,29 @@ export function saveTitle(
 	updateConversation(db, conversationId, { title });
 }
 
+// A title generation never uses tools, whatever its settings. The result is
+// saved only if the conversation's title is still `titleBefore`.
+function titlePlan(
+	db: Db,
+	{ conversationId, settings }: Generation,
+	titleBefore: string | null,
+): GenerationPlan {
+	return {
+		prefetch: undefined,
+		tools: undefined,
+		callSettings: withoutCompaction(settings),
+		usesProjectContext: false,
+		saveResult: (parts) => saveTitle(db, conversationId, parts, titleBefore),
+	};
+}
+
 export type TitleGenerationsOptions = {
 	db: Db;
 	config: Pick<GenerationConfigSource, "getConfig">;
 	now: () => number;
 	logger: Logger;
-	// Runs the generation; resolves once it has been finalized. The title is
-	// saved only if the conversation's title is still `titleBefore`.
-	start: (generation: Generation, titleBefore: string | null) => Promise<void>;
+	// Runs the generation; resolves once it has been finalized.
+	start: (generation: Generation, plan: GenerationPlan) => Promise<void>;
 };
 
 // Starts title generations, at most one per conversation at a time.
@@ -225,9 +241,11 @@ export class TitleGenerations {
 	}
 
 	#run(generation: Generation, titleBefore: string | null): void {
+		const { db, start } = this.#options;
 		const { conversationId } = generation;
+		const plan = titlePlan(db, generation, titleBefore);
 		this.#conversations.add(conversationId);
-		this.#options.start(generation, titleBefore).finally(() => {
+		start(generation, plan).finally(() => {
 			this.#conversations.delete(conversationId);
 		});
 	}

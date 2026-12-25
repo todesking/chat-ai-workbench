@@ -2,7 +2,6 @@ import type { ProjectContext } from "@caw/shared";
 import { getConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { getProject, listProjectDocuments } from "../db/projects.ts";
-import type { Generation } from "../db/schema.ts";
 import {
 	projectDocumentTools,
 	READ_PROJECT_DOCUMENT_TOOL,
@@ -10,17 +9,15 @@ import {
 } from "../tools/project-documents/project-documents.ts";
 import { createToolRegistry, type ToolRegistry } from "../tools/registry.ts";
 
-// What a reply generation is given of its conversation's project, as the
-// project is when it starts: null for title generations and conversations
-// out of projects. The document tools are enabled when the project has
-// documents.
+// What a generation is given of its conversation's project, as the project is
+// when it starts: null for conversations out of projects. The document tools
+// are enabled when the project has documents.
 export function resolveProjectContext(
 	db: Db,
-	generation: Generation,
+	conversationId: string,
 ): ProjectContext | null {
-	if (generation.purpose !== "reply") return null;
 	return db.transaction(() => {
-		const projectId = getConversation(db, generation.conversationId)?.projectId;
+		const projectId = getConversation(db, conversationId)?.projectId;
 		if (projectId === undefined || projectId === null) return null;
 		const project = getProject(db, projectId);
 		const documents = listProjectDocuments(db, projectId).map((document) => ({

@@ -25,6 +25,7 @@ import type {
 	GenerationEventObserver,
 } from "./events.ts";
 import { type ExecutionEnvironment, GenerationExecution } from "./execution.ts";
+import { type GenerationPlan, replyPlan } from "./plan.ts";
 import { type PostMessagesInput, prepareMessages } from "./prepare.ts";
 import { withProjectDocumentTools } from "./project-context.ts";
 import { GenerationRecorder } from "./recorder.ts";
@@ -129,8 +130,7 @@ export class GenerationRunner {
 			config: this.#config,
 			now: this.#now,
 			logger: this.#logger,
-			start: (generation, titleBefore) =>
-				this.#start(generation, null, titleBefore),
+			start: (generation, plan) => this.#start(generation, null, plan),
 		});
 	}
 
@@ -157,7 +157,7 @@ export class GenerationRunner {
 			return { messages: result.messages };
 		}
 		const { generation, assistant } = result.generation;
-		this.#start(generation, assistant.id);
+		this.#start(generation, assistant.id, replyPlan(generation.settings));
 		this.#conversationChanged(input.conversationId);
 		return {
 			messages: result.messages,
@@ -326,7 +326,7 @@ export class GenerationRunner {
 	#start(
 		generation: Generation,
 		messageId: string | null,
-		titleBefore: string | null = null,
+		plan: GenerationPlan,
 	): Promise<void> {
 		const buffer = this.#events.open(generation, messageId);
 		const controller = new AbortController();
@@ -336,13 +336,7 @@ export class GenerationRunner {
 			done: Promise.resolve(),
 		};
 		this.#jobs.set(generation.id, job);
-		job.done = this.#run(
-			generation,
-			messageId,
-			titleBefore,
-			buffer,
-			controller.signal,
-		)
+		job.done = this.#run(generation, messageId, plan, buffer, controller.signal)
 			.catch((error: unknown) => {
 				this.#logger.warn(
 					`Generation ${generation.id} failed unexpectedly: ${errorMessage(error)}`,
@@ -367,7 +361,7 @@ export class GenerationRunner {
 	async #run(
 		generation: Generation,
 		messageId: string | null,
-		titleBefore: string | null,
+		plan: GenerationPlan,
 		buffer: GenerationEventBuffer,
 		signal: AbortSignal,
 	): Promise<void> {
@@ -375,11 +369,11 @@ export class GenerationRunner {
 			db: this.#db,
 			generation,
 			messageId,
-			titleBefore,
+			plan,
 			now: this.#now,
 			logger: this.#logger,
 		});
-		const execution = new GenerationExecution(this.#env, generation, {
+		const execution = new GenerationExecution(this.#env, generation, plan, {
 			buffer,
 			recorder,
 			signal,

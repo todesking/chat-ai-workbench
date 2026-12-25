@@ -53,10 +53,10 @@ import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
 import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/limits.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
 import type { GenerationEventBuffer } from "./events.ts";
+import type { GenerationPlan } from "./plan.ts";
 import { prefetchUrlsOf } from "./prefetch-urls.ts";
 import { resolveProjectContext } from "./project-context.ts";
 import type { GenerationRecorder } from "./recorder.ts";
-import { withoutCompaction } from "./title.ts";
 import type {
 	GenerationConfigSource,
 	GenerationProgress,
@@ -133,20 +133,7 @@ function withSystem(
 	return rest;
 }
 
-function withPrefetchTool(
-	tools: GenerationSettings["tools"],
-	prefetch: PrefetchUrls | undefined,
-): GenerationSettings["tools"] {
-	if (
-		prefetch === undefined ||
-		(tools !== undefined && Object.hasOwn(tools, WEB_FETCH_TOOL_NAME))
-	) {
-		return tools;
-	}
-	return { ...tools, [WEB_FETCH_TOOL_NAME]: {} };
-}
-
-// Runs one generation: the URL prefetch when the settings ask for it, then
+// Runs one generation: the URL prefetch when the plan asks for it, then
 // the LLM steps (one LLM call each, then the tool calls it made), sending
 // events to `buffer` and changes to `recorder`.
 export class GenerationExecution implements GenerationProgress {
@@ -155,6 +142,7 @@ export class GenerationExecution implements GenerationProgress {
 	readonly toolRuns: ToolRunRecord[] = [];
 	readonly #env: ExecutionEnvironment;
 	readonly #generation: Generation;
+	readonly #plan: GenerationPlan;
 	readonly #buffer: GenerationEventBuffer;
 	readonly #recorder: GenerationRecorder;
 	readonly #signal: AbortSignal;
@@ -166,6 +154,7 @@ export class GenerationExecution implements GenerationProgress {
 	constructor(
 		env: ExecutionEnvironment,
 		generation: Generation,
+		plan: GenerationPlan,
 		targets: {
 			buffer: GenerationEventBuffer;
 			recorder: GenerationRecorder;
@@ -174,6 +163,7 @@ export class GenerationExecution implements GenerationProgress {
 	) {
 		this.#env = env;
 		this.#generation = generation;
+		this.#plan = plan;
 		this.#buffer = targets.buffer;
 		this.#recorder = targets.recorder;
 		this.#signal = targets.signal;
@@ -189,26 +179,22 @@ export class GenerationExecution implements GenerationProgress {
 
 	async run(): Promise<Outcome> {
 		const generation = this.#generation;
+		const plan = this.#plan;
 		const signal = this.#signal;
 		// Read once, so that changes to the project do not affect a running
 		// generation.
-		const projectContext = resolveProjectContext(this.#env.db, generation);
-		const isTitle = generation.purpose === "title";
-		const prefetch = isTitle ? undefined : generation.settings.prefetchUrls;
-		// Title generations never use tools, whatever their settings. The
-		// prefetch needs web_fetch, which the model may then call too. The
-		// options are resolved once, so that changes to config.json do not
-		// affect a running generation.
-		const toolSettings = isTitle
-			? undefined
-			: withPrefetchTool(generation.settings.tools, prefetch);
+		const projectContext = plan.usesProjectContext
+			? resolveProjectContext(this.#env.db, generation.conversationId)
+			: null;
+		// Resolved once too, so that changes to config.json do not affect a
+		// running generation.
 		const resolution = this.#env.tools.resolveOptions(
-			toolSettings,
+			plan.tools,
 			this.#env.config.getConfig().tools,
 		);
 		const issues = [
 			...(resolution.ok ? [] : resolution.issues),
-			...this.#unsupportedTools(toolSettings),
+			...this.#unsupportedTools(plan.tools),
 		];
 		const toolOptions =
 			resolution.ok && issues.length === 0 ? resolution.options : undefined;
@@ -261,8 +247,8 @@ export class GenerationExecution implements GenerationProgress {
 				},
 			};
 		}
-		if (prefetch !== undefined) {
-			const outcome = await this.#prefetch(prefetch, enabled);
+		if (plan.prefetch !== undefined) {
+			const outcome = await this.#prefetch(plan.prefetch, enabled);
 			if (outcome !== undefined) return outcome;
 		}
 		// The tools the model may call. Without any, the context may still define
@@ -273,9 +259,6 @@ export class GenerationExecution implements GenerationProgress {
 			this.#env.toolsWithProjectDocuments
 				.llmTools({ [name]: {} })
 				.find((tool) => tool.hosted === undefined);
-		const callSettings = isTitle
-			? withoutCompaction(generation.settings)
-			: generation.settings;
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
 		for (const part of input.flatMap((message) => message.content)) {
@@ -310,7 +293,7 @@ export class GenerationExecution implements GenerationProgress {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
-				settings: withSystem(callSettings, rendered.system),
+				settings: withSystem(plan.callSettings, rendered.system),
 				messages: rendered.messages,
 				signal,
 				loadFile: this.#loadFile,
