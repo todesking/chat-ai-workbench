@@ -6,6 +6,7 @@ import {
 	getConversationWithStatus,
 	listConversations,
 	markConversationSeen,
+	requireConversation,
 	restoreConversation,
 	softDeleteConversation,
 	updateConversation,
@@ -29,6 +30,12 @@ afterEach(() => {
 
 const settings = { provider: "openai", model: "gpt-x" };
 
+const missingError = expect.objectContaining({
+	name: "RepositoryError",
+	code: "not_found",
+	message: "conversation missing not found",
+});
+
 describe("createConversation / getConversation", () => {
 	it("stores and reads back a conversation", () => {
 		const created = createConversation(db, {
@@ -47,6 +54,14 @@ describe("createConversation / getConversation", () => {
 		expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
 		expect(getConversation(db, created.id)).toEqual(created);
 		expect(getConversation(db, "missing")).toBeUndefined();
+	});
+
+	it("requires a conversation, in the trash or not", () => {
+		const { id } = createConversation(db);
+		expect(requireConversation(db, id).id).toBe(id);
+		softDeleteConversation(db, id);
+		expect(requireConversation(db, id).id).toBe(id);
+		expect(() => requireConversation(db, "missing")).toThrow(missingError);
 	});
 
 	it("rejects invalid default settings", () => {
@@ -259,9 +274,9 @@ describe("soft delete and restore", () => {
 		expect(last.nextCursor).toBeUndefined();
 	});
 
-	it("returns undefined for unknown conversations", () => {
-		expect(softDeleteConversation(db, "missing")).toBeUndefined();
-		expect(restoreConversation(db, "missing")).toBeUndefined();
+	it("throws not_found for unknown conversations", () => {
+		expect(() => softDeleteConversation(db, "missing")).toThrow(missingError);
+		expect(() => restoreConversation(db, "missing")).toThrow(missingError);
 	});
 });
 
@@ -293,7 +308,9 @@ describe("updateConversation", () => {
 			defaultSettings: null,
 			activeLeafId: msg.id,
 		});
-		expect(updateConversation(db, "missing", { title: "x" })).toBeUndefined();
+		expect(() => updateConversation(db, "missing", { title: "x" })).toThrow(
+			missingError,
+		);
 	});
 
 	it("rejects an active leaf from another conversation", () => {

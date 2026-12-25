@@ -5,7 +5,6 @@ import {
 	findPreviousVersionGenerationId,
 	type Generation,
 	type GenerationListItem,
-	getGeneration,
 	getLlmCalls,
 	getMessageByGenerationId,
 	getMessageGenerations,
@@ -13,6 +12,7 @@ import {
 	type LlmCall,
 	type Message,
 	providerDeclaration,
+	requireGeneration,
 	type StoredToolRun,
 	stepTotals,
 } from "@caw/core";
@@ -32,7 +32,6 @@ import {
 	submitKey,
 } from "@caw/shared";
 import type { z } from "@hono/zod-openapi";
-import { notFound } from "./errors.ts";
 import type { ProvidersApi } from "./router.ts";
 
 export type ConversationView = z.infer<typeof ConversationSchema>;
@@ -174,9 +173,7 @@ export function generationView(db: Db, row: Generation): GenerationView {
 }
 
 export function storedGenerationView(db: Db, id: string): GenerationView {
-	const row = getGeneration(db, id);
-	if (row === undefined) throw notFound(`generation ${id} not found`);
-	return generationView(db, row);
+	return generationView(db, requireGeneration(db, id));
 }
 
 export function outputPreview(output: MessageContent | null): string | null {

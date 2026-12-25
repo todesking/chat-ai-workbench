@@ -1,8 +1,7 @@
 import type { GenerationEventData } from "@caw/shared";
 import type { Db } from "../db/database.ts";
-import { RepositoryError } from "../db/errors.ts";
 import { getLlmCalls, stepTotals } from "../db/generation-records.ts";
-import { getGeneration } from "../db/generations.ts";
+import { requireGeneration } from "../db/generations.ts";
 import { getMessageByGenerationId } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import {
@@ -62,13 +61,7 @@ export class GenerationEventHub {
 	): () => void {
 		const buffer = this.#buffers.get(generationId);
 		if (buffer !== undefined) return buffer.subscribe(observer, after);
-		const generation = getGeneration(this.#db, generationId);
-		if (generation === undefined) {
-			throw new RepositoryError(
-				"not_found",
-				`generation ${generationId} not found`,
-			);
-		}
+		const generation = requireGeneration(this.#db, generationId);
 		observer.onEvent({ ...finalStateEvent(this.#db, generation), seq: 0 });
 		observer.onEnd();
 		return () => {};

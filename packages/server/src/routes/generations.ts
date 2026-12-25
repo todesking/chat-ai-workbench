@@ -1,9 +1,9 @@
 import {
-	getGeneration,
 	getLlmCallRaw,
 	getLlmCallTokens,
 	getResolvedLlmCallContext,
 	listGenerations,
+	requireGeneration,
 } from "@caw/core";
 import {
 	GenerationPageSchema,
@@ -165,13 +165,15 @@ const abortRoute = createRoute({
 	},
 });
 
+function requireCall<T>(value: T | undefined, id: string, call: number): T {
+	if (value === undefined) {
+		throw notFound(`LLM call ${call} of generation ${id} not found`);
+	}
+	return value;
+}
+
 export function generationRoutes(deps: AppDeps) {
 	const { db, runner } = deps;
-	const requireGeneration = (id: string) => {
-		const generation = getGeneration(db, id);
-		if (generation === undefined) throw notFound(`generation ${id} not found`);
-		return generation;
-	};
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const page = listGenerations(db, c.req.valid("query"));
@@ -189,11 +191,8 @@ export function generationRoutes(deps: AppDeps) {
 		})
 		.openapi(rawRoute, (c) => {
 			const { id, call } = c.req.valid("param");
-			requireGeneration(id);
-			const raw = getLlmCallRaw(db, id, call);
-			if (raw === undefined) {
-				throw notFound(`LLM call ${call} of generation ${id} not found`);
-			}
+			requireGeneration(db, id);
+			const raw = requireCall(getLlmCallRaw(db, id, call), id, call);
 			return c.json(
 				{
 					generationId: id,
@@ -206,26 +205,28 @@ export function generationRoutes(deps: AppDeps) {
 		})
 		.openapi(contextRoute, (c) => {
 			const { id, call } = c.req.valid("param");
-			requireGeneration(id);
-			const context = getResolvedLlmCallContext(db, id, call);
-			if (context === undefined) {
-				throw notFound(`LLM call ${call} of generation ${id} not found`);
-			}
+			requireGeneration(db, id);
+			const context = requireCall(
+				getResolvedLlmCallContext(db, id, call),
+				id,
+				call,
+			);
 			return c.json(context, 200);
 		})
 		.openapi(tokensRoute, async (c) => {
 			const { id, call } = c.req.valid("param");
-			requireGeneration(id);
-			const tokens = await getLlmCallTokens(db, id, call);
-			if (tokens === undefined) {
-				throw notFound(`LLM call ${call} of generation ${id} not found`);
-			}
+			requireGeneration(db, id);
+			const tokens = requireCall(
+				await getLlmCallTokens(db, id, call),
+				id,
+				call,
+			);
 			return c.json(tokens, 200);
 		})
 		.openapi(eventsRoute, (c) => {
 			const { id } = c.req.valid("param");
 			const lastEventId = c.req.valid("header")["last-event-id"];
-			requireGeneration(id);
+			requireGeneration(db, id);
 			const controller = new AbortController();
 			const events = runner.events(id, {
 				after: lastEventId === undefined ? 0 : Number(lastEventId),
@@ -244,7 +245,7 @@ export function generationRoutes(deps: AppDeps) {
 		})
 		.openapi(abortRoute, async (c) => {
 			const { id } = c.req.valid("param");
-			requireGeneration(id);
+			requireGeneration(db, id);
 			if (runner.abort(id)) await runner.wait(id);
 			return c.json(storedGenerationView(db, id), 200);
 		});

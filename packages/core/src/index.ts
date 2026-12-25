@@ -30,6 +30,7 @@ export {
 	getConversation,
 	listConversations,
 	markConversationSeen,
+	requireConversation,
 	restoreConversation,
 	softDeleteConversation,
 	updateConversation,
@@ -50,6 +51,7 @@ export {
 	getGeneration,
 	getMessageGenerations,
 	listGenerations,
+	requireGeneration,
 } from "./db/generations.ts";
 export {
 	findPreviousVersionGenerationId,

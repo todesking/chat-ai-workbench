@@ -24,6 +24,7 @@ import {
 	encodeCursor,
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
+import { RepositoryError } from "./errors.ts";
 import { type StepTotals, withStepTotals } from "./generation-records.ts";
 import {
 	conversations,
@@ -71,6 +72,15 @@ export function createGeneration(
 
 export function getGeneration(db: Db, id: string): Generation | undefined {
 	return db.select().from(generations).where(eq(generations.id, id)).get();
+}
+
+// Throws RepositoryError not_found.
+export function requireGeneration(db: Db, id: string): Generation {
+	const generation = getGeneration(db, id);
+	if (generation === undefined) {
+		throw new RepositoryError("not_found", `generation ${id} not found`);
+	}
+	return generation;
 }
 
 // What a message shows of the generation that wrote it.

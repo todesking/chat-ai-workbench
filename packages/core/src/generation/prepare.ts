@@ -8,8 +8,8 @@ import type {
 } from "@caw/shared";
 import { providerIn } from "../config/provider-in.ts";
 import {
-	getConversation,
 	markConversationSeen,
+	requireConversation,
 	updateConversation,
 } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
@@ -104,12 +104,7 @@ export function prepareMessages(
 ): PreparedMessages {
 	const { conversationId, parentId } = input;
 	return db.transaction(() => {
-		if (getConversation(db, conversationId) === undefined) {
-			throw new RepositoryError(
-				"not_found",
-				`conversation ${conversationId} not found`,
-			);
-		}
+		requireConversation(db, conversationId);
 		markConversationSeen(db, conversationId, now);
 		const parent = parentId === null ? undefined : getMessage(db, parentId);
 		if (parent !== undefined && getMessageStatus(db, parent) === "running") {

@@ -6,7 +6,7 @@ import {
 	presetToSettings,
 	SettingsError,
 } from "@caw/shared";
-import { getConversation } from "./db/conversations.ts";
+import { requireConversation } from "./db/conversations.ts";
 import type { Db } from "./db/database.ts";
 import { RepositoryError } from "./db/errors.ts";
 import { getGeneration } from "./db/generations.ts";
@@ -83,13 +83,7 @@ export function resolveEffectiveSettings(
 	conversationId: string,
 	parentId: string | null,
 ): EffectiveSettings {
-	const conversation = getConversation(db, conversationId);
-	if (conversation === undefined) {
-		throw new RepositoryError(
-			"not_found",
-			`conversation ${conversationId} not found`,
-		);
-	}
+	const conversation = requireConversation(db, conversationId);
 	if (parentId !== null) {
 		const path = getPathToRoot(db, parentId);
 		if (path.at(-1)?.conversationId !== conversationId) {
