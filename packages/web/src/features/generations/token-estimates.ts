@@ -11,6 +11,7 @@ import {
 	type GenerationStep,
 	stepOutputPositions,
 } from "./generation-steps.ts";
+import { isPartSent } from "./model-context.ts";
 
 type InputTokens = LlmCallTokens["input"];
 type OutputTokens = NonNullable<LlmCallTokens["output"]>;
@@ -54,7 +55,7 @@ export function slicePartTokens(
 export function isSoleMessageItem(
 	parts: readonly ModelContextMessage["parts"][number][],
 ): boolean {
-	const sent = parts.filter(({ treatment }) => treatment?.type !== "omitted");
+	const sent = parts.filter(isPartSent);
 	const found = sent.flatMap(({ part }) => (part === null ? [] : [part]));
 	const missing = sent.length - found.length;
 	return displayItems(found).length + missing === 1;
@@ -84,10 +85,14 @@ export function foldedMessageTokens(
 
 const ESTIMATED_NOTE = "estimated with a generic tokenizer";
 
-function unattributedNote(input: { scaled: boolean; unattributed: number }) {
-	const text = `${tokenCount(input.unattributed)} not broken down`;
-	// Without scaling, what is left out are the parts that cannot be counted.
-	return input.scaled ? text : `${text} (files)`;
+// `uncounted` names what cannot be counted, which is what is left out when the
+// estimates are not scaled.
+function unattributedNote(
+	{ scaled, unattributed }: { scaled: boolean; unattributed: number },
+	uncounted: string,
+) {
+	const text = `${tokenCount(unattributed)} not broken down`;
+	return scaled ? text : `${text} (${uncounted})`;
 }
 
 // What the input heading tells: the input tokens (reported, else the sum of
@@ -104,9 +109,21 @@ export function inputTokenSummary(input: InputTokens, usage: Usage): string[] {
 	if (!input.scaled) items.push(ESTIMATED_NOTE);
 	const { unattributed } = input;
 	if (unattributed !== null && unattributed > 0) {
-		items.push(unattributedNote({ scaled: input.scaled, unattributed }));
+		items.push(
+			unattributedNote(
+				{ scaled: input.scaled, unattributed },
+				"files, hosted tools or compacted history",
+			),
+		);
 	}
 	return items;
+}
+
+function uncountedOutput(written: readonly ContentPart[]): string {
+	const has = (type: ContentPart["type"]) =>
+		written.some((part) => part.type === type);
+	if (!has("compaction")) return "files";
+	return has("file") ? "files and compacted history" : "compacted history";
 }
 
 // What the output heading tells: the output tokens (reported, else the sum of
@@ -145,7 +162,10 @@ export function outputTokenSummary(
 		items.push(
 			hiddenReasoning
 				? `${tokenCount(unattributed, "reasoning token")} without reasoning text`
-				: unattributedNote({ scaled: output.scaled, unattributed }),
+				: unattributedNote(
+						{ scaled: output.scaled, unattributed },
+						uncountedOutput(written),
+					),
 		);
 	}
 	return items;

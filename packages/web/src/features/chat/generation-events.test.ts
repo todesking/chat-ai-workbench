@@ -91,6 +91,26 @@ describe("applyGenerationEvent", () => {
 		expect(state.content).toEqual([{ ...call, input: { a: 1 } }]);
 	});
 
+	it("places a compaction where it came between streamed parts", () => {
+		const compaction = {
+			type: "compaction" as const,
+			providerMetadata: { openai: { itemId: "cmp_1" } },
+		};
+		const state = run([
+			started,
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "Before" },
+			{ type: "part", index: 1, part: compaction },
+			{ type: "part-start", index: 2, partType: "text" },
+			{ type: "delta", index: 2, text: "After" },
+		]);
+		expect(state.content).toEqual([
+			{ type: "text", text: "Before" },
+			compaction,
+			{ type: "text", text: "After" },
+		]);
+	});
+
 	it("resets on a replayed started event", () => {
 		const partial = run([
 			started,

@@ -1,4 +1,4 @@
-import type { Config } from "@caw/shared";
+import type { Config, JsonObject } from "@caw/shared";
 import type { Locator, Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {
@@ -9,6 +9,7 @@ import {
 	waitForConversation,
 } from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";
+import { addOpenAi, OPENAI_SETTINGS } from "../src/openai-site.ts";
 import { generationTab, scene, scrollToRight } from "../src/scene.ts";
 import { DEFAULT_PRESET_ID, MODEL, PROVIDER } from "../src/server.ts";
 import { assistantMessages, openGenerationDetails } from "../src/ui.ts";
@@ -206,6 +207,68 @@ scene(
 		await expect(
 			details.getByRole("region", { name: "Options of web_search" }),
 		).toBeVisible();
+		await shot("", { of: generationTab(details) });
+	},
+);
+
+scene(
+	"compacted",
+	{
+		checks: [
+			"What was compacted is under dashed frames called Not sent (compacted), and what was not sent for another reason under one called only Not sent.",
+			"The text in an opened frame looks fainter than the sent text.",
+			"Compacted history is a heading with a muted line telling that it is encrypted, without a token count.",
+			"The heading of the input tells how many tokens are not broken down, and no text is cut off.",
+		],
+	},
+	async ({ api, llm, page, shot, site }) => {
+		const answer = await addOpenAi(api, site);
+		answer({ text: PARAGRAPH });
+		const { id } = await createConversation(api, { title: "Ferries" });
+		const ask = async (
+			parentId: string | null,
+			text: string,
+			patch: JsonObject,
+		) => {
+			const posted = await sendMessage(api, id, parentId, text, patch);
+			await waitForConversation(api, id);
+			return postedMessage(posted, "assistant").id;
+		};
+		const first = await ask(
+			null,
+			"When do the ferries leave?",
+			OPENAI_SETTINGS,
+		);
+		answer({ text: "Let me see." }, "compaction", {
+			text: "They come back before the wind rises.",
+		});
+		const second = await ask(
+			first,
+			"And when do they come back?",
+			OPENAI_SETTINGS,
+		);
+		site.page("/ferries", articleHtml("The ferries of the northern coast"));
+		llm.replyToolCalls(
+			[{ name: "web_fetch", arguments: { url: site.url("/ferries") } }],
+			{ reasoning: "The timetable may have changed, so I look at the page." },
+		);
+		llm.reply("There is no change on Sundays.");
+		const third = await ask(second, "On Sundays too?", {
+			provider: PROVIDER,
+			model: MODEL,
+			tools: { web_fetch: {} },
+		});
+		answer({ text: "Yes, " }, "compaction", { text: "every day." });
+		await ask(third, "So they leave every day?", OPENAI_SETTINGS);
+
+		await page.goto(`/c/${id}`);
+		const details = await openSteps(page);
+		await stepShown(details);
+		await details
+			.getByRole("button", { name: /^Not sent \(compacted\): / })
+			.nth(1)
+			.click();
+		await expect(details.getByText(PARAGRAPH)).toBeVisible();
 		await shot("", { of: generationTab(details) });
 	},
 );

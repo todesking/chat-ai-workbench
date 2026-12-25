@@ -13,6 +13,7 @@ import {
 } from "./provider-options.ts";
 import {
 	applyPatch,
+	compactThresholdState,
 	disableTool,
 	enableTool,
 	fieldOf,
@@ -313,6 +314,63 @@ describe("paramState", () => {
 		expect(
 			paramState({ ...form, stopSequences: " " }, "stopSequences", supported),
 		).toBe("hidden");
+	});
+});
+
+describe("compactThreshold", () => {
+	const withThreshold: GenerationSettings = { ...base, compactThreshold: 5000 };
+
+	it("is kept when other fields are edited", () => {
+		const form = formFromSettings(withThreshold);
+		expect(form.compactThreshold).toBe("5000");
+		expect(settingsFromForm(form)).toEqual({
+			ok: true,
+			settings: withThreshold,
+		});
+		expect(edit(withThreshold, (form) => ({ ...form, system: "Hi" }))).toEqual({
+			ok: true,
+			settings: { ...withThreshold, system: "Hi" },
+		});
+	});
+
+	it("is set, and removed when it is cleared", () => {
+		expect(formFromSettings(base).compactThreshold).toBe("");
+		const set = edit(base, (form) => ({ ...form, compactThreshold: "5000" }));
+		expect(set).toEqual({ ok: true, settings: withThreshold });
+		const cleared = edit(withThreshold, (form) => ({
+			...form,
+			compactThreshold: "",
+		}));
+		expect(cleared).toEqual({ ok: true, settings: base });
+		if (!set.ok || !cleared.ok) throw new Error("invalid");
+		expect(settingsPatch(base, set.settings)).toEqual({
+			ok: true,
+			patch: { compactThreshold: 5000 },
+		});
+		expect(settingsPatch(withThreshold, cleared.settings)).toEqual({
+			ok: true,
+			patch: { compactThreshold: null },
+		});
+	});
+
+	it.each(["0", "-5", "1.5", "many"])("takes no %s", (compactThreshold) => {
+		expect(edit(base, (form) => ({ ...form, compactThreshold }))).toEqual({
+			ok: false,
+			errors: { compactThreshold: expect.any(String) },
+		});
+	});
+
+	it("is shown for a provider without it only while it is set", () => {
+		const set = formFromSettings(withThreshold);
+		const unset = formFromSettings(base);
+		expect(compactThresholdState(unset, { supportsCompaction: true })).toBe(
+			"sent",
+		);
+		expect(compactThresholdState(unset, {})).toBe("hidden");
+		expect(compactThresholdState(set, {})).toBe("unsent");
+		// Not known yet.
+		expect(compactThresholdState(unset, undefined)).toBe("sent");
+		expect(compactThresholdState(set, undefined)).toBe("sent");
 	});
 });
 

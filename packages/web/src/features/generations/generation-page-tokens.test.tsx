@@ -341,9 +341,102 @@ describe("token counts", () => {
 		await openInput();
 		expect(
 			await screen.findByText(
-				"500 tokens · estimated with a generic tokenizer · 300 tokens not broken down (files)",
+				"500 tokens · estimated with a generic tokenizer · 300 tokens not broken down (files, hosted tools or compacted history)",
 			),
 		).toBeInTheDocument();
+	});
+
+	it("leaves the compacted parts and the compaction out of the totals", async () => {
+		const compaction: ContentPart = {
+			type: "compaction",
+			providerMetadata: { openai: { itemId: "cmp_1" } },
+		};
+		const compacted = (index: number, content: ContentPart) => ({
+			...part("a1", index, content),
+			treatment: { type: "compacted" as const },
+		});
+		mockApi(
+			routes(
+				() =>
+					snapshot({
+						output: [compaction, { type: "text", text: "New answer" }],
+						llmCalls: [llmCall({ outputEnd: 2 })],
+					}),
+				() => ({
+					system: [],
+					tools: [],
+					messages: [
+						{
+							...contextMessage("user", "u1", "Old question"),
+							parts: [
+								{
+									...part("u1", 0, { type: "text", text: "Old question" }),
+									treatment: { type: "compacted" },
+								},
+							],
+						},
+						{
+							role: "assistant",
+							messageId: "a1",
+							parts: [
+								{
+									...part("a1", 0, { type: "reasoning", text: "Old thought" }),
+									treatment: { type: "omitted" },
+								},
+								compacted(1, { type: "text", text: "Old answer" }),
+								part("a1", 2, compaction),
+								part("a1", 3, { type: "text", text: "Kept answer" }),
+							],
+						},
+					],
+				}),
+				() =>
+					callTokens(
+						{
+							scaled: false,
+							unattributed: 60,
+							messages: [
+								{ parts: [null] },
+								{ parts: [null, null, null, t(7)] },
+							],
+						},
+						{ scaled: false, unattributed: 9, start: 0, parts: [null, 4] },
+					),
+			),
+		);
+		await renderApp("/generations/g1");
+		await overview();
+		const input = await openInput();
+		const [question, reply] = within(input).getAllByRole("listitem");
+		if (!question || !reply) throw new Error("missing messages");
+		await within(reply).findAllByText("7 tokens");
+		expect(tokensBeside(within(reply).getByText("Assistant"))).toBe("7 tokens");
+		expect(within(question).queryByText(/tokens/)).toBeNull();
+
+		expect(question).not.toHaveTextContent("Old question");
+		await userEvent.click(
+			within(question).getByRole("button", {
+				name: "Not sent (compacted): text",
+			}),
+		);
+		expect(question).toHaveTextContent("Old question");
+		expect(
+			within(reply)
+				.getAllByRole("button")
+				.map((button) => button.textContent),
+		).toEqual(["Not sent: reasoning", "Not sent (compacted): text"]);
+		expect(reply).toHaveTextContent("Kept answer");
+
+		// The compaction, given and written, has no count of its own.
+		const output = screen.getByRole("list", { name: "Output" });
+		for (const place of [reply, output]) {
+			const item = within(place).getByRole("heading", {
+				name: "Compacted history",
+			}).parentElement?.parentElement;
+			expect(item).toHaveTextContent(/^Compacted history.*encrypted/);
+			expect(item).not.toHaveTextContent(/tokens/);
+		}
+		expect(output).toHaveTextContent("4 tokens");
 	});
 
 	it("adds the estimates up without a reported count", async () => {

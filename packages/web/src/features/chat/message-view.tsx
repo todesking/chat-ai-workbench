@@ -19,6 +19,7 @@ import { displayGroups, displayItems } from "../tools/tool-parts.ts";
 import { ActivityGroup } from "./activity-group.tsx";
 import { type AsideList, AsideListMenu } from "./aside/aside-list.tsx";
 import { asideMarks } from "./aside/aside-marks.ts";
+import { CompactionDivider } from "./compaction-divider.tsx";
 import { MessageAttachment } from "./composer/attachments.tsx";
 import { runningGeneration } from "./conversation-status.ts";
 import type { LiveGeneration } from "./generation-events.ts";
@@ -151,12 +152,13 @@ function Part({
 			);
 		case "file":
 			return <MessageAttachment part={part} />;
+		case "compaction":
+			return <CompactionDivider />;
 		// Sources are shown through the citations of the text.
 		case "reasoning":
 		case "tool-call":
 		case "tool-result":
 		case "source":
-		case "compaction":
 			return null;
 	}
 }

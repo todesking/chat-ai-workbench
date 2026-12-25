@@ -251,6 +251,60 @@ scene(
 	},
 );
 
+scene(
+	"compaction",
+	{
+		checks: [
+			"Each Earlier history compacted is centered between two thin lines across the reply, in muted text with an icon, and cannot be taken for the text of the reply or for a row of tools.",
+			"The group of reasoning and tools before the first of them and the one after it are apart, each in a border of its own.",
+			"In the tooltip the explanation is whole, next to the divider pointed at.",
+			"No divider is cut off or wraps.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const compaction: ContentPart = {
+			type: "compaction",
+			providerMetadata: { openai: { itemId: "cmp", encryptedContent: "enc" } },
+		};
+		const reasoning: ContentPart = { type: "reasoning", text: PARAGRAPH };
+		const { conversationId } = await importConversation(api, {
+			title: "Compaction",
+			messages: [
+				{
+					key: "question",
+					role: "user",
+					content: "When do the ferries leave?",
+				},
+				{
+					key: "answer",
+					role: "assistant",
+					model: "gpt-5.5",
+					content: [
+						reasoning,
+						...toolParts("web_fetch", "a", false),
+						compaction,
+						reasoning,
+						...toolParts("web_fetch", "b", false),
+						{ type: "text", text: PARAGRAPH },
+						compaction,
+						{ type: "text", text: "They leave at seven in the morning." },
+					],
+				},
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		const message = assistantMessages(page);
+		const dividers = message.getByRole("button", {
+			name: "Earlier history compacted",
+		});
+		await expect(dividers).toHaveCount(2);
+		await shot("", { of: message });
+		await dividers.last().hover();
+		await expect(page.locator("[data-slot=tooltip-content]")).toBeVisible();
+		await shot("tooltip", { around: [message], margin: 40 });
+	},
+);
+
 const TRAVEL_REPLY = [
 	"## Ferries",
 	PARAGRAPH,

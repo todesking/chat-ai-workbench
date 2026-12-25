@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { type ApiError, errorMessage } from "../../api/client.ts";
 import { providerModelsQuery, providersQuery } from "../../api/queries.ts";
+import type { Provider } from "../../api/types.ts";
 import { CodeField, Field, TextField } from "../../components/common/field.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
@@ -17,6 +18,7 @@ import { ParamsField } from "./params-field.tsx";
 import { optionsSpec } from "./provider-options.ts";
 import { ProviderOptionsField } from "./provider-options-field.tsx";
 import {
+	compactThresholdState,
 	type FieldErrors,
 	formFromSettings,
 	PREFETCH_OPTIONS,
@@ -188,6 +190,37 @@ function PrefetchField({
 	);
 }
 
+function CompactThresholdField({
+	form,
+	errors,
+	provider,
+	onChange,
+}: {
+	form: SettingsForm;
+	errors: FieldErrors;
+	provider: Provider | undefined;
+	onChange: (form: SettingsForm) => void;
+}) {
+	const state = compactThresholdState(form, provider);
+	if (state === "hidden") return null;
+	return (
+		<TextField
+			label="Compact history above (tokens)"
+			error={errors.compactThreshold}
+			hint={
+				state === "unsent"
+					? "Not used by this provider"
+					: "When the input is longer than this, the provider replaces the older history with a summary, which loses its details. A value too low compacts it for every reply and makes them slow. Leave empty to never compact."
+			}
+			className="sm:w-32"
+			inputMode="numeric"
+			placeholder="Never"
+			value={form.compactThreshold}
+			onChange={(compactThreshold) => onChange({ ...form, compactThreshold })}
+		/>
+	);
+}
+
 // Edits a whole set of generation settings. Shared by the composer's
 // settings, "Regenerate with changes" and the preset editor; the preset
 // field is shown when `presets` is given.
@@ -235,6 +268,12 @@ export function GenerationSettingsEditor({
 				form={form}
 				errors={errors}
 				providerType={provider?.type}
+				onChange={onChange}
+			/>
+			<CompactThresholdField
+				form={form}
+				errors={errors}
+				provider={provider}
 				onChange={onChange}
 			/>
 			<ProviderOptionsField
