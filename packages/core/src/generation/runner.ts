@@ -1,4 +1,4 @@
-import type { GenerationEvent } from "@caw/shared";
+import type { AppEvent, GenerationEvent } from "@caw/shared";
 import type { AppEventPublisher } from "../app-event-bus.ts";
 import { deleteUnreferencedBlobs } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
@@ -84,6 +84,10 @@ type Job = {
 };
 
 export { DEFAULT_MAX_STEPS } from "./execution.ts";
+
+function conversationEvent(id: string): AppEvent {
+	return { type: "conversation", id, detail: true };
+}
 
 export class GenerationRunner {
 	readonly #db: Db;
@@ -214,22 +218,17 @@ export class GenerationRunner {
 	// running generations are aborted and finalized first. Then the blobs it
 	// alone used are deleted, once no generation runs (not awaited).
 	// Throws RepositoryError: not_found, not_deleted.
-	async purgeConversation(conversationId: string): Promise<void> {
-		for (;;) {
-			const jobs = [...this.#jobs.values()].filter(
-				(job) => job.conversationId === conversationId,
-			);
-			if (jobs.length === 0) break;
-			checkPurgeable(this.#db, conversationId);
-			for (const job of jobs) job.controller.abort();
-			await Promise.all(jobs.map((job) => job.done));
-		}
-		// No await between the check above and the deletion: no generation of
-		// the conversation can start in between.
-		const generationIds = purgeConversation(this.#db, conversationId);
-		this.#events.forget(generationIds);
-		this.#conversationChanged(conversationId);
-		void this.deleteUnusedBlobs();
+	purgeConversation(conversationId: string): Promise<void> {
+		return this.#purge(
+			() => {
+				checkPurgeable(this.#db, conversationId);
+				return [conversationId];
+			},
+			() => ({
+				generationIds: purgeConversation(this.#db, conversationId),
+				events: [conversationEvent(conversationId)],
+			}),
+		);
 	}
 
 	// Deletes a project in the trash with its documents and conversations and
@@ -237,12 +236,40 @@ export class GenerationRunner {
 	// generations of its conversations are aborted and finalized first.
 	// Throws RepositoryError: not_found, not_deleted (before aborting
 	// anything).
-	async purgeProject(projectId: string): Promise<void> {
+	purgeProject(projectId: string): Promise<void> {
+		return this.#purge(
+			() => {
+				checkProjectPurgeable(this.#db, projectId);
+				return listProjectConversationIds(this.#db, projectId);
+			},
+			() => {
+				const { conversationIds, generationIds } = purgeProject(
+					this.#db,
+					projectId,
+				);
+				return {
+					generationIds,
+					events: [
+						...conversationIds.map(conversationEvent),
+						{ type: "project", projectId },
+					],
+				};
+			},
+		);
+	}
+
+	// `check` gives the conversations to be deleted, and throws, before anything
+	// is aborted, when they are not in the trash. `purge` deletes them and gives
+	// the deleted generations and the events to publish.
+	async #purge(
+		check: () => readonly string[],
+		purge: () => {
+			generationIds: readonly string[];
+			events: readonly AppEvent[];
+		},
+	): Promise<void> {
 		for (;;) {
-			checkProjectPurgeable(this.#db, projectId);
-			const conversationIds = new Set(
-				listProjectConversationIds(this.#db, projectId),
-			);
+			const conversationIds = new Set(check());
 			const jobs = [...this.#jobs.values()].filter((job) =>
 				conversationIds.has(job.conversationId),
 			);
@@ -251,14 +278,10 @@ export class GenerationRunner {
 			await Promise.all(jobs.map((job) => job.done));
 		}
 		// No await between the check above and the deletion: no generation of
-		// the project's conversations can start in between.
-		const { conversationIds, generationIds } = purgeProject(
-			this.#db,
-			projectId,
-		);
+		// the conversations can start in between.
+		const { generationIds, events } = purge();
 		this.#events.forget(generationIds);
-		for (const id of conversationIds) this.#conversationChanged(id);
-		this.#appEvents?.publish({ type: "project", projectId });
+		for (const event of events) this.#appEvents?.publish(event);
 		void this.deleteUnusedBlobs();
 	}
 
@@ -358,7 +381,7 @@ export class GenerationRunner {
 	}
 
 	#conversationChanged(id: string): void {
-		this.#appEvents?.publish({ type: "conversation", id, detail: true });
+		this.#appEvents?.publish(conversationEvent(id));
 	}
 
 	async #run(
