@@ -1,19 +1,14 @@
 import {
 	DEFAULT_PREFETCH_MAX_URLS,
-	formatIssues,
 	type GenerationSettings,
-	type JsonObject,
 	type JsonValue,
 	type MessageContent,
 	type ModelContext,
 	type PrefetchUrls,
-	type ProjectContext,
-	type SettingsIssue,
 	type ToolCallPart,
 	type ToolResultPart,
 } from "@caw/shared";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
-import { providerIn } from "../config/provider-in.ts";
 import {
 	buildModelContext,
 	type ContextInputMessage,
@@ -29,16 +24,12 @@ import type { Generation } from "../db/schema.ts";
 import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
-import {
-	hasHostedTool,
-	hostedToolProviderTypes,
-	supportsCompaction,
-} from "../llm/providers.ts";
+import { hasHostedTool, supportsCompaction } from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
-import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolExecutionContext } from "../tools/types.ts";
 import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/limits.ts";
+import { type EnabledTools, resolveEnabledTools } from "./enabled-tools.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
 import { type GenerationOutput, newToolCallId } from "./output.ts";
 import type { GenerationPlan } from "./plan.ts";
@@ -48,13 +39,6 @@ import type { GenerationRecorder } from "./recorder.ts";
 import type { ExecutionEnvironment, Outcome } from "./types.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
-
-// The tools a generation passes to the model and runs.
-type EnabledTools = {
-	registry: ToolRegistry;
-	options: Record<string, JsonObject>;
-	projectContext: ProjectContext | null;
-};
 
 // Item IDs and signatures are only known to the account a text was written
 // with, so another provider gets the text alone.
@@ -142,51 +126,20 @@ export class GenerationExecution {
 		const projectContext = plan.usesProjectContext
 			? resolveProjectContext(this.#env.db, generation.conversationId)
 			: null;
-		// Resolved once too, so that changes to config.json do not affect a
-		// running generation.
-		const resolution = this.#env.tools.resolveOptions(
+		const resolution = resolveEnabledTools(
+			this.#env,
+			generation.provider,
 			plan.tools,
-			this.#env.config.getConfig().tools,
+			projectContext,
 		);
-		const issues = [
-			...(resolution.ok ? [] : resolution.issues),
-			...this.#unsupportedTools(plan.tools),
-		];
-		const toolOptions =
-			resolution.ok && issues.length === 0 ? resolution.options : undefined;
 		this.#recorder.contextResolved({
-			...(toolOptions !== undefined && Object.keys(toolOptions).length > 0
-				? { toolOptions }
+			...(resolution.ok && Object.keys(resolution.toolOptions).length > 0
+				? { toolOptions: resolution.toolOptions }
 				: {}),
 			...(projectContext === null ? {} : { projectContext }),
 		});
-		if (toolOptions === undefined) {
-			return {
-				status: "error",
-				error: {
-					code: "invalid_settings",
-					message: `Invalid generation settings: ${formatIssues(issues)}`,
-					details: {
-						issues: issues.map((issue) => ({
-							path: issue.path,
-							message: issue.message,
-						})),
-					},
-				},
-			};
-		}
-		const projectTools = projectContext?.tools ?? [];
-		const enabled: EnabledTools = {
-			registry:
-				projectTools.length === 0
-					? this.#env.tools
-					: this.#env.toolsWithProjectDocuments,
-			options: {
-				...toolOptions,
-				...Object.fromEntries(projectTools.map((name) => [name, {}])),
-			},
-			projectContext,
-		};
+		if (!resolution.ok) return { status: "error", error: resolution.error };
+		const { enabled } = resolution;
 		let provider: LlmRequest["provider"];
 		try {
 			provider = await this.#env.providers.resolve(generation.provider);
@@ -275,27 +228,6 @@ export class GenerationExecution {
 			const results = await this.#runTools(index, calls, enabled);
 			if (results === undefined) return { status: "aborted" };
 		}
-	}
-
-	// The enabled hosted tools that the provider does not have. Leaving them out
-	// silently would make a reply without a search look like one with it.
-	#unsupportedTools(tools: GenerationSettings["tools"]): SettingsIssue[] {
-		const type = providerIn(
-			this.#env.config.getConfig(),
-			this.#generation.provider,
-		)?.type;
-		// A provider that is gone fails when it is resolved.
-		if (type === undefined) return [];
-		return Object.keys(tools ?? {})
-			.filter(
-				(name) =>
-					this.#env.tools.get(name)?.kind === "hosted" &&
-					!hasHostedTool(type, name),
-			)
-			.map((name) => ({
-				path: ["tools", name],
-				message: `${name} is run by the provider, and only providers of these types have it: ${hostedToolProviderTypes(name).join(", ")} (this one is ${type})`,
-			}));
 	}
 
 	// Fetches the URLs of the user message with web_fetch in a step of its
