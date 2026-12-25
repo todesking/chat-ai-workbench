@@ -27,7 +27,6 @@ export { getBlob } from "./db/blobs.ts";
 export {
 	type ConversationWithStatus,
 	createConversation,
-	getConversation,
 	listConversations,
 	markConversationSeen,
 	requireConversation,
@@ -48,7 +47,6 @@ export {
 } from "./db/generation-records.ts";
 export {
 	type GenerationListItem,
-	getGeneration,
 	getMessageGenerations,
 	listGenerations,
 	requireGeneration,
