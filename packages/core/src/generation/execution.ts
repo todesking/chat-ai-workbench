@@ -1,11 +1,7 @@
-import {
-	DEFAULT_PREFETCH_MAX_URLS,
-	type GenerationSettings,
-	type JsonValue,
-	type MessageContent,
-	type ModelContext,
-	type PrefetchUrls,
-	type ToolCallPart,
+import type {
+	GenerationSettings,
+	MessageContent,
+	ModelContext,
 } from "@caw/shared";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import {
@@ -24,12 +20,10 @@ import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
 import { hasHostedTool, supportsCompaction } from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
-import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/limits.ts";
 import { resolveEnabledTools } from "./enabled-tools.ts";
-import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
-import { type GenerationOutput, newToolCallId } from "./output.ts";
+import type { GenerationOutput } from "./output.ts";
 import type { GenerationPlan } from "./plan.ts";
-import { prefetchUrlsOf } from "./prefetch-urls.ts";
+import { prefetch } from "./prefetch.ts";
 import { resolveProjectContext } from "./project-context.ts";
 import type { GenerationRecorder } from "./recorder.ts";
 import { type PlacedCall, runTools, type ToolRunTargets } from "./tool-runs.ts";
@@ -43,16 +37,6 @@ function withoutTextMetadata(content: MessageContent): MessageContent {
 	return content.map((part) =>
 		part.type === "text" ? { type: "text", text: part.text } : part,
 	);
-}
-
-type PrefetchFailure = { url: string; code: string; message: string };
-
-function stringField(output: JsonValue, key: string): string | undefined {
-	if (typeof output !== "object" || output === null || Array.isArray(output)) {
-		return undefined;
-	}
-	const value = output[key];
-	return typeof value === "string" ? value : undefined;
 }
 
 function withSystem(
@@ -150,7 +134,7 @@ export class GenerationExecution {
 			};
 		}
 		if (plan.prefetch !== undefined) {
-			const outcome = await this.#prefetch(plan.prefetch, toolTargets);
+			const outcome = await prefetch(plan.prefetch, generation, toolTargets);
 			if (outcome !== undefined) return outcome;
 		}
 		// The tools the model may call. Without any, the context may still define
@@ -221,65 +205,6 @@ export class GenerationExecution {
 			const results = await runTools(toolTargets, index, calls);
 			if (results === undefined) return { status: "aborted" };
 		}
-	}
-
-	// Fetches the URLs of the user message with web_fetch in a step of its
-	// own, before the first LLM call. Returns the outcome when the generation
-	// ends here, undefined when it goes on to the LLM.
-	async #prefetch(
-		prefetch: PrefetchUrls,
-		targets: ToolRunTargets,
-	): Promise<Outcome | undefined> {
-		const urls = prefetchUrlsOf(
-			this.#lastUserTexts(),
-			prefetch.maxUrls ?? DEFAULT_PREFETCH_MAX_URLS,
-		);
-		if (urls.length === 0) return undefined;
-		if (this.#signal.aborted) return { status: "aborted" };
-		const calls = urls.map((url): PlacedCall => {
-			const part: ToolCallPart = {
-				type: "tool-call",
-				toolCallId: newToolCallId("app"),
-				toolName: WEB_FETCH_TOOL_NAME,
-				input: { url },
-				origin: "app",
-			};
-			return { part, position: this.#output.addPart(part) };
-		});
-		const results = await runTools(targets, null, calls);
-		if (results === undefined) return { status: "aborted" };
-		if (prefetch.onError === "continue") return undefined;
-		const urlOf = new Map(
-			calls.map((call, i) => [call.part.toolCallId, urls[i] ?? ""]),
-		);
-		const failures: PrefetchFailure[] = results
-			.filter((result) => result.isError)
-			.map((result) => ({
-				url: urlOf.get(result.toolCallId) ?? "",
-				code: stringField(result.output, "error") ?? "tool_failed",
-				message: stringField(result.output, "message") ?? "",
-			}));
-		if (failures.length === 0) return undefined;
-		return {
-			status: "error",
-			error: {
-				code: PREFETCH_FAILED_ERROR_CODE,
-				message: `Failed to fetch ${failures
-					.map((failure) => `${failure.url} (${failure.code})`)
-					.join(", ")}`,
-				details: { failures },
-			},
-		};
-	}
-
-	// The text parts of the last input message when it is a user message.
-	#lastUserTexts(): string[] {
-		const id = this.#generation.inputMessageIds.at(-1);
-		const message = id === undefined ? undefined : getMessage(this.#env.db, id);
-		if (message?.role !== "user") return [];
-		return message.content.flatMap((part) =>
-			part.type === "text" ? [part.text] : [],
-		);
 	}
 
 	// Streams one LLM call into the reply. Returns the outcome when the
