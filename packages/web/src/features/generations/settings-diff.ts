@@ -56,8 +56,8 @@ const DIFFED_FIELDS = {
 	extraBody: "map",
 	tools: "map",
 	maxSteps: "value",
-	compactThreshold: "value",
 	elideToolResultsThreshold: "value",
+	compactThreshold: "value",
 	prefetchUrls: "map",
 } as const satisfies Record<keyof GenerationSettings, FieldKind>;
 

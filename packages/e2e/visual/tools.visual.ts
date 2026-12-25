@@ -3,6 +3,7 @@ import type { Locator } from "@playwright/test";
 import {
 	createConversation,
 	importConversation,
+	postedMessage,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
@@ -125,6 +126,45 @@ scene(
 		await expect(running.getByText("Running")).toHaveCount(2);
 		await shot("running", { of: running });
 		release();
+	},
+);
+
+scene(
+	"results-left-out",
+	{
+		checks: [
+			"2 older tool results left out is in muted text with an icon, below the text of the reply and above the line of the model and the tokens, and cannot be taken for either of them or for a row of tools.",
+			"Details follows it in the same line and looks like a link.",
+			"In the tooltip the explanation is whole, next to the count pointed at.",
+			"Nothing is cut off or runs into another element.",
+		],
+		config: withSettings({
+			tools: { web_fetch: {} },
+			elideToolResultsThreshold: 600,
+		}),
+	},
+	async ({ api, llm, page, shot, site }) => {
+		const { id } = await createConversation(api, { title: "Ferries" });
+		let parentId: string | null = null;
+		for (const name of ["one", "two", "three"]) {
+			site.page(`/${name}`, articleHtml(`Timetable ${name}`));
+			llm.replyToolCalls([fetchCall(site.url(`/${name}`))]);
+			llm.reply(ARTICLE_TEXT);
+			const posted = await sendMessage(api, id, parentId, "And this one?");
+			parentId = postedMessage(posted, "assistant").id;
+			await waitForConversation(api, id);
+		}
+		await page.goto(`/c/${id}`);
+		const reply = assistantMessages(page).last();
+		const note = reply.getByRole("button", {
+			name: "2 older tool results left out",
+		});
+		await expect(note).toBeVisible();
+		await shot("", { of: reply });
+		await note.hover();
+		const tooltip = page.locator("[data-slot=tooltip-content]");
+		await expect(tooltip).toBeVisible();
+		await shot("tooltip", { around: [reply, tooltip] });
 	},
 );
 

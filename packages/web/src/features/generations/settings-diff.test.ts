@@ -66,24 +66,23 @@ describe("settingsDiffRows", () => {
 		]);
 	});
 
-	it("shows the threshold for compacting the history", () => {
-		const threshold = (compactThreshold: number) => ({
-			...base,
-			compactThreshold,
-		});
-		const row = (from: GenerationSettings, to: GenerationSettings) =>
-			settingsDiffRows(from, to, { comparePresetId: true });
-		const key = "compactThreshold";
-		expect(row(base, threshold(5000))).toEqual([
-			{ key, base: undefined, target: 5000, kind: "added" },
-		]);
-		expect(row(threshold(5000), threshold(9000))).toEqual([
-			{ key, base: 5000, target: 9000, kind: "changed" },
-		]);
-		expect(row(threshold(5000), base)).toEqual([
-			{ key, base: 5000, target: undefined, kind: "removed" },
-		]);
-	});
+	it.each(["compactThreshold", "elideToolResultsThreshold"] as const)(
+		"shows %s",
+		(key) => {
+			const threshold = (value: number) => ({ ...base, [key]: value });
+			const row = (from: GenerationSettings, to: GenerationSettings) =>
+				settingsDiffRows(from, to, { comparePresetId: true });
+			expect(row(base, threshold(5000))).toEqual([
+				{ key, base: undefined, target: 5000, kind: "added" },
+			]);
+			expect(row(threshold(5000), threshold(9000))).toEqual([
+				{ key, base: 5000, target: 9000, kind: "changed" },
+			]);
+			expect(row(threshold(5000), base)).toEqual([
+				{ key, base: 5000, target: undefined, kind: "removed" },
+			]);
+		},
+	);
 
 	it("orders the rows by section and the map keys alphabetically", () => {
 		const rows = settingsDiffRows(
@@ -254,6 +253,7 @@ describe("modified settings always show a difference", () => {
 		{ ...base, tools: { web_fetch: { maxChars: 10 } } },
 		{ ...base, maxSteps: 3 },
 		{ ...base, compactThreshold: 5000 },
+		{ ...base, elideToolResultsThreshold: 5000 },
 		{ ...base, prefetchUrls: { onError: "continue" } },
 	];
 

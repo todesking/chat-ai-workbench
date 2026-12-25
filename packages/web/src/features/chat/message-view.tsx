@@ -22,6 +22,7 @@ import { asideMarks } from "./aside/aside-marks.ts";
 import { CompactionDivider } from "./compaction-divider.tsx";
 import { MessageAttachment } from "./composer/attachments.tsx";
 import { runningGeneration } from "./conversation-status.ts";
+import { ElidedToolResults } from "./elided-tool-results.tsx";
 import type { LiveGeneration } from "./generation-events.ts";
 import { type MessageAction, MessageActionBar } from "./message-action-bar.tsx";
 import { messageFiles, messageText } from "./message-text.ts";
@@ -241,10 +242,12 @@ function ErrorBox({
 function AssistantMessage({
 	message,
 	live,
+	onShowDetails,
 	...controls
 }: Controls & {
 	message: Message;
 	live: LiveGeneration | undefined;
+	onShowDetails: (generationId: string) => void;
 }) {
 	const useLive = runningGeneration(message) !== null && live !== undefined;
 	// A reply without a generation was added by hand.
@@ -255,6 +258,11 @@ function AssistantMessage({
 	const usage = live?.usage ?? message.generation?.usage ?? null;
 	const error = useLive ? live.error : (message.generation?.error ?? null);
 	const retrying = useLive ? live.retrying : null;
+	const { generation } = message;
+	const elidedToolResults =
+		(useLive ? live.elidedToolResults : null) ??
+		generation?.elidedToolResults ??
+		0;
 	const tokens = formatTokens(usage);
 	const model =
 		message.generation?.model ??
@@ -312,6 +320,12 @@ function AssistantMessage({
 			{status === "error" && (
 				<ErrorBox error={error} providerId={message.generation?.provider} />
 			)}
+			{generation !== null && elidedToolResults > 0 && (
+				<ElidedToolResults
+					count={elidedToolResults}
+					onShowDetails={() => onShowDetails(generation.id)}
+				/>
+			)}
 			{/* Kept above the composer while the reply is in view. */}
 			<div className="sticky-above-composer z-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-background py-1">
 				<p className="text-xs text-muted-foreground">
@@ -327,16 +341,23 @@ export function MessageView({
 	message,
 	live,
 	editor,
+	onShowDetails,
 	...controls
 }: Controls & {
 	message: Message;
 	live?: LiveGeneration;
+	onShowDetails: (generationId: string) => void;
 	// Replaces a user message while it is being edited.
 	editor?: ReactNode;
 }) {
 	return message.role === "user" ? (
 		<UserMessage message={message} editor={editor} {...controls} />
 	) : (
-		<AssistantMessage message={message} live={live} {...controls} />
+		<AssistantMessage
+			message={message}
+			live={live}
+			onShowDetails={onShowDetails}
+			{...controls}
+		/>
 	);
 }

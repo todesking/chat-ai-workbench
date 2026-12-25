@@ -20,6 +20,8 @@ export type LiveGeneration = {
 	// Event part index -> position in `content`.
 	partIndex: Record<number, number>;
 	usage: GenerationUsage | null;
+	// Null before the first LLM call.
+	elidedToolResults: number | null;
 	error: GenerationError | null;
 	retrying: { attempt: number; delayMs: number; reason: string } | null;
 };
@@ -30,6 +32,7 @@ export function initialLiveGeneration(): LiveGeneration {
 		content: [],
 		partIndex: {},
 		usage: null,
+		elidedToolResults: null,
 		error: null,
 		retrying: null,
 	};
@@ -95,8 +98,9 @@ export function applyGenerationEvent(
 		case "delta":
 			return { ...appendDelta(state, event.index, event.text), retrying: null };
 		case "part-end":
-		case "llm-call-start":
 			return state;
+		case "llm-call-start":
+			return { ...state, elidedToolResults: event.elidedToolResults };
 		case "part":
 			return placePart(state, event.index, event.part);
 		case "usage":

@@ -421,6 +421,47 @@ describe("GenerationSettingsEditor", () => {
 		});
 	});
 
+	it.each(["openai", "anthropic"])(
+		"edits the threshold for leaving out tool results (%s)",
+		async (type) => {
+			mockApi([
+				["GET", /^\/api\/providers$/, () => [{ id: "p", name: "Named", type }]],
+				["GET", /^\/api\/providers\/[^/]+\/models$/, () => ({ models: [] })],
+			]);
+			const latest = renderEditor({ provider: "p", model: "m" });
+			await waitFor(() =>
+				expect(
+					screen.getByRole("combobox", { name: "Provider" }),
+				).toHaveTextContent("Named"),
+			);
+			const field = screen.getByLabelText(
+				"Leave out old tool results above (tokens)",
+			);
+			await userEvent.type(field, "0");
+			expect(field).toHaveAttribute("aria-invalid", "true");
+			expect(latest()?.ok).toBe(false);
+			await userEvent.clear(field);
+			await userEvent.type(field, "90000");
+			await waitFor(() =>
+				expect(latest()).toEqual({
+					ok: true,
+					settings: {
+						provider: "p",
+						model: "m",
+						elideToolResultsThreshold: 90_000,
+					},
+				}),
+			);
+			await userEvent.clear(field);
+			await waitFor(() =>
+				expect(latest()).toEqual({
+					ok: true,
+					settings: { provider: "p", model: "m" },
+				}),
+			);
+		},
+	);
+
 	describe("with a threshold for compacting the history", () => {
 		const LABEL = "Compact history above (tokens)";
 		const UNUSED = "Not used by this provider";

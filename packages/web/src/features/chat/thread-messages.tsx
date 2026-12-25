@@ -52,6 +52,7 @@ export function ThreadMessages({
 						key={message.id}
 						message={message}
 						live={liveOf(message)}
+						onShowDetails={onShowDetails}
 						siblings={thread.siblingNavigation(message)}
 						asides={
 							groups.length === 0 ? undefined : { groups, onOpen: onShowAside }
