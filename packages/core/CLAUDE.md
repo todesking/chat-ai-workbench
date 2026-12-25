@@ -2,6 +2,8 @@
 
 `src/index.ts` lists only the names the server uses; put what only the server's tests and the E2E tests use in `src/testing.ts` (`@caw/core/testing`).
 
+`pnpm lint` checks which directory of `src` may import which, against the table in `scripts/check-imports.ts`.
+
 Keep slow imports (jsdom, unpdf, gpt-tokenizer) out of the static import graph, so that the server starts fast: import them on first use.
 
 ## Database (`src/db`)
