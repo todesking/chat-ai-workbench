@@ -10,6 +10,7 @@ import {
 	getMessageGenerations,
 	type ListGenerationsOptions,
 	listGenerations,
+	requireGeneration,
 	updateGeneration,
 } from "./generations.ts";
 import { addMessage } from "./messages.ts";
@@ -60,6 +61,18 @@ describe("generations", () => {
 		});
 		expect(getGeneration(db, generation.id)).toEqual(generation);
 		expect(getGeneration(db, "missing")).toBeUndefined();
+	});
+
+	it("requires a generation", () => {
+		const generation = create();
+		expect(requireGeneration(db, generation.id)).toEqual(generation);
+		expect(() => requireGeneration(db, "missing")).toThrow(
+			expect.objectContaining({
+				name: "RepositoryError",
+				code: "not_found",
+				message: "generation missing not found",
+			}),
+		);
 	});
 
 	it("updates status, error, finish time and output", () => {

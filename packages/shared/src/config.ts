@@ -14,6 +14,13 @@ export const PresetSchema = z.strictObject({
 });
 export type Preset = z.infer<typeof PresetSchema>;
 
+export function findPreset(
+	presets: readonly Preset[],
+	id: string,
+): Preset | undefined {
+	return presets.find((p) => p.id === id);
+}
+
 export function presetToSettings(preset: Preset): GenerationSettings {
 	return { ...structuredClone(preset.settings), presetId: preset.id };
 }
@@ -43,7 +50,7 @@ export function getPresetStatus(
 ): PresetStatus {
 	const { presetId, ...values } = settings;
 	if (presetId === undefined) return { kind: "none" };
-	const preset = presets.find((p) => p.id === presetId);
+	const preset = findPreset(presets, presetId);
 	if (preset === undefined) return { kind: "deleted", presetId };
 	return jsonEquals(values, preset.settings)
 		? { kind: "unmodified", preset }
@@ -141,21 +148,22 @@ const ConfigIssueSchema = z.object({
 	path: z.array(z.union([z.string(), z.number()])),
 	message: z.string(),
 });
+export type ConfigIssue = z.infer<typeof ConfigIssueSchema>;
+
+const ConfigLoadErrorSchema = z.object({
+	kind: z.enum(["missing", "read", "parse", "schema"]),
+	message: z.string(),
+	issues: z.array(ConfigIssueSchema).optional(),
+});
+export type ConfigLoadError = z.infer<typeof ConfigLoadErrorSchema>;
 
 export const ConfigStatusSchema = z
 	.object({
 		configPath: z.string(),
-		error: z
-			.object({
-				kind: z.enum(["missing", "read", "parse", "schema"]),
-				message: z.string(),
-				issues: z.array(ConfigIssueSchema).optional(),
-			})
-			.nullable()
-			.meta({
-				description:
-					"Why config.json could not be loaded (the last valid configuration stays in effect); null when it is valid",
-			}),
+		error: ConfigLoadErrorSchema.nullable().meta({
+			description:
+				"Why config.json could not be loaded (the last valid configuration stays in effect); null when it is valid",
+		}),
 	})
 	.meta({ id: "ConfigStatus" });
 
@@ -180,6 +188,7 @@ export const AppSettingsPatchSchema = z
 		description:
 			"Omitted fields are left unchanged; null removes the setting (restoring the default)",
 	});
+export type AppSettingsPatch = z.infer<typeof AppSettingsPatchSchema>;
 
 export const BackupResultSchema = z
 	.object({ path: z.string() })

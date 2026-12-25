@@ -10,27 +10,20 @@ import {
 	getTableColumns,
 	isNotNull,
 	isNull,
-	lt,
-	or,
 	sql,
 } from "drizzle-orm";
 import { uuidv7 } from "../uuid.ts";
 import {
+	afterCursor,
 	type CursorConditions,
 	checkPageSize,
-	decodeCursor,
-	encodeCursor,
+	toPage,
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import { hasAsideAncestor } from "./messages.ts";
 import { projectState } from "./projects.ts";
-import {
-	type Conversation,
-	conversations,
-	generations,
-	messages,
-} from "./schema.ts";
+import { type Conversation, conversations, messages } from "./schema.ts";
 
 export type CreateConversationInput = {
 	title?: string | null;
@@ -85,6 +78,15 @@ export function getConversation(db: Db, id: string): Conversation | undefined {
 	return db.select().from(conversations).where(eq(conversations.id, id)).get();
 }
 
+// Also gives conversations in the trash. Throws RepositoryError not_found.
+export function requireConversation(db: Db, id: string): Conversation {
+	const conversation = getConversation(db, id);
+	if (conversation === undefined) {
+		throw new RepositoryError("not_found", `conversation ${id} not found`);
+	}
+	return conversation;
+}
+
 // The state of a conversation's reply generations (title generations are not
 // counted). unseenResult is the status of the newest reply generation that
 // finished after seen_at, aborted ones aside (null when there is none or
@@ -112,17 +114,6 @@ const columnsWithStatus = {
 	...getTableColumns(conversations),
 	...statusColumns,
 };
-
-export function getConversationWithStatus(
-	db: Db,
-	id: string,
-): ConversationWithStatus | undefined {
-	return db
-		.select(columnsWithStatus)
-		.from(conversations)
-		.where(eq(conversations.id, id))
-		.get();
-}
 
 // Adds the status of the conversation to a row read or written elsewhere.
 export function withConversationStatus(
@@ -198,10 +189,6 @@ export function listConversations(
 		sourceService,
 		sourceId,
 	];
-	const after =
-		options.cursor === undefined
-			? undefined
-			: decodeCursor(options.cursor, conditions);
 	const sortColumn =
 		state === "deleted" ? conversations.deletedAt : conversations.updatedAt;
 	const rows = db
@@ -219,26 +206,13 @@ export function listConversations(
 					? undefined
 					: eq(conversations.sourceService, sourceService),
 				sourceId === null ? undefined : eq(conversations.sourceId, sourceId),
-				after === undefined
-					? undefined
-					: or(
-							lt(sortColumn, after.key),
-							and(eq(sortColumn, after.key), lt(conversations.id, after.id)),
-						),
+				afterCursor(sortColumn, conversations.id, options.cursor, conditions),
 			),
 		)
 		.orderBy(desc(sortColumn), desc(conversations.id))
 		.limit(limit + 1)
 		.all();
-	const items = rows.slice(0, limit);
-	const last = items.at(-1);
-	return {
-		items,
-		nextCursor:
-			rows.length > limit && last !== undefined
-				? encodeCursor({ key: cursorKey(last, state), id: last.id }, conditions)
-				: undefined,
-	};
+	return toPage(rows, limit, conditions, (row) => cursorKey(row, state));
 }
 
 // The conversations of a project in the trash are all in the trash too.
@@ -277,21 +251,16 @@ export type UpdateConversationInput = {
 // updated_at tracks message activity, so metadata edits (moving the
 // conversation between projects included) leave it untouched. A moved
 // conversation is no longer one moved to the trash with its project. Throws
-// RepositoryError invalid_reference for a project that does not exist or is
-// in the trash or a message of another conversation, invalid_aside for an
-// active leaf inside an aside.
+// RepositoryError not_found, invalid_reference for a project that does not
+// exist or is in the trash or a message of another conversation, invalid_aside
+// for an active leaf inside an aside.
 export function updateConversation(
 	db: Db,
 	id: string,
 	input: UpdateConversationInput,
-): Conversation | undefined {
+): Conversation {
 	return db.transaction((tx) => {
-		const current = tx
-			.select()
-			.from(conversations)
-			.where(eq(conversations.id, id))
-			.get();
-		if (current === undefined) return undefined;
+		const current = requireConversation(db, id);
 		if (input.activeLeafId != null) {
 			const leaf = tx
 				.select({ id: messages.id })
@@ -345,19 +314,16 @@ export function updateConversation(
 	});
 }
 
+// Throws RepositoryError not_found.
 export function softDeleteConversation(
 	db: Db,
 	id: string,
 	now: number = Date.now(),
-): Conversation | undefined {
-	return db.transaction((tx) => {
-		const current = tx
-			.select()
-			.from(conversations)
-			.where(eq(conversations.id, id))
-			.get();
-		if (current === undefined || current.deletedAt !== null) return current;
-		return tx
+): Conversation {
+	return db.transaction(() => {
+		const current = requireConversation(db, id);
+		if (current.deletedAt !== null) return current;
+		return db
 			.update(conversations)
 			.set({ deletedAt: now })
 			.where(eq(conversations.id, id))
@@ -366,15 +332,11 @@ export function softDeleteConversation(
 	});
 }
 
-// Throws RepositoryError project_deleted, changing nothing, when the
-// conversation's project is in the trash: it comes back with the project.
-export function restoreConversation(
-	db: Db,
-	id: string,
-): Conversation | undefined {
+// Throws RepositoryError not_found, or project_deleted, changing nothing, when
+// the conversation's project is in the trash: it comes back with the project.
+export function restoreConversation(db: Db, id: string): Conversation {
 	return db.transaction(() => {
-		const current = getConversation(db, id);
-		if (current === undefined) return undefined;
+		const current = requireConversation(db, id);
 		if (
 			current.projectId !== null &&
 			projectState(db, current.projectId) === "deleted"
@@ -391,47 +353,5 @@ export function restoreConversation(
 			.where(eq(conversations.id, id))
 			.returning()
 			.get();
-	});
-}
-
-// Throws RepositoryError: not_found, or not_deleted when the conversation is
-// not in the trash.
-export function checkPurgeable(db: Db, id: string): void {
-	const current = db
-		.select({ deletedAt: conversations.deletedAt })
-		.from(conversations)
-		.where(eq(conversations.id, id))
-		.get();
-	if (current === undefined) {
-		throw new RepositoryError("not_found", `conversation ${id} not found`);
-	}
-	if (current.deletedAt === null) {
-		throw new RepositoryError(
-			"not_deleted",
-			`conversation ${id} is not in the trash`,
-		);
-	}
-}
-
-// Deletes a conversation in the trash with its messages, generations and
-// search documents (see checkPurgeable for the errors). Returns the ids of the
-// deleted generations.
-export function purgeConversation(db: Db, id: string): string[] {
-	return db.transaction(() => {
-		checkPurgeable(db, id);
-		const generationIds = db
-			.select({ id: generations.id })
-			.from(generations)
-			.where(eq(generations.conversationId, id))
-			.all()
-			.map((row) => row.id);
-		// Deleting a long chain of messages through the parent_id cascade
-		// exceeds SQLite's trigger depth limit.
-		db.update(messages)
-			.set({ parentId: null })
-			.where(eq(messages.conversationId, id))
-			.run();
-		db.delete(conversations).where(eq(conversations.id, id)).run();
-		return generationIds;
 	});
 }

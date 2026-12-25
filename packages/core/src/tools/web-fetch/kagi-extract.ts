@@ -1,18 +1,17 @@
 import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
+import { CachedBlobSchema, readCachedBlob } from "../blob-cache.ts";
 import {
-	isKagiAuthenticationStatus,
-	KagiApiKeyError,
 	type KagiApiKeyErrorCode,
-	kagiApiKey,
 	kagiErrorDetails,
 	kagiErrorEntries,
 	kagiErrorSuffix,
-	kagiRequestHeaders,
+	kagiStatusError,
 	parseJsonBytes,
+	postToKagi,
 	readErrorBody,
 } from "../kagi.ts";
-import { discardBody, readBody } from "../response-body.ts";
+import { readBodyWithin } from "../response-body.ts";
 import type { ToolContext } from "../types.ts";
 
 // The Kagi Extract API client used by web_fetch when a direct fetch fails.
@@ -135,17 +134,6 @@ function responsePage(
 	throw extractionFailed(url, parsed.detail, status, raw);
 }
 
-async function apiKeyOf(ctx: ToolContext, toolName: string): Promise<string> {
-	try {
-		return await kagiApiKey(ctx, toolName);
-	} catch (error) {
-		if (error instanceof KagiApiKeyError) {
-			throw new KagiExtractFailure(error.code, error.message);
-		}
-		throw error;
-	}
-}
-
 async function saveRaw(
 	bytes: Uint8Array,
 	mediaType: string,
@@ -155,7 +143,7 @@ async function saveRaw(
 }
 
 // Asks Kagi for the page at `url` (https only), with the API key of
-// `toolName`.
+// `toolName`. Throws a KagiExtractFailure, or a KagiApiKeyError without a key.
 export async function fetchKagiExtract(
 	url: string,
 	toolName: string,
@@ -163,19 +151,15 @@ export async function fetchKagiExtract(
 	ctx: ToolContext,
 	signal: AbortSignal,
 ): Promise<KagiExtractPage> {
-	const key = await apiKeyOf(ctx, toolName);
-	signal.throwIfAborted();
-	const fetchedAt = ctx.now().toISOString();
-	const response = await ctx.fetch(KAGI_EXTRACT_URL, {
-		method: "POST",
-		headers: kagiRequestHeaders(key),
-		body: JSON.stringify({ pages: [{ url }] }),
-		redirect: "manual",
+	const { response, fetchedAt } = await postToKagi(
+		KAGI_EXTRACT_URL,
+		JSON.stringify({ pages: [{ url }] }),
+		toolName,
+		ctx,
 		signal,
-	});
+	);
 	const { status } = response;
 	if (status < 200 || status >= 300) {
-		if (isKagiAuthenticationStatus(status)) ctx.invalidateApiKey();
 		const bytes = await readErrorBody(response, maxBytes, signal);
 		const details = bytes === undefined ? undefined : kagiErrorDetails(bytes);
 		const raw =
@@ -186,17 +170,8 @@ export async function fetchKagiExtract(
 						response.headers.get("content-type") ?? RAW_MEDIA_TYPE,
 						ctx,
 					);
-		const suffix = kagiErrorSuffix(details);
-		throw isKagiAuthenticationStatus(status)
-			? new KagiExtractFailure(
-					"authentication_failed",
-					`Kagi rejected the API key (HTTP status ${status})${suffix}`,
-					{ status, raw },
-				)
-			: new KagiExtractFailure("http_error", `HTTP status ${status}${suffix}`, {
-					status,
-					raw,
-				});
+		const { code, message } = kagiStatusError(status, details);
+		throw new KagiExtractFailure(code, message, { status, raw });
 	}
 	const tooLarge = () =>
 		new KagiExtractFailure(
@@ -204,12 +179,7 @@ export async function fetchKagiExtract(
 			`The response body exceeds ${maxBytes} bytes`,
 			{ status },
 		);
-	const contentLength = Number(response.headers.get("content-length"));
-	if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-		await discardBody(response);
-		throw tooLarge();
-	}
-	const bytes = await readBody(response, maxBytes, signal, tooLarge);
+	const bytes = await readBodyWithin(response, maxBytes, signal, tooLarge);
 	const raw = await saveRaw(bytes, RAW_MEDIA_TYPE, ctx);
 	const markdown = responsePage(url, bytes, status, raw);
 	return { url, markdown, raw, fetchedAt, cached: false };
@@ -221,10 +191,8 @@ const FailureDetailSchema = z.object({
 	status: z.number().int().optional(),
 });
 
-const CachedExtractSchema = z.object({
+const CachedExtractSchema = CachedBlobSchema.extend({
 	url: z.string(),
-	rawBlobHash: z.string(),
-	fetchedAt: z.iso.datetime(),
 	fallbackFrom: FailureDetailSchema,
 });
 
@@ -252,16 +220,15 @@ export function cachedKagiExtract(
 	maxAge: number,
 	ctx: ToolContext,
 ): CachedKagiExtract | undefined {
-	const parsed = CachedExtractSchema.safeParse(
-		ctx.cache.get(extractCacheKey(key)),
+	const entry = readCachedBlob(
+		ctx,
+		extractCacheKey(key),
+		CachedExtractSchema,
+		maxAge,
 	);
-	if (!parsed.success) return undefined;
-	const value = parsed.data;
-	const age = ctx.now().getTime() - Date.parse(value.fetchedAt);
-	if (!(age < maxAge * 1000)) return undefined;
-	const blob = ctx.readBlob(value.rawBlobHash);
-	if (blob === undefined) return undefined;
-	const response = parseResponse(blob.data);
+	if (entry === undefined) return undefined;
+	const { value, bytes } = entry;
+	const response = parseResponse(bytes);
 	if (!("markdown" in response)) return undefined;
 	const { error, message, status } = value.fallbackFrom;
 	return {

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createConversation,
 	getConversation,
-	purgeConversation,
 	softDeleteConversation,
 } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
@@ -11,6 +10,7 @@ import { RepositoryError } from "./errors.ts";
 import { appendResponseChunks, saveRequestBody } from "./generation-records.ts";
 import { createGeneration, updateGeneration } from "./generations.ts";
 import { addMessage } from "./messages.ts";
+import { purgeConversation } from "./purge.ts";
 import { saveTestLlmCall, saveTestToolRuns } from "./test-helpers.ts";
 
 let db: Db;

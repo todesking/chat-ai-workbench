@@ -3,6 +3,9 @@ import { join } from "node:path";
 import type { GenerationAttempt, ModelContext } from "@caw/shared";
 import { type Db, DEFAULT_MIGRATIONS_FOLDER } from "./database.ts";
 import {
+	getLlmCallContext,
+	getLlmCalls,
+	type LlmCall,
 	type LlmCallRecord,
 	saveAttempt,
 	saveLlmCall,
@@ -69,6 +72,18 @@ export function saveTestLlmCall(
 	});
 	attempts.forEach((attempt, index) => {
 		saveAttempt(db, generationId, { call, attempt: index }, attempt);
+	});
+}
+
+// The LLM calls as `getLlmCalls` gives them, with their contexts.
+export function getLlmCallsWithContext(
+	db: Db,
+	generationId: string,
+): (LlmCall & Pick<LlmCallRecord, "context">)[] {
+	return getLlmCalls(db, generationId).map((call) => {
+		const context = getLlmCallContext(db, generationId, call.call);
+		if (context === undefined) throw new Error(`no LLM call ${call.call}`);
+		return { ...call, context };
 	});
 }
 

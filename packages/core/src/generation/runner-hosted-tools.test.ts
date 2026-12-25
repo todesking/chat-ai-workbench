@@ -11,17 +11,20 @@ import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getLlmCalls, getToolRuns } from "../db/generation-records.ts";
 import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { streamLlm } from "../llm/adapter.ts";
+import { anthropicTextStream } from "../llm/anthropic-fixtures.ts";
 import {
-	anthropicTextStream,
-	type MockResponse,
-	mockFetch,
 	openaiFailedWebSearchStream,
 	openaiResponsesStream,
 	openaiSearchAction,
 	openaiWebSearchStream,
 	openaiWebSearchText,
 	openaiWebSearchToolCallStream,
+} from "../llm/openai-fixtures.ts";
+import {
+	type MockResponse,
+	mockFetch,
 	type SseEvent,
 	sseChunks,
 } from "../llm/test-helpers.ts";
@@ -195,7 +198,7 @@ describe("a hosted tool", () => {
 		]);
 		expect(mock.calls).toHaveLength(1);
 		expect(getToolRuns(db, id)).toEqual([]);
-		expect(getLlmCalls(db, id)).toMatchObject([
+		expect(getLlmCallsWithContext(db, id)).toMatchObject([
 			{
 				outputStart: 0,
 				outputEnd: 5,
@@ -336,7 +339,9 @@ describe("a conversation continued after a hosted tool", () => {
 			expect(sent).not.toContain("ws_1");
 			expect(body()).not.toHaveProperty("tools");
 			const omitted = { treatment: { type: "omitted" } };
-			expect(getLlmCalls(db, next.id)[0]?.context.messages[1]?.parts).toEqual([
+			expect(
+				getLlmCallsWithContext(db, next.id)[0]?.context.messages[1]?.parts,
+			).toEqual([
 				...Array.from({ length: 4 }, () => expect.objectContaining(omitted)),
 				{ ref: { message: first.messageId, part: 4 } },
 			]);

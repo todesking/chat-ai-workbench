@@ -184,6 +184,29 @@ describe("purgeConversation", () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
+	it("lets no generation start between the last check and the deletion", async () => {
+		// The post comes a different number of microtasks after the running
+		// generation ended, so that some come right around the deletion.
+		for (let ticks = 0; ticks < 20; ticks++) {
+			const { id } = createConversation(db, { title: "Chat" });
+			const first = send(id);
+			await llm.next();
+			softDeleteConversation(db, id);
+			let late: string | undefined;
+			const posted = runner.wait(first.id).then(async () => {
+				for (let i = 0; i < ticks; i++) await Promise.resolve();
+				if (getConversation(db, id) !== undefined) late = send(id).id;
+			});
+
+			await runner.purgeConversation(id);
+			expect(late !== undefined && runner.isRunning(late)).toBe(false);
+			await posted;
+
+			expect(count("generations")).toBe(0);
+		}
+		expect(warn).not.toHaveBeenCalled();
+	});
+
 	it("refuses conversations out of the trash without aborting", async () => {
 		const { id } = createConversation(db, { title: "Chat" });
 		const generation = send(id);
@@ -344,6 +367,24 @@ describe("purgeProject", () => {
 		expect(getConversation(db, id)).toBeUndefined();
 		expect(count("generations")).toBe(0);
 		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("publishes its conversations, then the project", async () => {
+		const project = createProject(db, { name: "P" });
+		const ids = ["A", "B"].map(
+			(title) => createConversation(db, { title, projectId: project.id }).id,
+		);
+		trashProject(db, project.id);
+
+		await runner.purgeProject(project.id);
+
+		expect(events).toHaveLength(3);
+		expect(events.slice(0, 2)).toEqual(
+			expect.arrayContaining(
+				ids.map((id) => ({ type: "conversation", id, detail: true })),
+			),
+		);
+		expect(events[2]).toEqual({ type: "project", projectId: project.id });
 	});
 
 	it("refuses projects out of the trash without aborting", async () => {

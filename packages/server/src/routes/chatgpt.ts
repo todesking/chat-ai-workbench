@@ -6,6 +6,7 @@ import {
 	type AppDeps,
 	createRouter,
 	errorResponses,
+	jsonResponse,
 	type ProvidersApi,
 	type RouteErrors,
 } from "../router.ts";
@@ -28,10 +29,7 @@ const statusRoute = createRoute({
 	description: `Token values are never returned. ${notChatGptDescription}`,
 	request: { params: ProviderIdParamSchema },
 	responses: {
-		200: {
-			description: "The sign-in state",
-			content: { "application/json": { schema: ChatGptStatusSchema } },
-		},
+		200: jsonResponse("The sign-in state", ChatGptStatusSchema),
 		...errorResponses(CHATGPT_PROVIDER_ERRORS),
 	},
 });
@@ -44,10 +42,7 @@ const loginRoute = createRoute({
 	description: `Returns the authorization URL to open in the browser. After the user approves, ChatGPT redirects to \`http://127.0.0.1:<port>${CHATGPT_CALLBACK_PATH}\`, which completes the sign-in; poll the sign-in state to see the result. ${notChatGptDescription}`,
 	request: { params: ProviderIdParamSchema },
 	responses: {
-		200: {
-			description: "The sign-in request",
-			content: { "application/json": { schema: ChatGptLoginSchema } },
-		},
+		200: jsonResponse("The sign-in request", ChatGptLoginSchema),
 		...errorResponses(CHATGPT_PROVIDER_ERRORS),
 	},
 });
@@ -60,10 +55,7 @@ const logoutRoute = createRoute({
 	description: `Revokes the refresh token and removes the tokens. If the revocation fails, the tokens are removed anyway. ${notChatGptDescription}`,
 	request: { params: ProviderIdParamSchema },
 	responses: {
-		200: {
-			description: "The new sign-in state",
-			content: { "application/json": { schema: ChatGptStatusSchema } },
-		},
+		200: jsonResponse("The new sign-in state", ChatGptStatusSchema),
 		...errorResponses(CHATGPT_PROVIDER_ERRORS),
 	},
 });

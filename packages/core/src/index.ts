@@ -27,9 +27,9 @@ export { getBlob } from "./db/blobs.ts";
 export {
 	type ConversationWithStatus,
 	createConversation,
-	getConversation,
 	listConversations,
 	markConversationSeen,
+	requireConversation,
 	restoreConversation,
 	softDeleteConversation,
 	updateConversation,
@@ -47,9 +47,9 @@ export {
 } from "./db/generation-records.ts";
 export {
 	type GenerationListItem,
-	getGeneration,
 	getMessageGenerations,
 	listGenerations,
+	requireGeneration,
 } from "./db/generations.ts";
 export {
 	findPreviousVersionGenerationId,
@@ -86,7 +86,6 @@ export {
 	type GenerationRunnerOptions,
 } from "./generation/runner.ts";
 
-export type { ModelInfo } from "./llm/models.ts";
 export {
 	hostedToolProviderTypes,
 	providerDeclaration,

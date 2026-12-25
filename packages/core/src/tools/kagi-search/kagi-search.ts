@@ -1,17 +1,23 @@
 import type { JsonObject, JsonValue, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import {
-	isKagiAuthenticationStatus,
+	type CachedBlob,
+	CachedBlobSchema,
+	readCachedBlob,
+} from "../blob-cache.ts";
+import {
 	KagiApiKeyError,
 	type KagiErrorDetail,
-	kagiApiKey,
 	kagiErrorDetails,
-	kagiErrorSuffix,
-	kagiRequestHeaders,
+	kagiStatusError,
 	parseJsonBytes,
+	postToKagi,
 	readErrorBody,
 } from "../kagi.ts";
-import { discardBody, readBody } from "../response-body.ts";
+import { networkErrorMessage } from "../network-error.ts";
+import { readBodyWithin } from "../response-body.ts";
+import { saveTextBlob } from "../text-blob.ts";
+import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
 	type AppTool,
 	defineTool,
@@ -22,6 +28,7 @@ import {
 import { findBlockedAddressError } from "../web-fetch/guarded-fetch.ts";
 import { escapeInline, escapeLine } from "./markdown.ts";
 
+const KAGI_SEARCH_TOOL_NAME = "kagi_search";
 export const KAGI_SEARCH_URL = "https://kagi.com/api/v1/search";
 export const KAGI_SEARCH_DEFAULT_LIMIT = 10;
 export const KAGI_SEARCH_MAX_LIMIT = 50;
@@ -132,12 +139,6 @@ const optionsSchema = z.strictObject({
 });
 type KagiSearchOptions = z.infer<typeof optionsSchema>;
 
-const CachedResponseSchema = z.object({
-	rawBlobHash: z.string(),
-	fetchedAt: z.iso.datetime(),
-});
-type CachedResponse = z.infer<typeof CachedResponseSchema>;
-
 const ResultSchema = z.object({
 	url: z.string(),
 	title: z.string(),
@@ -204,24 +205,6 @@ function parseResponse(bytes: Uint8Array): SearchResponse | undefined {
 	};
 }
 
-function statusFailure(
-	status: number,
-	details: KagiErrorDetail[] | undefined,
-): KagiSearchFailure {
-	const suffix = kagiErrorSuffix(details);
-	if (isKagiAuthenticationStatus(status)) {
-		return new KagiSearchFailure(
-			"authentication_failed",
-			`Kagi rejected the API key (HTTP status ${status})${suffix}`,
-			{ status, details },
-		);
-	}
-	return new KagiSearchFailure("http_error", `HTTP status ${status}${suffix}`, {
-		status,
-		details,
-	});
-}
-
 // The failure for a response with an error status, with Kagi's error details
 // when its body has them. The body is not kept: it is not a search result.
 async function errorStatusFailure(
@@ -229,22 +212,11 @@ async function errorStatusFailure(
 	limits: KagiSearchLimits,
 	signal: AbortSignal,
 ): Promise<KagiSearchFailure> {
+	const { status } = response;
 	const bytes = await readErrorBody(response, limits.maxBytes, signal);
-	return statusFailure(
-		response.status,
-		bytes === undefined ? undefined : kagiErrorDetails(bytes),
-	);
-}
-
-async function apiKeyOf(ctx: ToolContext): Promise<string> {
-	try {
-		return await kagiApiKey(ctx, "kagi_search");
-	} catch (error) {
-		if (error instanceof KagiApiKeyError) {
-			throw new KagiSearchFailure(error.code, error.message);
-		}
-		throw error;
-	}
+	const details = bytes === undefined ? undefined : kagiErrorDetails(bytes);
+	const { code, message } = kagiStatusError(status, details);
+	return new KagiSearchFailure(code, message, { status, details });
 }
 
 async function fetchResponse(
@@ -253,16 +225,13 @@ async function fetchResponse(
 	ctx: ToolContext,
 	signal: AbortSignal,
 ): Promise<LoadedResponse> {
-	const key = await apiKeyOf(ctx);
-	signal.throwIfAborted();
-	const fetchedAt = ctx.now().toISOString();
-	const response = await ctx.fetch(KAGI_SEARCH_URL, {
-		method: "POST",
-		headers: kagiRequestHeaders(key),
-		body: requestBody,
-		redirect: "manual",
+	const { response, fetchedAt } = await postToKagi(
+		KAGI_SEARCH_URL,
+		requestBody,
+		KAGI_SEARCH_TOOL_NAME,
+		ctx,
 		signal,
-	});
+	);
 	const { status } = response;
 	const tooLarge = () =>
 		new KagiSearchFailure(
@@ -271,15 +240,14 @@ async function fetchResponse(
 			{ status },
 		);
 	if (status < 200 || status >= 300) {
-		if (isKagiAuthenticationStatus(status)) ctx.invalidateApiKey();
 		throw await errorStatusFailure(response, limits, signal);
 	}
-	const contentLength = Number(response.headers.get("content-length"));
-	if (Number.isFinite(contentLength) && contentLength > limits.maxBytes) {
-		await discardBody(response);
-		throw tooLarge();
-	}
-	const bytes = await readBody(response, limits.maxBytes, signal, tooLarge);
+	const bytes = await readBodyWithin(
+		response,
+		limits.maxBytes,
+		signal,
+		tooLarge,
+	);
 	const raw = {
 		blobHash: await ctx.saveBlob(bytes, RAW_MEDIA_TYPE),
 		mediaType: RAW_MEDIA_TYPE,
@@ -306,19 +274,15 @@ function cachedResponse(
 	maxAge: number,
 	ctx: ToolContext,
 ): LoadedResponse | undefined {
-	const parsed = CachedResponseSchema.safeParse(ctx.cache.get(key));
-	if (!parsed.success) return undefined;
-	const value = parsed.data;
-	const age = ctx.now().getTime() - Date.parse(value.fetchedAt);
-	if (!(age < maxAge * 1000)) return undefined;
-	const blob = ctx.readBlob(value.rawBlobHash);
-	if (blob === undefined) return undefined;
-	const response = parseResponse(blob.data);
+	const entry = readCachedBlob(ctx, key, CachedBlobSchema, maxAge);
+	if (entry === undefined) return undefined;
+	const { value, bytes } = entry;
+	const response = parseResponse(bytes);
 	if (response === undefined) return undefined;
 	return {
 		...response,
 		raw: { blobHash: value.rawBlobHash, mediaType: RAW_MEDIA_TYPE },
-		rawText: new TextDecoder().decode(blob.data),
+		rawText: new TextDecoder().decode(bytes),
 		fetchedAt: value.fetchedAt,
 		cached: true,
 	};
@@ -337,7 +301,7 @@ async function loadResponse(
 	}
 	const response = await fetchResponse(requestBody, limits, ctx, signal);
 	if (maxAge > 0) {
-		const value: CachedResponse = {
+		const value: CachedBlob = {
 			rawBlobHash: response.raw.blobHash,
 			fetchedAt: response.fetchedAt,
 		};
@@ -353,25 +317,9 @@ async function loadPage(
 	limits: KagiSearchLimits,
 	ctx: ToolContext,
 ): Promise<LoadedResponse> {
-	const timeout = new AbortController();
-	const timer = setTimeout(() => {
-		timeout.abort(new Error("kagi_search timed out"));
-	}, limits.timeoutMs);
-	const signal = AbortSignal.any([ctx.signal, timeout.signal]);
-	try {
-		return await loadResponse(requestBody, maxAge, limits, ctx, signal);
-	} catch (error) {
-		if (ctx.signal.aborted) throw ctx.signal.reason;
-		if (timeout.signal.aborted) {
-			throw new KagiSearchFailure(
-				"timeout",
-				`No complete response within ${limits.timeoutMs / 1000} seconds`,
-			);
-		}
-		throw error;
-	} finally {
-		clearTimeout(timer);
-	}
+	return withTimeout(ctx, limits.timeoutMs, (signal) =>
+		loadResponse(requestBody, maxAge, limits, ctx, signal),
+	);
 }
 
 type Listing = {
@@ -424,13 +372,7 @@ async function listingRaw(
 	const [first] = pages;
 	if (first !== undefined && pages.length === 1) return first.raw;
 	const text = `[${pages.map((page) => page.rawText).join(",")}]`;
-	return {
-		blobHash: await ctx.saveBlob(
-			new TextEncoder().encode(text),
-			RAW_MEDIA_TYPE,
-		),
-		mediaType: RAW_MEDIA_TYPE,
-	};
+	return saveTextBlob(ctx, text, RAW_MEDIA_TYPE);
 }
 
 function oldest(times: readonly string[]): string {
@@ -495,21 +437,11 @@ async function searchResult(
 		items.length < limit || (listing.exhausted && listing.items.length <= end)
 			? null
 			: end;
-	const body = {
-		blobHash: await ctx.saveBlob(
-			new TextEncoder().encode(
-				kagiSearchMarkdown(
-					query,
-					items,
-					offset,
-					listing.items.length,
-					nextOffset,
-				),
-			),
-			BODY_MEDIA_TYPE,
-		),
-		mediaType: BODY_MEDIA_TYPE,
-	};
+	const body = await saveTextBlob(
+		ctx,
+		kagiSearchMarkdown(query, items, offset, listing.items.length, nextOffset),
+		BODY_MEDIA_TYPE,
+	);
 	const output: JsonObject = {
 		query,
 		offset,
@@ -525,25 +457,22 @@ async function searchResult(
 	return { output, body, raw: await listingRaw(listing.pages, ctx) };
 }
 
-function causeMessage(error: Error): string | undefined {
-	return error.cause instanceof Error ? error.cause.message : undefined;
+function toFailure(error: unknown): KagiSearchFailure {
+	if (error instanceof KagiSearchFailure) return error;
+	if (error instanceof KagiApiKeyError) {
+		return new KagiSearchFailure(error.code, error.message);
+	}
+	if (error instanceof TimeoutError) {
+		return new KagiSearchFailure("timeout", error.message);
+	}
+	const blocked = findBlockedAddressError(error);
+	if (blocked !== undefined) {
+		return new KagiSearchFailure("blocked_address", blocked.message);
+	}
+	return new KagiSearchFailure("network_error", networkErrorMessage(error));
 }
 
-function failureResult(query: string, error: unknown): ToolResult {
-	const blocked = findBlockedAddressError(error);
-	const failure =
-		error instanceof KagiSearchFailure
-			? error
-			: blocked !== undefined
-				? new KagiSearchFailure("blocked_address", blocked.message)
-				: new KagiSearchFailure(
-						"network_error",
-						error instanceof Error
-							? [error.message, causeMessage(error)]
-									.filter((m) => m !== undefined)
-									.join(": ")
-							: String(error),
-					);
+function failureResult(query: string, failure: KagiSearchFailure): ToolResult {
 	const detail: JsonObject = { code: failure.code, message: failure.message };
 	if (failure.status !== undefined) detail.status = failure.status;
 	if (failure.details !== undefined) {
@@ -564,7 +493,7 @@ export function createKagiSearchTool(
 	limits: KagiSearchLimits = DEFAULT_KAGI_SEARCH_LIMITS,
 ): AppTool {
 	return defineTool({
-		name: "kagi_search",
+		name: KAGI_SEARCH_TOOL_NAME,
 		description:
 			"Search the web with Kagi and return a numbered list of results with their titles, URLs and snippets. The results contain only snippets: to read a page, fetch its URL with web_fetch. Each call returns a fixed number of results; when more may be available, the result gives a nextOffset, and calling again with the same query and that offset returns the results that follow.",
 		inputSchema,
@@ -588,7 +517,7 @@ export function createKagiSearchTool(
 				);
 			} catch (error) {
 				if (ctx.signal.aborted) throw ctx.signal.reason;
-				return failureResult(input.query, error);
+				return failureResult(input.query, toFailure(error));
 			}
 		},
 	});

@@ -1,5 +1,6 @@
 import {
 	type ContentPart,
+	type ContextTool,
 	type ModelContext,
 	ModelContextSchema,
 	type ProjectContext,
@@ -7,7 +8,6 @@ import {
 	type ToolResultPart,
 } from "@caw/shared";
 import { describe, expect, it } from "vitest";
-import type { LlmTool } from "../llm/types.ts";
 import {
 	type BuildContextInput,
 	buildModelContext,
@@ -68,7 +68,7 @@ const messages: ContextInputMessage[] = [
 	},
 ];
 
-const tool: LlmTool = {
+const tool: ContextTool = {
 	name: "web_fetch",
 	description: "Fetch a page",
 	inputSchema: { type: "object", properties: { url: { type: "string" } } },
@@ -215,7 +215,7 @@ describe("buildModelContext", () => {
 	});
 
 	it("records the options of a hosted tool", () => {
-		const hosted: LlmTool = {
+		const hosted: ContextTool = {
 			name: "web_search",
 			description: "Search",
 			inputSchema: { type: "object", properties: {} },

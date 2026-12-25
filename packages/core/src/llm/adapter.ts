@@ -1,4 +1,5 @@
 import {
+	type ContextTool,
 	type GenerationUsage,
 	type JsonValue,
 	JsonValueSchema,
@@ -23,7 +24,6 @@ import type {
 	LlmEvent,
 	LlmRequest,
 	LlmStream,
-	LlmTool,
 } from "./types.ts";
 
 class EventQueue<T> {
@@ -109,7 +109,7 @@ function toProviderUsage(usage: LanguageModelUsage): JsonValue | undefined {
 type HostedTools = NonNullable<ProviderDriver["hostedTools"]>;
 
 function toSdkTool(
-	{ name, description, inputSchema, hosted }: LlmTool,
+	{ name, description, inputSchema, hosted }: ContextTool,
 	hostedTools: HostedTools,
 ): ToolSet[string] {
 	// Without execute: the SDK only returns the calls and never loops.

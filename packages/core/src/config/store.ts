@@ -1,8 +1,11 @@
-import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+	type AppSettingsPatch,
 	type Config,
+	type ConfigIssue,
+	type ConfigLoadError,
 	ConfigSchema,
 	configJsonSchema,
 	createDefaultConfig,
@@ -11,9 +14,6 @@ import {
 	type Preset,
 	type PresetSettings,
 	type ProviderConfig,
-	type SettingsIssue,
-	type TitleGenerationConfig,
-	type UiConfig,
 	zodIssues,
 } from "@caw/shared";
 import { errorMessage } from "../error-message.ts";
@@ -26,14 +26,8 @@ import {
 	ensureDataDirs,
 	resolveDataPaths,
 } from "./paths.ts";
-
-export type ConfigIssue = SettingsIssue;
-
-export type ConfigLoadError = {
-	kind: "missing" | "read" | "parse" | "schema";
-	message: string;
-	issues?: ConfigIssue[];
-};
+import { providerIn } from "./provider-in.ts";
+import { ConfigWatcher } from "./watcher.ts";
 
 export type ConfigStoreEvent =
 	| { type: "change"; config: Config }
@@ -67,16 +61,6 @@ export type ConfigStoreOptions = DataPathOptions & {
 	logger?: Logger;
 };
 
-export type AppSettingsPatch = {
-	defaultPresetId?: string | null;
-	titleGeneration?: TitleGenerationConfig | null;
-	ui?: UiConfig | null;
-};
-
-const DEFAULT_WATCH_DEBOUNCE_MS = 50;
-const WATCH_RETRY_MS = 1000;
-const WATCH_SETTLE_MS = 200;
-
 function serialize(value: unknown): string {
 	return `${JSON.stringify(value, null, 2)}\n`;
 }
@@ -97,36 +81,24 @@ function readIfExists(path: string): string | undefined {
 	}
 }
 
-function providerIn(config: Config, name: string): ProviderConfig | undefined {
-	return Object.hasOwn(config.providers, name)
-		? config.providers[name]
-		: undefined;
-}
-
 export class ConfigStore {
 	readonly paths: DataPaths;
 	readonly #logger: Logger;
-	readonly #debounceMs: number;
 	readonly #listeners = new Set<(event: ConfigStoreEvent) => void>();
 	#config: Config;
 	#error: ConfigLoadError | null = null;
 	#lastRaw: string | undefined;
-	#watcher: FSWatcher | undefined;
-	#watchedIno: number | undefined;
-	#rearm = false;
-	#reloadTimer: ReturnType<typeof setTimeout> | undefined;
-	#closed = false;
+	#watcher: ConfigWatcher | undefined;
 
 	static open(options: ConfigStoreOptions = {}): ConfigStore {
 		const store = new ConfigStore(options);
-		if (options.watch ?? true) store.#startWatching();
+		if (options.watch ?? true) store.#startWatching(options.watchDebounceMs);
 		return store;
 	}
 
 	private constructor(options: ConfigStoreOptions) {
 		this.paths = resolveDataPaths(options);
 		this.#logger = options.logger ?? consoleLogger;
-		this.#debounceMs = options.watchDebounceMs ?? DEFAULT_WATCH_DEBOUNCE_MS;
 		ensureDataDirs(this.paths);
 		this.#writeSchema();
 		const defaults = createDefaultConfig(
@@ -304,8 +276,6 @@ export class ConfigStore {
 	}
 
 	close(): void {
-		this.#closed = true;
-		clearTimeout(this.#reloadTimer);
 		this.#watcher?.close();
 		this.#watcher = undefined;
 		this.#listeners.clear();
@@ -335,11 +305,7 @@ export class ConfigStore {
 		const raw = serialize(draft);
 		writeFileAtomic(this.paths.configPath, raw);
 		this.#lastRaw = raw;
-		if (this.#watcher !== undefined) {
-			// The rename replaced the watched inode.
-			this.#rearm = true;
-			this.#scheduleReload();
-		}
+		this.#watcher?.notifyReplaced();
 		this.#config = ConfigSchema.parse(JSON.parse(raw));
 		this.#error = null;
 		this.#emit({ type: "change", config: this.getConfig() });
@@ -374,59 +340,13 @@ export class ConfigStore {
 		}
 	}
 
-	// Watches the file itself (following symlinks). Atomic replacements and
-	// deletions end the watch on the old inode, so it is re-armed afterwards;
-	// while the file is missing, re-arming is retried periodically.
-	#startWatching(): void {
-		if (this.#closed) return;
-		this.#watcher?.close();
-		this.#watcher = undefined;
-		this.#rearm = false;
-		try {
-			this.#watchedIno = statSync(this.paths.configPath).ino;
-			const watcher = watch(
-				this.paths.configPath,
-				{ persistent: false },
-				(event) => {
-					if (event === "rename") this.#rearm = true;
-					this.#scheduleReload();
-				},
-			);
-			watcher.on("error", (error) => {
-				this.#logger.warn(
-					`Config watcher failed for ${this.paths.configPath}: ${error.message}`,
-				);
-				this.#rearm = true;
-				this.#scheduleReload(WATCH_RETRY_MS);
-			});
-			this.#watcher = watcher;
-			// Changes made while the watch is being registered may not be
-			// reported, so check once more after it has settled.
-			this.#scheduleReload(WATCH_SETTLE_MS);
-		} catch {
-			this.#rearm = true;
-			this.#scheduleReload(WATCH_RETRY_MS);
-		}
-	}
-
-	#watchedFileReplaced(): boolean {
-		if (this.#watcher === undefined) return false;
-		try {
-			return statSync(this.paths.configPath).ino !== this.#watchedIno;
-		} catch {
-			return true;
-		}
-	}
-
-	#scheduleReload(delayMs: number = this.#debounceMs): void {
-		if (this.#closed) return;
-		clearTimeout(this.#reloadTimer);
-		this.#reloadTimer = setTimeout(() => {
-			this.#reloadTimer = undefined;
-			if (this.#closed) return;
-			if (this.#rearm || this.#watchedFileReplaced()) this.#startWatching();
-			this.reload();
-		}, delayMs);
-		this.#reloadTimer.unref();
+	#startWatching(debounceMs: number | undefined): void {
+		this.#watcher = new ConfigWatcher({
+			path: this.paths.configPath,
+			onChange: () => this.reload(),
+			logger: this.#logger,
+			debounceMs,
+		});
+		this.#watcher.start();
 	}
 }

@@ -52,7 +52,7 @@ export function notFound(message: string): ApiError {
 	return new ApiError(404, "not_found", message);
 }
 
-export function zodIssues(error: ZodError): JsonValue {
+function zodIssuesWithCodes(error: ZodError): JsonValue {
 	return error.issues.map((issue) => ({
 		path: issue.path.map((p) => (typeof p === "symbol" ? String(p) : p)),
 		code: issue.code,
@@ -72,7 +72,7 @@ export function validationError(error: ZodError, target?: string): ApiError {
 		`Invalid request${target === undefined ? "" : ` ${target}`}: ${where}${first?.message ?? "validation failed"}`,
 		{
 			...(target === undefined ? {} : { target }),
-			issues: zodIssues(error),
+			issues: zodIssuesWithCodes(error),
 		},
 	);
 }

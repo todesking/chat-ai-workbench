@@ -11,6 +11,8 @@ import {
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
+	jsonBody,
+	jsonResponse,
 } from "../router.ts";
 
 const tags = ["presets"];
@@ -21,10 +23,7 @@ const listRoute = createRoute({
 	tags,
 	summary: "List presets",
 	responses: {
-		200: {
-			description: "The presets in config order",
-			content: { "application/json": { schema: PresetViewSchema.array() } },
-		},
+		200: jsonResponse("The presets in config order", PresetViewSchema.array()),
 		...errorResponses(),
 	},
 });
@@ -35,16 +34,10 @@ const createPresetRoute = createRoute({
 	tags,
 	summary: "Create a preset",
 	request: {
-		body: {
-			content: { "application/json": { schema: CreatePresetBodySchema } },
-			required: true,
-		},
+		body: jsonBody(CreatePresetBodySchema),
 	},
 	responses: {
-		201: {
-			description: "The created preset",
-			content: { "application/json": { schema: PresetViewSchema } },
-		},
+		201: jsonResponse("The created preset", PresetViewSchema),
 		...errorResponses(BODY_ERRORS, { 409: ["config_invalid"] }),
 	},
 });
@@ -56,16 +49,10 @@ const updateRoute = createRoute({
 	summary: "Rename a preset or replace its settings",
 	request: {
 		params: IdParamSchema,
-		body: {
-			content: { "application/json": { schema: UpdatePresetBodySchema } },
-			required: true,
-		},
+		body: jsonBody(UpdatePresetBodySchema),
 	},
 	responses: {
-		200: {
-			description: "The updated preset",
-			content: { "application/json": { schema: PresetViewSchema } },
-		},
+		200: jsonResponse("The updated preset", PresetViewSchema),
 		...errorResponses(BODY_ERRORS, {
 			404: ["not_found"],
 			409: ["config_invalid"],

@@ -1,6 +1,5 @@
 import {
 	type ApiKeySource,
-	type Config,
 	hasConnectionFields,
 	type ProviderConfig,
 	providerLabel,
@@ -18,6 +17,7 @@ import {
 import type { ResolvedProvider } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
+import { providerIn } from "./provider-in.ts";
 import { SecretsFile, SecretsFileError } from "./secrets.ts";
 import { type ConfigStore, ConfigStoreError } from "./store.ts";
 
@@ -49,12 +49,6 @@ export type ProviderModelList = ModelListResult & {
 	// nothing was requested; `models` then holds only the manual entries.
 	keyError?: ApiKeyError | SecretsFileError;
 };
-
-function providerIn(config: Config, name: string): ProviderConfig | undefined {
-	return Object.hasOwn(config.providers, name)
-		? config.providers[name]
-		: undefined;
-}
 
 export function resolvedProvider(
 	provider: ProviderConfig,
@@ -182,10 +176,6 @@ export class Providers {
 
 	hasSecret(name: string): boolean {
 		return this.#secrets.has(name);
-	}
-
-	listSecretNames(): string[] {
-		return this.#secrets.names();
 	}
 
 	setSecret(name: string, value: string): void {

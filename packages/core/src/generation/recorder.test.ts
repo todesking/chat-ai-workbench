@@ -10,8 +10,12 @@ import {
 } from "../db/generation-records.ts";
 import { createGeneration, getGeneration } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
-import { GenerationRecorder, type RecordedLlmCall } from "./recorder.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
+import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
+import { type GenerationPlan, replyPlan } from "./plan.ts";
+import { GenerationRecorder } from "./recorder.ts";
 import { MockLlmStream } from "./test-helpers.ts";
+import type { RecordedLlmCall } from "./types.ts";
 
 let db: Db;
 let generationId: string;
@@ -56,6 +60,7 @@ beforeEach(() => {
 		db,
 		generation,
 		messageId: null,
+		plan: replyPlan(generation.settings),
 		now: () => 1000,
 		logger: { warn: (message) => warnings.push(message) },
 	});
@@ -125,6 +130,7 @@ function recordToReply(): void {
 		db,
 		generation,
 		messageId: "reply",
+		plan: replyPlan(generation.settings),
 		now: () => 1000,
 		logger: { warn: (message) => warnings.push(message) },
 	});
@@ -174,7 +180,7 @@ describe("flush", () => {
 		expect(getMessage(db, "reply")?.content).toEqual([
 			{ type: "text", text: "a" },
 		]);
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -194,7 +200,7 @@ describe("closeLlmCall", () => {
 		stream.finish("tool-calls");
 		recorder.closeLlmCall(progress, 0);
 		expect(warnings).toEqual([]);
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -264,7 +270,7 @@ describe("LLM calls", () => {
 		first.rawData.attempts = [{ startedAt: 1 }];
 		recorder.llmCallChanged(0);
 		recorder.flush(progress);
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -359,7 +365,7 @@ describe("LLM calls", () => {
 				cacheWriteInputTokens: 6,
 			},
 		});
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -430,7 +436,7 @@ describe("LLM calls", () => {
 		}
 		recorder.llmCallChanged(0);
 		recorder.flush(progress);
-		const saved = getLlmCalls(db, generationId);
+		const saved = getLlmCallsWithContext(db, generationId);
 
 		for (const [name, operation] of [
 			["insert", "INSERT"],
@@ -448,7 +454,7 @@ describe("LLM calls", () => {
 		recorder.flush(progress);
 		recorder.finalize(progress, { status: "complete" });
 		expect(warnings).toEqual([]);
-		const calls = getLlmCalls(db, generationId);
+		const calls = getLlmCallsWithContext(db, generationId);
 		expect(calls).toHaveLength(2);
 		expect(calls[0]).toEqual(saved[0]);
 	});
@@ -728,5 +734,52 @@ describe("raw data", () => {
 		expect(getGeneration(db, generationId)?.status).toBe("complete");
 		expectStored(0, first);
 		expectStored(1, second);
+	});
+});
+
+describe("the plan's saveResult", () => {
+	function recordWith(saveResult: GenerationPlan["saveResult"]): void {
+		const generation = getGeneration(db, generationId);
+		if (generation === undefined) throw new Error("no generation");
+		recorder = new GenerationRecorder({
+			db,
+			generation,
+			messageId: null,
+			plan: { ...replyPlan(generation.settings), saveResult },
+			now: () => 1000,
+			logger: { warn: (message) => warnings.push(message) },
+		});
+		progress.parts.push({ type: "text", text: "result" });
+	}
+
+	it("gets the output of a completed generation", () => {
+		const results: (readonly ContentPart[])[] = [];
+		recordWith((parts) => results.push(parts));
+		recorder.finalize(progress, { status: "complete" });
+		expect(results).toEqual([[{ type: "text", text: "result" }]]);
+	});
+
+	it.each([
+		{ status: "aborted" as const },
+		{ status: "error" as const, error: { code: "x", message: "x" } },
+	])("is not called when the generation ends as $status", (outcome) => {
+		const results: (readonly ContentPart[])[] = [];
+		recordWith((parts) => results.push(parts));
+		recorder.finalize(progress, outcome);
+		expect(results).toEqual([]);
+	});
+
+	it("shares the transaction that saves the output", () => {
+		recordWith(() => {
+			throw new Error("not saved");
+		});
+		expect(recorder.finalize(progress, { status: "complete" })).toMatchObject({
+			type: "error",
+			error: { code: SAVE_FAILED_ERROR_CODE },
+		});
+		expect(getGeneration(db, generationId)).toMatchObject({
+			status: "error",
+			output: null,
+		});
 	});
 });

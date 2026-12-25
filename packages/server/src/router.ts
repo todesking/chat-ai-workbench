@@ -10,7 +10,14 @@ import type {
 } from "@caw/core";
 import { type ApiErrorCode, apiErrorBodySchema } from "@caw/shared";
 import { OpenAPIHono, type z } from "@hono/zod-openapi";
-import { type ErrorBody, errorResponse, validationError } from "./errors.ts";
+import type { ValidationTargets } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import {
+	ApiError,
+	type ErrorBody,
+	errorResponse,
+	validationError,
+} from "./errors.ts";
 
 export type ConfigSource = Pick<
 	ConfigStore,
@@ -113,11 +120,20 @@ const ERROR_STATUSES = [
 	400, 403, 404, 409, 413, 415, 500, 502, 503,
 ] as const satisfies readonly ErrorStatus[];
 
+type KeysOfEach<T> = T extends unknown ? keyof T : never;
+
+// Only the declared statuses are keys: optional ones would make
+// @hono/zod-openapi accept any response body.
+type ErrorResponses<T extends RouteErrors> = Record<
+	(keyof typeof COMMON_ERRORS | KeysOfEach<T>) & ErrorStatus,
+	ErrorResponseSpec
+>;
+
 // The error responses of a route: for each status, the codes it may come
 // with (listed in the OpenAPI document as an enum), with COMMON_ERRORS added.
-export function errorResponses(
-	...routeErrors: RouteErrors[]
-): Partial<Record<ErrorStatus, ErrorResponseSpec>> {
+export function errorResponses<T extends RouteErrors[]>(
+	...routeErrors: T
+): ErrorResponses<T[number]> {
 	const responses: Partial<Record<ErrorStatus, ErrorResponseSpec>> = {};
 	for (const status of ERROR_STATUSES) {
 		const codes = new Set(
@@ -126,12 +142,54 @@ export function errorResponses(
 			),
 		);
 		if (codes.size === 0) continue;
-		responses[status] = {
-			description: ERROR_DESCRIPTIONS[status],
-			content: {
-				"application/json": { schema: apiErrorBodySchema([...codes]) },
-			},
-		};
+		responses[status] = jsonResponse(
+			ERROR_DESCRIPTIONS[status],
+			apiErrorBodySchema([...codes]),
+		);
 	}
-	return responses;
+	// The loop fills exactly the statuses of COMMON_ERRORS and routeErrors,
+	// which TypeScript cannot follow.
+	return responses as ErrorResponses<T[number]>;
+}
+
+export function jsonResponse<T extends z.ZodType>(
+	description: string,
+	schema: T,
+) {
+	return { description, content: { "application/json": { schema } } };
+}
+
+export function jsonBody<T extends z.ZodType>(schema: T) {
+	return {
+		content: { "application/json": { schema } },
+		required: true,
+	};
+}
+
+// Refuses larger requests before they are read.
+export function limitBody(maxSize: number, code: ApiErrorCode) {
+	return bodyLimit({
+		maxSize,
+		onError: () => {
+			throw new ApiError(413, code, `The request exceeds ${maxSize} bytes`);
+		},
+	});
+}
+
+type ValidationResult = { target: keyof ValidationTargets } & (
+	| { success: true }
+	| { success: false; error: z.ZodError }
+);
+
+// The hook of routes whose form is a single `file` field.
+export function fileUploadHook(result: ValidationResult): undefined {
+	if (result.success) return;
+	if (result.target === "form") {
+		throw new ApiError(
+			400,
+			"bad_request",
+			"The request needs one `file` field holding a file",
+		);
+	}
+	throw validationError(result.error, result.target);
 }

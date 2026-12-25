@@ -1,9 +1,10 @@
 import type {
+	ContextTool,
+	ContextToolChoice,
 	FilePart,
 	GenerationAttempt,
 	GenerationSettings,
 	GenerationUsage,
-	JsonObject,
 	JsonValue,
 	LlmPartType,
 	MessageContent,
@@ -35,18 +36,6 @@ export type LoadFile = (part: FilePart) => Uint8Array | Promise<Uint8Array>;
 
 export type LoadBlob = (hash: string) => Uint8Array | Promise<Uint8Array>;
 
-export type LlmTool = {
-	name: string;
-	description: string;
-	// A JSON Schema for the tool's input.
-	inputSchema: JsonObject;
-	// Set for a tool the provider runs, which the driver builds from the
-	// options.
-	hosted?: { options: JsonObject };
-};
-
-export type LlmToolChoice = "auto" | "none";
-
 export type LlmRequest = {
 	provider: ResolvedProvider;
 	settings: GenerationSettings;
@@ -59,9 +48,9 @@ export type LlmRequest = {
 	// Tools the model may call. They are never executed by the adapter: calls
 	// are returned as tool-call events and the stream ends after one LLM call.
 	// The calls of hosted tools are followed by the provider's results.
-	tools?: LlmTool[];
+	tools?: ContextTool[];
 	// Defaults to "auto".
-	toolChoice?: LlmToolChoice;
+	toolChoice?: ContextToolChoice;
 };
 
 export type LlmErrorCode =

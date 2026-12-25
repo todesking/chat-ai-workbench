@@ -10,7 +10,7 @@ import {
 	type ResponseChunk,
 	ResponseChunksSchema,
 } from "@caw/shared";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import * as z from "zod";
 import type { Db } from "./database.ts";
@@ -80,7 +80,7 @@ const ToolRunRecordSchema = z.strictObject({
 	isError: z.boolean().optional(),
 });
 
-export type LlmCall = LlmCallRecord & {
+export type LlmCall = Omit<LlmCallRecord, "context"> & {
 	call: number;
 	attempts: GenerationAttempt[];
 };
@@ -333,9 +333,17 @@ function optional<T>(value: T | null): T | undefined {
 	return value ?? undefined;
 }
 
+function ofCall(
+	table: { generationId: SQLiteColumn; call: SQLiteColumn },
+	generationId: string,
+	call: number,
+) {
+	return and(eq(table.generationId, generationId), eq(table.call, call));
+}
+
 function llmCallFromRow(
-	row: typeof generationLlmCalls.$inferSelect,
-): LlmCallRecord {
+	row: Omit<typeof generationLlmCalls.$inferSelect, "context">,
+): Omit<LlmCallRecord, "context"> {
 	return {
 		startedAt: row.startedAt,
 		finishedAt: optional(row.finishedAt),
@@ -346,7 +354,6 @@ function llmCallFromRow(
 			: { providerUsage: JsonValueSchema.parse(row.providerUsage) }),
 		outputStart: row.outputStart,
 		outputEnd: optional(row.outputEnd),
-		context: ModelContextSchema.parse(row.context),
 	};
 }
 
@@ -359,17 +366,17 @@ export function getLlmCall(
 	const row = db
 		.select()
 		.from(generationLlmCalls)
-		.where(
-			and(
-				eq(generationLlmCalls.generationId, generationId),
-				eq(generationLlmCalls.call, call),
-			),
-		)
+		.where(ofCall(generationLlmCalls, generationId, call))
 		.get();
-	return row === undefined ? undefined : llmCallFromRow(row);
+	if (row === undefined) return undefined;
+	return {
+		...llmCallFromRow(row),
+		context: ModelContextSchema.parse(row.context),
+	};
 }
 
-// The LLM calls in order, each with its attempts.
+// The LLM calls in order, each with its attempts. Their contexts, which grow
+// with the conversation, are not read: `getLlmCallContext` gives them.
 export function getLlmCalls(db: Db, generationId: string): LlmCall[] {
 	const attempts = db
 		.select()
@@ -377,8 +384,9 @@ export function getLlmCalls(db: Db, generationId: string): LlmCall[] {
 		.where(eq(generationAttempts.generationId, generationId))
 		.orderBy(asc(generationAttempts.call), asc(generationAttempts.attempt))
 		.all();
+	const { context: _, ...columns } = getTableColumns(generationLlmCalls);
 	return db
-		.select()
+		.select(columns)
 		.from(generationLlmCalls)
 		.where(eq(generationLlmCalls.generationId, generationId))
 		.orderBy(asc(generationLlmCalls.call))
@@ -428,12 +436,7 @@ export function getLlmCallContext(
 	const row = db
 		.select({ context: generationLlmCalls.context })
 		.from(generationLlmCalls)
-		.where(
-			and(
-				eq(generationLlmCalls.generationId, generationId),
-				eq(generationLlmCalls.call, call),
-			),
-		)
+		.where(ofCall(generationLlmCalls, generationId, call))
 		.get();
 	return row === undefined ? undefined : ModelContextSchema.parse(row.context);
 }
@@ -457,23 +460,13 @@ export function getLlmCallRaw(
 	const exists = db
 		.select({ call: generationLlmCalls.call })
 		.from(generationLlmCalls)
-		.where(
-			and(
-				eq(generationLlmCalls.generationId, generationId),
-				eq(generationLlmCalls.call, call),
-			),
-		)
+		.where(ofCall(generationLlmCalls, generationId, call))
 		.get();
 	if (exists === undefined) return undefined;
 	const request = db
 		.select({ requestBody: generationRequests.requestBody })
 		.from(generationRequests)
-		.where(
-			and(
-				eq(generationRequests.generationId, generationId),
-				eq(generationRequests.call, call),
-			),
-		)
+		.where(ofCall(generationRequests, generationId, call))
 		.get();
 	const chunkRows = db
 		.select({
@@ -481,12 +474,7 @@ export function getLlmCallRaw(
 			chunks: generationResponseChunks.chunks,
 		})
 		.from(generationResponseChunks)
-		.where(
-			and(
-				eq(generationResponseChunks.generationId, generationId),
-				eq(generationResponseChunks.call, call),
-			),
-		)
+		.where(ofCall(generationResponseChunks, generationId, call))
 		.orderBy(
 			asc(generationResponseChunks.attempt),
 			asc(generationResponseChunks.seq),
@@ -498,12 +486,7 @@ export function getLlmCallRaw(
 			startedAt: generationAttempts.startedAt,
 		})
 		.from(generationAttempts)
-		.where(
-			and(
-				eq(generationAttempts.generationId, generationId),
-				eq(generationAttempts.call, call),
-			),
-		)
+		.where(ofCall(generationAttempts, generationId, call))
 		.orderBy(asc(generationAttempts.attempt))
 		.all();
 	return {

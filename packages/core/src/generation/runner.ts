@@ -1,27 +1,20 @@
-import type {
-	GenerationEvent,
-	MessageAside,
-	MessageContent,
-	MessageRole,
-} from "@caw/shared";
+import type { AppEvent, GenerationEvent } from "@caw/shared";
 import type { AppEventPublisher } from "../app-event-bus.ts";
-import type { Providers } from "../config/providers.ts";
-import type { ConfigStore } from "../config/store.ts";
 import { deleteUnreferencedBlobs } from "../db/blobs.ts";
-import { checkPurgeable, purgeConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
+import { listProjectConversationIds } from "../db/projects.ts";
 import {
 	checkProjectPurgeable,
-	listProjectConversationIds,
+	checkPurgeable,
+	purgeConversation,
 	purgeProject,
-} from "../db/projects.ts";
+} from "../db/purge.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import { toEventIterator } from "../event-iterator.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
-import type { LlmAdapterOptions, LlmRequest, LlmStream } from "../llm/types.ts";
+import type { LlmAdapterOptions } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
-import type { SettingsRequest } from "../settings-resolution.ts";
 import { defaultToolRegistry } from "../tools/builtin.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolFetch } from "../tools/types.ts";
@@ -32,24 +25,20 @@ import type {
 	GenerationEventBuffer,
 	GenerationEventObserver,
 } from "./events.ts";
-import {
-	type ExecutionEnvironment,
-	GenerationExecution,
-	type Outcome,
-} from "./execution.ts";
-import { prepareMessages } from "./prepare.ts";
+import { GenerationExecution } from "./execution.ts";
+import { GenerationOutput } from "./output.ts";
+import { type GenerationPlan, replyPlan } from "./plan.ts";
+import { type PostMessagesInput, prepareMessages } from "./prepare.ts";
 import { withProjectDocumentTools } from "./project-context.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { TitleGenerations } from "./title.ts";
-
-export type GenerationConfigSource = Pick<ConfigStore, "getConfig">;
-
-export type GenerationProviderSource = Pick<
-	Providers,
-	"resolve" | "invalidate" | "resolveToolApiKey" | "invalidateToolApiKey"
->;
-
-export type StreamLlmFunction = (request: LlmRequest) => LlmStream;
+import type {
+	ExecutionEnvironment,
+	GenerationConfigSource,
+	GenerationProviderSource,
+	Outcome,
+	StreamLlmFunction,
+} from "./types.ts";
 
 export const DEFAULT_FLUSH_INTERVAL_MS = 1000;
 export const DEFAULT_EVENT_RETENTION_MS = 60_000;
@@ -77,20 +66,6 @@ export type GenerationRunnerOptions = {
 	logger?: Logger;
 };
 
-export type PostMessagesInput = {
-	conversationId: string;
-	// Where the new node goes; null: a new root.
-	parentId: string | null;
-	// `aside` makes the message the root of an aside (a user message under an
-	// assistant message). Nothing added inside an aside moves the active leaf.
-	message?: {
-		role: MessageRole;
-		content: MessageContent;
-		aside?: MessageAside | null;
-	};
-	generate?: SettingsRequest;
-};
-
 export type PostMessagesResult = {
 	messages: Message[];
 	generation?: { id: string; assistantMessageId: string };
@@ -109,6 +84,10 @@ type Job = {
 };
 
 export { DEFAULT_MAX_STEPS } from "./execution.ts";
+
+function conversationEvent(id: string): AppEvent {
+	return { type: "conversation", id, detail: true };
+}
 
 export class GenerationRunner {
 	readonly #db: Db;
@@ -158,8 +137,7 @@ export class GenerationRunner {
 			config: this.#config,
 			now: this.#now,
 			logger: this.#logger,
-			start: (generation, titleBefore) =>
-				this.#start(generation, null, titleBefore),
+			start: (generation, plan) => this.#start(generation, null, plan),
 		});
 	}
 
@@ -186,7 +164,7 @@ export class GenerationRunner {
 			return { messages: result.messages };
 		}
 		const { generation, assistant } = result.generation;
-		this.#start(generation, assistant.id);
+		this.#start(generation, assistant.id, replyPlan(generation.settings));
 		this.#conversationChanged(input.conversationId);
 		return {
 			messages: result.messages,
@@ -240,22 +218,17 @@ export class GenerationRunner {
 	// running generations are aborted and finalized first. Then the blobs it
 	// alone used are deleted, once no generation runs (not awaited).
 	// Throws RepositoryError: not_found, not_deleted.
-	async purgeConversation(conversationId: string): Promise<void> {
-		for (;;) {
-			const jobs = [...this.#jobs.values()].filter(
-				(job) => job.conversationId === conversationId,
-			);
-			if (jobs.length === 0) break;
-			checkPurgeable(this.#db, conversationId);
-			for (const job of jobs) job.controller.abort();
-			await Promise.all(jobs.map((job) => job.done));
-		}
-		// No await between the check above and the deletion: no generation of
-		// the conversation can start in between.
-		const generationIds = purgeConversation(this.#db, conversationId);
-		this.#events.forget(generationIds);
-		this.#conversationChanged(conversationId);
-		void this.deleteUnusedBlobs();
+	purgeConversation(conversationId: string): Promise<void> {
+		return this.#purge(
+			() => {
+				checkPurgeable(this.#db, conversationId);
+				return [conversationId];
+			},
+			() => ({
+				generationIds: purgeConversation(this.#db, conversationId),
+				events: [conversationEvent(conversationId)],
+			}),
+		);
 	}
 
 	// Deletes a project in the trash with its documents and conversations and
@@ -263,12 +236,40 @@ export class GenerationRunner {
 	// generations of its conversations are aborted and finalized first.
 	// Throws RepositoryError: not_found, not_deleted (before aborting
 	// anything).
-	async purgeProject(projectId: string): Promise<void> {
+	purgeProject(projectId: string): Promise<void> {
+		return this.#purge(
+			() => {
+				checkProjectPurgeable(this.#db, projectId);
+				return listProjectConversationIds(this.#db, projectId);
+			},
+			() => {
+				const { conversationIds, generationIds } = purgeProject(
+					this.#db,
+					projectId,
+				);
+				return {
+					generationIds,
+					events: [
+						...conversationIds.map(conversationEvent),
+						{ type: "project", projectId },
+					],
+				};
+			},
+		);
+	}
+
+	// `check` gives the conversations to be deleted, and throws, before anything
+	// is aborted, when they are not in the trash. `purge` deletes them and gives
+	// the deleted generations and the events to publish.
+	async #purge(
+		check: () => readonly string[],
+		purge: () => {
+			generationIds: readonly string[];
+			events: readonly AppEvent[];
+		},
+	): Promise<void> {
 		for (;;) {
-			checkProjectPurgeable(this.#db, projectId);
-			const conversationIds = new Set(
-				listProjectConversationIds(this.#db, projectId),
-			);
+			const conversationIds = new Set(check());
 			const jobs = [...this.#jobs.values()].filter((job) =>
 				conversationIds.has(job.conversationId),
 			);
@@ -277,14 +278,10 @@ export class GenerationRunner {
 			await Promise.all(jobs.map((job) => job.done));
 		}
 		// No await between the check above and the deletion: no generation of
-		// the project's conversations can start in between.
-		const { conversationIds, generationIds } = purgeProject(
-			this.#db,
-			projectId,
-		);
+		// the conversations can start in between.
+		const { generationIds, events } = purge();
 		this.#events.forget(generationIds);
-		for (const id of conversationIds) this.#conversationChanged(id);
-		this.#appEvents?.publish({ type: "project", projectId });
+		for (const event of events) this.#appEvents?.publish(event);
 		void this.deleteUnusedBlobs();
 	}
 
@@ -355,7 +352,7 @@ export class GenerationRunner {
 	#start(
 		generation: Generation,
 		messageId: string | null,
-		titleBefore: string | null = null,
+		plan: GenerationPlan,
 	): Promise<void> {
 		const buffer = this.#events.open(generation, messageId);
 		const controller = new AbortController();
@@ -365,13 +362,7 @@ export class GenerationRunner {
 			done: Promise.resolve(),
 		};
 		this.#jobs.set(generation.id, job);
-		job.done = this.#run(
-			generation,
-			messageId,
-			titleBefore,
-			buffer,
-			controller.signal,
-		)
+		job.done = this.#run(generation, messageId, plan, buffer, controller.signal)
 			.catch((error: unknown) => {
 				this.#logger.warn(
 					`Generation ${generation.id} failed unexpectedly: ${errorMessage(error)}`,
@@ -390,13 +381,13 @@ export class GenerationRunner {
 	}
 
 	#conversationChanged(id: string): void {
-		this.#appEvents?.publish({ type: "conversation", id, detail: true });
+		this.#appEvents?.publish(conversationEvent(id));
 	}
 
 	async #run(
 		generation: Generation,
 		messageId: string | null,
-		titleBefore: string | null,
+		plan: GenerationPlan,
 		buffer: GenerationEventBuffer,
 		signal: AbortSignal,
 	): Promise<void> {
@@ -404,17 +395,18 @@ export class GenerationRunner {
 			db: this.#db,
 			generation,
 			messageId,
-			titleBefore,
+			plan,
 			now: this.#now,
 			logger: this.#logger,
 		});
-		const execution = new GenerationExecution(this.#env, generation, {
-			buffer,
+		const output = new GenerationOutput(recorder, buffer);
+		const execution = new GenerationExecution(this.#env, generation, plan, {
+			output,
 			recorder,
 			signal,
 		});
 		const stopFlushing = recorder.flushPeriodically(
-			execution,
+			output,
 			this.#flushIntervalMs,
 		);
 		let outcome: Outcome;
@@ -442,7 +434,7 @@ export class GenerationRunner {
 				);
 			}
 		}
-		const event = recorder.finalize(execution, outcome);
+		const event = recorder.finalize(output, outcome);
 		buffer.push(event);
 		this.#generationChanged(generation);
 		// A finished title generation has set the title, unless it was unusable

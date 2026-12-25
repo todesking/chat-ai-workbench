@@ -6,7 +6,7 @@ export {
 	CHATGPT_JWKS_URL,
 	CHATGPT_REVOKE_URL,
 	CHATGPT_TOKEN_URL,
-} from "./chatgpt/oauth.ts";
+} from "./chatgpt/oauth-client.ts";
 
 export type { ChatGptAuthSource } from "./config/providers.ts";
 
@@ -16,6 +16,7 @@ export { DataDirInUseError } from "./data-dir-lock.ts";
 
 export { backupDatabase } from "./db/backup.ts";
 export { putBlob, UPLOADED_BLOB_GRACE_MS } from "./db/blobs.ts";
+export { getConversation } from "./db/conversations.ts";
 export { migrateDatabase, openMemoryDatabase } from "./db/database.ts";
 export {
 	appendResponseChunks,
@@ -24,6 +25,7 @@ export {
 export {
 	type CreateGenerationInput,
 	createGeneration,
+	getGeneration,
 	updateGeneration,
 } from "./db/generations.ts";
 export { addMessage, getMessage, listSiblings } from "./db/messages.ts";

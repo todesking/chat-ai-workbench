@@ -1,11 +1,11 @@
 import {
 	type Conversation,
 	createConversation,
-	getConversation,
 	importConversation,
 	listConversations,
 	listMessages,
 	markConversationSeen,
+	requireConversation,
 	resolveEffectiveSettings,
 	restoreConversation,
 	softDeleteConversation,
@@ -27,14 +27,16 @@ import {
 	UpdateConversationBodySchema,
 } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
-import { bodyLimit } from "hono/body-limit";
-import { ApiError, notFound } from "../errors.ts";
+import { notFound } from "../errors.ts";
 import { IdParamSchema } from "../params.ts";
 import {
 	type AppDeps,
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
+	jsonBody,
+	jsonResponse,
+	limitBody,
 } from "../router.ts";
 import {
 	conversationSummaryView,
@@ -78,10 +80,7 @@ const listRoute = createRoute({
 			),
 	},
 	responses: {
-		200: {
-			description: "A page of conversations",
-			content: { "application/json": { schema: ConversationPageSchema } },
-		},
+		200: jsonResponse("A page of conversations", ConversationPageSchema),
 		...errorResponses({ 400: ["invalid_cursor"] }),
 	},
 });
@@ -92,6 +91,7 @@ const createConversationRoute = createRoute({
 	tags,
 	summary: "Create a conversation",
 	request: {
+		// Not jsonBody: requests without a body are accepted.
 		body: {
 			content: {
 				"application/json": { schema: CreateConversationBodySchema },
@@ -99,10 +99,7 @@ const createConversationRoute = createRoute({
 		},
 	},
 	responses: {
-		201: {
-			description: "The created conversation",
-			content: { "application/json": { schema: ConversationSchema } },
-		},
+		201: jsonResponse("The created conversation", ConversationSchema),
 		...errorResponses(BODY_ERRORS, { 400: ["invalid_reference"] }),
 	},
 });
@@ -117,34 +114,15 @@ const importRoute = createRoute({
 	summary: "Import a conversation with its message tree",
 	description:
 		"Creates a conversation made elsewhere with all of its messages in one transaction, creating nothing when any check fails. The conversation gets the given `createdAt` and `updatedAt`, is recorded as seen now and keeps `source`; each message gets its `createdAt` (siblings are ordered by it, then by their order in the body) and assistant messages the `model` as `importedModel`. No generation is created (the messages are complete) and no title generation starts. Messages refer to their parent by `key`, the parent listed first; a duplicate `key`, a `parentKey` that is not an earlier message's `key`, an unknown `activeLeafKey` or a `model` on a user message fail with 400 validation_error. Asides follow the rules of posting messages, and the active leaf must be outside them (400 invalid_aside). Files must be uploaded first (`POST /api/blobs`) and referred to by hash (400 invalid_reference for a blob that is not stored, also for the `body` and `raw` of a `tool-result` part), and `source` parts follow the rules of posting messages (400 invalid_sources). A conversation with the same `source.service` and `source.id`, in the trash or not, fails with 409 already_imported, with its ID in `details.conversationId`; once it is deleted for good the source can be imported again. Bodies larger than 64 MB fail with 413 payload_too_large.",
-	middleware: [
-		bodyLimit({
-			maxSize: IMPORT_MAX_BYTES,
-			onError: () => {
-				throw new ApiError(
-					413,
-					"payload_too_large",
-					`The request exceeds ${IMPORT_MAX_BYTES} bytes`,
-				);
-			},
-		}),
-	],
+	middleware: [limitBody(IMPORT_MAX_BYTES, "payload_too_large")],
 	request: {
-		body: {
-			content: {
-				"application/json": { schema: ImportConversationBodySchema },
-			},
-			required: true,
-		},
+		body: jsonBody(ImportConversationBodySchema),
 	},
 	responses: {
-		201: {
-			description:
-				"The created conversation as `GET /api/conversations/{id}` returns it, and the ID of the message created for each `key`",
-			content: {
-				"application/json": { schema: ImportConversationResultSchema },
-			},
-		},
+		201: jsonResponse(
+			"The created conversation as `GET /api/conversations/{id}` returns it, and the ID of the message created for each `key`",
+			ImportConversationResultSchema,
+		),
 		...errorResponses(BODY_ERRORS, {
 			400: ["invalid_reference", "invalid_aside", "invalid_sources"],
 			409: ["already_imported"],
@@ -162,10 +140,10 @@ const getRoute = createRoute({
 		"Messages are a flat list with parentId; clients build the tree themselves.",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The conversation and its messages",
-			content: { "application/json": { schema: ConversationDetailSchema } },
-		},
+		200: jsonResponse(
+			"The conversation and its messages",
+			ConversationDetailSchema,
+		),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -179,18 +157,10 @@ const updateRoute = createRoute({
 		"The active leaf must be a message of the conversation outside its asides (400 invalid_aside for an aside root or a message below one).",
 	request: {
 		params: IdParamSchema,
-		body: {
-			content: {
-				"application/json": { schema: UpdateConversationBodySchema },
-			},
-			required: true,
-		},
+		body: jsonBody(UpdateConversationBodySchema),
 	},
 	responses: {
-		200: {
-			description: "The updated conversation",
-			content: { "application/json": { schema: ConversationSchema } },
-		},
+		200: jsonResponse("The updated conversation", ConversationSchema),
 		...errorResponses(BODY_ERRORS, {
 			400: ["invalid_reference", "invalid_aside"],
 			404: ["not_found"],
@@ -205,10 +175,7 @@ const deleteRoute = createRoute({
 	summary: "Soft-delete a conversation",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The deleted conversation",
-			content: { "application/json": { schema: ConversationSchema } },
-		},
+		200: jsonResponse("The deleted conversation", ConversationSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -222,10 +189,7 @@ const restoreRoute = createRoute({
 		"Fails with 409 project_deleted, changing nothing, when the conversation's project is in the trash: restore the project instead.",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The restored conversation",
-			content: { "application/json": { schema: ConversationSchema } },
-		},
+		200: jsonResponse("The restored conversation", ConversationSchema),
 		...errorResponses({ 404: ["not_found"], 409: ["project_deleted"] }),
 	},
 });
@@ -267,17 +231,13 @@ const postMessagesRoute = createRoute({
 		"Send (user message + generate), edit (user message + generate under the original's parent), regenerate (generate under a user message), or add a message without generating. The generation is returned as `GET /api/generations/{id}` returns it, with the reply's id in `messageId`. A generation must follow a user message. Nothing can be added under a reply that is still being generated (409 parent_streaming). A user message with `aside` starts an aside under an assistant message (400 invalid_aside otherwise); nothing added inside an aside changes the active leaf, and replies there start no title generation. A `file` part, and a `tool-result` part's `body` and `raw`, must refer to a stored blob (see `POST /api/blobs`; 400 invalid_reference otherwise). `source` parts (the sources that the `cite` markers of the text refer to; never sent to the model) can only be on an assistant message, each with its own `sourceId` (400 invalid_sources otherwise).",
 	request: {
 		params: IdParamSchema,
-		body: {
-			content: { "application/json": { schema: PostMessagesBodySchema } },
-			required: true,
-		},
+		body: jsonBody(PostMessagesBodySchema),
 	},
 	responses: {
-		201: {
-			description:
-				"The created messages (including the reply being generated) and the started generation (null when none was requested)",
-			content: { "application/json": { schema: PostMessagesResultSchema } },
-		},
+		201: jsonResponse(
+			"The created messages (including the reply being generated) and the started generation (null when none was requested)",
+			PostMessagesResultSchema,
+		),
 		...errorResponses(BODY_ERRORS, {
 			400: [
 				"empty_request",
@@ -313,10 +273,10 @@ const effectiveSettingsRoute = createRoute({
 		}),
 	},
 	responses: {
-		200: {
-			description: "The effective settings and where they come from",
-			content: { "application/json": { schema: EffectiveSettingsSchema } },
-		},
+		200: jsonResponse(
+			"The effective settings and where they come from",
+			EffectiveSettingsSchema,
+		),
 		...errorResponses({
 			400: ["invalid_reference"],
 			404: ["not_found"],
@@ -334,10 +294,7 @@ const regenerateTitleRoute = createRoute({
 		"Starts a title generation from the displayed branch (the path to the active leaf). Its result replaces the current title unless the title changes before it finishes; follow it with `GET /api/generations/{id}/events`. Fails with 400 empty_conversation for a conversation without messages, 409 parent_streaming while the active leaf is being generated and 409 title_generation_running while a title generation of the conversation runs.",
 	request: { params: IdParamSchema },
 	responses: {
-		202: {
-			description: "The started title generation",
-			content: { "application/json": { schema: GenerationSchema } },
-		},
+		202: jsonResponse("The started title generation", GenerationSchema),
 		...errorResponses({
 			400: ["empty_conversation", "invalid_settings"],
 			404: ["not_found"],
@@ -351,11 +308,6 @@ const regenerateTitleRoute = createRoute({
 		}),
 	},
 });
-
-function requireConversation<T>(value: T | undefined, id: string): T {
-	if (value === undefined) throw notFound(`conversation ${id} not found`);
-	return value;
-}
 
 export function conversationRoutes(deps: AppDeps) {
 	const { db, config, runner, events } = deps;
@@ -415,7 +367,7 @@ export function conversationRoutes(deps: AppDeps) {
 		})
 		.openapi(getRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const conversation = requireConversation(getConversation(db, id), id);
+			const conversation = requireConversation(db, id);
 			return c.json(
 				{
 					...view(conversation),
@@ -426,25 +378,19 @@ export function conversationRoutes(deps: AppDeps) {
 		})
 		.openapi(updateRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const conversation = requireConversation(
-				updateConversation(db, id, c.req.valid("json")),
-				id,
-			);
+			const conversation = updateConversation(db, id, c.req.valid("json"));
 			publish(id);
 			return c.json(view(conversation), 200);
 		})
 		.openapi(deleteRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const conversation = requireConversation(
-				softDeleteConversation(db, id),
-				id,
-			);
+			const conversation = softDeleteConversation(db, id);
 			publish(id);
 			return c.json(view(conversation), 200);
 		})
 		.openapi(restoreRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const conversation = requireConversation(restoreConversation(db, id), id);
+			const conversation = restoreConversation(db, id);
 			publish(id);
 			return c.json(view(conversation), 200);
 		})

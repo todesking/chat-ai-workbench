@@ -9,11 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppEvent, Config, ProviderConfig } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	CHATGPT_TOKEN_URL,
-	ChatGptAuth,
-	ChatGptAuthError,
-} from "../chatgpt/oauth.ts";
+import { ChatGptAuth, ChatGptAuthError } from "../chatgpt/oauth.ts";
+import { CHATGPT_TOKEN_URL } from "../chatgpt/oauth-client.ts";
 import {
 	type ChatGptAuthSource,
 	Providers,
@@ -98,7 +95,6 @@ describe("Providers secrets", () => {
 		providers.setSecret("main", "sk-test");
 		expect(providers.hasSecret("main")).toBe(true);
 		expect(providers.hasSecret("other")).toBe(false);
-		expect(providers.listSecretNames()).toEqual(["main"]);
 		expect(statSync(store.paths.secretsPath).mode & 0o777).toBe(0o600);
 		expect(JSON.stringify(store.getConfig())).not.toContain("sk-test");
 		expect(providers.deleteSecret("main")).toBe(true);

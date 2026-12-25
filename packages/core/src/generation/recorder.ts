@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import type {
-	ContentPart,
 	GenerationAttempt,
 	GenerationErrorInfo,
 	GenerationEventData,
@@ -11,13 +10,11 @@ import type {
 import type { Db } from "../db/database.ts";
 import {
 	appendResponseChunks,
-	type LlmCallRecord,
 	saveAttempt,
 	saveLlmCall,
 	saveRequestBody,
 	saveToolRun,
 	stepTotals,
-	type ToolRunRecord,
 } from "../db/generation-records.ts";
 import { updateGeneration } from "../db/generations.ts";
 import { getMessage, updateStreamingMessage } from "../db/messages.ts";
@@ -26,20 +23,8 @@ import { errorMessage } from "../error-message.ts";
 import type { LlmRawData, LlmStream } from "../llm/types.ts";
 import type { Logger } from "../logger.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
-import type { Outcome } from "./execution.ts";
-import { saveTitle } from "./title.ts";
-
-export type RecordedLlmCall = {
-	record: LlmCallRecord;
-	stream: LlmStream | undefined;
-};
-
-// The state of a running generation that the recorder saves.
-export type GenerationProgress = {
-	readonly parts: ContentPart[];
-	readonly llmCalls: readonly RecordedLlmCall[];
-	readonly toolRuns: readonly ToolRunRecord[];
-};
+import type { GenerationPlan } from "./plan.ts";
+import type { GenerationProgress, Outcome } from "./types.ts";
 
 type PendingRaw = { call: number; raw: LlmRawData };
 
@@ -65,9 +50,7 @@ export type GenerationRecorderOptions = {
 	generation: Generation;
 	// The assistant message the generation writes (null for title generations).
 	messageId: string | null;
-	// For title generations: the conversation's title when the generation
-	// started; the result is saved only if it is unchanged.
-	titleBefore?: string | null;
+	plan: GenerationPlan;
 	now: () => number;
 	logger: Logger;
 };
@@ -77,7 +60,7 @@ export class GenerationRecorder {
 	readonly #db: Db;
 	readonly #generation: Generation;
 	readonly #messageId: string | null;
-	readonly #titleBefore: string | null;
+	readonly #plan: GenerationPlan;
 	readonly #now: () => number;
 	readonly #logger: Logger;
 	readonly #raw: RawState[] = [];
@@ -93,7 +76,7 @@ export class GenerationRecorder {
 	constructor(options: GenerationRecorderOptions) {
 		this.#db = options.db;
 		this.#generation = options.generation;
-		this.#titleBefore = options.titleBefore ?? null;
+		this.#plan = options.plan;
 		this.#messageId = options.messageId;
 		this.#now = options.now;
 		this.#logger = options.logger;
@@ -188,7 +171,7 @@ export class GenerationRecorder {
 		this.#db.transaction(() => {
 			if (messageId !== null) {
 				updateStreamingMessage(this.#db, messageId, {
-					content: progress.parts,
+					content: [...progress.parts],
 				});
 			}
 			this.#writeRecords(progress, calls, toolRuns);
@@ -207,7 +190,7 @@ export class GenerationRecorder {
 	): GenerationEventData {
 		const generation = this.#generation;
 		const messageId = this.#messageId;
-		const content: MessageContent = structuredClone(progress.parts);
+		const content: MessageContent = structuredClone([...progress.parts]);
 		const now = this.#now();
 		progress.llmCalls.forEach(({ record }, index) => {
 			if (record.finishedAt !== undefined && record.outputEnd !== undefined) {
@@ -237,13 +220,8 @@ export class GenerationRecorder {
 				});
 				this.#writeRecords(progress, calls, toolRuns);
 				for (const { call, raw } of pendingRaw) this.#writeRaw(call, raw);
-				if (generation.purpose === "title" && outcome.status === "complete") {
-					saveTitle(
-						this.#db,
-						generation.conversationId,
-						progress.parts,
-						this.#titleBefore,
-					);
+				if (outcome.status === "complete") {
+					this.#plan.saveResult?.(progress.parts);
 				}
 			});
 		} catch (error) {

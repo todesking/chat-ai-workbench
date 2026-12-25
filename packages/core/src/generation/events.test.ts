@@ -17,9 +17,8 @@ describe("GenerationEventBuffer", () => {
 		started(buffer);
 		expect(buffer.push({ type: "delta", index: 0, text: "a" }).seq).toBe(2);
 		expect(buffer.closed).toBe(false);
-		buffer.push({ type: "aborted", content: [] });
+		expect(buffer.push({ type: "aborted", content: [] }).seq).toBe(3);
 		expect(buffer.closed).toBe(true);
-		expect(buffer.lastSeq).toBe(3);
 		expect(() => buffer.push({ type: "delta", index: 0, text: "b" })).toThrow();
 	});
 

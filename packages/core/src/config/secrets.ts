@@ -1,9 +1,6 @@
-import { readFileSync, statSync } from "node:fs";
 import * as z from "zod";
-import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
 import type { Logger } from "../logger.ts";
-
-export const SECRETS_FILE_MODE = 0o600;
+import { PrivateFile } from "../private-file.ts";
 
 const SecretsSchema = z.record(z.string(), z.string());
 
@@ -13,24 +10,19 @@ export class SecretsFileError extends Error {
 
 export class SecretsFile {
 	readonly path: string;
-	readonly #logger: Logger;
-	#warnedMode: number | undefined;
+	readonly #file: PrivateFile;
 
 	constructor(path: string, logger: Logger) {
 		this.path = path;
-		this.#logger = logger;
+		this.#file = new PrivateFile(path, logger);
 	}
 
 	ensure(): void {
-		if (this.#readRaw() === undefined) this.#write({});
+		if (this.#file.read() === undefined) this.#write({});
 	}
 
 	has(name: string): boolean {
 		return Object.hasOwn(this.#read(), name);
-	}
-
-	names(): string[] {
-		return Object.keys(this.#read());
 	}
 
 	get(name: string): string | undefined {
@@ -55,20 +47,8 @@ export class SecretsFile {
 		return true;
 	}
 
-	#readRaw(): string | undefined {
-		let raw: string;
-		try {
-			raw = readFileSync(this.path, "utf8");
-		} catch (error) {
-			if (isErrnoException(error) && error.code === "ENOENT") return undefined;
-			throw error;
-		}
-		this.#checkMode();
-		return raw;
-	}
-
 	#read(): Record<string, string> {
-		const raw = this.#readRaw();
+		const raw = this.#file.read();
 		if (raw === undefined) return {};
 		let json: unknown;
 		try {
@@ -89,21 +69,6 @@ export class SecretsFile {
 	}
 
 	#write(secrets: Record<string, string>): void {
-		writeFileAtomic(this.path, `${JSON.stringify(secrets, null, 2)}\n`, {
-			mode: SECRETS_FILE_MODE,
-		});
-	}
-
-	#checkMode(): void {
-		const mode = statSync(this.path).mode & 0o777;
-		if ((mode & ~SECRETS_FILE_MODE) === 0) {
-			this.#warnedMode = undefined;
-			return;
-		}
-		if (this.#warnedMode === mode) return;
-		this.#warnedMode = mode;
-		this.#logger.warn(
-			`${this.path} has permissions ${mode.toString(8).padStart(3, "0")}; expected 600 or stricter`,
-		);
+		this.#file.write(secrets);
 	}
 }

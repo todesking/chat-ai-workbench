@@ -19,13 +19,13 @@ import {
 	listDocumentChunks,
 	listProjectDocuments,
 	listProjects,
-	purgeProject,
 	replaceDocumentChunks,
 	restoreProject,
 	trashProject,
 	updateProject,
 	updateProjectDocument,
 } from "./projects.ts";
+import { purgeProject } from "./purge.ts";
 
 let db: Db;
 

@@ -1,9 +1,5 @@
-import {
-	createConversation,
-	getConversation,
-	getGeneration,
-	listMessages,
-} from "@caw/core";
+import { createConversation, listMessages } from "@caw/core";
+import { getConversation, getGeneration } from "@caw/core/testing";
 import {
 	ConversationDetailSchema,
 	EffectiveSettingsSchema,

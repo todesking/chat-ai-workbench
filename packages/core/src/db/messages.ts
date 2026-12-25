@@ -304,20 +304,3 @@ export function findPreviousVersionGenerationId(
 		.get();
 	return row?.generationId ?? undefined;
 }
-
-// The most recently created leaf in the subtree rooted at `messageId`
-// (the message itself if it has no children).
-export function findLatestLeaf(db: Db, messageId: string): Message | undefined {
-	const row = db.get<{ id: string } | undefined>(sql`
-		WITH RECURSIVE subtree(id) AS (
-			SELECT id FROM messages WHERE id = ${messageId}
-			UNION ALL
-			SELECT m.id FROM messages m JOIN subtree s ON m.parent_id = s.id
-		)
-		SELECT m.id FROM messages m JOIN subtree s ON m.id = s.id
-		WHERE NOT EXISTS (SELECT 1 FROM messages c WHERE c.parent_id = m.id)
-		ORDER BY m.created_at DESC, m.id DESC
-		LIMIT 1
-	`);
-	return row === undefined ? undefined : getMessage(db, row.id);
-}

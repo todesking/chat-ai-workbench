@@ -52,3 +52,19 @@ export async function readBody(
 		signal.removeEventListener("abort", onAbort);
 	}
 }
+
+// Like readBody, but does not read a body whose content-length already
+// exceeds `maxBytes`.
+export async function readBodyWithin(
+	response: ToolFetchResponse,
+	maxBytes: number,
+	signal: AbortSignal,
+	tooLarge: () => Error,
+): Promise<Uint8Array> {
+	const contentLength = Number(response.headers.get("content-length"));
+	if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+		await discardBody(response);
+		throw tooLarge();
+	}
+	return readBody(response, maxBytes, signal, tooLarge);
+}

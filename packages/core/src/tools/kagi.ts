@@ -20,10 +20,7 @@ export class KagiApiKeyError extends Error {
 
 // The key from `tools.<toolName>.apiKey`. Its value never goes into the
 // messages.
-export async function kagiApiKey(
-	ctx: ToolContext,
-	toolName: string,
-): Promise<string> {
+async function kagiApiKey(ctx: ToolContext, toolName: string): Promise<string> {
 	let key: string | undefined;
 	try {
 		key = await ctx.apiKey();
@@ -42,12 +39,42 @@ export async function kagiApiKey(
 	return key;
 }
 
-export function kagiRequestHeaders(key: string): Record<string, string> {
-	return {
-		authorization: `Bearer ${key}`,
-		"content-type": "application/json",
-		accept: "application/json",
-	};
+function isAuthenticationStatus(status: number): boolean {
+	return status === 401 || status === 403;
+}
+
+type KagiResponse = {
+	response: ToolFetchResponse;
+	// When the request was sent.
+	fetchedAt: string;
+};
+
+// POSTs the JSON text `body` with the API key of `toolName`, which is
+// resolved again for the next request when Kagi rejects it. Throws a
+// KagiApiKeyError when there is no key to send.
+export async function postToKagi(
+	url: string,
+	body: string,
+	toolName: string,
+	ctx: ToolContext,
+	signal: AbortSignal,
+): Promise<KagiResponse> {
+	const key = await kagiApiKey(ctx, toolName);
+	signal.throwIfAborted();
+	const fetchedAt = ctx.now().toISOString();
+	const response = await ctx.fetch(url, {
+		method: "POST",
+		headers: {
+			authorization: `Bearer ${key}`,
+			"content-type": "application/json",
+			accept: "application/json",
+		},
+		body,
+		redirect: "manual",
+		signal,
+	});
+	if (isAuthenticationStatus(response.status)) ctx.invalidateApiKey();
+	return { response, fetchedAt };
 }
 
 // Undefined when the bytes are not JSON.
@@ -102,8 +129,18 @@ export function kagiErrorSuffix(
 	return messages.length === 0 ? "" : `: ${messages.join("; ")}`;
 }
 
-export function isKagiAuthenticationStatus(status: number): boolean {
-	return status === 401 || status === 403;
+// What an error status means, with the messages of the error body's details.
+export function kagiStatusError(
+	status: number,
+	details: readonly KagiErrorDetail[] | undefined,
+): { code: "authentication_failed" | "http_error"; message: string } {
+	const suffix = kagiErrorSuffix(details);
+	return isAuthenticationStatus(status)
+		? {
+				code: "authentication_failed",
+				message: `Kagi rejected the API key (HTTP status ${status})${suffix}`,
+			}
+		: { code: "http_error", message: `HTTP status ${status}${suffix}` };
 }
 
 // The body of an error response, or undefined when it cannot be read whole.

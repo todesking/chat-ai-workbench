@@ -12,18 +12,20 @@ import * as z from "zod";
 import { getLlmCallTokens } from "../context/tokens.ts";
 import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
-import { getLlmCalls } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
 import { addMessage, getMessage } from "../db/messages.ts";
 import { searchConversations } from "../db/search.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { streamLlm } from "../llm/adapter.ts";
+import { anthropicTextStream } from "../llm/anthropic-fixtures.ts";
 import {
-	anthropicTextStream,
-	type MockResponse,
-	mockFetch,
 	openaiCompactionItem,
 	openaiOutputStream,
 	openaiSearchAction,
+} from "../llm/openai-fixtures.ts";
+import {
+	type MockResponse,
+	mockFetch,
 	type SseEvent,
 	sseChunks,
 } from "../llm/test-helpers.ts";
@@ -191,7 +193,7 @@ async function compactedConversation() {
 }
 
 function treatments(generationId: string, call = 0) {
-	return getLlmCalls(db, generationId)[call]?.context.messages.map(
+	return getLlmCallsWithContext(db, generationId)[call]?.context.messages.map(
 		({ parts }) => parts.map(({ treatment }) => treatment?.type ?? "sent"),
 	);
 }

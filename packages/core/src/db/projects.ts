@@ -5,7 +5,6 @@ import {
 	desc,
 	eq,
 	getTableColumns,
-	inArray,
 	isNotNull,
 	isNull,
 	sql,
@@ -15,8 +14,6 @@ import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
 import {
 	conversations,
-	generations,
-	messages,
 	type Project,
 	type ProjectDocument,
 	type ProjectDocumentChunk,
@@ -242,51 +239,6 @@ export function listProjectConversationIds(db: Db, id: string): string[] {
 		.where(eq(conversations.projectId, id))
 		.all()
 		.map((row) => row.id);
-}
-
-// Throws RepositoryError: not_found, or not_deleted when the project is not
-// in the trash.
-export function checkProjectPurgeable(db: Db, id: string): void {
-	const state = projectState(db, id);
-	if (state === undefined) throw notFound(id);
-	if (state === "active") {
-		throw new RepositoryError(
-			"not_deleted",
-			`project ${id} is not in the trash`,
-		);
-	}
-}
-
-// Deletes a project in the trash with its documents and conversations (their
-// messages, generations and search documents), see checkProjectPurgeable for
-// the errors. Returns the ids of the deleted conversations and generations.
-export function purgeProject(
-	db: Db,
-	id: string,
-): { conversationIds: string[]; generationIds: string[] } {
-	return db.transaction(() => {
-		checkProjectPurgeable(db, id);
-		const conversationIds = listProjectConversationIds(db, id);
-		const inProject = db
-			.select({ id: conversations.id })
-			.from(conversations)
-			.where(eq(conversations.projectId, id));
-		const generationIds = db
-			.select({ id: generations.id })
-			.from(generations)
-			.where(inArray(generations.conversationId, inProject))
-			.all()
-			.map((row) => row.id);
-		// Deleting a long chain of messages through the parent_id cascade
-		// exceeds SQLite's trigger depth limit.
-		db.update(messages)
-			.set({ parentId: null })
-			.where(inArray(messages.conversationId, inProject))
-			.run();
-		db.delete(conversations).where(eq(conversations.projectId, id)).run();
-		db.delete(projects).where(eq(projects.id, id)).run();
-		return { conversationIds, generationIds };
-	});
 }
 
 function documentNotFound(projectId: string, id: string): RepositoryError {

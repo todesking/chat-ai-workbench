@@ -2,11 +2,11 @@ import {
 	ApiKeyError,
 	type LlmError,
 	type LlmErrorCode,
-	type ModelInfo,
 	type SecretsFileError,
 } from "@caw/core";
 import {
 	type JsonValue,
+	type ModelInfo,
 	ModelListSchema,
 	ProviderBodySchema,
 	ProviderSchema,
@@ -20,6 +20,8 @@ import {
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
+	jsonBody,
+	jsonResponse,
 } from "../router.ts";
 import { providerView } from "../views.ts";
 
@@ -48,10 +50,7 @@ const listRoute = createRoute({
 	description:
 		"API keys stored in secrets.json are never returned; `apiKey.hasSecret` tells whether one is set.",
 	responses: {
-		200: {
-			description: "The providers in config order",
-			content: { "application/json": { schema: ProviderSchema.array() } },
-		},
+		200: jsonResponse("The providers in config order", ProviderSchema.array()),
 		...errorResponses({ 409: ["secrets_invalid"] }),
 	},
 });
@@ -65,16 +64,10 @@ const putRoute = createRoute({
 		"Changing the type of a chatgpt provider revokes and removes its ChatGPT sign-in.",
 	request: {
 		params: ProviderIdParamSchema,
-		body: {
-			content: { "application/json": { schema: ProviderBodySchema } },
-			required: true,
-		},
+		body: jsonBody(ProviderBodySchema),
 	},
 	responses: {
-		200: {
-			description: "The saved provider",
-			content: { "application/json": { schema: ProviderSchema } },
-		},
+		200: jsonResponse("The saved provider", ProviderSchema),
 		...errorResponses(BODY_ERRORS, {
 			409: ["config_invalid", "secrets_invalid"],
 		}),
@@ -104,10 +97,7 @@ const putSecretRoute = createRoute({
 		"The value is stored in secrets.json. No endpoint returns secret values.",
 	request: {
 		params: NameParamSchema,
-		body: {
-			content: { "application/json": { schema: SecretBodySchema } },
-			required: true,
-		},
+		body: jsonBody(SecretBodySchema),
 	},
 	responses: {
 		204: { description: "Saved" },
@@ -136,10 +126,10 @@ const modelsRoute = createRoute({
 		"Asks the provider's model list API (so it doubles as a connection check) and merges in the models configured by hand. If the API fails, the error is returned with the provider's HTTP status and response in `details` (and the manual models in `details.models`). The manual models are also in `details.models` when the API key cannot be resolved.",
 	request: { params: ProviderIdParamSchema },
 	responses: {
-		200: {
-			description: "Manual models first, then the listed ones",
-			content: { "application/json": { schema: ModelListSchema } },
-		},
+		200: jsonResponse(
+			"Manual models first, then the listed ones",
+			ModelListSchema,
+		),
 		...errorResponses({
 			404: ["not_found"],
 			409: ["api_key_unavailable", "secrets_invalid", "invalid_config"],

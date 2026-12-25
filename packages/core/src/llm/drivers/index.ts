@@ -7,7 +7,6 @@ import { openaiDriver } from "./openai.ts";
 import { openaiCompatibleDriver } from "./openai-compatible.ts";
 
 export type { ProviderCall, ProviderDriver } from "./driver.ts";
-export { OPENAI_COMPATIBLE_PROVIDER_NAME } from "./openai-compatible.ts";
 
 const DRIVERS: Record<ProviderType, ProviderDriver> = {
 	anthropic: anthropicDriver,

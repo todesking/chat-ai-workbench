@@ -8,16 +8,16 @@ import {
 	splitSearchQuery,
 	stripCitationMarkers,
 } from "@caw/shared";
-import { and, desc, eq, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import {
 	type ConversationWithStatus,
 	withConversationStatus,
 } from "./conversations.ts";
 import {
+	afterCursor,
 	type CursorConditions,
 	checkPageSize,
-	decodeCursor,
-	encodeCursor,
+	toPage,
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
@@ -109,10 +109,6 @@ export function searchConversations(
 	}
 	const terms = parseSearchQuery(options.query);
 	const cursorConditions: CursorConditions = ["search", terms];
-	const after =
-		options.cursor === undefined
-			? undefined
-			: decodeCursor(options.cursor, cursorConditions);
 	const conditions = terms.map(termCondition);
 	const termHits = sql.join(
 		conditions.map(
@@ -129,28 +125,24 @@ export function searchConversations(
 			and(
 				isNull(conversations.deletedAt),
 				matching,
-				after === undefined
-					? undefined
-					: or(
-							lt(conversations.updatedAt, after.key),
-							and(
-								eq(conversations.updatedAt, after.key),
-								lt(conversations.id, after.id),
-							),
-						),
+				afterCursor(
+					conversations.updatedAt,
+					conversations.id,
+					options.cursor,
+					cursorConditions,
+				),
 			),
 		)
 		.orderBy(desc(conversations.updatedAt), desc(conversations.id))
 		.limit(limit + 1)
 		.all();
-	const page = rows.slice(0, limit);
-	const last = page.at(-1);
+	const page = toPage(rows, limit, cursorConditions, (row) => row.updatedAt);
 	const documents = matchingDocuments(
 		db,
-		page.map((c) => c.id),
+		page.items.map((c) => c.id),
 		conditions,
 	);
-	const items = page.map((conversation) => {
+	const items = page.items.map((conversation) => {
 		const docs = documents.get(conversation.id);
 		const messageDocs = docs?.messages ?? [];
 		const shown = messageDocs.slice(0, HITS_PER_CONVERSATION);
@@ -178,13 +170,7 @@ export function searchConversations(
 			),
 		};
 	});
-	return {
-		items,
-		nextCursor:
-			rows.length > limit && last !== undefined
-				? encodeCursor({ key: last.updatedAt, id: last.id }, cursorConditions)
-				: undefined,
-	};
+	return { items, nextCursor: page.nextCursor };
 }
 
 type MatchingDocuments = {

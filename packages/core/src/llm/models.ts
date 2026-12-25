@@ -1,4 +1,4 @@
-import type { ReasoningLevel } from "@caw/shared";
+import type { ModelInfo } from "@caw/shared";
 import type * as z from "zod";
 import { type ProviderDriver, providerDriver } from "./drivers/index.ts";
 import {
@@ -10,17 +10,7 @@ import {
 } from "./errors.ts";
 import type { FetchFunction, LlmError, ResolvedProvider } from "./types.ts";
 
-export type RemoteModel = {
-	id: string;
-	displayName?: string;
-	// The reasoning levels the model takes, when the provider tells them.
-	reasoningLevels?: ReasoningLevel[];
-};
-
-export type ModelInfo = RemoteModel & {
-	// Listed in the provider config's `models` (added by hand).
-	manual: boolean;
-};
+export type RemoteModel = Omit<ModelInfo, "manual">;
 
 export type ModelListResult = {
 	models: ModelInfo[];

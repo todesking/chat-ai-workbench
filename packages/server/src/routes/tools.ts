@@ -15,6 +15,8 @@ import {
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
+	jsonBody,
+	jsonResponse,
 } from "../router.ts";
 
 const tags = ["tools"];
@@ -27,10 +29,7 @@ const listRoute = createRoute({
 	description:
 		"Enable a tool with the `tools` generation setting, keyed by the tool's name.",
 	responses: {
-		200: {
-			description: "The available tools",
-			content: { "application/json": { schema: ToolInfoSchema.array() } },
-		},
+		200: jsonResponse("The available tools", ToolInfoSchema.array()),
 		...errorResponses(),
 	},
 });
@@ -44,16 +43,10 @@ const putOptionsRoute = createRoute({
 		"Writes `tools.<name>.options` in config.json. Invalid options are rejected with `invalid_settings`, whose issue paths are relative to the body.",
 	request: {
 		params: NameParamSchema,
-		body: {
-			content: { "application/json": { schema: ToolOptionsBodySchema } },
-			required: true,
-		},
+		body: jsonBody(ToolOptionsBodySchema),
 	},
 	responses: {
-		200: {
-			description: "The tool with its new defaults",
-			content: { "application/json": { schema: ToolInfoSchema } },
-		},
+		200: jsonResponse("The tool with its new defaults", ToolInfoSchema),
 		...errorResponses(BODY_ERRORS, {
 			400: ["invalid_settings"],
 			404: ["not_found"],

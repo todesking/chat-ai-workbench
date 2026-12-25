@@ -1,5 +1,6 @@
 import {
 	applyMergePatch,
+	type ContextTool,
 	formatIssues,
 	type JsonObject,
 	JsonObjectSchema,
@@ -10,7 +11,6 @@ import {
 } from "@caw/shared";
 import { errorMessage } from "../error-message.ts";
 import { jsonSchemaOf } from "../json-schema.ts";
-import type { LlmTool } from "../llm/types.ts";
 import {
 	type AppTool,
 	type Tool,
@@ -53,7 +53,7 @@ export type ToolRegistry = {
 	): ToolOptionsResolution;
 	// The definitions passed to the LLM for the enabled tools, whose options
 	// are given as resolved by resolveOptions.
-	llmTools(tools: ToolSettings | undefined): LlmTool[];
+	llmTools(tools: ToolSettings | undefined): ContextTool[];
 	// Runs one tool call against the enabled tools, whose options are given
 	// as resolved by resolveOptions. Hosted tools are unknown here. Invalid
 	// calls and failures become error results; only an abort of `ctx.signal` is

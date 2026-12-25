@@ -33,14 +33,17 @@ import {
 	UploadProjectDocumentBodySchema,
 } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
-import { bodyLimit } from "hono/body-limit";
-import { ApiError, errorResponse, validationError } from "../errors.ts";
+import { ApiError } from "../errors.ts";
 import { IdParamSchema, ProjectDocumentParamSchema } from "../params.ts";
 import {
 	type AppDeps,
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
+	fileUploadHook,
+	jsonBody,
+	jsonResponse,
+	limitBody,
 } from "../router.ts";
 
 const tags = ["projects"];
@@ -59,10 +62,7 @@ const listRoute = createRoute({
 		query: z.object({ state: ProjectListStateSchema.default("active") }),
 	},
 	responses: {
-		200: {
-			description: "The projects",
-			content: { "application/json": { schema: ProjectListSchema } },
-		},
+		200: jsonResponse("The projects", ProjectListSchema),
 		...errorResponses(),
 	},
 });
@@ -75,16 +75,10 @@ const createProjectRoute = createRoute({
 	description:
 		"The preset is not checked: one that does not exist fails the generations that would use it (409 settings_not_configured).",
 	request: {
-		body: {
-			content: { "application/json": { schema: CreateProjectBodySchema } },
-			required: true,
-		},
+		body: jsonBody(CreateProjectBodySchema),
 	},
 	responses: {
-		201: {
-			description: "The created project",
-			content: { "application/json": { schema: ProjectSchema } },
-		},
+		201: jsonResponse("The created project", ProjectSchema),
 		...errorResponses(BODY_ERRORS),
 	},
 });
@@ -96,10 +90,7 @@ const getRoute = createRoute({
 	summary: "Get a project (also one in the trash)",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The project",
-			content: { "application/json": { schema: ProjectSchema } },
-		},
+		200: jsonResponse("The project", ProjectSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -113,16 +104,10 @@ const updateRoute = createRoute({
 		"`presetId` and `instructions` are unset with null; the name cannot be. The preset is not checked. Fails with 409 project_deleted for a project in the trash.",
 	request: {
 		params: IdParamSchema,
-		body: {
-			content: { "application/json": { schema: UpdateProjectBodySchema } },
-			required: true,
-		},
+		body: jsonBody(UpdateProjectBodySchema),
 	},
 	responses: {
-		200: {
-			description: "The updated project",
-			content: { "application/json": { schema: ProjectSchema } },
-		},
+		200: jsonResponse("The updated project", ProjectSchema),
 		...errorResponses(BODY_ERRORS, {
 			404: ["not_found"],
 			409: ["project_deleted"],
@@ -153,10 +138,7 @@ const restoreRoute = createRoute({
 		"Brings back the conversations that went to the trash with the project; those moved there on their own stay in the trash. Does nothing for a project out of the trash.",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The restored project",
-			content: { "application/json": { schema: ProjectSchema } },
-		},
+		200: jsonResponse("The restored project", ProjectSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -182,10 +164,7 @@ const listDocumentsRoute = createRoute({
 	summary: "List a project's documents (by name, without their text)",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The documents",
-			content: { "application/json": { schema: ProjectDocumentListSchema } },
-		},
+		200: jsonResponse("The documents", ProjectDocumentListSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -199,18 +178,10 @@ const createDocumentRoute = createRoute({
 		"Fails with 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 	request: {
 		params: IdParamSchema,
-		body: {
-			content: {
-				"application/json": { schema: CreateProjectDocumentBodySchema },
-			},
-			required: true,
-		},
+		body: jsonBody(CreateProjectDocumentBodySchema),
 	},
 	responses: {
-		201: {
-			description: "The created document",
-			content: { "application/json": { schema: ProjectDocumentSchema } },
-		},
+		201: jsonResponse("The created document", ProjectDocumentSchema),
 		...errorResponses(BODY_ERRORS, {
 			404: ["not_found"],
 			409: ["project_deleted"],
@@ -226,18 +197,7 @@ const uploadDocumentRoute = createRoute({
 	summary: "Upload a text or PDF file as a document",
 	description:
 		"The text of a PDF is extracted now; a PDF without text (such as a scan) is accepted with no text. Fails with 400 bad_request without a `file` field holding a file, 415 unsupported_media_type for other formats, 413 document_too_large beyond the size limits (the whole request is refused before it is read when it is larger than the largest file accepted), 400 invalid_document for text that is not UTF-8 or a PDF that cannot be read, and 409 project_deleted for a project in the trash.",
-	middleware: [
-		bodyLimit({
-			maxSize: UPLOAD_MAX_BYTES,
-			onError: () => {
-				throw new ApiError(
-					413,
-					"document_too_large",
-					`The request exceeds ${UPLOAD_MAX_BYTES} bytes`,
-				);
-			},
-		}),
-	],
+	middleware: [limitBody(UPLOAD_MAX_BYTES, "document_too_large")],
 	request: {
 		params: IdParamSchema,
 		body: {
@@ -248,10 +208,7 @@ const uploadDocumentRoute = createRoute({
 		},
 	},
 	responses: {
-		201: {
-			description: "The created document",
-			content: { "application/json": { schema: ProjectDocumentSchema } },
-		},
+		201: jsonResponse("The created document", ProjectDocumentSchema),
 		...errorResponses(BODY_ERRORS, {
 			400: ["invalid_document"],
 			404: ["not_found"],
@@ -270,12 +227,7 @@ const getDocumentRoute = createRoute({
 		"The original file is at `GET /api/blobs/{fileHash}`. A document of another project is not found.",
 	request: { params: ProjectDocumentParamSchema },
 	responses: {
-		200: {
-			description: "The document and its text",
-			content: {
-				"application/json": { schema: ProjectDocumentDetailSchema },
-			},
-		},
+		200: jsonResponse("The document and its text", ProjectDocumentDetailSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -289,18 +241,10 @@ const updateDocumentRoute = createRoute({
 		"Fails with 409 document_not_editable when `text` is given for a document that is not text (a PDF), changing nothing, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 	request: {
 		params: ProjectDocumentParamSchema,
-		body: {
-			content: {
-				"application/json": { schema: UpdateProjectDocumentBodySchema },
-			},
-			required: true,
-		},
+		body: jsonBody(UpdateProjectDocumentBodySchema),
 	},
 	responses: {
-		200: {
-			description: "The updated document",
-			content: { "application/json": { schema: ProjectDocumentSchema } },
-		},
+		200: jsonResponse("The updated document", ProjectDocumentSchema),
 		...errorResponses(BODY_ERRORS, {
 			404: ["not_found"],
 			409: ["document_not_editable", "project_deleted"],
@@ -451,17 +395,7 @@ export function projectRoutes(deps: AppDeps) {
 				publish(id);
 				return c.json(documentView(document), 201);
 			},
-			(result, c) => {
-				if (result.success) return;
-				if (result.target === "form") {
-					throw new ApiError(
-						400,
-						"bad_request",
-						"The request needs one `file` field holding a file",
-					);
-				}
-				return errorResponse(c, validationError(result.error, result.target));
-			},
+			fileUploadHook,
 		)
 		.openapi(getDocumentRoute, (c) => {
 			const { id, documentId } = c.req.valid("param");

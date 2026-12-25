@@ -4,7 +4,7 @@ import { type ProviderDriver, sdkSettings, unchangedCall } from "./driver.ts";
 import { listOpenAIModels } from "./openai.ts";
 
 // providerOptions / providerMetadata key for openai-compatible providers.
-export const OPENAI_COMPATIBLE_PROVIDER_NAME = "openaiCompatible";
+const OPENAI_COMPATIBLE_PROVIDER_NAME = "openaiCompatible";
 
 // No defaultBaseURL: the config must give one.
 export const openaiCompatibleDriver: ProviderDriver = {

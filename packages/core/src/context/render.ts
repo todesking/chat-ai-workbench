@@ -1,10 +1,12 @@
 import type {
 	ContentPart,
 	ContextPart,
+	ContextTool,
+	ContextToolChoice,
 	ModelContext,
 	SystemSection,
 } from "@caw/shared";
-import type { LlmMessage, LlmTool, LlmToolChoice } from "../llm/types.ts";
+import type { LlmMessage } from "../llm/types.ts";
 
 // Resolves the references of a context; undefined for a part that is not
 // found.
@@ -17,8 +19,8 @@ export type ContextPartReader = {
 export type RenderedContext = {
 	system: string | undefined;
 	messages: LlmMessage[];
-	tools: LlmTool[];
-	toolChoice?: LlmToolChoice;
+	tools: ContextTool[];
+	toolChoice?: ContextToolChoice;
 };
 
 export function renderSystem(

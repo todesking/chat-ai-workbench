@@ -6,7 +6,6 @@ import { type Db, openMemoryDatabase } from "./database.ts";
 import { createGeneration, updateGeneration } from "./generations.ts";
 import {
 	addMessage,
-	findLatestLeaf,
 	findPreviousVersionGenerationId,
 	getMessage,
 	getMessageByGenerationId,
@@ -393,16 +392,5 @@ describe("tree operations", () => {
 			sameTime.generationId,
 		);
 		expect(findPreviousVersionGenerationId(db, otherBranch)).toBeUndefined();
-	});
-
-	it("finds the newest leaf under a node", () => {
-		const t = buildTree();
-		expect(findLatestLeaf(db, t.root.id)?.id).toBe(t.a2x.id);
-		expect(findLatestLeaf(db, t.a.id)?.id).toBe(t.a2x.id);
-		expect(findLatestLeaf(db, t.b.id)?.id).toBe(t.b1.id);
-		expect(findLatestLeaf(db, t.a1.id)?.id).toBe(t.a1.id);
-		const b2 = add(t.b.id, 90);
-		expect(findLatestLeaf(db, t.root.id)?.id).toBe(b2.id);
-		expect(findLatestLeaf(db, "missing")).toBeUndefined();
 	});
 });

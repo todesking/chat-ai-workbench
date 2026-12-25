@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createConversation,
 	getConversation,
-	getConversationWithStatus,
 	listConversations,
 	markConversationSeen,
+	requireConversation,
 	restoreConversation,
 	softDeleteConversation,
 	updateConversation,
@@ -29,6 +29,12 @@ afterEach(() => {
 
 const settings = { provider: "openai", model: "gpt-x" };
 
+const missingError = expect.objectContaining({
+	name: "RepositoryError",
+	code: "not_found",
+	message: "conversation missing not found",
+});
+
 describe("createConversation / getConversation", () => {
 	it("stores and reads back a conversation", () => {
 		const created = createConversation(db, {
@@ -47,6 +53,14 @@ describe("createConversation / getConversation", () => {
 		expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
 		expect(getConversation(db, created.id)).toEqual(created);
 		expect(getConversation(db, "missing")).toBeUndefined();
+	});
+
+	it("requires a conversation, in the trash or not", () => {
+		const { id } = createConversation(db);
+		expect(requireConversation(db, id).id).toBe(id);
+		softDeleteConversation(db, id);
+		expect(requireConversation(db, id).id).toBe(id);
+		expect(() => requireConversation(db, "missing")).toThrow(missingError);
 	});
 
 	it("rejects invalid default settings", () => {
@@ -136,7 +150,7 @@ describe("conversations in projects", () => {
 		expect(
 			updateConversation(db, created.id, { projectId: null }),
 		).toMatchObject({ projectId: null, title: "kept", updatedAt: 100 });
-		expect(getConversationWithStatus(db, created.id)?.projectId).toBeNull();
+		expect(getConversation(db, created.id)?.projectId).toBeNull();
 	});
 
 	it("reject unknown projects", () => {
@@ -259,9 +273,9 @@ describe("soft delete and restore", () => {
 		expect(last.nextCursor).toBeUndefined();
 	});
 
-	it("returns undefined for unknown conversations", () => {
-		expect(softDeleteConversation(db, "missing")).toBeUndefined();
-		expect(restoreConversation(db, "missing")).toBeUndefined();
+	it("throws not_found for unknown conversations", () => {
+		expect(() => softDeleteConversation(db, "missing")).toThrow(missingError);
+		expect(() => restoreConversation(db, "missing")).toThrow(missingError);
 	});
 });
 
@@ -293,7 +307,9 @@ describe("updateConversation", () => {
 			defaultSettings: null,
 			activeLeafId: msg.id,
 		});
-		expect(updateConversation(db, "missing", { title: "x" })).toBeUndefined();
+		expect(() => updateConversation(db, "missing", { title: "x" })).toThrow(
+			missingError,
+		);
 	});
 
 	it("rejects an active leaf from another conversation", () => {
@@ -456,9 +472,7 @@ describe("conversation status", () => {
 		const conv = getConversation(db, id);
 		if (conv === undefined) throw new Error("missing");
 		const expected = { ...conv, running: true, unseenResult: "error" };
-		expect(getConversationWithStatus(db, id)).toEqual(expected);
 		expect(withConversationStatus(db, conv)).toEqual(expected);
-		expect(getConversationWithStatus(db, "missing")).toBeUndefined();
 	});
 
 	it("is computed for the trash too", () => {

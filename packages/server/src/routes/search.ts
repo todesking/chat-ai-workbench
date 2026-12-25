@@ -1,7 +1,12 @@
 import { searchConversations } from "@caw/core";
 import { SearchPageSchema } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
-import { type AppDeps, createRouter, errorResponses } from "../router.ts";
+import {
+	type AppDeps,
+	createRouter,
+	errorResponses,
+	jsonResponse,
+} from "../router.ts";
 import { conversationSummaryView } from "../views.ts";
 
 const searchRoute = createRoute({
@@ -19,10 +24,10 @@ const searchRoute = createRoute({
 		}),
 	},
 	responses: {
-		200: {
-			description: "A page of matching conversations with their hits",
-			content: { "application/json": { schema: SearchPageSchema } },
-		},
+		200: jsonResponse(
+			"A page of matching conversations with their hits",
+			SearchPageSchema,
+		),
 		...errorResponses({ 400: ["invalid_query", "invalid_cursor"] }),
 	},
 });

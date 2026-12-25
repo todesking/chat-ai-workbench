@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
 import * as z from "zod";
-import { isErrnoException, writeFileAtomic } from "../fs-util.ts";
 import type { Logger } from "../logger.ts";
-
-export const CHATGPT_AUTH_FILE_MODE = 0o600;
+import { PrivateFile } from "../private-file.ts";
 
 const registration = {
 	clientId: z.string().min(1),
@@ -61,25 +58,18 @@ function newHostId(): string {
 export class ChatGptAuthFile {
 	readonly path: string;
 	readonly #logger: Logger;
+	readonly #file: PrivateFile;
 	#warnedInvalid = false;
-	#warnedMode: number | undefined;
 
 	constructor(path: string, logger: Logger) {
 		this.path = path;
 		this.#logger = logger;
+		this.#file = new PrivateFile(path, logger);
 	}
 
 	read(): ChatGptAuthState {
-		let raw: string;
-		try {
-			raw = readFileSync(this.path, "utf8");
-		} catch (error) {
-			if (isErrnoException(error) && error.code === "ENOENT") {
-				return { providers: {} };
-			}
-			throw error;
-		}
-		this.#checkMode();
+		const raw = this.#file.read();
+		if (raw === undefined) return { providers: {} };
 		const state = this.#parse(raw);
 		if (state === undefined) return { providers: {} };
 		this.#warnedInvalid = false;
@@ -145,21 +135,6 @@ export class ChatGptAuthFile {
 	}
 
 	#write(state: ChatGptAuthState): void {
-		writeFileAtomic(this.path, `${JSON.stringify(state, null, 2)}\n`, {
-			mode: CHATGPT_AUTH_FILE_MODE,
-		});
-	}
-
-	#checkMode(): void {
-		const mode = statSync(this.path).mode & 0o777;
-		if ((mode & ~CHATGPT_AUTH_FILE_MODE) === 0) {
-			this.#warnedMode = undefined;
-			return;
-		}
-		if (this.#warnedMode === mode) return;
-		this.#warnedMode = mode;
-		this.#logger.warn(
-			`${this.path} has permissions ${mode.toString(8).padStart(3, "0")}; expected 600 or stricter`,
-		);
+		this.#file.write(state);
 	}
 }

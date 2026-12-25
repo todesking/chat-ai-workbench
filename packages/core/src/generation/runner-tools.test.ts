@@ -26,16 +26,15 @@ import {
 import { getGeneration, listGenerations } from "../db/generations.ts";
 import { addMessage, getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { streamLlm } from "../llm/adapter.ts";
-import { toModelMessages } from "../llm/messages.ts";
 import {
 	anthropicTextStream,
 	anthropicToolCallStream,
-	mockFetch,
-	openaiResponsesStream,
-	type SseEvent,
-	sseChunks,
-} from "../llm/test-helpers.ts";
+} from "../llm/anthropic-fixtures.ts";
+import { toModelMessages } from "../llm/messages.ts";
+import { openaiResponsesStream } from "../llm/openai-fixtures.ts";
+import { mockFetch, type SseEvent, sseChunks } from "../llm/test-helpers.ts";
 import type { LlmMessage, LlmRequest } from "../llm/types.ts";
 import {
 	createKagiSearchTool,
@@ -44,7 +43,8 @@ import {
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
-import { GenerationRunner, type PostMessagesInput } from "./runner.ts";
+import type { PostMessagesInput } from "./prepare.ts";
+import { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,
@@ -324,7 +324,7 @@ describe("tool steps", () => {
 				{ role: "user", parts: [{ ref: { message: userId, part: 0 } }] },
 			],
 		};
-		const calls = getLlmCalls(db, id);
+		const calls = getLlmCallsWithContext(db, id);
 		expect(calls).toEqual([
 			expect.objectContaining({
 				call: 0,
@@ -749,7 +749,7 @@ describe("tool steps", () => {
 		stream.finish();
 		await runner.wait(id);
 		expect(getGeneration(db, id)?.toolOptions).toBeNull();
-		expect(getLlmCalls(db, id)).toEqual([
+		expect(getLlmCallsWithContext(db, id)).toEqual([
 			{
 				call: 0,
 				startedAt: expect.any(Number),

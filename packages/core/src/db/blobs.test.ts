@@ -15,9 +15,9 @@ import {
 	createProject,
 	createProjectDocument,
 	deleteProjectDocument,
-	purgeProject,
 	trashProject,
 } from "./projects.ts";
+import { purgeProject } from "./purge.ts";
 import { putToolCache } from "./tool-cache.ts";
 
 let db: Db;
