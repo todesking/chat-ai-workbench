@@ -2,6 +2,7 @@ import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import { countCodePoints, textRange } from "../../text-range.ts";
 import { CachedBlobSchema, readCachedBlob } from "../blob-cache.ts";
+import { KagiApiKeyError } from "../kagi.ts";
 import { networkErrorMessage } from "../network-error.ts";
 import { discardBody, readBodyWithin } from "../response-body.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
@@ -644,6 +645,9 @@ function fallbackUrl(failure: WebFetchFailure): string | undefined {
 
 function toKagiFailure(error: unknown) {
 	if (error instanceof KagiExtractFailure) return error;
+	if (error instanceof KagiApiKeyError) {
+		return new KagiExtractFailure(error.code, error.message);
+	}
 	if (error instanceof TimeoutError) {
 		return new KagiExtractFailure("timeout", error.message);
 	}
