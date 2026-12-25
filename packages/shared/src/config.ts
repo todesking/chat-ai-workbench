@@ -148,21 +148,22 @@ const ConfigIssueSchema = z.object({
 	path: z.array(z.union([z.string(), z.number()])),
 	message: z.string(),
 });
+export type ConfigIssue = z.infer<typeof ConfigIssueSchema>;
+
+const ConfigLoadErrorSchema = z.object({
+	kind: z.enum(["missing", "read", "parse", "schema"]),
+	message: z.string(),
+	issues: z.array(ConfigIssueSchema).optional(),
+});
+export type ConfigLoadError = z.infer<typeof ConfigLoadErrorSchema>;
 
 export const ConfigStatusSchema = z
 	.object({
 		configPath: z.string(),
-		error: z
-			.object({
-				kind: z.enum(["missing", "read", "parse", "schema"]),
-				message: z.string(),
-				issues: z.array(ConfigIssueSchema).optional(),
-			})
-			.nullable()
-			.meta({
-				description:
-					"Why config.json could not be loaded (the last valid configuration stays in effect); null when it is valid",
-			}),
+		error: ConfigLoadErrorSchema.nullable().meta({
+			description:
+				"Why config.json could not be loaded (the last valid configuration stays in effect); null when it is valid",
+		}),
 	})
 	.meta({ id: "ConfigStatus" });
 
@@ -187,6 +188,7 @@ export const AppSettingsPatchSchema = z
 		description:
 			"Omitted fields are left unchanged; null removes the setting (restoring the default)",
 	});
+export type AppSettingsPatch = z.infer<typeof AppSettingsPatchSchema>;
 
 export const BackupResultSchema = z
 	.object({ path: z.string() })

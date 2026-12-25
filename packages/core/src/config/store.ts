@@ -2,7 +2,10 @@ import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+	type AppSettingsPatch,
 	type Config,
+	type ConfigIssue,
+	type ConfigLoadError,
 	ConfigSchema,
 	configJsonSchema,
 	createDefaultConfig,
@@ -11,9 +14,6 @@ import {
 	type Preset,
 	type PresetSettings,
 	type ProviderConfig,
-	type SettingsIssue,
-	type TitleGenerationConfig,
-	type UiConfig,
 	zodIssues,
 } from "@caw/shared";
 import { errorMessage } from "../error-message.ts";
@@ -27,14 +27,6 @@ import {
 	resolveDataPaths,
 } from "./paths.ts";
 import { providerIn } from "./provider-in.ts";
-
-export type ConfigIssue = SettingsIssue;
-
-export type ConfigLoadError = {
-	kind: "missing" | "read" | "parse" | "schema";
-	message: string;
-	issues?: ConfigIssue[];
-};
 
 export type ConfigStoreEvent =
 	| { type: "change"; config: Config }
@@ -66,12 +58,6 @@ export type ConfigStoreOptions = DataPathOptions & {
 	watch?: boolean;
 	watchDebounceMs?: number;
 	logger?: Logger;
-};
-
-export type AppSettingsPatch = {
-	defaultPresetId?: string | null;
-	titleGeneration?: TitleGenerationConfig | null;
-	ui?: UiConfig | null;
 };
 
 const DEFAULT_WATCH_DEBOUNCE_MS = 50;
