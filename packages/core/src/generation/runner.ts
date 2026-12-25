@@ -1,13 +1,14 @@
 import type { GenerationEvent } from "@caw/shared";
 import type { AppEventPublisher } from "../app-event-bus.ts";
 import { deleteUnreferencedBlobs } from "../db/blobs.ts";
-import { checkPurgeable, purgeConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
+import { listProjectConversationIds } from "../db/projects.ts";
 import {
 	checkProjectPurgeable,
-	listProjectConversationIds,
+	checkPurgeable,
+	purgeConversation,
 	purgeProject,
-} from "../db/projects.ts";
+} from "../db/purge.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import { toEventIterator } from "../event-iterator.ts";
