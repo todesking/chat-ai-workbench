@@ -1,6 +1,7 @@
 import {
 	applySettingsChanges,
 	type Config,
+	findPreset,
 	type GenerationSettings,
 	type JsonValue,
 	presetToSettings,
@@ -114,31 +115,20 @@ export function resolveEffectiveSettings(
 		conversation.projectId === null
 			? null
 			: getProject(db, conversation.projectId).presetId;
-	if (projectPresetId !== null) {
-		const preset = config.presets.find((p) => p.id === projectPresetId);
-		if (preset === undefined) {
-			throw new SettingsError(
-				"settings_not_configured",
-				`No generation settings: the project's preset ${projectPresetId} does not exist`,
-			);
-		}
-		return {
-			settings: presetToSettings(preset),
-			source: { type: "preset", presetId: projectPresetId },
-		};
-	}
-	const presetId = config.defaultPresetId;
+	const presetId = projectPresetId ?? config.defaultPresetId;
 	if (presetId === undefined) {
 		throw new SettingsError(
 			"settings_not_configured",
 			"No generation settings: no ancestor generation, conversation default or default preset",
 		);
 	}
-	const preset = config.presets.find((p) => p.id === presetId);
+	const preset = findPreset(config.presets, presetId);
 	if (preset === undefined) {
+		const which =
+			projectPresetId === null ? "default preset" : "the project's preset";
 		throw new SettingsError(
 			"settings_not_configured",
-			`No generation settings: default preset ${presetId} does not exist`,
+			`No generation settings: ${which} ${presetId} does not exist`,
 		);
 	}
 	return {
@@ -168,7 +158,7 @@ function resolveBaseSettings(
 			return generation.settings;
 		}
 		case "preset": {
-			const preset = context.config.presets.find((p) => p.id === base.presetId);
+			const preset = findPreset(context.config.presets, base.presetId);
 			if (preset === undefined) {
 				throw new RepositoryError(
 					"invalid_reference",

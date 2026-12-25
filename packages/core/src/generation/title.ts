@@ -1,6 +1,7 @@
 import {
 	type Config,
 	type ContentPart,
+	findPreset,
 	type GenerationSettings,
 	presetToSettings,
 } from "@caw/shared";
@@ -36,9 +37,7 @@ function titlePresetSettings(
 ): GenerationSettings | undefined {
 	const presetId = config.titleGeneration?.presetId;
 	const preset =
-		presetId === undefined
-			? undefined
-			: config.presets.find((p) => p.id === presetId);
+		presetId === undefined ? undefined : findPreset(config.presets, presetId);
 	if (preset === undefined) return undefined;
 	const settings = presetToSettings(preset);
 	return settings.system === undefined

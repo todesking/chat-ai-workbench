@@ -14,6 +14,13 @@ export const PresetSchema = z.strictObject({
 });
 export type Preset = z.infer<typeof PresetSchema>;
 
+export function findPreset(
+	presets: readonly Preset[],
+	id: string,
+): Preset | undefined {
+	return presets.find((p) => p.id === id);
+}
+
 export function presetToSettings(preset: Preset): GenerationSettings {
 	return { ...structuredClone(preset.settings), presetId: preset.id };
 }
@@ -43,7 +50,7 @@ export function getPresetStatus(
 ): PresetStatus {
 	const { presetId, ...values } = settings;
 	if (presetId === undefined) return { kind: "none" };
-	const preset = presets.find((p) => p.id === presetId);
+	const preset = findPreset(presets, presetId);
 	if (preset === undefined) return { kind: "deleted", presetId };
 	return jsonEquals(values, preset.settings)
 		? { kind: "unmodified", preset }

@@ -259,6 +259,20 @@ describe("resolveEffectiveSettings", () => {
 		);
 	});
 
+	it("tells whether the missing preset is the project's or the default one", () => {
+		context.config = { presets: [], defaultPresetId: "default" };
+		expect(() =>
+			resolveEffectiveSettings(context, conversationId, null),
+		).toThrow("No generation settings: default preset default does not exist");
+		const project = createProject(db, { name: "p", presetId: "deleted" });
+		updateConversation(db, conversationId, { projectId: project.id });
+		expect(() =>
+			resolveEffectiveSettings(context, conversationId, null),
+		).toThrow(
+			"No generation settings: the project's preset deleted does not exist",
+		);
+	});
+
 	it("rejects unknown conversations and foreign parents", () => {
 		expect(() => resolveEffectiveSettings(context, "missing", null)).toThrow(
 			expect.objectContaining({ name: "RepositoryError", code: "not_found" }),
