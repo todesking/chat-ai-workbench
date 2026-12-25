@@ -2,25 +2,6 @@ import * as z from "zod";
 import { ConversationSummarySchema } from "./conversation.ts";
 import { TimestampSchema } from "./schema-helpers.ts";
 
-// A piece of a searched text, marked when it is an occurrence of a term.
-export type SearchSegment = { text: string; match: boolean };
-
-// Where a hit message is in its conversation's tree: on the path from the
-// active leaf to the root, in an aside (its root or below it), or on another
-// branch.
-export type SearchHitBranch = "active" | "other" | "aside";
-
-export type ConversationSearchHit = {
-	messageId: string;
-	role: "user" | "assistant";
-	createdAt: number;
-	segments: SearchSegment[];
-	branch: SearchHitBranch;
-	// The reply quoted by the outermost aside containing the hit, when branch
-	// is "aside".
-	asideSource: { id: string; onActiveBranch: boolean } | null;
-};
-
 export const SEARCH_QUERY_MAX_LENGTH = 500;
 export const SEARCH_QUERY_MAX_TERMS = 16;
 
@@ -156,6 +137,7 @@ function codePointBoundary(text: string, index: number): number {
 	return index > 0 && code >= 0xdc00 && code <= 0xdfff ? index - 1 : index;
 }
 
+// A piece of a searched text.
 export const SearchSegmentSchema = z
 	.object({
 		text: z.string(),
@@ -164,6 +146,7 @@ export const SearchSegmentSchema = z
 		}),
 	})
 	.meta({ id: "SearchSegment" });
+export type SearchSegment = z.infer<typeof SearchSegmentSchema>;
 
 export const SearchHitSchema = z
 	.object({
@@ -184,6 +167,8 @@ export const SearchHitSchema = z
 			}),
 	})
 	.meta({ id: "SearchHit" });
+export type ConversationSearchHit = z.infer<typeof SearchHitSchema>;
+export type SearchHitBranch = ConversationSearchHit["branch"];
 
 export const SearchItemSchema = z
 	.object({
