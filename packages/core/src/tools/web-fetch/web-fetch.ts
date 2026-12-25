@@ -11,11 +11,12 @@ import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
 	type AppTool,
 	defineTool,
-	type ToolContext,
 	type ToolFetchResponse,
 	type ToolResult,
 } from "../types.ts";
 import { ipLiteral, isBlockedAddress } from "./address.ts";
+import type { WebFetchCall } from "./call.ts";
+import { failureResult, toFailure, WebFetchFailure } from "./errors.ts";
 import {
 	type ContentType,
 	decodeBody,
@@ -23,10 +24,7 @@ import {
 	parseContentType,
 	TEXT_MEDIA_TYPES,
 } from "./extract.ts";
-import {
-	BlockedAddressError,
-	findBlockedAddressError,
-} from "./guarded-fetch.ts";
+import { BlockedAddressError } from "./guarded-fetch.ts";
 import {
 	type CachedKagiExtract,
 	cachedKagiExtract,
@@ -36,39 +34,14 @@ import {
 	KagiExtractFailure,
 	type KagiExtractPage,
 } from "./kagi-extract.ts";
+import {
+	DEFAULT_WEB_FETCH_LIMITS,
+	WEB_FETCH_TOOL_NAME,
+	type WebFetchLimits,
+} from "./limits.ts";
 
-export const WEB_FETCH_TOOL_NAME = "web_fetch";
 export const WEB_FETCH_DEFAULT_MAX_CHARS = 100_000;
 export const WEB_FETCH_DEFAULT_CACHE_MAX_AGE = 86_400;
-
-export type WebFetchLimits = {
-	timeoutMs: number;
-	// For HTML and text.
-	maxBytes: number;
-	maxPdfBytes: number;
-	maxRedirects: number;
-	// For the Kagi Extract fallback, timed apart from the direct fetch.
-	kagiTimeoutMs: number;
-};
-
-export const DEFAULT_WEB_FETCH_LIMITS: WebFetchLimits = {
-	timeoutMs: 20_000,
-	maxBytes: 5 * 1024 * 1024,
-	maxPdfBytes: 20 * 1024 * 1024,
-	maxRedirects: 5,
-	kagiTimeoutMs: 20_000,
-};
-
-// One call of the tool.
-export type WebFetchCall = {
-	url: string;
-	offset: number;
-	maxChars: number;
-	// In seconds; 0 neither reads nor writes the cache.
-	cacheMaxAge: number;
-	limits: WebFetchLimits;
-	ctx: ToolContext;
-};
 
 const REQUEST_HEADERS = {
 	"user-agent":
@@ -78,45 +51,6 @@ const REQUEST_HEADERS = {
 };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-
-export type WebFetchErrorCode =
-	| "invalid_url"
-	| "blocked_address"
-	| "too_many_redirects"
-	| "http_error"
-	| "unsupported_type"
-	| "too_large"
-	| "extraction_failed"
-	| "invalid_offset"
-	| "timeout"
-	| "network_error";
-
-class WebFetchFailure extends Error {
-	readonly code: WebFetchErrorCode;
-	readonly status: number | undefined;
-	readonly raw: ToolResult["raw"];
-	readonly output: JsonObject | undefined;
-	// The URL whose response failed, after redirects.
-	readonly url: string | undefined;
-
-	constructor(
-		code: WebFetchErrorCode,
-		message: string,
-		extra: {
-			status?: number;
-			raw?: ToolResult["raw"];
-			output?: JsonObject;
-			url?: string;
-		} = {},
-	) {
-		super(message);
-		this.code = code;
-		this.status = extra.status;
-		this.raw = extra.raw;
-		this.output = extra.output;
-		this.url = extra.url;
-	}
-}
 
 function isHttpUrl(value: string): boolean {
 	try {
@@ -586,33 +520,6 @@ async function kagiExtractResult(
 		}
 		throw error;
 	}
-}
-
-function toFailure(error: unknown): WebFetchFailure {
-	if (error instanceof WebFetchFailure) return error;
-	const blocked = findBlockedAddressError(error);
-	if (blocked !== undefined) {
-		return new WebFetchFailure("blocked_address", blocked.message);
-	}
-	return new WebFetchFailure("network_error", networkErrorMessage(error));
-}
-
-function failureResult(
-	url: string,
-	failure: WebFetchFailure,
-	extra: JsonObject = {},
-): ToolResult {
-	const output: JsonObject = {
-		url,
-		error: failure.code,
-		message: failure.message,
-	};
-	if (failure.status !== undefined) output.status = failure.status;
-	if (failure.output !== undefined) Object.assign(output, failure.output);
-	Object.assign(output, extra);
-	const result: ToolResult = { output, isError: true };
-	if (failure.raw !== undefined) result.raw = failure.raw;
-	return result;
 }
 
 const FALLBACK_STATUSES = new Set([401, 403, 429, 451]);

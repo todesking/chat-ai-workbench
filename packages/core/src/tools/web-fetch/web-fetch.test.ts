@@ -12,12 +12,11 @@ import {
 	pdfBytes,
 } from "./fixtures.ts";
 import { createGuardedFetch, type GuardedFetch } from "./guarded-fetch.ts";
+import { DEFAULT_WEB_FETCH_LIMITS, type WebFetchLimits } from "./limits.ts";
 import {
 	createWebFetchTool,
-	DEFAULT_WEB_FETCH_LIMITS,
 	WEB_FETCH_DEFAULT_CACHE_MAX_AGE,
 	WEB_FETCH_DEFAULT_MAX_CHARS,
-	type WebFetchLimits,
 } from "./web-fetch.ts";
 
 type Route = (init: ToolFetchInit) => Response | Promise<Response>;

@@ -51,7 +51,7 @@ import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
-import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/web-fetch.ts";
+import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/limits.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
 import type { GenerationEventBuffer } from "./events.ts";
 import { prefetchUrlsOf } from "./prefetch-urls.ts";
