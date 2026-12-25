@@ -163,6 +163,25 @@ describe("applyGenerationEvent", () => {
 		expect(run([{ type: "aborted", content: [] }]).status).toBe("aborted");
 	});
 
+	it("has the count of elided tool results of the last LLM call", () => {
+		expect(run([started]).elidedToolResults).toBeNull();
+		const first = run([
+			started,
+			{ type: "llm-call-start", call: 0, elidedToolResults: 0 },
+		]);
+		expect(first.elidedToolResults).toBe(0);
+		const second = run(
+			[
+				{ type: "llm-call-start", call: 1, elidedToolResults: 3 },
+				{ type: "part-start", index: 0, partType: "text" },
+				{ type: "delta", index: 0, text: "Done" },
+				{ type: "aborted", content: null },
+			],
+			first,
+		);
+		expect(second.elidedToolResults).toBe(3);
+	});
+
 	it("tracks retries until output arrives", () => {
 		const waiting = run([
 			started,
