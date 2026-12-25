@@ -316,6 +316,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"elideToolResultsThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -462,6 +467,11 @@
 								"exclusiveMinimum": true
 							},
 							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"elideToolResultsThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -675,6 +685,11 @@
 								"exclusiveMinimum": true
 							},
 							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"elideToolResultsThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -1649,6 +1664,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"elideToolResultsThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -1839,6 +1859,11 @@
 								"exclusiveMinimum": true
 							},
 							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"elideToolResultsThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -3066,6 +3091,11 @@
 								"exclusiveMinimum": true
 							},
 							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"elideToolResultsThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
@@ -4988,6 +5018,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"elideToolResultsThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -5126,6 +5161,11 @@
 								"minimum": 0,
 								"exclusiveMinimum": true
 							},
+							"elideToolResultsThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
 							"prefetchUrls": {
 								"type": "object",
 								"properties": {
@@ -5259,6 +5299,11 @@
 								"exclusiveMinimum": true
 							},
 							"compactThreshold": {
+								"type": "integer",
+								"minimum": 0,
+								"exclusiveMinimum": true
+							},
+							"elideToolResultsThreshold": {
 								"type": "integer",
 								"minimum": 0,
 								"exclusiveMinimum": true
