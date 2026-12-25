@@ -1,4 +1,5 @@
 import type {
+	ContextTool,
 	GenerationParams,
 	GenerationSettings,
 	JsonObject,
@@ -31,7 +32,6 @@ import type {
 	LlmMessage,
 	LlmRequest,
 	LlmStream,
-	LlmTool,
 	ResolvedProvider,
 } from "./types.ts";
 
@@ -1986,7 +1986,7 @@ describe("streamLlm chatgpt errors", () => {
 });
 
 describe("streamLlm hosted tools", () => {
-	const webSearch = (options: JsonObject = {}): LlmTool => ({
+	const webSearch = (options: JsonObject = {}): ContextTool => ({
 		name: "web_search",
 		description: "Search",
 		inputSchema: { type: "object", properties: {} },
