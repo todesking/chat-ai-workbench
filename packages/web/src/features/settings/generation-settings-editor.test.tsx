@@ -424,6 +424,7 @@ describe("GenerationSettingsEditor", () => {
 	describe("with a threshold for compacting the history", () => {
 		const LABEL = "Compact history above (tokens)";
 		const UNUSED = "Not used by this provider";
+		const LOW = /Below 20,000/;
 		const routes = (providers: () => unknown) =>
 			mockApi([
 				["GET", /^\/api\/providers$/, providers],
@@ -468,6 +469,34 @@ describe("GenerationSettingsEditor", () => {
 					settings: { provider: "p", model: "m" },
 				}),
 			);
+		});
+
+		it("warns of a low value without rejecting it", async () => {
+			routes(() => providers);
+			const latest = renderEditor({ provider: "p", model: "m" });
+			await providersShown();
+			const field = screen.getByLabelText(LABEL);
+			expect(screen.queryByText(LOW)).toBeNull();
+			await userEvent.type(field, "5000");
+			expect(screen.getByText(LOW).closest("p")).toHaveTextContent(
+				/never compact\. Below 20,000,/,
+			);
+			await waitFor(() =>
+				expect(latest()).toEqual({
+					ok: true,
+					settings: { provider: "p", model: "m", compactThreshold: 5000 },
+				}),
+			);
+			await userEvent.clear(field);
+			await userEvent.type(field, "20000");
+			expect(screen.queryByText(LOW)).toBeNull();
+		});
+
+		it("does not warn of a low value that the provider does not use", async () => {
+			routes(() => providers);
+			renderEditor({ provider: "other", model: "m", compactThreshold: 5000 });
+			expect(await screen.findByText(UNUSED)).toBeInTheDocument();
+			expect(screen.queryByText(LOW)).toBeNull();
 		});
 
 		it("has no field for a provider that does not compact", async () => {

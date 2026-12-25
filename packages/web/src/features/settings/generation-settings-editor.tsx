@@ -4,7 +4,7 @@ import {
 	presetToSettings,
 } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { type ApiError, errorMessage } from "../../api/client.ts";
 import { providerModelsQuery, providersQuery } from "../../api/queries.ts";
 import type { Provider } from "../../api/types.ts";
@@ -21,6 +21,7 @@ import {
 	compactThresholdState,
 	type FieldErrors,
 	formFromSettings,
+	isCompactThresholdLow,
 	PREFETCH_OPTIONS,
 	type SettingsForm,
 	type SettingsResult,
@@ -203,15 +204,29 @@ function CompactThresholdField({
 }) {
 	const state = compactThresholdState(form, provider);
 	if (state === "hidden") return null;
+	let hint: ReactNode = "Not used by this provider";
+	if (state === "sent") {
+		hint = (
+			<>
+				When the input is longer than this, the provider replaces the older
+				history with a summary, which loses its details. A value too low
+				compacts it for every reply and makes them slow. Leave empty to never
+				compact.
+				{isCompactThresholdLow(form.compactThreshold) && (
+					<span className="text-warning">
+						{" "}
+						Below 20,000, a web search or a tool result may not fit, and the
+						model can repeat it without ever finishing the reply.
+					</span>
+				)}
+			</>
+		);
+	}
 	return (
 		<TextField
 			label="Compact history above (tokens)"
 			error={errors.compactThreshold}
-			hint={
-				state === "unsent"
-					? "Not used by this provider"
-					: "When the input is longer than this, the provider replaces the older history with a summary, which loses its details. A value too low compacts it for every reply and makes them slow. Leave empty to never compact."
-			}
+			hint={hint}
 			className="sm:w-32"
 			inputMode="numeric"
 			placeholder="Never"

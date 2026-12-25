@@ -86,6 +86,7 @@ scene(
 			"Under Parameters there are only Temperature, with Not sent to this provider under it, and Reasoning, which shows Medium with a warning in another color under it.",
 			"Options of the provider has four selects (textVerbosity, reasoningSummary, reasoningContext and serviceTier), each with its label above and its description under it, in two columns on the wide screen and in one on the narrow one.",
 			"Compact history above (tokens) is a field between Max steps and the options of the provider, its description under it, and as wide as Max steps.",
+			"The description of Compact history above (tokens) goes on with a warning about a value below 20,000, in another color than the description, with the same color as the warning under Reasoning.",
 			"No text is cut off or runs into another field.",
 			"In the image of the whole dialog, Provider options shows only the user option as JSON.",
 			"In twice, Provider options has a red border and a red text naming textVerbosity under it.",
@@ -104,7 +105,7 @@ scene(
 							provider: "plan",
 							model: "gpt-x",
 							params: { temperature: 0.7, reasoning: "medium" },
-							compactThreshold: 100_000,
+							compactThreshold: 5000,
 							providerOptions: {
 								openai: { textVerbosity: "low", user: "me" },
 							},

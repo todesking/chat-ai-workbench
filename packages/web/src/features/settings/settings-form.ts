@@ -175,6 +175,18 @@ export function compactThresholdState(
 	return form.compactThreshold.trim() === "" ? "hidden" : "unsent";
 }
 
+// A request with one web search takes about 8,000 to 12,000 input tokens, and
+// with a threshold below that the provider repeats "search, compact" within one
+// reply. No repeat was seen at 20,000.
+export const MIN_SAFE_COMPACT_THRESHOLD = 20_000;
+
+export function isCompactThresholdLow(text: string): boolean {
+	const value = Number(text);
+	return (
+		Number.isInteger(value) && value > 0 && value < MIN_SAFE_COMPACT_THRESHOLD
+	);
+}
+
 function jsonText(value: JsonValue | undefined): string {
 	return value === undefined ? "" : JSON.stringify(value, null, 2);
 }

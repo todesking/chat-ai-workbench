@@ -18,6 +18,7 @@ import {
 	enableTool,
 	fieldOf,
 	formFromSettings,
+	isCompactThresholdLow,
 	isToolLocked,
 	paramState,
 	providerOptionErrors,
@@ -371,6 +372,16 @@ describe("compactThreshold", () => {
 		// Not known yet.
 		expect(compactThresholdState(unset, undefined)).toBe("sent");
 		expect(compactThresholdState(set, undefined)).toBe("sent");
+	});
+
+	it("is low below 20,000", () => {
+		expect(isCompactThresholdLow("1")).toBe(true);
+		expect(isCompactThresholdLow("19999")).toBe(true);
+		expect(isCompactThresholdLow("20000")).toBe(false);
+	});
+
+	it.each(["", " ", "0", "-5", "1.5", "many"])("is not low with %j", (text) => {
+		expect(isCompactThresholdLow(text)).toBe(false);
 	});
 });
 
