@@ -1,4 +1,14 @@
-import type { FetchFunction } from "./types.ts";
+import type { GenerationSettings } from "@caw/shared";
+import { streamLlm } from "./adapter.ts";
+import type {
+	FetchFunction,
+	LlmAdapterOptions,
+	LlmEvent,
+	LlmMessage,
+	LlmRequest,
+	LlmStream,
+	ResolvedProvider,
+} from "./types.ts";
 
 export type SseEvent = { event?: string; data: unknown };
 
@@ -91,4 +101,145 @@ export function mockFetch(responses: MockResponse[]): {
 		}
 	};
 	return { fetch, calls };
+}
+
+export const anthropic: ResolvedProvider = {
+	type: "anthropic",
+	apiKey: "sk-ant",
+};
+export const openai: ResolvedProvider = { type: "openai", apiKey: "sk-openai" };
+export const chatgpt: ResolvedProvider = {
+	type: "chatgpt",
+	baseURL: "https://api.openai.com/v1",
+	apiKey: "chatgpt-access-token",
+};
+
+export const userHi: LlmMessage[] = [
+	{ role: "user", content: [{ type: "text", text: "Hi" }] },
+];
+
+export async function collect(
+	stream: LlmStream,
+	onEvent?: (event: LlmEvent) => void | Promise<void>,
+): Promise<LlmEvent[]> {
+	const events: LlmEvent[] = [];
+	for await (const event of stream) {
+		events.push(event);
+		await onEvent?.(event);
+	}
+	return events;
+}
+
+export type StartOptions = LlmAdapterOptions &
+	Pick<LlmRequest, "tools" | "toolChoice" | "loadBlob"> & {
+		signal?: AbortSignal;
+		messages?: LlmMessage[];
+	};
+
+export function start(
+	provider: ResolvedProvider,
+	settings: Partial<GenerationSettings>,
+	responses: MockResponse[],
+	{
+		signal,
+		messages = userHi,
+		tools,
+		toolChoice,
+		loadBlob,
+		...options
+	}: StartOptions = {},
+) {
+	const mock = mockFetch(responses);
+	let clock = 1_000_000;
+	const stream = streamLlm(
+		{
+			provider,
+			settings: {
+				provider: "p",
+				model: "m",
+				...settings,
+				params: { maxOutputTokens: 1024, ...settings.params },
+			},
+			messages,
+			...(signal === undefined ? {} : { signal }),
+			...(tools === undefined ? {} : { tools }),
+			...(toolChoice === undefined ? {} : { toolChoice }),
+			...(loadBlob === undefined ? {} : { loadBlob }),
+		},
+		{
+			fetch: mock.fetch,
+			now: () => clock++,
+			random: () => 0.5,
+			...options,
+		},
+	);
+	return { stream, calls: mock.calls };
+}
+
+export function bodyOf(
+	calls: { body: string | undefined }[],
+	index = 0,
+): unknown {
+	const body = calls[index]?.body;
+	return body === undefined ? undefined : JSON.parse(body);
+}
+
+export const webFetch = {
+	name: "web_fetch",
+	description: "Fetches a web page.",
+	inputSchema: {
+		type: "object",
+		properties: { url: { type: "string" } },
+		required: ["url"],
+		additionalProperties: false,
+	},
+};
+
+export const bodyHash = "b".repeat(64);
+export const rawHash = "c".repeat(64);
+
+export const toolConversation: LlmMessage[] = [
+	{ role: "user", content: [{ type: "text", text: "Summarize it" }] },
+	{
+		role: "assistant",
+		content: [
+			{ type: "text", text: "Fetching." },
+			{
+				type: "tool-call",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				input: { url: "https://example.com" },
+				providerMetadata: { openai: { itemId: "fc_1" } },
+			},
+			{
+				type: "tool-result",
+				toolCallId: "call_1",
+				toolName: "web_fetch",
+				isError: false,
+				output: { title: "Example" },
+				body: { blobHash: bodyHash, mediaType: "text/markdown" },
+				raw: { blobHash: rawHash, mediaType: "text/html" },
+			},
+			{ type: "text", text: "Done." },
+		],
+	},
+	{ role: "user", content: [{ type: "text", text: "Again" }] },
+];
+
+export function loadBlobs(): {
+	loadBlob: (hash: string) => Uint8Array;
+	loaded: string[];
+} {
+	const loaded: string[] = [];
+	const blobs = new Map([
+		[bodyHash, "# Example body"],
+		[rawHash, "<html>raw page</html>"],
+	]);
+	return {
+		loaded,
+		loadBlob: (hash) => {
+			loaded.push(hash);
+			return new TextEncoder().encode(blobs.get(hash) ?? "");
+		},
+	};
 }
