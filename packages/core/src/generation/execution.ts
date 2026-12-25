@@ -4,7 +4,6 @@ import {
 	type ContentPart,
 	DEFAULT_PREFETCH_MAX_URLS,
 	formatIssues,
-	type GenerationErrorInfo,
 	type GenerationEventData,
 	type GenerationSettings,
 	type JsonObject,
@@ -56,24 +55,18 @@ import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
 import type { GenerationEventBuffer } from "./events.ts";
 import { prefetchUrlsOf } from "./prefetch-urls.ts";
 import { resolveProjectContext } from "./project-context.ts";
-import type {
-	GenerationProgress,
-	GenerationRecorder,
-	RecordedLlmCall,
-} from "./recorder.ts";
+import type { GenerationRecorder } from "./recorder.ts";
+import { withoutCompaction } from "./title.ts";
 import type {
 	GenerationConfigSource,
+	GenerationProgress,
 	GenerationProviderSource,
+	Outcome,
+	RecordedLlmCall,
 	StreamLlmFunction,
-} from "./runner.ts";
-import { withoutCompaction } from "./title.ts";
+} from "./types.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
-
-export type Outcome =
-	| { status: "complete" }
-	| { status: "aborted" }
-	| { status: "error"; error: GenerationErrorInfo };
 
 // What every execution shares.
 export type ExecutionEnvironment = {

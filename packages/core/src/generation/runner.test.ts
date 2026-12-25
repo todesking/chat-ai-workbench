@@ -20,12 +20,8 @@ import { getGeneration } from "../db/generations.ts";
 import { addMessage, getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
 import { GenerationRequestError, SAVE_FAILED_ERROR_CODE } from "./errors.ts";
-import {
-	type GenerationConfigSource,
-	type GenerationProviderSource,
-	GenerationRunner,
-	type PostMessagesInput,
-} from "./runner.ts";
+import type { PostMessagesInput } from "./prepare.ts";
+import { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,
@@ -34,6 +30,10 @@ import {
 	testProviders,
 	withStatus,
 } from "./test-helpers.ts";
+import type {
+	GenerationConfigSource,
+	GenerationProviderSource,
+} from "./types.ts";
 
 const config: Config = {
 	providers: {

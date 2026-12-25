@@ -44,7 +44,8 @@ import {
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
-import { GenerationRunner, type PostMessagesInput } from "./runner.ts";
+import type { PostMessagesInput } from "./prepare.ts";
+import { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,

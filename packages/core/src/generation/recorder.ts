@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import type {
-	ContentPart,
 	GenerationAttempt,
 	GenerationErrorInfo,
 	GenerationEventData,
@@ -11,13 +10,11 @@ import type {
 import type { Db } from "../db/database.ts";
 import {
 	appendResponseChunks,
-	type LlmCallRecord,
 	saveAttempt,
 	saveLlmCall,
 	saveRequestBody,
 	saveToolRun,
 	stepTotals,
-	type ToolRunRecord,
 } from "../db/generation-records.ts";
 import { updateGeneration } from "../db/generations.ts";
 import { getMessage, updateStreamingMessage } from "../db/messages.ts";
@@ -26,20 +23,8 @@ import { errorMessage } from "../error-message.ts";
 import type { LlmRawData, LlmStream } from "../llm/types.ts";
 import type { Logger } from "../logger.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
-import type { Outcome } from "./execution.ts";
 import { saveTitle } from "./title.ts";
-
-export type RecordedLlmCall = {
-	record: LlmCallRecord;
-	stream: LlmStream | undefined;
-};
-
-// The state of a running generation that the recorder saves.
-export type GenerationProgress = {
-	readonly parts: ContentPart[];
-	readonly llmCalls: readonly RecordedLlmCall[];
-	readonly toolRuns: readonly ToolRunRecord[];
-};
+import type { GenerationProgress, Outcome } from "./types.ts";
 
 type PendingRaw = { call: number; raw: LlmRawData };
 

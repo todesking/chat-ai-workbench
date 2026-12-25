@@ -1,4 +1,11 @@
-import type { Config, GenerationSettings, ProviderSnapshot } from "@caw/shared";
+import type {
+	Config,
+	GenerationSettings,
+	MessageAside,
+	MessageContent,
+	MessageRole,
+	ProviderSnapshot,
+} from "@caw/shared";
 import { providerIn } from "../config/provider-in.ts";
 import {
 	getConversation,
@@ -16,14 +23,30 @@ import {
 	hasAsideAncestor,
 } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
-import { resolveGenerationSettings } from "../settings-resolution.ts";
+import {
+	resolveGenerationSettings,
+	type SettingsRequest,
+} from "../settings-resolution.ts";
 import { GenerationRequestError } from "./errors.ts";
 import {
 	checkBlobReferences,
 	checkSourceParts,
 	validateAside,
 } from "./message-checks.ts";
-import type { PostMessagesInput } from "./runner.ts";
+
+export type PostMessagesInput = {
+	conversationId: string;
+	// Where the new node goes; null: a new root.
+	parentId: string | null;
+	// `aside` makes the message the root of an aside (a user message under an
+	// assistant message). Nothing added inside an aside moves the active leaf.
+	message?: {
+		role: MessageRole;
+		content: MessageContent;
+		aside?: MessageAside | null;
+	};
+	generate?: SettingsRequest;
+};
 
 export type PreparedMessages = {
 	messages: Message[];

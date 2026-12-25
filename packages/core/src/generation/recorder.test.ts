@@ -10,8 +10,9 @@ import {
 } from "../db/generation-records.ts";
 import { createGeneration, getGeneration } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
-import { GenerationRecorder, type RecordedLlmCall } from "./recorder.ts";
+import { GenerationRecorder } from "./recorder.ts";
 import { MockLlmStream } from "./test-helpers.ts";
+import type { RecordedLlmCall } from "./types.ts";
 
 let db: Db;
 let generationId: string;

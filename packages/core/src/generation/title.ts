@@ -18,7 +18,7 @@ import type { Logger } from "../logger.ts";
 import { resolveGenerationSettings } from "../settings-resolution.ts";
 import { GenerationRequestError } from "./errors.ts";
 import { createGenerationRecord } from "./prepare.ts";
-import type { GenerationConfigSource } from "./runner.ts";
+import type { GenerationConfigSource } from "./types.ts";
 
 export const TITLE_SYSTEM_PROMPT =
 	"You write titles for chat conversations. Reply with a short title (at most 8 words) that summarizes the conversation, in the language the user writes in. Reply with the title only: no quotes, no trailing punctuation, no explanation.";

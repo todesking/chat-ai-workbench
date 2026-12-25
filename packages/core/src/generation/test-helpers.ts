@@ -18,7 +18,7 @@ import type {
 	LlmRequest,
 	LlmStream,
 } from "../llm/types.ts";
-import type { GenerationProviderSource, StreamLlmFunction } from "./runner.ts";
+import type { GenerationProviderSource, StreamLlmFunction } from "./types.ts";
 
 // The raw data a MockLlmStream reports. The chunks of the emitted events
 // (`responseChunks`) belong to the last attempt, after its own.

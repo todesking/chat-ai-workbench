@@ -1,12 +1,5 @@
-import type {
-	GenerationEvent,
-	MessageAside,
-	MessageContent,
-	MessageRole,
-} from "@caw/shared";
+import type { GenerationEvent } from "@caw/shared";
 import type { AppEventPublisher } from "../app-event-bus.ts";
-import type { Providers } from "../config/providers.ts";
-import type { ConfigStore } from "../config/store.ts";
 import { deleteUnreferencedBlobs } from "../db/blobs.ts";
 import { checkPurgeable, purgeConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
@@ -19,9 +12,8 @@ import type { Generation, Message } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import { toEventIterator } from "../event-iterator.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
-import type { LlmAdapterOptions, LlmRequest, LlmStream } from "../llm/types.ts";
+import type { LlmAdapterOptions } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
-import type { SettingsRequest } from "../settings-resolution.ts";
 import { defaultToolRegistry } from "../tools/builtin.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolFetch } from "../tools/types.ts";
@@ -32,24 +24,17 @@ import type {
 	GenerationEventBuffer,
 	GenerationEventObserver,
 } from "./events.ts";
-import {
-	type ExecutionEnvironment,
-	GenerationExecution,
-	type Outcome,
-} from "./execution.ts";
-import { prepareMessages } from "./prepare.ts";
+import { type ExecutionEnvironment, GenerationExecution } from "./execution.ts";
+import { type PostMessagesInput, prepareMessages } from "./prepare.ts";
 import { withProjectDocumentTools } from "./project-context.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { TitleGenerations } from "./title.ts";
-
-export type GenerationConfigSource = Pick<ConfigStore, "getConfig">;
-
-export type GenerationProviderSource = Pick<
-	Providers,
-	"resolve" | "invalidate" | "resolveToolApiKey" | "invalidateToolApiKey"
->;
-
-export type StreamLlmFunction = (request: LlmRequest) => LlmStream;
+import type {
+	GenerationConfigSource,
+	GenerationProviderSource,
+	Outcome,
+	StreamLlmFunction,
+} from "./types.ts";
 
 export const DEFAULT_FLUSH_INTERVAL_MS = 1000;
 export const DEFAULT_EVENT_RETENTION_MS = 60_000;
@@ -75,20 +60,6 @@ export type GenerationRunnerOptions = {
 	// change.
 	events?: AppEventPublisher;
 	logger?: Logger;
-};
-
-export type PostMessagesInput = {
-	conversationId: string;
-	// Where the new node goes; null: a new root.
-	parentId: string | null;
-	// `aside` makes the message the root of an aside (a user message under an
-	// assistant message). Nothing added inside an aside moves the active leaf.
-	message?: {
-		role: MessageRole;
-		content: MessageContent;
-		aside?: MessageAside | null;
-	};
-	generate?: SettingsRequest;
 };
 
 export type PostMessagesResult = {
