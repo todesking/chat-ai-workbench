@@ -200,7 +200,7 @@ export function ToolCall({
 							</span>
 						)}
 						{summary?.detail != null && (
-							<span className="shrink-0 text-muted-foreground">
+							<span className="max-w-full shrink-0 text-muted-foreground">
 								{summary.detail}
 							</span>
 						)}
