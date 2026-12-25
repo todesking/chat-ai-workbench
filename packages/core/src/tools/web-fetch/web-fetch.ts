@@ -1,6 +1,7 @@
 import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import { countCodePoints, textRange } from "../../text-range.ts";
+import { CachedBlobSchema, readCachedBlob } from "../blob-cache.ts";
 import { networkErrorMessage } from "../network-error.ts";
 import { discardBody, readBodyWithin } from "../response-body.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
@@ -152,14 +153,12 @@ const optionsSchema = z.strictObject({
 	}),
 });
 
-const CachedResponseSchema = z.object({
+const CachedResponseSchema = CachedBlobSchema.extend({
 	finalUrl: z.string(),
 	status: z.number().int(),
 	// The Content-Type header, kept apart from the blob's media type because
 	// blobs are deduplicated by content.
 	contentType: z.string(),
-	rawBlobHash: z.string(),
-	fetchedAt: z.iso.datetime(),
 });
 type CachedResponse = z.infer<typeof CachedResponseSchema>;
 
@@ -385,20 +384,21 @@ function cachedPage(
 	maxAge: number,
 	ctx: ToolContext,
 ): PageResponse | undefined {
-	const parsed = CachedResponseSchema.safeParse(ctx.cache.get(cacheKey(url)));
-	if (!parsed.success) return undefined;
-	const value = parsed.data;
-	const age = ctx.now().getTime() - Date.parse(value.fetchedAt);
-	if (!(age < maxAge * 1000)) return undefined;
-	const blob = ctx.readBlob(value.rawBlobHash);
-	if (blob === undefined) return undefined;
-	const type = pageType(value.contentType, blob.data);
+	const entry = readCachedBlob(
+		ctx,
+		cacheKey(url),
+		CachedResponseSchema,
+		maxAge,
+	);
+	if (entry === undefined) return undefined;
+	const { value, bytes } = entry;
+	const type = pageType(value.contentType, bytes);
 	if (type === undefined) return undefined;
 	return {
 		finalUrl: value.finalUrl,
 		status: value.status,
 		type,
-		bytes: blob.data,
+		bytes,
 		raw: { blobHash: value.rawBlobHash, mediaType: value.contentType },
 		fetchedAt: value.fetchedAt,
 		cached: true,

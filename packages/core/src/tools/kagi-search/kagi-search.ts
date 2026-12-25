@@ -1,6 +1,11 @@
 import type { JsonObject, JsonValue, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import {
+	type CachedBlob,
+	CachedBlobSchema,
+	readCachedBlob,
+} from "../blob-cache.ts";
+import {
 	isKagiAuthenticationStatus,
 	KagiApiKeyError,
 	type KagiErrorDetail,
@@ -133,12 +138,6 @@ const optionsSchema = z.strictObject({
 		}),
 });
 type KagiSearchOptions = z.infer<typeof optionsSchema>;
-
-const CachedResponseSchema = z.object({
-	rawBlobHash: z.string(),
-	fetchedAt: z.iso.datetime(),
-});
-type CachedResponse = z.infer<typeof CachedResponseSchema>;
 
 const ResultSchema = z.object({
 	url: z.string(),
@@ -308,19 +307,15 @@ function cachedResponse(
 	maxAge: number,
 	ctx: ToolContext,
 ): LoadedResponse | undefined {
-	const parsed = CachedResponseSchema.safeParse(ctx.cache.get(key));
-	if (!parsed.success) return undefined;
-	const value = parsed.data;
-	const age = ctx.now().getTime() - Date.parse(value.fetchedAt);
-	if (!(age < maxAge * 1000)) return undefined;
-	const blob = ctx.readBlob(value.rawBlobHash);
-	if (blob === undefined) return undefined;
-	const response = parseResponse(blob.data);
+	const entry = readCachedBlob(ctx, key, CachedBlobSchema, maxAge);
+	if (entry === undefined) return undefined;
+	const { value, bytes } = entry;
+	const response = parseResponse(bytes);
 	if (response === undefined) return undefined;
 	return {
 		...response,
 		raw: { blobHash: value.rawBlobHash, mediaType: RAW_MEDIA_TYPE },
-		rawText: new TextDecoder().decode(blob.data),
+		rawText: new TextDecoder().decode(bytes),
 		fetchedAt: value.fetchedAt,
 		cached: true,
 	};
@@ -339,7 +334,7 @@ async function loadResponse(
 	}
 	const response = await fetchResponse(requestBody, limits, ctx, signal);
 	if (maxAge > 0) {
-		const value: CachedResponse = {
+		const value: CachedBlob = {
 			rawBlobHash: response.raw.blobHash,
 			fetchedAt: response.fetchedAt,
 		};

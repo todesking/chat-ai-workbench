@@ -1,5 +1,6 @@
 import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
+import { CachedBlobSchema, readCachedBlob } from "../blob-cache.ts";
 import {
 	isKagiAuthenticationStatus,
 	KagiApiKeyError,
@@ -216,10 +217,8 @@ const FailureDetailSchema = z.object({
 	status: z.number().int().optional(),
 });
 
-const CachedExtractSchema = z.object({
+const CachedExtractSchema = CachedBlobSchema.extend({
 	url: z.string(),
-	rawBlobHash: z.string(),
-	fetchedAt: z.iso.datetime(),
 	fallbackFrom: FailureDetailSchema,
 });
 
@@ -247,16 +246,15 @@ export function cachedKagiExtract(
 	maxAge: number,
 	ctx: ToolContext,
 ): CachedKagiExtract | undefined {
-	const parsed = CachedExtractSchema.safeParse(
-		ctx.cache.get(extractCacheKey(key)),
+	const entry = readCachedBlob(
+		ctx,
+		extractCacheKey(key),
+		CachedExtractSchema,
+		maxAge,
 	);
-	if (!parsed.success) return undefined;
-	const value = parsed.data;
-	const age = ctx.now().getTime() - Date.parse(value.fetchedAt);
-	if (!(age < maxAge * 1000)) return undefined;
-	const blob = ctx.readBlob(value.rawBlobHash);
-	if (blob === undefined) return undefined;
-	const response = parseResponse(blob.data);
+	if (entry === undefined) return undefined;
+	const { value, bytes } = entry;
+	const response = parseResponse(bytes);
 	if (!("markdown" in response)) return undefined;
 	const { error, message, status } = value.fallbackFrom;
 	return {
