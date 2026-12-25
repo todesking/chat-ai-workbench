@@ -184,6 +184,7 @@ describe("generations", () => {
 			attempts: [{ startedAt: 100 }],
 			usage: { inputTokens: 1 },
 			finishReason: "stop",
+			elidedToolResults: 3,
 		});
 		expect(getMessageGenerations(db, [a.id])).toEqual([
 			{
@@ -193,6 +194,7 @@ describe("generations", () => {
 				status: "complete",
 				usage: { inputTokens: 1 },
 				finishReason: "stop",
+				elidedToolResults: 3,
 				error: null,
 			},
 		]);
@@ -385,6 +387,7 @@ describe("listGenerations", () => {
 				status: "error",
 				usage: null,
 				finishReason: null,
+				elidedToolResults: 0,
 				error: { code: "x", message: "failed" },
 				attemptCount: 0,
 				startedAt: 30,
@@ -404,6 +407,7 @@ describe("listGenerations", () => {
 				status: "complete",
 				usage: { inputTokens: 3, outputTokens: 4 },
 				finishReason: "stop",
+				elidedToolResults: 0,
 				error: null,
 				attemptCount: 3,
 				startedAt: 10,

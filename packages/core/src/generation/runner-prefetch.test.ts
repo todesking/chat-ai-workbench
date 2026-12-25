@@ -323,6 +323,7 @@ describe("URL prefetch", () => {
 		expect(stepTotals(calls)).toEqual({
 			usage: { inputTokens: 1, outputTokens: 2 },
 			finishReason: "stop",
+			elidedToolResults: 0,
 		});
 		expect(getLlmCallRaw(db, id, 0)).toMatchObject({
 			requestBody: '{"mock":true}',
@@ -371,7 +372,11 @@ describe("URL prefetch", () => {
 			index: 0,
 			part: appCall("https://a.example/"),
 		});
-		expect(all[5]).toEqual({ type: "llm-call-start", call: 0 });
+		expect(all[5]).toEqual({
+			type: "llm-call-start",
+			call: 0,
+			elidedToolResults: 0,
+		});
 		expect(all[6]).toMatchObject({ type: "part-start", index: 4 });
 	});
 
@@ -456,6 +461,7 @@ describe("URL prefetch", () => {
 		expect(stepTotals(getLlmCalls(db, id))).toEqual({
 			usage: null,
 			finishReason: null,
+			elidedToolResults: 0,
 		});
 		expect(
 			listGenerations(db, { conversationId }).items.map((g) => [

@@ -79,7 +79,12 @@ function startCall(): MockLlmStream {
 	});
 	const outputStart = progress.parts.length;
 	progress.llmCalls.push({
-		record: { startedAt: 0, outputStart, context: context(outputStart) },
+		record: {
+			startedAt: 0,
+			outputStart,
+			context: context(outputStart),
+			elidedToolResults: 0,
+		},
 		stream,
 	});
 	return stream;
@@ -186,6 +191,7 @@ describe("flush", () => {
 				startedAt: 0,
 				outputStart: 0,
 				context: context(0),
+				elidedToolResults: 0,
 				attempts: stream.rawData.attempts,
 			},
 		]);
@@ -206,6 +212,7 @@ describe("closeLlmCall", () => {
 				startedAt: 0,
 				outputStart: 0,
 				context: context(0),
+				elidedToolResults: 0,
 				attempts: stream.rawData.attempts,
 			},
 		]);
@@ -276,6 +283,7 @@ describe("LLM calls", () => {
 				startedAt: 0,
 				outputStart: 0,
 				context: context(0),
+				elidedToolResults: 0,
 				attempts: [{ startedAt: 1 }],
 			},
 		]);
@@ -384,6 +392,7 @@ describe("LLM calls", () => {
 				outputStart: 0,
 				outputEnd: 2,
 				context: context(0),
+				elidedToolResults: 0,
 			},
 			{
 				call: 1,
@@ -393,6 +402,7 @@ describe("LLM calls", () => {
 				outputStart: 3,
 				outputEnd: 4,
 				context: context(3),
+				elidedToolResults: 0,
 			},
 		]);
 		expect(getToolRuns(db, generationId)).toEqual([

@@ -85,7 +85,7 @@ describe("subscribeGeneration", () => {
 		const source = latest();
 		source.emit(
 			"llm-call-start",
-			{ type: "llm-call-start", call: 0, seq: 1 },
+			{ type: "llm-call-start", call: 0, elidedToolResults: 0, seq: 1 },
 			1,
 		);
 		const part = {

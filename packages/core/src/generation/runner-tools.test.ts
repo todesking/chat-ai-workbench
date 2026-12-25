@@ -284,6 +284,7 @@ describe("tool steps", () => {
 		expect(stepTotals(getLlmCalls(db, id))).toEqual({
 			finishReason: "stop",
 			usage: { inputTokens: 30, outputTokens: 12 },
+			elidedToolResults: 0,
 		});
 		const [call0, call1] = getLlmCalls(db, id);
 		expect(call0).toMatchObject({
@@ -396,7 +397,11 @@ describe("tool steps", () => {
 			"finished",
 		]);
 		const data = all.map(({ seq: _, ...event }) => event);
-		expect(data[1]).toEqual({ type: "llm-call-start", call: 0 });
+		expect(data[1]).toEqual({
+			type: "llm-call-start",
+			call: 0,
+			elidedToolResults: 0,
+		});
 		expect(data[2]).toEqual({ type: "part-start", index: 0, partType: "text" });
 		expect(data[6]).toEqual({ type: "part", index: 1, part: toolCall });
 		expect(data[7]).toEqual({
@@ -404,7 +409,11 @@ describe("tool steps", () => {
 			usage: { inputTokens: 10, outputTokens: 5 },
 		});
 		expect(data[8]).toEqual({ type: "part", index: 2, part: toolResult });
-		expect(data[9]).toEqual({ type: "llm-call-start", call: 1 });
+		expect(data[9]).toEqual({
+			type: "llm-call-start",
+			call: 1,
+			elidedToolResults: 0,
+		});
 		// Part indices of the second step continue after the first step's.
 		expect(data[10]).toEqual({
 			type: "part-start",
@@ -760,11 +769,12 @@ describe("tool steps", () => {
 				outputStart: 0,
 				outputEnd: 1,
 				context: expect.objectContaining({ tools: [] }),
+				elidedToolResults: 0,
 			},
 		]);
 		expect(getToolRuns(db, id)).toEqual([]);
 		expect((await events).filter((e) => e.type === "llm-call-start")).toEqual([
-			{ seq: 2, type: "llm-call-start", call: 0 },
+			{ seq: 2, type: "llm-call-start", call: 0, elidedToolResults: 0 },
 		]);
 	});
 });

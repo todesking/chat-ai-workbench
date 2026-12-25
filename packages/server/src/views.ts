@@ -88,6 +88,7 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 			status: g.status,
 			usage: g.usage,
 			finishReason: g.finishReason,
+			elidedToolResults: g.elidedToolResults,
 			error: g.error,
 		});
 	}
@@ -136,6 +137,7 @@ function toolRunView(run: StoredToolRun): GenerationView["toolRuns"][number] {
 
 export function generationView(db: Db, row: Generation): GenerationView {
 	const calls = getLlmCalls(db, row.id);
+	const { usage, finishReason } = stepTotals(calls);
 	const message = getMessageByGenerationId(db, row.id);
 	const previous =
 		row.purpose === "reply" && message?.parentId != null
@@ -156,7 +158,8 @@ export function generationView(db: Db, row: Generation): GenerationView {
 		providerSnapshot: row.providerSnapshot,
 		inputMessageIds: row.inputMessageIds,
 		status: row.status,
-		...stepTotals(calls),
+		usage,
+		finishReason,
 		error: row.error,
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,

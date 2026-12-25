@@ -58,13 +58,13 @@ describe("applyGenerationEvent", () => {
 		};
 		const state = run([
 			started,
-			{ type: "llm-call-start", call: 0 },
+			{ type: "llm-call-start", call: 0, elidedToolResults: 0 },
 			{ type: "part-start", index: 0, partType: "text" },
 			{ type: "delta", index: 0, text: "Let me look." },
 			{ type: "part-end", index: 0 },
 			{ type: "part", index: 1, part: call },
 			{ type: "part", index: 2, part: result },
-			{ type: "llm-call-start", call: 1 },
+			{ type: "llm-call-start", call: 1, elidedToolResults: 0 },
 			{ type: "part-start", index: 3, partType: "text" },
 			{ type: "delta", index: 3, text: "Done" },
 		]);

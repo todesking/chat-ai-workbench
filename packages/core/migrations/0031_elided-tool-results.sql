@@ -1,0 +1,2 @@
+ALTER TABLE `generation_llm_calls` ADD `elided_tool_results` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE INDEX `generation_llm_calls_elided_tool_results_idx` ON `generation_llm_calls` (`generation_id`,`call`,`elided_tool_results`);

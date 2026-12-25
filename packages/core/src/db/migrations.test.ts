@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrateDatabase, openMemoryDatabase } from "./database.ts";
-import { getGeneration } from "./generations.ts";
+import { getLlmCalls } from "./generation-records.ts";
+import { getGeneration, getMessageGenerations } from "./generations.ts";
 import { updateStreamingMessage } from "./messages.ts";
 import { getProject } from "./projects.ts";
 import { migrationsBefore } from "./test-helpers.ts";
@@ -285,6 +286,39 @@ describe("project trash migration", () => {
 				deletedAt: null,
 				conversationCount: 1,
 			});
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("elided tool results migration", () => {
+	it("counts none for the existing LLM calls", () => {
+		const db = openMemoryDatabase({
+			migrationsFolder: migrationsBefore(
+				join(dir, "before"),
+				"0031_elided-tool-results",
+			),
+		});
+		try {
+			db.$client.exec(`
+				INSERT INTO conversations (id, created_at, updated_at) VALUES ('c1', 1, 1);
+				INSERT INTO generations (id, conversation_id, purpose, provider, model_id,
+					settings, provider_snapshot, input_message_ids, status, started_at)
+				VALUES ('g1', 'c1', 'reply', 'p', 'm', '{"provider":"p","model":"m"}',
+					'{"type":"openai"}', '[]', 'complete', 1);
+				INSERT INTO generation_llm_calls (generation_id, call, started_at, finish_reason, output_start, context)
+				VALUES ('g1', 0, 1, 'stop', 0, '{"system":[],"tools":[],"messages":[]}');
+			`);
+
+			migrateDatabase(db);
+
+			expect(getLlmCalls(db, "g1")).toMatchObject([
+				{ finishReason: "stop", elidedToolResults: 0 },
+			]);
+			expect(getMessageGenerations(db, ["g1"])).toMatchObject([
+				{ finishReason: "stop", elidedToolResults: 0 },
+			]);
 		} finally {
 			db.$client.close();
 		}

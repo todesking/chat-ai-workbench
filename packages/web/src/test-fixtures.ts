@@ -38,6 +38,7 @@ function replyGeneration(
 		status,
 		usage: null,
 		finishReason: status === "complete" ? "stop" : null,
+		elidedToolResults: 0,
 		error: null,
 		...overrides,
 	};

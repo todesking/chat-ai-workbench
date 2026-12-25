@@ -52,13 +52,15 @@ export const EMPTY_MODEL_CONTEXT: ModelContext = {
 	messages: [],
 };
 
-export type TestLlmCall = Omit<LlmCallRecord, "outputStart" | "context"> &
-	Partial<Pick<LlmCallRecord, "outputStart" | "context">> & {
+type DefaultedField = "outputStart" | "context" | "elidedToolResults";
+
+export type TestLlmCall = Omit<LlmCallRecord, DefaultedField> &
+	Partial<Pick<LlmCallRecord, DefaultedField>> & {
 		attempts?: GenerationAttempt[];
 	};
 
 // Saves an LLM call with its attempts (from output part 0 with an empty
-// context unless given).
+// context that elides nothing, unless given).
 export function saveTestLlmCall(
 	db: Db,
 	generationId: string,
@@ -68,6 +70,7 @@ export function saveTestLlmCall(
 	saveLlmCall(db, generationId, call, {
 		outputStart: 0,
 		context: EMPTY_MODEL_CONTEXT,
+		elidedToolResults: 0,
 		...record,
 	});
 	attempts.forEach((attempt, index) => {

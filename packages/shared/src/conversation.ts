@@ -91,6 +91,10 @@ export const MessageGenerationSchema = z
 		status: GenerationStatusSchema,
 		usage: GenerationUsageSchema.nullable(),
 		finishReason: z.string().nullable(),
+		elidedToolResults: z.number().int().nonnegative().meta({
+			description:
+				"How many old tool results its last LLM call was given as a short text instead (see `elideToolResultsThreshold` of the generation settings)",
+		}),
 		error: GenerationErrorInfoSchema.nullable(),
 	})
 	.meta({

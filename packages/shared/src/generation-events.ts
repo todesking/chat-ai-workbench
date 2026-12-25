@@ -28,7 +28,12 @@ export const GenerationEventDataSchema = z.discriminatedUnion("type", [
 	}),
 	// Sent before each LLM call (`call`: its number, from 0), never before the
 	// URL prefetch.
-	z.object({ type: z.literal("llm-call-start"), call: index }),
+	z.object({
+		type: z.literal("llm-call-start"),
+		call: index,
+		// How many old tool results the call is given as a short text instead.
+		elidedToolResults: z.number().int().nonnegative(),
+	}),
 	// Part indices are positions in the reply's content, across LLM calls.
 	z.object({
 		type: z.literal("part-start"),

@@ -12,6 +12,7 @@ import type {
 	ToolCallPart,
 	ToolResultPart,
 } from "@caw/shared";
+import { elidedPartKeys } from "../context/elide.ts";
 import {
 	type LlmCallRecord,
 	sumUsage,
@@ -127,12 +128,17 @@ export class GenerationOutput implements GenerationProgress {
 	// Returns the call's number.
 	startLlmCall(call: Pick<LlmCallRecord, "startedAt" | "context">): number {
 		const index = this.#llmCalls.length;
+		const elidedToolResults = elidedPartKeys(call.context).size;
 		this.#llmCalls.push({
-			record: { ...call, outputStart: this.#parts.length },
+			record: { ...call, elidedToolResults, outputStart: this.#parts.length },
 			stream: undefined,
 		});
 		this.#recorder.llmCallChanged(index);
-		this.#buffer.push({ type: "llm-call-start", call: index });
+		this.#buffer.push({
+			type: "llm-call-start",
+			call: index,
+			elidedToolResults,
+		});
 		return index;
 	}
 
