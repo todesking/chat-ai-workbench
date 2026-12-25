@@ -1,7 +1,7 @@
-import type { ToolCallPart, ToolResultPart } from "@caw/shared";
+import type { ContentPart, ToolCallPart, ToolResultPart } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import { LlmConfigError } from "./errors.ts";
-import { toModelMessages } from "./messages.ts";
+import { sentParts, toModelMessages } from "./messages.ts";
 import type { LlmMessage } from "./types.ts";
 
 const user: LlmMessage = {
@@ -43,6 +43,73 @@ function modelResult(id: string) {
 function assistant(...content: LlmMessage["content"]): LlmMessage {
 	return { role: "assistant", content };
 }
+
+describe("sentParts", () => {
+	const everyType: ContentPart[] = [
+		{ type: "text", text: "Hi" },
+		{ type: "reasoning", text: "Think" },
+		{ type: "file", blobHash: "a", mediaType: "image/png" },
+		call("a"),
+		result("a"),
+		{
+			type: "source",
+			sourceId: "1",
+			url: "https://a.example",
+			title: "A",
+		},
+		{ type: "compaction", providerMetadata: { openai: { itemId: "cmp_1" } } },
+	];
+
+	function sentTypes(role: LlmMessage["role"]) {
+		const sent = sentParts(role, everyType);
+		expect(sent).toHaveLength(everyType.length);
+		return everyType.filter((_, i) => sent[i]).map((part) => part.type);
+	}
+
+	it("selects the text and the files of a user message", () => {
+		expect(sentTypes("user")).toEqual(["text", "file"]);
+	});
+
+	it("selects everything but the sources of an assistant message", () => {
+		expect(sentTypes("assistant")).toEqual([
+			"text",
+			"reasoning",
+			"file",
+			"tool-call",
+			"tool-result",
+			"compaction",
+		]);
+	});
+
+	it.each<[string, (ContentPart | undefined)[], boolean[]]>([
+		["a call without a result", [call("a")], [false]],
+		["a result without a call", [result("a")], [false]],
+		["a result before its call", [result("a"), call("a")], [false, false]],
+		[
+			"a second result of a call",
+			[call("a"), result("a"), result("a")],
+			[true, true, false],
+		],
+		[
+			"only the calls without a result among several",
+			[call("a"), call("b"), result("b"), result("c")],
+			[false, true, true, false],
+		],
+		[
+			"parts not found, keeping the positions of the others",
+			[undefined, call("a"), undefined, result("a"), call("b"), undefined],
+			[false, true, false, true, false, false],
+		],
+	])("leaves out %s", (_, content, expected) => {
+		expect(sentParts("assistant", content)).toEqual(expected);
+	});
+
+	it("leaves out parts not found of a user message", () => {
+		expect(
+			sentParts("user", [undefined, { type: "text", text: "Hi" }]),
+		).toEqual([false, true]);
+	});
+});
 
 describe("toModelMessages", () => {
 	it("splits an assistant message at tool results across steps", async () => {

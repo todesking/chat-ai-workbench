@@ -4,6 +4,7 @@ import type {
 	JsonObject,
 	JsonValue,
 	MessageContent,
+	MessageRole,
 	ToolCallPart,
 	ToolResultPart,
 } from "@caw/shared";
@@ -34,6 +35,59 @@ type ModelFilePart = {
 export const OPENAI_COMPACTION_KIND = "openai.compaction";
 
 type AssistantPart = Exclude<AssistantContent, string>[number];
+
+function isDefined<T>(value: T | undefined): value is T {
+	return value !== undefined;
+}
+
+// Tool calls whose result follows them in the same message. Calls without a
+// result (an interrupted reply) and results without a call are not sent.
+export function pairedToolCallIds(
+	content: readonly ContentPart[],
+): Set<string> {
+	const calls = new Set<string>();
+	const paired = new Set<string>();
+	for (const part of content) {
+		if (part.type === "tool-call") calls.add(part.toolCallId);
+		else if (part.type === "tool-result" && calls.has(part.toolCallId)) {
+			paired.add(part.toolCallId);
+		}
+	}
+	return paired;
+}
+
+// Which parts of a message are sent, by position. An undefined part is one
+// that was not found. Sources are not sent: the citation markers in the text
+// are, as written.
+export function sentParts(
+	role: MessageRole,
+	content: readonly (ContentPart | undefined)[],
+): boolean[] {
+	if (role === "user") {
+		return content.map(
+			(part) => part?.type === "text" || part?.type === "file",
+		);
+	}
+	const paired = pairedToolCallIds(content.filter(isDefined));
+	const sentResults = new Set<string>();
+	return content.map((part) => {
+		switch (part?.type) {
+			case undefined:
+			case "source":
+				return false;
+			case "tool-call":
+				return paired.has(part.toolCallId);
+			case "tool-result":
+				if (!paired.has(part.toolCallId) || sentResults.has(part.toolCallId)) {
+					return false;
+				}
+				sentResults.add(part.toolCallId);
+				return true;
+			default:
+				return true;
+		}
+	});
+}
 
 async function toFilePart(
 	part: FilePart,
@@ -89,6 +143,11 @@ async function toTextAttachmentPart(
 	return { type: "text" as const, text: textAttachment(part, text) };
 }
 
+// For a part `sentParts` never selects.
+function notSent(part: ContentPart): Error {
+	return new Error(`Not a part to send: ${part.type}`);
+}
+
 async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 	switch (part.type) {
 		case "text":
@@ -102,7 +161,7 @@ async function toUserPart(part: ContentPart, loadFile: LoadFile | undefined) {
 		case "tool-result":
 		case "source":
 		case "compaction":
-			return undefined;
+			throw notSent(part);
 	}
 }
 
@@ -129,11 +188,10 @@ function toToolCallPart(part: ToolCallPart): AssistantPart {
 	};
 }
 
-// Sources are not sent: the citation markers in the text are, as written.
 async function toAssistantPart(
 	part: Exclude<ContentPart, ToolResultPart>,
 	loadFile: LoadFile | undefined,
-): Promise<AssistantPart | undefined> {
+): Promise<AssistantPart> {
 	switch (part.type) {
 		case "text":
 		case "reasoning":
@@ -156,7 +214,7 @@ async function toAssistantPart(
 				providerOptions: part.providerMetadata,
 			};
 		case "source":
-			return undefined;
+			throw notSent(part);
 	}
 }
 
@@ -208,23 +266,7 @@ function toHostedResultPart(part: ToolResultPart): AssistantPart {
 	};
 }
 
-// Tool calls whose result follows them in the same message. Calls without a
-// result (an interrupted reply) and results without a call are not sent.
-export function pairedToolCallIds(
-	content: readonly ContentPart[],
-): Set<string> {
-	const calls = new Set<string>();
-	const paired = new Set<string>();
-	for (const part of content) {
-		if (part.type === "tool-call") calls.add(part.toolCallId);
-		else if (part.type === "tool-result" && calls.has(part.toolCallId)) {
-			paired.add(part.toolCallId);
-		}
-	}
-	return paired;
-}
-
-// Splits an assistant message at its tool results:
+// Splits the sent parts of an assistant message at its tool results:
 // [reasoning, text, call A, result A, text] becomes
 // assistant [reasoning, text, call A], tool [result A], assistant [text].
 // The results of calls the provider ran stay in the assistant message.
@@ -232,8 +274,6 @@ async function toAssistantMessages(
 	content: MessageContent,
 	options: ToModelMessagesOptions,
 ): Promise<ModelMessage[]> {
-	const paired = pairedToolCallIds(content);
-	const sentResults = new Set<string>();
 	const result: ModelMessage[] = [];
 	let assistant: AssistantPart[] = [];
 	let tool: ToolContent = [];
@@ -247,10 +287,6 @@ async function toAssistantMessages(
 	};
 	for (const part of content) {
 		if (part.type === "tool-result") {
-			if (!paired.has(part.toolCallId) || sentResults.has(part.toolCallId)) {
-				continue;
-			}
-			sentResults.add(part.toolCallId);
 			if (part.providerExecuted !== true) {
 				tool.push(await toToolResultPart(part, options.loadBlob));
 				continue;
@@ -259,18 +295,12 @@ async function toAssistantMessages(
 			assistant.push(toHostedResultPart(part));
 			continue;
 		}
-		if (part.type === "tool-call" && !paired.has(part.toolCallId)) continue;
 		const converted = await toAssistantPart(part, options.loadFile);
-		if (converted === undefined) continue;
 		if (tool.length > 0) flush();
 		assistant.push(converted);
 	}
 	flush();
 	return result;
-}
-
-function isDefined<T>(value: T | undefined): value is T {
-	return value !== undefined;
 }
 
 export async function toModelMessages(
@@ -279,13 +309,15 @@ export async function toModelMessages(
 ): Promise<ModelMessage[]> {
 	const result: ModelMessage[] = [];
 	for (const message of messages) {
+		const sent = sentParts(message.role, message.content);
+		const parts = message.content.filter((_, index) => sent[index]);
 		if (message.role === "user") {
 			const content = await Promise.all(
-				message.content.map((part) => toUserPart(part, options.loadFile)),
+				parts.map((part) => toUserPart(part, options.loadFile)),
 			);
-			result.push({ role: "user", content: content.filter(isDefined) });
+			result.push({ role: "user", content });
 		} else {
-			result.push(...(await toAssistantMessages(message.content, options)));
+			result.push(...(await toAssistantMessages(parts, options)));
 		}
 	}
 	return result;
