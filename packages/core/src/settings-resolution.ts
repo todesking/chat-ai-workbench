@@ -1,10 +1,12 @@
 import {
 	applySettingsChanges,
 	type Config,
+	type EffectiveSettings,
 	findPreset,
 	type GenerationSettings,
 	type JsonValue,
 	presetToSettings,
+	type SettingsBase,
 	SettingsError,
 } from "@caw/shared";
 import { requireConversation } from "./db/conversations.ts";
@@ -19,25 +21,6 @@ export type SettingsContext = {
 	db: Db;
 	config: Pick<Config, "presets" | "defaultPresetId">;
 };
-
-export type EffectiveSettingsSource =
-	| { type: "generation"; generationId: string; messageId: string }
-	| { type: "conversation" }
-	| { type: "preset"; presetId: string };
-
-export type EffectiveSettings = {
-	settings: GenerationSettings;
-	source: EffectiveSettingsSource;
-};
-
-// What a generation's settings start from.
-export type SettingsBase =
-	// The effective settings at the generation's position.
-	| { type: "position" }
-	// The snapshot of a generation, of any conversation.
-	| { type: "generation"; generationId: string }
-	// The current values of a preset.
-	| { type: "preset"; presetId: string };
 
 export type SettingsRequest = {
 	// Defaults to the position.

@@ -86,6 +86,8 @@ export const EffectiveSettingsSchema = z
 		]),
 	})
 	.meta({ id: "EffectiveSettings" });
+export type EffectiveSettings = z.infer<typeof EffectiveSettingsSchema>;
+export type EffectiveSettingsSource = EffectiveSettings["source"];
 
 // Built like z.json(), whose inner references are to an unnamed copy: naming
 // that copy with `.meta({ id })` makes the OpenAPI generator recurse forever.
@@ -131,6 +133,7 @@ export const SettingsBaseSchema = z
 		description:
 			"What the settings start from. An unknown generation or preset fails with 400 invalid_reference",
 	});
+export type SettingsBase = z.infer<typeof SettingsBaseSchema>;
 
 export type SettingsErrorCode = "settings_not_configured" | "invalid_settings";
 
