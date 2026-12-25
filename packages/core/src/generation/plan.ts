@@ -14,6 +14,8 @@ export type GenerationPlan = {
 	// The settings of the LLM calls.
 	callSettings: GenerationSettings;
 	usesProjectContext: boolean;
+	// Undefined: old tool results are sent whatever their size.
+	elideToolResultsThreshold: number | undefined;
 	// Called when the generation completed, in the transaction that saves its
 	// output.
 	saveResult?: (parts: readonly ContentPart[]) => void;
@@ -26,6 +28,7 @@ export function replyPlan(settings: GenerationSettings): GenerationPlan {
 		tools: withPrefetchTool(settings.tools, prefetch),
 		callSettings: settings,
 		usesProjectContext: true,
+		elideToolResultsThreshold: settings.elideToolResultsThreshold,
 	};
 }
 

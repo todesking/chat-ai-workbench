@@ -3,12 +3,14 @@ import {
 	createToolRegistry,
 	defineTool,
 	kagiSearchTool,
+	loadTokenCounter,
 	optionsJsonSchema,
 	putBlob,
 	webFetchTool,
 	webSearchTool,
 } from "@caw/core/testing";
 import {
+	ConversationDetailSchema,
 	GenerationEventSchema,
 	GenerationSchema,
 	PostMessagesResultSchema,
@@ -275,6 +277,8 @@ describe("GET /api/blobs/:hash", () => {
 	});
 });
 
+const LONG = "word ".repeat(100);
+
 describe("generations with tools", () => {
 	it("streams the LLM calls and tool parts, and serves the result body", async () => {
 		const ctx = createTestContext({ tools: createToolRegistry([echoTool]) });
@@ -398,5 +402,56 @@ describe("GET /api/generations/{id} toolOptions", () => {
 	it("is null without tools", async () => {
 		t = createTestContext();
 		expect((await generate(t, {})).toolOptions).toBeNull();
+	});
+
+	it("tell how many old results a reply was written without", async () => {
+		await loadTokenCounter();
+		const ctx = createTestContext({ tools: createToolRegistry([echoTool]) });
+		t = ctx;
+		const conversationId = createConversation(ctx.db, { title: "Chat" }).id;
+		const result = await expectJson(
+			ctx.json("POST", `/api/conversations/${conversationId}/messages`, {
+				parentId: null,
+				message: { role: "user", content: [{ type: "text", text: "Q" }] },
+				generate: {
+					patch: { tools: { echo: {} }, elideToolResultsThreshold: 200 },
+				},
+			}),
+			201,
+			PostMessagesResultSchema,
+		);
+		expect(result.messages[1]?.generation?.elidedToolResults).toBe(0);
+		for (const id of ["call_1", "call_2"]) {
+			const stream = await ctx.nextStream();
+			stream.toolCall(id, "echo", { text: id === "call_1" ? LONG : "b" });
+			stream.finish("tool-calls");
+		}
+		const last = await ctx.nextStream();
+		last.text("Done");
+		last.finish();
+		await ctx.runner.idle();
+
+		const conversation = await expectJson(
+			ctx.request(`/api/conversations/${conversationId}`),
+			200,
+			ConversationDetailSchema,
+		);
+		expect(
+			conversation.messages.map(
+				({ generation }) => generation?.elidedToolResults,
+			),
+		).toEqual([undefined, 1]);
+		const events = await ctx.request(
+			`/api/generations/${result.generation?.id}/events`,
+		);
+		expect(
+			parseSse(await events.text())
+				.filter(({ event }) => event === "llm-call-start")
+				.map(({ data }) => JSON.parse(data)),
+		).toEqual([
+			expect.objectContaining({ call: 0, elidedToolResults: 0 }),
+			expect.objectContaining({ call: 1, elidedToolResults: 0 }),
+			expect.objectContaining({ call: 2, elidedToolResults: 1 }),
+		]);
 	});
 });
