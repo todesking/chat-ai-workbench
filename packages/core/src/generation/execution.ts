@@ -6,7 +6,6 @@ import {
 	type ModelContext,
 	type PrefetchUrls,
 	type ToolCallPart,
-	type ToolResultPart,
 } from "@caw/shared";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import {
@@ -17,25 +16,23 @@ import {
 	type ContextPartReader,
 	renderModelContext,
 } from "../context/render.ts";
-import { getBlob, putBlob } from "../db/blobs.ts";
+import { getBlob } from "../db/blobs.ts";
 import { getMessageGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
-import { getToolCache, putToolCache } from "../db/tool-cache.ts";
 import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
 import { hasHostedTool, supportsCompaction } from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
-import { projectDocumentReader } from "../projects/reader.ts";
-import type { ToolExecutionContext } from "../tools/types.ts";
 import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/limits.ts";
-import { type EnabledTools, resolveEnabledTools } from "./enabled-tools.ts";
+import { resolveEnabledTools } from "./enabled-tools.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
 import { type GenerationOutput, newToolCallId } from "./output.ts";
 import type { GenerationPlan } from "./plan.ts";
 import { prefetchUrlsOf } from "./prefetch-urls.ts";
 import { resolveProjectContext } from "./project-context.ts";
 import type { GenerationRecorder } from "./recorder.ts";
+import { type PlacedCall, runTools, type ToolRunTargets } from "./tool-runs.ts";
 import type { ExecutionEnvironment, Outcome } from "./types.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
@@ -46,16 +43,6 @@ function withoutTextMetadata(content: MessageContent): MessageContent {
 	return content.map((part) =>
 		part.type === "text" ? { type: "text", text: part.text } : part,
 	);
-}
-
-// A tool call part and its position in the output.
-type PlacedCall = { part: ToolCallPart; position: number };
-
-function abortPromise(signal: AbortSignal): Promise<void> {
-	return new Promise((resolve) => {
-		if (signal.aborted) resolve();
-		else signal.addEventListener("abort", () => resolve(), { once: true });
-	});
 }
 
 type PrefetchFailure = { url: string; code: string; message: string };
@@ -140,6 +127,12 @@ export class GenerationExecution {
 		});
 		if (!resolution.ok) return { status: "error", error: resolution.error };
 		const { enabled } = resolution;
+		const toolTargets: ToolRunTargets = {
+			env: this.#env,
+			enabled,
+			output: this.#output,
+			signal,
+		};
 		let provider: LlmRequest["provider"];
 		try {
 			provider = await this.#env.providers.resolve(generation.provider);
@@ -157,7 +150,7 @@ export class GenerationExecution {
 			};
 		}
 		if (plan.prefetch !== undefined) {
-			const outcome = await this.#prefetch(plan.prefetch, enabled);
+			const outcome = await this.#prefetch(plan.prefetch, toolTargets);
 			if (outcome !== undefined) return outcome;
 		}
 		// The tools the model may call. Without any, the context may still define
@@ -225,7 +218,7 @@ export class GenerationExecution {
 				return { status: "complete" };
 			}
 			this.#recorder.closeLlmCall(this.#output, index);
-			const results = await this.#runTools(index, calls, enabled);
+			const results = await runTools(toolTargets, index, calls);
 			if (results === undefined) return { status: "aborted" };
 		}
 	}
@@ -235,7 +228,7 @@ export class GenerationExecution {
 	// ends here, undefined when it goes on to the LLM.
 	async #prefetch(
 		prefetch: PrefetchUrls,
-		enabled: EnabledTools,
+		targets: ToolRunTargets,
 	): Promise<Outcome | undefined> {
 		const urls = prefetchUrlsOf(
 			this.#lastUserTexts(),
@@ -253,7 +246,7 @@ export class GenerationExecution {
 			};
 			return { part, position: this.#output.addPart(part) };
 		});
-		const results = await this.#runTools(null, calls, enabled);
+		const results = await runTools(targets, null, calls);
 		if (results === undefined) return { status: "aborted" };
 		if (prefetch.onError === "continue") return undefined;
 		const urlOf = new Map(
@@ -395,101 +388,6 @@ export class GenerationExecution {
 				message: "The response ended without finishing",
 			},
 		};
-	}
-
-	// Runs the calls of an LLM call (null: of the application) in parallel and
-	// adds their results to the reply in the order of the calls. Returns the
-	// results, or undefined when the generation was aborted meanwhile.
-	async #runTools(
-		llmCall: number | null,
-		calls: readonly PlacedCall[],
-		enabled: EnabledTools,
-	): Promise<ToolResultPart[] | undefined> {
-		const { db, now } = this.#env;
-		const { registry, options, projectContext } = enabled;
-		const signal = this.#signal;
-		const output = this.#output;
-		const ctx: ToolExecutionContext = {
-			signal,
-			saveBlob: (data, mediaType) => putBlob(db, { data, mediaType }),
-			readBlob: (hash) => {
-				const blob = getBlob(db, hash);
-				return blob === undefined
-					? undefined
-					: { data: blob.data, mediaType: blob.mediaType };
-			},
-			fetch: this.#env.toolFetch,
-			now: () => new Date(now()),
-			cache: {
-				get: (tool, key) => getToolCache(db, tool, key),
-				set: (tool, key, value) => putToolCache(db, tool, key, value, now()),
-			},
-			apiKey: (tool) => this.#env.providers.resolveToolApiKey(tool),
-			invalidateApiKey: (tool) =>
-				this.#env.providers.invalidateToolApiKey(tool),
-			...(projectContext === null || projectContext.tools.length === 0
-				? {}
-				: {
-						projectDocuments: projectDocumentReader(
-							db,
-							projectContext.projectId,
-						),
-					}),
-		};
-		const runs = calls.map(({ part, position }) => ({
-			part,
-			seq: output.startToolRun({
-				call: llmCall,
-				toolCallId: part.toolCallId,
-				toolName: part.toolName,
-				callPart: position,
-				startedAt: now(),
-			}),
-		}));
-		const running = Promise.all(
-			runs.map(async ({ part, seq }) => {
-				const result = await registry.execute(
-					{ toolName: part.toolName, input: part.input },
-					options,
-					ctx,
-				);
-				output.updateToolRun(seq, {
-					finishedAt: now(),
-					isError: result.isError ?? false,
-				});
-				return result;
-			}),
-		);
-		// Tools that ignore the signal must not keep the generation running.
-		running.catch(() => {});
-		let results: Awaited<typeof running> | undefined;
-		try {
-			results = await Promise.race([
-				running,
-				abortPromise(signal).then(() => undefined),
-			]);
-		} catch (error) {
-			if (signal.aborted) return undefined;
-			throw error;
-		}
-		if (signal.aborted || results === undefined) return undefined;
-		const parts: ToolResultPart[] = [];
-		runs.forEach(({ part: call, seq }, i) => {
-			const result = results[i];
-			if (result === undefined) return;
-			const part: ToolResultPart = {
-				type: "tool-result",
-				toolCallId: call.toolCallId,
-				toolName: call.toolName,
-				isError: result.isError ?? false,
-				output: result.output,
-				...(result.body === undefined ? {} : { body: result.body }),
-				...(result.raw === undefined ? {} : { raw: result.raw }),
-			};
-			output.updateToolRun(seq, { resultPart: output.addPart(part) });
-			parts.push(part);
-		});
-		return parts;
 	}
 
 	// The input messages that still exist.
