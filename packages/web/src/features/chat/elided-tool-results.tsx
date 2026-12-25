@@ -11,7 +11,8 @@ export function ElidedToolResults({
 	onShowDetails: () => void;
 }) {
 	return (
-		<div className="flex flex-wrap items-center">
+		// The button's padding is outside, to line its icon up with the text.
+		<div className="-ml-2 flex flex-wrap items-center">
 			<ExplainedNote
 				icon={ListMinus}
 				label={`${count} older tool ${count === 1 ? "result" : "results"} left out`}
