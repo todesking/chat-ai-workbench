@@ -144,3 +144,30 @@ test("keeps the divider whole at any width, and opens its tooltip in view", asyn
 		await expectWhole(asideAssistantMessages(page));
 	}
 });
+
+test.describe("on a touch screen", () => {
+	test.use({ hasTouch: true });
+
+	test("opens the divider's tooltip with a tap", async ({ api, page }) => {
+		const { conversationId } = await importConversation(api, {
+			title: "Ferries",
+			messages: [
+				{ key: "ask", role: "user", content: "When does it leave?" },
+				{
+					key: "reply",
+					role: "assistant",
+					content: [compaction, { type: "text", text: "At seven." }],
+				},
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		const reply = assistantMessages(page);
+		const tooltip = page.locator("[data-slot=tooltip-content]");
+		await reply.getByRole("button", { name: DIVIDER }).tap();
+		await expect(tooltip).toBeVisible();
+		await animationsFinished(tooltip);
+		await expect(tooltip).toBeVisible();
+		await reply.getByText("At seven.").tap();
+		await expect(tooltip).toBeHidden();
+	});
+});
