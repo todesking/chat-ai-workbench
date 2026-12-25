@@ -3,21 +3,9 @@ import {
 	type ProviderType,
 	ProviderTypeSchema,
 } from "@caw/shared";
-import type { LanguageModel } from "ai";
 import type * as z from "zod";
 import { jsonSchemaOf } from "../json-schema.ts";
 import { providerDriver } from "./drivers/index.ts";
-import type { FetchFunction, ResolvedProvider } from "./types.ts";
-
-export { OPENAI_COMPATIBLE_PROVIDER_NAME } from "./drivers/index.ts";
-
-export function createLanguageModel(
-	provider: ResolvedProvider,
-	modelId: string,
-	fetch: FetchFunction,
-): LanguageModel {
-	return providerDriver(provider.type).createModel(provider, modelId, fetch);
-}
 
 // Whether providers of the type run the tool themselves.
 export function hasHostedTool(type: ProviderType, tool: string): boolean {
