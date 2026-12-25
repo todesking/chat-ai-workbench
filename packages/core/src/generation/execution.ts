@@ -1,8 +1,4 @@
-import type {
-	GenerationSettings,
-	MessageContent,
-	ModelContext,
-} from "@caw/shared";
+import type { GenerationSettings, MessageContent } from "@caw/shared";
 import { isAuthenticationKeyError } from "../config/api-key.ts";
 import {
 	buildModelContext,
@@ -21,6 +17,7 @@ import { LlmConfigError } from "../llm/errors.ts";
 import { hasHostedTool, supportsCompaction } from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { resolveEnabledTools } from "./enabled-tools.ts";
+import { runLlmCall } from "./llm-call.ts";
 import type { GenerationOutput } from "./output.ts";
 import type { GenerationPlan } from "./plan.ts";
 import { prefetch } from "./prefetch.ts";
@@ -174,7 +171,7 @@ export class GenerationExecution {
 			});
 			const rendered = renderModelContext(context, reader);
 			const outputStart = this.#output.parts.length;
-			const outcome = await this.#runLlmCall(context, {
+			const outcome = await runLlmCall(this.#env, this.#output, context, {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
@@ -205,114 +202,6 @@ export class GenerationExecution {
 			const results = await runTools(toolTargets, index, calls);
 			if (results === undefined) return { status: "aborted" };
 		}
-	}
-
-	// Streams one LLM call into the reply. Returns the outcome when the
-	// generation ends here (abort or error), undefined when the call finished.
-	async #runLlmCall(
-		context: ModelContext,
-		request: LlmRequest,
-	): Promise<Outcome | undefined> {
-		const { streamLlm, now } = this.#env;
-		const output = this.#output;
-		const call = output.startLlmCall({ startedAt: now(), context });
-		const stream = streamLlm(request);
-		output.setLlmStream(call, stream);
-		let finished = false;
-		// The positions in the output by the adapter's part indices, which start
-		// at 0 in each call.
-		const positions = new Map<number, number>();
-		// The recorded IDs of the calls the provider ran, by the received ones.
-		const hostedCallIds = new Map<string, string>();
-		for await (const event of stream) {
-			switch (event.type) {
-				case "part-start":
-					positions.set(event.index, output.startPart(event.partType));
-					break;
-				case "delta": {
-					const position = positions.get(event.index);
-					if (position !== undefined) output.appendText(position, event.text);
-					break;
-				}
-				case "part-end": {
-					const position = positions.get(event.index);
-					if (position !== undefined) {
-						output.endPart(position, event.providerMetadata);
-					}
-					break;
-				}
-				case "tool-call": {
-					const { toolName, input, providerMetadata, providerExecuted } = event;
-					const toolCallId = output.uniqueToolCallId(event.toolCallId);
-					if (providerExecuted) hostedCallIds.set(event.toolCallId, toolCallId);
-					const position = output.addPart({
-						type: "tool-call",
-						toolCallId,
-						toolName,
-						input,
-						...(providerMetadata === undefined ? {} : { providerMetadata }),
-						...(providerExecuted ? { providerExecuted } : {}),
-					});
-					positions.set(event.index, position);
-					break;
-				}
-				case "tool-result": {
-					const { toolName, isError, output: result } = event;
-					const toolCallId = hostedCallIds.get(event.toolCallId);
-					if (toolCallId === undefined) break;
-					output.addPart({
-						type: "tool-result",
-						toolCallId,
-						toolName,
-						isError,
-						output: result,
-						providerExecuted: true,
-					});
-					break;
-				}
-				case "compaction":
-					output.addPart({
-						type: "compaction",
-						providerMetadata: event.providerMetadata,
-					});
-					break;
-				case "usage":
-					output.setUsage(call, event.usage, event.providerUsage);
-					break;
-				case "retrying":
-					output.retrying(event);
-					break;
-				case "finish":
-					output.setFinishReason(call, event.finishReason);
-					finished = true;
-					break;
-				case "error": {
-					if (event.code === "aborted") return { status: "aborted" };
-					const { code, message, status, details } = event;
-					return {
-						status: "error",
-						error: {
-							code,
-							message,
-							...(status === undefined ? {} : { status }),
-							...(details === undefined ? {} : { details }),
-						},
-					};
-				}
-			}
-		}
-		if (finished) {
-			output.endLlmCall(call, now());
-			return undefined;
-		}
-		if (this.#signal.aborted) return { status: "aborted" };
-		return {
-			status: "error",
-			error: {
-				code: "stream_error",
-				message: "The response ended without finishing",
-			},
-		};
 	}
 
 	// The input messages that still exist.
