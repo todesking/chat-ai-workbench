@@ -33,7 +33,8 @@ export function newToolCallId(prefix: string): string {
 	return `${prefix}_${randomUUID().replaceAll("-", "")}`;
 }
 
-// What one generation has output so far, and the only way to change it. Every
+// What one generation has output so far, changed only through its methods
+// (but the recorder itself closes the LLM calls left open at the end). Every
 // change is told to the recorder first and then sent as an event, if it has
 // one.
 export class GenerationOutput implements GenerationProgress {
