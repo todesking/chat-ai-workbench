@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AppEvent, Config } from "@caw/shared";
+import type { AppEvent, Config, ProviderConfig } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	CHATGPT_TOKEN_URL,
@@ -307,6 +307,28 @@ describe("Providers model lists", () => {
 		expect(authorizations).toEqual(["Bearer cmd-1", "Bearer cmd-2"]);
 		await expect(providers.listModels("missing")).rejects.toMatchObject({
 			code: "provider-not-found",
+		});
+	});
+
+	it("lists the manual models when the key cannot be resolved", async () => {
+		const { store, providers } = open();
+		const fetch = async () => {
+			throw new Error("unexpected request");
+		};
+		const connection: ProviderConfig = { type: "openai", models: ["manual"] };
+		const models = [{ id: "manual", manual: true }];
+
+		await providers.put("env", { ...connection, apiKey: { env: "UNSET" } });
+		expect(await providers.listModels("env", { fetch })).toEqual({
+			models,
+			keyError: expect.objectContaining({ code: "env-not-set" }),
+		});
+
+		await providers.put("secret", { ...connection, apiKey: { secret: "s" } });
+		writeFileSync(store.paths.secretsPath, "not JSON", { mode: 0o600 });
+		expect(await providers.listModels("secret", { fetch })).toEqual({
+			models,
+			keyError: expect.objectContaining({ name: "SecretsFileError" }),
 		});
 	});
 

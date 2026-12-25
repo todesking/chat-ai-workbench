@@ -266,7 +266,7 @@ test.describe("with a provider that declares its options", () => {
 			...config,
 			providers: {
 				...config.providers,
-				[PLAN]: { type: "chatgpt" },
+				[PLAN]: { type: "chatgpt", models: ["plan-model"] },
 			},
 		};
 	});
@@ -281,9 +281,11 @@ test.describe("with a provider that declares its options", () => {
 		await expect(dialog.getByLabel("textVerbosity")).toBeHidden();
 		await dialog.getByLabel("Provider", { exact: true }).click();
 		await page.getByRole("option", { name: PLAN }).click();
+		// The model list cannot be requested, so only the configured model is
+		// offered.
 		await modelField(dialog).click();
-		await modelSearch(page).fill("plan-model");
-		await page.getByRole("option", { name: 'Use "plan-model"' }).click();
+		await expect(modelOptions(page)).toHaveText(["plan-model"]);
+		await modelOptions(page).click();
 		await expect(dialog.getByLabel("Temperature")).toBeHidden();
 
 		await dialog.getByLabel("textVerbosity").click();

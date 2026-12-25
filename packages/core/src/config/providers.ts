@@ -13,11 +13,12 @@ import {
 	type ListModelsOptions,
 	listModels,
 	type ModelListResult,
+	mergeModels,
 } from "../llm/models.ts";
 import type { ResolvedProvider } from "../llm/types.ts";
 import { consoleLogger, type Logger } from "../logger.ts";
 import { ApiKeyError, ApiKeyResolver } from "./api-key.ts";
-import { SecretsFile } from "./secrets.ts";
+import { SecretsFile, SecretsFileError } from "./secrets.ts";
 import { type ConfigStore, ConfigStoreError } from "./store.ts";
 
 export type ChatGptAuthSource = Pick<
@@ -44,6 +45,9 @@ export type ProviderModelList = ModelListResult & {
 	// The key the list was requested with, so that callers can keep it out
 	// of what they show.
 	apiKey?: string;
+	// Set instead of `error` when the key could not be resolved, so that
+	// nothing was requested; `models` then holds only the manual entries.
+	keyError?: ApiKeyError | SecretsFileError;
 };
 
 function providerIn(config: Config, name: string): ProviderConfig | undefined {
@@ -158,8 +162,17 @@ export class Providers {
 		options: ListModelsOptions = {},
 	): Promise<ProviderModelList> {
 		const provider = this.#require(name);
-		const resolved = await this.#resolve(name, provider);
-		const result = await listModels(resolved, provider.models ?? [], options);
+		const manualModels = provider.models ?? [];
+		let resolved: ResolvedProvider;
+		try {
+			resolved = await this.#resolve(name, provider);
+		} catch (error) {
+			if (error instanceof ApiKeyError || error instanceof SecretsFileError) {
+				return { models: mergeModels([], manualModels), keyError: error };
+			}
+			throw error;
+		}
+		const result = await listModels(resolved, manualModels, options);
 		if (result.error?.code === "authentication_failed") this.invalidate(name);
 		return {
 			...result,

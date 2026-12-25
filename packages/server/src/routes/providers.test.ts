@@ -649,6 +649,44 @@ describe("GET /api/providers/:name/models", () => {
 		expect(invalidate).not.toHaveBeenCalled();
 	});
 
+	it("returns the manual models when the key cannot be resolved", async () => {
+		const fetch = mockFetch(() => jsonResponse({ data: [] }));
+		await setUp(fetch, ["manual-1"]);
+		const models = [{ id: "manual-1", manual: true }];
+
+		await t.request("/api/secrets/oa-key", { method: "DELETE" });
+		const missing = await expectError(
+			t.request("/api/providers/oa/models"),
+			409,
+			"api_key_unavailable",
+		);
+		expect(missing.details).toEqual({ reason: "secret-not-found", models });
+
+		await t.json("PUT", "/api/providers/plan", {
+			type: "chatgpt",
+			models: ["manual-1"],
+		});
+		const signedOut = await expectError(
+			t.request("/api/providers/plan/models"),
+			409,
+			"api_key_unavailable",
+		);
+		expect(signedOut.details).toEqual({ reason: "chatgpt-signed-out", models });
+
+		writeFileSync(join(t.dataDir, "secrets.json"), `{"oa-key": '${SECRET}'}`, {
+			mode: 0o600,
+		});
+		const res = await t.request("/api/providers/oa/models");
+		expect(await res.clone().text()).not.toContain(SECRET);
+		const unreadable = await expectError(
+			Promise.resolve(res),
+			409,
+			"secrets_invalid",
+		);
+		expect(unreadable.details).toEqual({ models });
+		expect(fetch.calls).toHaveLength(0);
+	});
+
 	it("reports unknown providers, missing keys and invalid configs", async () => {
 		const fetch = mockFetch(() => jsonResponse({ data: [] }));
 		await setUp(fetch);
@@ -669,7 +707,7 @@ describe("GET /api/providers/:name/models", () => {
 			409,
 			"api_key_unavailable",
 		);
-		expect(error.details).toEqual({ reason: "secret-not-found" });
+		expect(error.details).toEqual({ reason: "secret-not-found", models: [] });
 
 		await t.json("PUT", "/api/providers/nobase", {
 			type: "openai-compatible",
