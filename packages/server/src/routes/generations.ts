@@ -18,7 +18,12 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { notFound } from "../errors.ts";
 import { GenerationCallParamSchema, IdParamSchema } from "../params.ts";
-import { type AppDeps, createRouter, errorResponses } from "../router.ts";
+import {
+	type AppDeps,
+	createRouter,
+	errorResponses,
+	jsonResponse,
+} from "../router.ts";
 import { generationSummaryView, storedGenerationView } from "../views.ts";
 
 const tags = ["generations"];
@@ -46,10 +51,7 @@ const listRoute = createRoute({
 		}),
 	},
 	responses: {
-		200: {
-			description: "A page of generations",
-			content: { "application/json": { schema: GenerationPageSchema } },
-		},
+		200: jsonResponse("A page of generations", GenerationPageSchema),
 		...errorResponses({ 400: ["invalid_cursor"] }),
 	},
 });
@@ -62,10 +64,7 @@ const getRoute = createRoute({
 		"Get a generation snapshot (settings, input, usage, LLM calls, tool runs)",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The generation",
-			content: { "application/json": { schema: GenerationSchema } },
-		},
+		200: jsonResponse("The generation", GenerationSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -79,10 +78,7 @@ const rawRoute = createRoute({
 		"The request body (one per call, as retries send the same body) and, per attempt in order, its response chunks with `t` in ms from the attempt's start. A call whose data is not recorded yet returns a null request body and no attempts. A generation or call that does not exist returns 404, also call 0 of a generation that ended before its first LLM call.",
 	request: { params: GenerationCallParamSchema },
 	responses: {
-		200: {
-			description: "The raw data recorded so far",
-			content: { "application/json": { schema: LlmCallRawSchema } },
-		},
+		200: jsonResponse("The raw data recorded so far", LlmCallRawSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -96,12 +92,7 @@ const contextRoute = createRoute({
 		"The context saved when the LLM call started, with each part's reference resolved: `system`, `tools` and `toolChoice` as saved, and each message's parts with their `ref`, `treatment` and the `part` it resolves to (null when the message or the part is not found). Output parts come from the generation's `output` or, while it has none, from the content of the message it writes. A generation or call that does not exist returns 404.",
 	request: { params: GenerationCallParamSchema },
 	responses: {
-		200: {
-			description: "The LLM call's context",
-			content: {
-				"application/json": { schema: ResolvedModelContextSchema },
-			},
-		},
+		200: jsonResponse("The LLM call's context", ResolvedModelContextSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -115,10 +106,7 @@ const tokensRoute = createRoute({
 		"Computed on each request, nothing is stored. Each element's size is counted with a generic tokenizer (o200k_base) over the text it was sent as; the counts are scaled to the input and output tokens the call reported (`scaled`), except when a part cannot be counted (a file that is not text), when the reported tokens beyond the counts are `unattributed`. The reported cached input tokens fill `cachedTokens` from the start: the tools, the system sections, then the message parts. Reported reasoning tokens go to the reasoning parts, unattributed when there are none. `input` follows the order of the context's `system`, `tools` and message parts (null: not counted); `output` covers the output parts the call wrote from `start`, null until the call ends. A generation or call that does not exist returns 404.",
 	request: { params: GenerationCallParamSchema },
 	responses: {
-		200: {
-			description: "The LLM call's estimated tokens",
-			content: { "application/json": { schema: LlmCallTokensSchema } },
-		},
+		200: jsonResponse("The LLM call's estimated tokens", LlmCallTokensSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });
@@ -157,10 +145,7 @@ const abortRoute = createRoute({
 		"Stops the request and keeps the partial output as `aborted`. Returns the generation once it has been finalized; its `status` tells whether it was cut off (it is `complete` or `error` when it ended first). A generation that is no longer running is returned as it is.",
 	request: { params: IdParamSchema },
 	responses: {
-		200: {
-			description: "The generation after the abort",
-			content: { "application/json": { schema: GenerationSchema } },
-		},
+		200: jsonResponse("The generation after the abort", GenerationSchema),
 		...errorResponses({ 404: ["not_found"] }),
 	},
 });

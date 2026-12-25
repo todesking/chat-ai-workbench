@@ -10,6 +10,8 @@ import {
 	BODY_ERRORS,
 	createRouter,
 	errorResponses,
+	jsonBody,
+	jsonResponse,
 } from "../router.ts";
 import { appSettingsView } from "../views.ts";
 
@@ -19,10 +21,10 @@ const statusRoute = createRoute({
 	tags: ["config"],
 	summary: "Whether config.json loaded successfully",
 	responses: {
-		200: {
-			description: "The config path and the load error, if any",
-			content: { "application/json": { schema: ConfigStatusSchema } },
-		},
+		200: jsonResponse(
+			"The config path and the load error, if any",
+			ConfigStatusSchema,
+		),
 		...errorResponses(),
 	},
 });
@@ -33,10 +35,7 @@ const getAppRoute = createRoute({
 	tags: ["config"],
 	summary: "Get the app settings",
 	responses: {
-		200: {
-			description: "The app settings",
-			content: { "application/json": { schema: AppSettingsSchema } },
-		},
+		200: jsonResponse("The app settings", AppSettingsSchema),
 		...errorResponses(),
 	},
 });
@@ -47,16 +46,10 @@ const patchAppRoute = createRoute({
 	tags: ["config"],
 	summary: "Update the app settings",
 	request: {
-		body: {
-			content: { "application/json": { schema: AppSettingsPatchSchema } },
-			required: true,
-		},
+		body: jsonBody(AppSettingsPatchSchema),
 	},
 	responses: {
-		200: {
-			description: "The updated app settings",
-			content: { "application/json": { schema: AppSettingsSchema } },
-		},
+		200: jsonResponse("The updated app settings", AppSettingsSchema),
 		...errorResponses(BODY_ERRORS, { 409: ["config_invalid"] }),
 	},
 });
@@ -68,10 +61,7 @@ const backupRoute = createRoute({
 	summary: "Back up the database",
 	description: "Writes a copy of the database into the backups directory.",
 	responses: {
-		201: {
-			description: "The path of the backup file",
-			content: { "application/json": { schema: BackupResultSchema } },
-		},
+		201: jsonResponse("The path of the backup file", BackupResultSchema),
 		...errorResponses(),
 	},
 });

@@ -1,18 +1,19 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { describe, expect, it } from "vitest";
-import { BODY_ERRORS, createRouter, errorResponses } from "./router.ts";
+import {
+	BODY_ERRORS,
+	createRouter,
+	errorResponses,
+	fileUploadHook,
+	jsonResponse,
+} from "./router.ts";
 
 describe("errorResponses", () => {
 	const route = createRoute({
 		method: "get",
 		path: "/item",
 		responses: {
-			200: {
-				description: "The item",
-				content: {
-					"application/json": { schema: z.object({ id: z.string() }) },
-				},
-			},
+			200: jsonResponse("The item", z.object({ id: z.string() })),
 			...errorResponses(BODY_ERRORS, { 404: ["not_found"] }),
 		},
 	});
@@ -41,5 +42,19 @@ describe("errorResponses", () => {
 		router.openapi(route, (c) => c.json({ id: "1" }, 404));
 		// @ts-expect-error: not a declared status
 		router.openapi(route, (c) => c.json({ id: "1" }, 201));
+	});
+});
+
+describe("fileUploadHook", () => {
+	const { error } = z.object({ id: z.string() }).safeParse({});
+
+	it.each<["form" | "param", string]>([
+		["form", "bad_request"],
+		["param", "validation_error"],
+	])("fails an invalid %s with %s", (target, code) => {
+		if (error === undefined) throw new Error("no error");
+		expect(() => fileUploadHook({ target, success: false, error })).toThrow(
+			expect.objectContaining({ status: 400, code }),
+		);
 	});
 });
