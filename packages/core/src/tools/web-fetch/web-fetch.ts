@@ -1,30 +1,15 @@
 import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import { countCodePoints, textRange } from "../../text-range.ts";
-import { CachedBlobSchema, readCachedBlob } from "../blob-cache.ts";
 import { KagiApiKeyError } from "../kagi.ts";
 import { networkErrorMessage } from "../network-error.ts";
 import { invalidOffsetMessage, withPartNotes } from "../partial-text.ts";
-import { discardBody, readBodyWithin } from "../response-body.ts";
 import { saveTextBlob } from "../text-blob.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
-import {
-	type AppTool,
-	defineTool,
-	type ToolFetchResponse,
-	type ToolResult,
-} from "../types.ts";
-import { ipLiteral, isBlockedAddress } from "./address.ts";
+import { type AppTool, defineTool, type ToolResult } from "../types.ts";
 import type { WebFetchCall } from "./call.ts";
 import { failureResult, toFailure, WebFetchFailure } from "./errors.ts";
-import {
-	type ContentType,
-	decodeBody,
-	HTML_MEDIA_TYPES,
-	parseContentType,
-	TEXT_MEDIA_TYPES,
-} from "./extract.ts";
-import { BlockedAddressError } from "./guarded-fetch.ts";
+import { decodeBody } from "./extract.ts";
 import {
 	type CachedKagiExtract,
 	cachedKagiExtract,
@@ -39,27 +24,17 @@ import {
 	WEB_FETCH_TOOL_NAME,
 	type WebFetchLimits,
 } from "./limits.ts";
+import {
+	cachedPage,
+	cacheKey,
+	isHttpUrl,
+	loadPage,
+	type PageResponse,
+} from "./page.ts";
+import { isJsonMediaType, isXmlMediaType } from "./page-type.ts";
 
 export const WEB_FETCH_DEFAULT_MAX_CHARS = 100_000;
 export const WEB_FETCH_DEFAULT_CACHE_MAX_AGE = 86_400;
-
-const REQUEST_HEADERS = {
-	"user-agent":
-		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-	accept:
-		"text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,application/json;q=0.8,application/xml;q=0.8,text/xml;q=0.8,application/pdf;q=0.8,*/*;q=0.1",
-};
-
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-
-function isHttpUrl(value: string): boolean {
-	try {
-		const { protocol } = new URL(value);
-		return protocol === "http:" || protocol === "https:";
-	} catch {
-		return false;
-	}
-}
 
 const inputSchema = z.strictObject({
 	url: z
@@ -100,271 +75,6 @@ const optionsSchema = z.strictObject({
 			"When fetching a page directly fails (HTTP 401, 403, 429, 451 or 5xx, or no content could be extracted), send its https URL to the Kagi Extract API and fetch it again through Kagi. Needs tools.web_fetch.apiKey; Kagi charges for each page",
 	}),
 });
-
-const CachedResponseSchema = CachedBlobSchema.extend({
-	finalUrl: z.string(),
-	status: z.number().int(),
-	// The Content-Type header, kept apart from the blob's media type because
-	// blobs are deduplicated by content.
-	contentType: z.string(),
-});
-type CachedResponse = z.infer<typeof CachedResponseSchema>;
-
-// The URL without its fragment.
-function cacheKey(url: string): string {
-	const parsed = new URL(url);
-	parsed.hash = "";
-	return parsed.href;
-}
-
-function checkDestination(url: string): void {
-	if (!isHttpUrl(url)) {
-		throw new WebFetchFailure(
-			"invalid_url",
-			`Not an http or https URL: ${url}`,
-		);
-	}
-	const literal = ipLiteral(new URL(url).hostname);
-	if (literal !== undefined && isBlockedAddress(literal)) {
-		throw new BlockedAddressError(literal, literal);
-	}
-}
-
-function tooLarge(maxBytes: number, status: number): WebFetchFailure {
-	return new WebFetchFailure(
-		"too_large",
-		`The response body exceeds ${maxBytes} bytes`,
-		{ status },
-	);
-}
-
-type FetchedPage = {
-	finalUrl: string;
-	response: ToolFetchResponse;
-};
-
-async function fetchFollowingRedirects(
-	{ url, limits, ctx }: WebFetchCall,
-	signal: AbortSignal,
-): Promise<FetchedPage> {
-	let current = url;
-	for (let redirects = 0; ; redirects++) {
-		checkDestination(current);
-		const response = await ctx.fetch(current, {
-			headers: { ...REQUEST_HEADERS },
-			redirect: "manual",
-			signal,
-		});
-		const location = response.headers.get("location");
-		if (!REDIRECT_STATUSES.has(response.status) || location === null) {
-			return { finalUrl: current, response };
-		}
-		await discardBody(response);
-		if (redirects >= limits.maxRedirects) {
-			throw new WebFetchFailure(
-				"too_many_redirects",
-				`More than ${limits.maxRedirects} redirects`,
-				{ status: response.status },
-			);
-		}
-		try {
-			current = new URL(location, current).href;
-		} catch {
-			throw new WebFetchFailure(
-				"invalid_url",
-				`Invalid redirect location: ${location}`,
-				{ status: response.status },
-			);
-		}
-	}
-}
-
-type PageKind = "html" | "text" | "pdf";
-
-type PageType = { kind: PageKind; contentType: ContentType };
-
-const PDF_MEDIA_TYPES = ["application/pdf", "application/x-pdf"];
-const OCTET_STREAM_MEDIA_TYPES = [
-	"application/octet-stream",
-	"binary/octet-stream",
-];
-
-const PDF_SIGNATURE = "%PDF-";
-const PDF_SIGNATURE_WINDOW = 1024;
-
-function hasPdfSignature(bytes: Uint8Array): boolean {
-	const head = new TextDecoder("latin1").decode(
-		bytes.subarray(0, PDF_SIGNATURE_WINDOW),
-	);
-	return head.includes(PDF_SIGNATURE);
-}
-
-function isJsonMediaType(mediaType: string): boolean {
-	return (
-		mediaType === "application/json" ||
-		mediaType === "text/json" ||
-		mediaType.endsWith("+json")
-	);
-}
-
-function isXmlMediaType(mediaType: string): boolean {
-	return (
-		mediaType === "application/xml" ||
-		mediaType === "text/xml" ||
-		mediaType.endsWith("+xml")
-	);
-}
-
-// The kind of page for a Content-Type header, or "octet-stream" when the
-// body decides it. Undefined when the type is not handled.
-function declaredKind(
-	contentType: ContentType | undefined,
-): PageKind | "octet-stream" | undefined {
-	if (contentType === undefined) return undefined;
-	const { mediaType } = contentType;
-	if (HTML_MEDIA_TYPES.includes(mediaType)) return "html";
-	if (
-		TEXT_MEDIA_TYPES.includes(mediaType) ||
-		isJsonMediaType(mediaType) ||
-		isXmlMediaType(mediaType)
-	) {
-		return "text";
-	}
-	if (PDF_MEDIA_TYPES.includes(mediaType)) return "pdf";
-	if (OCTET_STREAM_MEDIA_TYPES.includes(mediaType)) return "octet-stream";
-	return undefined;
-}
-
-// Used both for fetched responses and cached ones. An octet-stream body is a
-// PDF when `%PDF-` appears within its first 1024 bytes.
-function pageType(
-	header: string | null,
-	bytes: Uint8Array,
-): PageType | undefined {
-	const contentType = parseContentType(header);
-	const declared = declaredKind(contentType);
-	if (contentType === undefined || declared === undefined) return undefined;
-	if (declared !== "octet-stream") return { kind: declared, contentType };
-	return hasPdfSignature(bytes) ? { kind: "pdf", contentType } : undefined;
-}
-
-function unsupportedType(
-	header: string | null,
-	status: number,
-	detail?: string,
-) {
-	return new WebFetchFailure(
-		"unsupported_type",
-		`Unsupported content type: ${header ?? "(none)"}${detail === undefined ? "" : ` (${detail})`}`,
-		{ status },
-	);
-}
-
-type PageResponse = {
-	finalUrl: string;
-	status: number;
-	type: PageType;
-	bytes: Uint8Array;
-	raw: ToolResultBlob;
-	fetchedAt: string;
-	cached: boolean;
-};
-
-async function fetchPage(
-	call: WebFetchCall,
-	signal: AbortSignal,
-): Promise<PageResponse> {
-	const { limits, ctx } = call;
-	const fetchedAt = ctx.now().toISOString();
-	const { finalUrl, response } = await fetchFollowingRedirects(call, signal);
-	const status = response.status;
-	if (status < 200 || status >= 300) {
-		await discardBody(response);
-		throw new WebFetchFailure("http_error", `HTTP status ${status}`, {
-			status,
-			url: finalUrl,
-		});
-	}
-	const contentTypeHeader = response.headers.get("content-type");
-	const declared = declaredKind(parseContentType(contentTypeHeader));
-	if (declared === undefined) {
-		await discardBody(response);
-		throw unsupportedType(contentTypeHeader, status);
-	}
-	// An octet-stream body may be a PDF, so it gets the PDF limit until read.
-	const maxBytes =
-		declared === "html" || declared === "text"
-			? limits.maxBytes
-			: limits.maxPdfBytes;
-	const bytes = await readBodyWithin(response, maxBytes, signal, () =>
-		tooLarge(maxBytes, status),
-	);
-	const type = pageType(contentTypeHeader, bytes);
-	if (type === undefined) {
-		throw unsupportedType(contentTypeHeader, status, "the body is not a PDF");
-	}
-	const rawMediaType = contentTypeHeader ?? type.contentType.mediaType;
-	const raw = {
-		blobHash: await ctx.saveBlob(bytes, rawMediaType),
-		mediaType: rawMediaType,
-	};
-	return {
-		finalUrl,
-		status,
-		type,
-		bytes,
-		raw,
-		fetchedAt,
-		cached: false,
-	};
-}
-
-function cachedPage({
-	url,
-	cacheMaxAge,
-	ctx,
-}: WebFetchCall): PageResponse | undefined {
-	const entry = readCachedBlob(
-		ctx,
-		cacheKey(url),
-		CachedResponseSchema,
-		cacheMaxAge,
-	);
-	if (entry === undefined) return undefined;
-	const { value, bytes } = entry;
-	const type = pageType(value.contentType, bytes);
-	if (type === undefined) return undefined;
-	return {
-		finalUrl: value.finalUrl,
-		status: value.status,
-		type,
-		bytes,
-		raw: { blobHash: value.rawBlobHash, mediaType: value.contentType },
-		fetchedAt: value.fetchedAt,
-		cached: true,
-	};
-}
-
-// Fetches the page and caches the response when it was not in the cache.
-async function loadPage(
-	call: WebFetchCall,
-	cached: PageResponse | undefined,
-	signal: AbortSignal,
-): Promise<PageResponse> {
-	if (cached !== undefined) return cached;
-	const page = await fetchPage(call, signal);
-	if (call.cacheMaxAge > 0) {
-		const value: CachedResponse = {
-			finalUrl: page.finalUrl,
-			status: page.status,
-			contentType: page.raw.mediaType,
-			rawBlobHash: page.raw.blobHash,
-			fetchedAt: page.fetchedAt,
-		};
-		call.ctx.cache.set(cacheKey(call.url), value);
-	}
-	return page;
-}
 
 type ExtractedBody = { text: string; mediaType: string };
 
