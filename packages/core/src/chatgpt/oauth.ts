@@ -88,6 +88,15 @@ export type ChatGptAuthOptions = ChatGptOAuthClientOptions & {
 	events?: AppEventPublisher;
 };
 
+class LoginError extends Error {
+	readonly code: ChatGptLoginErrorCode;
+
+	constructor(code: ChatGptLoginErrorCode, message: string) {
+		super(message);
+		this.code = code;
+	}
+}
+
 type PendingLogin = {
 	provider: string;
 	redirectUri: string;
@@ -97,6 +106,13 @@ type PendingLogin = {
 	expiresAt: number;
 };
 
+type SignInTokens = TokenResponse & {
+	refresh_token: string;
+	id_token: string;
+};
+
+type Identity = { subject: string; email: string | undefined };
+
 function randomToken(): string {
 	return randomBytes(32).toString("base64url");
 }
@@ -104,6 +120,44 @@ function randomToken(): string {
 function splitScopes(scope: string | undefined): string[] | undefined {
 	if (scope === undefined) return undefined;
 	return scope.split(" ").filter((s) => s !== "");
+}
+
+function authorizationCode(
+	params: ChatGptCallbackParams,
+	expiresAt: number,
+	now: number,
+): string {
+	if (now >= expiresAt) {
+		throw new LoginError("expired-state", "The sign-in request has expired");
+	}
+	if (params.error !== undefined) {
+		const description =
+			params.error_description === undefined
+				? ""
+				: `: ${params.error_description}`;
+		throw new LoginError(
+			"authorization-denied",
+			`Authorization failed (${params.error})${description}`,
+		);
+	}
+	if (params.code === undefined || params.code === "") {
+		throw new LoginError(
+			"missing-code",
+			"The callback has no authorization code",
+		);
+	}
+	return params.code;
+}
+
+function grantedScopes(scope: string | undefined): string[] {
+	const scopes = splitScopes(scope) ?? [];
+	if (!scopes.includes(CHATGPT_REQUIRED_SCOPE)) {
+		throw new LoginError(
+			"missing-scope",
+			`The ${CHATGPT_REQUIRED_SCOPE} scope was not granted`,
+		);
+	}
+	return scopes;
 }
 
 function registrationOf(account: ChatGptAccount): ChatGptAccount {
@@ -169,10 +223,7 @@ export class ChatGptAuth {
 		params: ChatGptCallbackParams,
 	): Promise<ChatGptCallbackResult> {
 		const now = this.#now();
-		const pending =
-			params.state === undefined ? undefined : this.#pending.get(params.state);
-		if (params.state !== undefined) this.#pending.delete(params.state);
-		this.#prunePending(now);
+		const pending = this.#takePending(params.state, now);
 		if (pending === undefined) {
 			return {
 				ok: false,
@@ -182,90 +233,29 @@ export class ChatGptAuth {
 			};
 		}
 		const { provider } = pending;
-		const fail = (
-			code: ChatGptLoginErrorCode,
-			message: string,
-		): ChatGptCallbackResult => ({ ok: false, provider, code, message });
-		if (now >= pending.expiresAt) {
-			return fail("expired-state", "The sign-in request has expired");
-		}
-		if (params.error !== undefined) {
-			const description =
-				params.error_description === undefined
-					? ""
-					: `: ${params.error_description}`;
-			return fail(
-				"authorization-denied",
-				`Authorization failed (${params.error})${description}`,
-			);
-		}
-		if (params.code === undefined || params.code === "") {
-			return fail("missing-code", "The callback has no authorization code");
-		}
-		const clientId = params.client_id || pending.clientId;
-		if (params.client_id) this.#saveClientId(provider, params.client_id);
-
-		let tokens: TokenResponse;
 		try {
-			tokens = await this.#client.exchangeCode({
+			const code = authorizationCode(params, pending.expiresAt, now);
+			const clientId = params.client_id || pending.clientId;
+			// Before the exchange, so that a retry reuses the registration.
+			if (params.client_id) this.#saveClientId(provider, params.client_id);
+			const tokens = await this.#exchangeCode(pending, clientId, code);
+			const identity = await this.#verifyIdToken(
+				tokens.id_token,
 				clientId,
-				code: params.code,
-				verifier: pending.verifier,
-				redirectUri: pending.redirectUri,
-			});
+				pending.nonce,
+			);
+			const scopes = grantedScopes(tokens.scope ?? params.scope);
+			this.#saveSignIn(provider, clientId, tokens, identity, scopes);
+			return { ok: true, provider };
 		} catch (error) {
-			if (error instanceof OAuthRequestError) {
-				return fail(
-					"token-exchange-failed",
-					`Token exchange failed: ${error.message}`,
-				);
-			}
-			return fail(
-				"invalid-token-response",
-				"The token endpoint returned an unexpected response",
-			);
+			if (!(error instanceof LoginError)) throw error;
+			return {
+				ok: false,
+				provider,
+				code: error.code,
+				message: error.message,
+			};
 		}
-		if (tokens.refresh_token === undefined || tokens.id_token === undefined) {
-			return fail(
-				"invalid-token-response",
-				"The token response lacks a refresh token or an ID token",
-			);
-		}
-
-		const identity = await this.#client.verifyIdToken(tokens.id_token, {
-			clientId,
-			nonce: pending.nonce,
-		});
-		if (!identity.ok) {
-			return fail("invalid-id-token", `Invalid ID token: ${identity.reason}`);
-		}
-		const { subject, email } = identity;
-
-		const scopes = splitScopes(tokens.scope ?? params.scope) ?? [];
-		if (!scopes.includes(CHATGPT_REQUIRED_SCOPE)) {
-			return fail(
-				"missing-scope",
-				`The ${CHATGPT_REQUIRED_SCOPE} scope was not granted`,
-			);
-		}
-
-		const savedAt = this.#now();
-		this.#file.set(provider, {
-			clientId,
-			subject,
-			...(email === undefined ? {} : { email }),
-			idToken: tokens.id_token,
-			accessToken: tokens.access_token,
-			refreshToken: tokens.refresh_token,
-			expiresAt: savedAt + tokens.expires_in * 1000,
-			earliestRefreshAt: (tokens.earliest_refresh_at ?? 0) * 1000,
-			scopes,
-			savedAt,
-			status: "signed-in",
-		});
-		this.#refreshRequested.delete(provider);
-		this.#signInChanged(provider);
-		return { ok: true, provider };
 	}
 
 	getAccessToken(provider: string): Promise<string> {
@@ -339,6 +329,17 @@ export class ChatGptAuth {
 		};
 	}
 
+	// A state can be used only once, whatever comes of it.
+	#takePending(
+		state: string | undefined,
+		now: number,
+	): PendingLogin | undefined {
+		const pending = state === undefined ? undefined : this.#pending.get(state);
+		if (state !== undefined) this.#pending.delete(state);
+		this.#prunePending(now);
+		return pending;
+	}
+
 	#prunePending(now: number): void {
 		for (const [state, pending] of this.#pending) {
 			if (now >= pending.expiresAt) this.#pending.delete(state);
@@ -351,6 +352,84 @@ export class ChatGptAuth {
 		this.#file.set(provider, { clientId });
 		// A new registration drops the tokens of the previous one.
 		if (account?.status !== undefined) this.#signInChanged(provider);
+	}
+
+	async #exchangeCode(
+		pending: PendingLogin,
+		clientId: string,
+		code: string,
+	): Promise<SignInTokens> {
+		let tokens: TokenResponse;
+		try {
+			tokens = await this.#client.exchangeCode({
+				clientId,
+				code,
+				verifier: pending.verifier,
+				redirectUri: pending.redirectUri,
+			});
+		} catch (error) {
+			if (error instanceof OAuthRequestError) {
+				throw new LoginError(
+					"token-exchange-failed",
+					`Token exchange failed: ${error.message}`,
+				);
+			}
+			throw new LoginError(
+				"invalid-token-response",
+				"The token endpoint returned an unexpected response",
+			);
+		}
+		const { refresh_token, id_token } = tokens;
+		if (refresh_token === undefined || id_token === undefined) {
+			throw new LoginError(
+				"invalid-token-response",
+				"The token response lacks a refresh token or an ID token",
+			);
+		}
+		return { ...tokens, refresh_token, id_token };
+	}
+
+	async #verifyIdToken(
+		idToken: string,
+		clientId: string,
+		nonce: string,
+	): Promise<Identity> {
+		const result = await this.#client.verifyIdToken(idToken, {
+			clientId,
+			nonce,
+		});
+		if (!result.ok) {
+			throw new LoginError(
+				"invalid-id-token",
+				`Invalid ID token: ${result.reason}`,
+			);
+		}
+		return result;
+	}
+
+	#saveSignIn(
+		provider: string,
+		clientId: string,
+		tokens: SignInTokens,
+		{ subject, email }: Identity,
+		scopes: string[],
+	): void {
+		const savedAt = this.#now();
+		this.#file.set(provider, {
+			clientId,
+			subject,
+			...(email === undefined ? {} : { email }),
+			idToken: tokens.id_token,
+			accessToken: tokens.access_token,
+			refreshToken: tokens.refresh_token,
+			expiresAt: savedAt + tokens.expires_in * 1000,
+			earliestRefreshAt: (tokens.earliest_refresh_at ?? 0) * 1000,
+			scopes,
+			savedAt,
+			status: "signed-in",
+		});
+		this.#refreshRequested.delete(provider);
+		this.#signInChanged(provider);
 	}
 
 	#signInChanged(provider: string): void {
