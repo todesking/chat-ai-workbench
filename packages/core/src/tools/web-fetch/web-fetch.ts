@@ -6,6 +6,7 @@ import { KagiApiKeyError } from "../kagi.ts";
 import { networkErrorMessage } from "../network-error.ts";
 import { invalidOffsetMessage, withPartNotes } from "../partial-text.ts";
 import { discardBody, readBodyWithin } from "../response-body.ts";
+import { saveTextBlob } from "../text-blob.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
 	type AppTool,
@@ -531,10 +532,7 @@ async function textResult(
 		WEB_FETCH_TOOL_NAME,
 		"url",
 	);
-	const blob = {
-		blobHash: await ctx.saveBlob(new TextEncoder().encode(bodyText), mediaType),
-		mediaType,
-	};
+	const blob = await saveTextBlob(ctx, bodyText, mediaType);
 	Object.assign(output, {
 		fetchedAt: source.fetchedAt,
 		totalChars,

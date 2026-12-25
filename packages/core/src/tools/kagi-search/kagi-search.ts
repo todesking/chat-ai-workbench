@@ -16,6 +16,7 @@ import {
 } from "../kagi.ts";
 import { networkErrorMessage } from "../network-error.ts";
 import { readBodyWithin } from "../response-body.ts";
+import { saveTextBlob } from "../text-blob.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
 	type AppTool,
@@ -371,13 +372,7 @@ async function listingRaw(
 	const [first] = pages;
 	if (first !== undefined && pages.length === 1) return first.raw;
 	const text = `[${pages.map((page) => page.rawText).join(",")}]`;
-	return {
-		blobHash: await ctx.saveBlob(
-			new TextEncoder().encode(text),
-			RAW_MEDIA_TYPE,
-		),
-		mediaType: RAW_MEDIA_TYPE,
-	};
+	return saveTextBlob(ctx, text, RAW_MEDIA_TYPE);
 }
 
 function oldest(times: readonly string[]): string {
@@ -442,21 +437,11 @@ async function searchResult(
 		items.length < limit || (listing.exhausted && listing.items.length <= end)
 			? null
 			: end;
-	const body = {
-		blobHash: await ctx.saveBlob(
-			new TextEncoder().encode(
-				kagiSearchMarkdown(
-					query,
-					items,
-					offset,
-					listing.items.length,
-					nextOffset,
-				),
-			),
-			BODY_MEDIA_TYPE,
-		),
-		mediaType: BODY_MEDIA_TYPE,
-	};
+	const body = await saveTextBlob(
+		ctx,
+		kagiSearchMarkdown(query, items, offset, listing.items.length, nextOffset),
+		BODY_MEDIA_TYPE,
+	);
 	const output: JsonObject = {
 		query,
 		offset,

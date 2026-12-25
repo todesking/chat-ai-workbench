@@ -4,6 +4,7 @@ import { RepositoryError } from "../../db/errors.ts";
 import { isTextMediaType } from "../../media-type.ts";
 import type { ProjectDocumentReader } from "../../projects/reader.ts";
 import { invalidOffsetMessage, withPartNotes } from "../partial-text.ts";
+import { saveTextBlob } from "../text-blob.ts";
 import {
 	defineTool,
 	type Tool,
@@ -133,13 +134,7 @@ export const readProjectDocumentTool = defineTool({
 		if (nextOffset !== null) output.nextOffset = nextOffset;
 		return {
 			output,
-			body: {
-				blobHash: await ctx.saveBlob(
-					new TextEncoder().encode(bodyText),
-					mediaType,
-				),
-				mediaType,
-			},
+			body: await saveTextBlob(ctx, bodyText, mediaType),
 		};
 	},
 });
