@@ -85,7 +85,7 @@ scene(
 		checks: [
 			"Under Parameters there are only Temperature, with Not sent to this provider under it, and Reasoning, which shows Medium with a warning in another color under it.",
 			"Options of the provider has four selects (textVerbosity, reasoningSummary, reasoningContext and serviceTier), each with its label above and its description under it, in two columns on the wide screen and in one on the narrow one.",
-			"Compact history above (tokens) is a narrow field between the tools and the options of the provider, its description under it.",
+			"Compact history above (tokens) is a field between Max steps and the options of the provider, its description under it, and as wide as Max steps.",
 			"No text is cut off or runs into another field.",
 			"In the image of the whole dialog, Provider options shows only the user option as JSON.",
 			"In twice, Provider options has a red border and a red text naming textVerbosity under it.",

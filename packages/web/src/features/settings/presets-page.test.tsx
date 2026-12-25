@@ -19,7 +19,12 @@ const PRESETS: Preset[] = [
 	{
 		id: "b",
 		name: "Smart",
-		settings: { provider: "p", model: "large", system: "Be thorough." },
+		settings: {
+			provider: "p",
+			model: "large",
+			system: "Be thorough.",
+			compactThreshold: 5000,
+		},
 	},
 ];
 
@@ -207,7 +212,7 @@ describe("presets page", () => {
 		]);
 	});
 
-	it("replaces the settings of an edited preset", async () => {
+	it("replaces the settings of an edited preset, keeping those not edited", async () => {
 		const api = presetApi();
 		await renderApp("/settings/presets");
 		await userEvent.click(
@@ -228,7 +233,12 @@ describe("presets page", () => {
 				"/api/presets/b",
 				{
 					name: "Smart",
-					settings: { provider: "p", model: "large", params: { seed: 3 } },
+					settings: {
+						provider: "p",
+						model: "large",
+						params: { seed: 3 },
+						compactThreshold: 5000,
+					},
 				},
 			],
 		]);
