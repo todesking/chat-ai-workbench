@@ -34,7 +34,7 @@ import {
 } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
-import { ApiError, errorResponse, validationError } from "../errors.ts";
+import { ApiError, validationError } from "../errors.ts";
 import { IdParamSchema, ProjectDocumentParamSchema } from "../params.ts";
 import {
 	type AppDeps,
@@ -451,7 +451,7 @@ export function projectRoutes(deps: AppDeps) {
 				publish(id);
 				return c.json(documentView(document), 201);
 			},
-			(result, c) => {
+			(result) => {
 				if (result.success) return;
 				if (result.target === "form") {
 					throw new ApiError(
@@ -460,7 +460,7 @@ export function projectRoutes(deps: AppDeps) {
 						"The request needs one `file` field holding a file",
 					);
 				}
-				return errorResponse(c, validationError(result.error, result.target));
+				throw validationError(result.error, result.target);
 			},
 		)
 		.openapi(getDocumentRoute, (c) => {

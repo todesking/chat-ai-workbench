@@ -6,12 +6,7 @@ import {
 } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
-import {
-	ApiError,
-	errorResponse,
-	notFound,
-	validationError,
-} from "../errors.ts";
+import { ApiError, notFound, validationError } from "../errors.ts";
 import { BlobHashParamSchema } from "../params.ts";
 import {
 	type AppDeps,
@@ -98,7 +93,7 @@ export function blobRoutes(deps: AppDeps) {
 				});
 				return c.json(uploaded, 201);
 			},
-			(result, c) => {
+			(result) => {
 				if (result.success) return;
 				if (result.target === "form") {
 					throw new ApiError(
@@ -107,7 +102,7 @@ export function blobRoutes(deps: AppDeps) {
 						"The request needs one `file` field holding a file",
 					);
 				}
-				return errorResponse(c, validationError(result.error, result.target));
+				throw validationError(result.error, result.target);
 			},
 		)
 		.openapi(blobRoute, (c) => {

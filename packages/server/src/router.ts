@@ -113,11 +113,20 @@ const ERROR_STATUSES = [
 	400, 403, 404, 409, 413, 415, 500, 502, 503,
 ] as const satisfies readonly ErrorStatus[];
 
+type KeysOfEach<T> = T extends unknown ? keyof T : never;
+
+// Only the declared statuses are keys: optional ones would make
+// @hono/zod-openapi accept any response body.
+type ErrorResponses<T extends RouteErrors> = Record<
+	(keyof typeof COMMON_ERRORS | KeysOfEach<T>) & ErrorStatus,
+	ErrorResponseSpec
+>;
+
 // The error responses of a route: for each status, the codes it may come
 // with (listed in the OpenAPI document as an enum), with COMMON_ERRORS added.
-export function errorResponses(
-	...routeErrors: RouteErrors[]
-): Partial<Record<ErrorStatus, ErrorResponseSpec>> {
+export function errorResponses<T extends RouteErrors[]>(
+	...routeErrors: T
+): ErrorResponses<T[number]> {
 	const responses: Partial<Record<ErrorStatus, ErrorResponseSpec>> = {};
 	for (const status of ERROR_STATUSES) {
 		const codes = new Set(
@@ -133,5 +142,7 @@ export function errorResponses(
 			},
 		};
 	}
-	return responses;
+	// The loop fills exactly the statuses of COMMON_ERRORS and routeErrors,
+	// which TypeScript cannot follow.
+	return responses as ErrorResponses<T[number]>;
 }
