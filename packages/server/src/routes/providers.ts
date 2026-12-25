@@ -1,4 +1,10 @@
-import type { LlmError, LlmErrorCode, ModelInfo } from "@caw/core";
+import {
+	ApiKeyError,
+	type LlmError,
+	type LlmErrorCode,
+	type ModelInfo,
+	type SecretsFileError,
+} from "@caw/core";
 import {
 	type JsonValue,
 	ModelListSchema,
@@ -127,7 +133,7 @@ const modelsRoute = createRoute({
 	tags: ["providers"],
 	summary: "List the provider's models",
 	description:
-		"Asks the provider's model list API (so it doubles as a connection check) and merges in the models configured by hand. If the API fails, the error is returned with the provider's HTTP status and response in `details` (and the manual models in `details.models`).",
+		"Asks the provider's model list API (so it doubles as a connection check) and merges in the models configured by hand. If the API fails, the error is returned with the provider's HTTP status and response in `details` (and the manual models in `details.models`). The manual models are also in `details.models` when the API key cannot be resolved.",
 	request: { params: ProviderIdParamSchema },
 	responses: {
 		200: {
@@ -172,6 +178,18 @@ function modelListError(
 	);
 }
 
+function keyError(
+	error: ApiKeyError | SecretsFileError,
+	models: ModelInfo[],
+): ApiError {
+	return error instanceof ApiKeyError
+		? new ApiError(409, "api_key_unavailable", error.message, {
+				reason: error.code,
+				models,
+			})
+		: new ApiError(409, "secrets_invalid", error.message, { models });
+}
+
 export function providerRoutes(deps: AppDeps) {
 	const { config, providers } = deps;
 	return createRouter()
@@ -204,6 +222,9 @@ export function providerRoutes(deps: AppDeps) {
 				signal: c.req.raw.signal,
 				...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
 			});
+			if (result.keyError !== undefined) {
+				throw keyError(result.keyError, result.models);
+			}
 			if (result.error !== undefined) {
 				throw modelListError(result.error, result.models, result.apiKey);
 			}
