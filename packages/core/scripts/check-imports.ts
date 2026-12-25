@@ -43,7 +43,7 @@ export const ALLOWED: Record<string, readonly string[]> = {
 };
 
 const TEST_FILE =
-	/\.test\.ts$|(?:^|\/)test-helpers\.ts$|^tools\/web-fetch\/fixtures\.ts$/;
+	/\.test\.ts$|(?:^|\/)(?:test-helpers|(?:[^/]+-)?fixtures)\.ts$/;
 const SOURCE_FILE = /\.ts$/;
 // Looks only at what is right before the path, so that no form of the import
 // clause can hide it.

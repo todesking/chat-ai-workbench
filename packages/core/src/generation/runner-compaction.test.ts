@@ -17,13 +17,15 @@ import { addMessage, getMessage } from "../db/messages.ts";
 import { searchConversations } from "../db/search.ts";
 import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { streamLlm } from "../llm/adapter.ts";
+import { anthropicTextStream } from "../llm/anthropic-fixtures.ts";
 import {
-	anthropicTextStream,
-	type MockResponse,
-	mockFetch,
 	openaiCompactionItem,
 	openaiOutputStream,
 	openaiSearchAction,
+} from "../llm/openai-fixtures.ts";
+import {
+	type MockResponse,
+	mockFetch,
 	type SseEvent,
 	sseChunks,
 } from "../llm/test-helpers.ts";

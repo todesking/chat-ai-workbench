@@ -13,16 +13,18 @@ import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { streamLlm } from "../llm/adapter.ts";
+import { anthropicTextStream } from "../llm/anthropic-fixtures.ts";
 import {
-	anthropicTextStream,
-	type MockResponse,
-	mockFetch,
 	openaiFailedWebSearchStream,
 	openaiResponsesStream,
 	openaiSearchAction,
 	openaiWebSearchStream,
 	openaiWebSearchText,
 	openaiWebSearchToolCallStream,
+} from "../llm/openai-fixtures.ts";
+import {
+	type MockResponse,
+	mockFetch,
 	type SseEvent,
 	sseChunks,
 } from "../llm/test-helpers.ts";

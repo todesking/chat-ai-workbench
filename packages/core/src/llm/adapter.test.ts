@@ -12,8 +12,8 @@ import {
 	anthropicThinkingStream,
 	anthropicToolCallStream,
 	anthropicWebSearchStream,
-	type MockResponse,
-	mockFetch,
+} from "./anthropic-fixtures.ts";
+import {
 	openaiCompactionItem,
 	openaiCompatibleStream,
 	openaiFailedWebSearchStream,
@@ -23,6 +23,10 @@ import {
 	openaiToolCallStream,
 	openaiWebSearchStream,
 	openaiWebSearchText,
+} from "./openai-fixtures.ts";
+import {
+	type MockResponse,
+	mockFetch,
 	type SseEvent,
 	sseChunks,
 } from "./test-helpers.ts";

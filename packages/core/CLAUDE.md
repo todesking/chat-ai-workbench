@@ -40,4 +40,4 @@ After editing `schema.ts`, run `pnpm --filter @caw/core db:generate --name <chan
 
 ## Test helpers
 
-`mockLlm` (`src/generation/test-helpers.ts`: an LLM adapter driven by hand), `testToolContext` (`src/tools/test-helpers.ts`), the SSE fixtures of `src/llm/test-helpers.ts`, and `pdfBytes` (`src/tools/web-fetch/fixtures.ts`), which builds PDFs from code.
+`mockLlm` (`src/generation/test-helpers.ts`: an LLM adapter driven by hand), `testToolContext` (`src/tools/test-helpers.ts`), the SSE fixtures of `src/llm` (`openai-fixtures.ts`, `anthropic-fixtures.ts`), and `pdfBytes` (`src/tools/web-fetch/fixtures.ts`), which builds PDFs from code.
