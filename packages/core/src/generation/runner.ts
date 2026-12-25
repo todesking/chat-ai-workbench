@@ -24,13 +24,15 @@ import type {
 	GenerationEventBuffer,
 	GenerationEventObserver,
 } from "./events.ts";
-import { type ExecutionEnvironment, GenerationExecution } from "./execution.ts";
+import { GenerationExecution } from "./execution.ts";
+import { GenerationOutput } from "./output.ts";
 import { type GenerationPlan, replyPlan } from "./plan.ts";
 import { type PostMessagesInput, prepareMessages } from "./prepare.ts";
 import { withProjectDocumentTools } from "./project-context.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { TitleGenerations } from "./title.ts";
 import type {
+	ExecutionEnvironment,
 	GenerationConfigSource,
 	GenerationProviderSource,
 	Outcome,
@@ -373,13 +375,14 @@ export class GenerationRunner {
 			now: this.#now,
 			logger: this.#logger,
 		});
+		const output = new GenerationOutput(recorder, buffer);
 		const execution = new GenerationExecution(this.#env, generation, plan, {
-			buffer,
+			output,
 			recorder,
 			signal,
 		});
 		const stopFlushing = recorder.flushPeriodically(
-			execution,
+			output,
 			this.#flushIntervalMs,
 		);
 		let outcome: Outcome;
@@ -407,7 +410,7 @@ export class GenerationRunner {
 				);
 			}
 		}
-		const event = recorder.finalize(execution, outcome);
+		const event = recorder.finalize(output, outcome);
 		buffer.push(event);
 		this.#generationChanged(generation);
 		// A finished title generation has set the title, unless it was unusable

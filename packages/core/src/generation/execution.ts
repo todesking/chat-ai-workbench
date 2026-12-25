@@ -1,10 +1,6 @@
-import { randomUUID } from "node:crypto";
 import {
-	type CompactionPart,
-	type ContentPart,
 	DEFAULT_PREFETCH_MAX_URLS,
 	formatIssues,
-	type GenerationEventData,
 	type GenerationSettings,
 	type JsonObject,
 	type JsonValue,
@@ -12,9 +8,7 @@ import {
 	type ModelContext,
 	type PrefetchUrls,
 	type ProjectContext,
-	type ReasoningPart,
 	type SettingsIssue,
-	type TextPart,
 	type ToolCallPart,
 	type ToolResultPart,
 } from "@caw/shared";
@@ -29,12 +23,6 @@ import {
 	renderModelContext,
 } from "../context/render.ts";
 import { getBlob, putBlob } from "../db/blobs.ts";
-import type { Db } from "../db/database.ts";
-import {
-	type LlmCallRecord,
-	sumUsage,
-	type ToolRunRecord,
-} from "../db/generation-records.ts";
 import { getMessageGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
@@ -49,38 +37,17 @@ import {
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
 import { projectDocumentReader } from "../projects/reader.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
-import type { ToolExecutionContext, ToolFetch } from "../tools/types.ts";
+import type { ToolExecutionContext } from "../tools/types.ts";
 import { WEB_FETCH_TOOL_NAME } from "../tools/web-fetch/limits.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
-import type { GenerationEventBuffer } from "./events.ts";
+import { type GenerationOutput, newToolCallId } from "./output.ts";
 import type { GenerationPlan } from "./plan.ts";
 import { prefetchUrlsOf } from "./prefetch-urls.ts";
 import { resolveProjectContext } from "./project-context.ts";
 import type { GenerationRecorder } from "./recorder.ts";
-import type {
-	GenerationConfigSource,
-	GenerationProgress,
-	GenerationProviderSource,
-	Outcome,
-	RecordedLlmCall,
-	StreamLlmFunction,
-} from "./types.ts";
+import type { ExecutionEnvironment, Outcome } from "./types.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
-
-// What every execution shares.
-export type ExecutionEnvironment = {
-	db: Db;
-	config: GenerationConfigSource;
-	providers: GenerationProviderSource;
-	streamLlm: StreamLlmFunction;
-	// The tools the generation settings may enable.
-	tools: ToolRegistry;
-	// `tools` and the project document tools.
-	toolsWithProjectDocuments: ToolRegistry;
-	toolFetch: ToolFetch;
-	now: () => number;
-};
 
 // The tools a generation passes to the model and runs.
 type EnabledTools = {
@@ -88,8 +55,6 @@ type EnabledTools = {
 	options: Record<string, JsonObject>;
 	projectContext: ProjectContext | null;
 };
-
-type StreamedPart = TextPart | ReasoningPart;
 
 // Item IDs and signatures are only known to the account a text was written
 // with, so another provider gets the text alone.
@@ -107,10 +72,6 @@ function abortPromise(signal: AbortSignal): Promise<void> {
 		if (signal.aborted) resolve();
 		else signal.addEventListener("abort", () => resolve(), { once: true });
 	});
-}
-
-function newToolCallId(prefix: string): string {
-	return `${prefix}_${randomUUID().replaceAll("-", "")}`;
 }
 
 type PrefetchFailure = { url: string; code: string; message: string };
@@ -134,29 +95,24 @@ function withSystem(
 }
 
 // Runs one generation: the URL prefetch when the plan asks for it, then
-// the LLM steps (one LLM call each, then the tool calls it made), sending
-// events to `buffer` and changes to `recorder`.
-export class GenerationExecution implements GenerationProgress {
-	readonly parts: ContentPart[] = [];
-	readonly llmCalls: RecordedLlmCall[] = [];
-	readonly toolRuns: ToolRunRecord[] = [];
+// the LLM steps (one LLM call each, then the tool calls it made), writing to
+// `output`.
+export class GenerationExecution {
 	readonly #env: ExecutionEnvironment;
 	readonly #generation: Generation;
 	readonly #plan: GenerationPlan;
-	readonly #buffer: GenerationEventBuffer;
+	readonly #output: GenerationOutput;
 	readonly #recorder: GenerationRecorder;
 	readonly #signal: AbortSignal;
 	readonly #loadBlob: LoadBlob;
 	readonly #loadFile: LoadFile;
-	// The IDs of the tool calls in the input messages and the output.
-	readonly #toolCallIds = new Set<string>();
 
 	constructor(
 		env: ExecutionEnvironment,
 		generation: Generation,
 		plan: GenerationPlan,
 		targets: {
-			buffer: GenerationEventBuffer;
+			output: GenerationOutput;
 			recorder: GenerationRecorder;
 			signal: AbortSignal;
 		},
@@ -164,7 +120,7 @@ export class GenerationExecution implements GenerationProgress {
 		this.#env = env;
 		this.#generation = generation;
 		this.#plan = plan;
-		this.#buffer = targets.buffer;
+		this.#output = targets.output;
 		this.#recorder = targets.recorder;
 		this.#signal = targets.signal;
 		this.#loadBlob = (hash) => {
@@ -261,9 +217,7 @@ export class GenerationExecution implements GenerationProgress {
 				.find((tool) => tool.hosted === undefined);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const input = this.#inputMessages();
-		for (const part of input.flatMap((message) => message.content)) {
-			if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);
-		}
+		this.#output.reserveToolCallIds(input.flatMap(({ content }) => content));
 		const reader = this.#partReader(input);
 		// maxSteps counts the LLM calls.
 		for (let index = 0; ; index++) {
@@ -286,10 +240,11 @@ export class GenerationExecution implements GenerationProgress {
 					generation.settings.extraBody ?? {},
 					"tools",
 				),
-				output: this.parts,
+				output: this.#output.parts,
 			});
 			const rendered = renderModelContext(context, reader);
-			const outcome = await this.#runLlmCall(index, context, {
+			const outputStart = this.#output.parts.length;
+			const outcome = await this.#runLlmCall(context, {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
@@ -303,21 +258,20 @@ export class GenerationExecution implements GenerationProgress {
 					: { tools: rendered.tools, toolChoice: rendered.toolChoice }),
 			});
 			if (outcome !== undefined) return outcome;
-			const call = this.llmCalls[index];
-			if (call === undefined) throw new Error(`LLM call ${index} is missing`);
-			const calls = this.parts.flatMap((part, position): PlacedCall[] =>
-				position >= call.record.outputStart &&
-				part.type === "tool-call" &&
-				part.providerExecuted !== true
-					? [{ part, position }]
-					: [],
+			const calls = this.#output.parts.flatMap(
+				(part, position): PlacedCall[] =>
+					position >= outputStart &&
+					part.type === "tool-call" &&
+					part.providerExecuted !== true
+						? [{ part, position }]
+						: [],
 			);
 			// Calls are not run without enabled tools, nor after the last step (where
 			// they would get no reply); unanswered calls are not sent back.
 			if (calls.length === 0 || tools.length === 0 || last) {
 				return { status: "complete" };
 			}
-			this.#recorder.closeLlmCall(this, index);
+			this.#recorder.closeLlmCall(this.#output, index);
 			const results = await this.#runTools(index, calls, enabled);
 			if (results === undefined) return { status: "aborted" };
 		}
@@ -365,7 +319,7 @@ export class GenerationExecution implements GenerationProgress {
 				input: { url },
 				origin: "app",
 			};
-			return { part, position: this.#addPart(part) };
+			return { part, position: this.#output.addPart(part) };
 		});
 		const results = await this.#runTools(null, calls, enabled);
 		if (results === undefined) return { status: "aborted" };
@@ -403,90 +357,45 @@ export class GenerationExecution implements GenerationProgress {
 		);
 	}
 
-	// Returns the part's position.
-	#addPart(part: ToolCallPart | ToolResultPart | CompactionPart): number {
-		const index = this.parts.length;
-		this.parts.push(part);
-		if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);
-		this.#recorder.contentChanged();
-		this.#buffer.push({ type: "part", index, part: structuredClone(part) });
-		return index;
-	}
-
 	// Streams one LLM call into the reply. Returns the outcome when the
 	// generation ends here (abort or error), undefined when the call finished.
 	async #runLlmCall(
-		index: number,
 		context: ModelContext,
 		request: LlmRequest,
 	): Promise<Outcome | undefined> {
-		const parts = this.parts;
-		const recorder = this.#recorder;
-		const record: LlmCallRecord = {
-			startedAt: this.#env.now(),
-			outputStart: parts.length,
-			context,
-		};
-		const call: RecordedLlmCall = { record, stream: undefined };
-		this.llmCalls.push(call);
-		recorder.llmCallChanged(index);
-		const push = (event: GenerationEventData) => this.#buffer.push(event);
-		push({ type: "llm-call-start", call: index });
-		const stream = this.#env.streamLlm(request);
-		call.stream = stream;
-		const totalUsage = () =>
-			sumUsage(this.llmCalls.map((c) => c.record.usage)) ?? {};
-		// Adapter part indices start at 0 in each call.
+		const { streamLlm, now } = this.#env;
+		const output = this.#output;
+		const call = output.startLlmCall({ startedAt: now(), context });
+		const stream = streamLlm(request);
+		output.setLlmStream(call, stream);
+		let finished = false;
+		// The positions in the output by the adapter's part indices, which start
+		// at 0 in each call.
 		const positions = new Map<number, number>();
 		// The recorded IDs of the calls the provider ran, by the received ones.
 		const hostedCallIds = new Map<string, string>();
-		const streamed = (adapterIndex: number) => {
-			const position = positions.get(adapterIndex);
-			const part = position === undefined ? undefined : parts[position];
-			return position === undefined ||
-				(part?.type !== "text" && part?.type !== "reasoning")
-				? undefined
-				: { position, part };
-		};
 		for await (const event of stream) {
 			switch (event.type) {
-				case "part-start": {
-					const part: StreamedPart = { type: event.partType, text: "" };
-					const position = parts.length;
-					positions.set(event.index, position);
-					parts.push(part);
-					recorder.contentChanged();
-					push({ ...event, index: position });
+				case "part-start":
+					positions.set(event.index, output.startPart(event.partType));
 					break;
-				}
 				case "delta": {
-					const target = streamed(event.index);
-					if (target === undefined) break;
-					target.part.text += event.text;
-					recorder.contentChanged();
-					push({ ...event, index: target.position });
+					const position = positions.get(event.index);
+					if (position !== undefined) output.appendText(position, event.text);
 					break;
 				}
 				case "part-end": {
-					const target = streamed(event.index);
-					if (target === undefined) break;
-					if (event.providerMetadata !== undefined) {
-						target.part.providerMetadata = event.providerMetadata;
-						recorder.contentChanged();
+					const position = positions.get(event.index);
+					if (position !== undefined) {
+						output.endPart(position, event.providerMetadata);
 					}
-					push({ ...event, index: target.position });
 					break;
 				}
 				case "tool-call": {
 					const { toolName, input, providerMetadata, providerExecuted } = event;
-					// Some servers number the calls of each response anew (call_0),
-					// while calls and results are matched by ID.
-					const toolCallId = this.#toolCallIds.has(event.toolCallId)
-						? newToolCallId("call")
-						: event.toolCallId;
+					const toolCallId = output.uniqueToolCallId(event.toolCallId);
 					if (providerExecuted) hostedCallIds.set(event.toolCallId, toolCallId);
-					positions.set(event.index, parts.length);
-					this.#addPart({
+					const position = output.addPart({
 						type: "tool-call",
 						toolCallId,
 						toolName,
@@ -494,42 +403,38 @@ export class GenerationExecution implements GenerationProgress {
 						...(providerMetadata === undefined ? {} : { providerMetadata }),
 						...(providerExecuted ? { providerExecuted } : {}),
 					});
+					positions.set(event.index, position);
 					break;
 				}
 				case "tool-result": {
-					const { toolName, isError, output } = event;
+					const { toolName, isError, output: result } = event;
 					const toolCallId = hostedCallIds.get(event.toolCallId);
 					if (toolCallId === undefined) break;
-					this.#addPart({
+					output.addPart({
 						type: "tool-result",
 						toolCallId,
 						toolName,
 						isError,
-						output,
+						output: result,
 						providerExecuted: true,
 					});
 					break;
 				}
 				case "compaction":
-					this.#addPart({
+					output.addPart({
 						type: "compaction",
 						providerMetadata: event.providerMetadata,
 					});
 					break;
 				case "usage":
-					record.usage = event.usage;
-					if (event.providerUsage !== undefined) {
-						record.providerUsage = event.providerUsage;
-					}
-					recorder.llmCallChanged(index);
-					push({ type: "usage", usage: totalUsage() });
+					output.setUsage(call, event.usage, event.providerUsage);
 					break;
 				case "retrying":
-					push(event);
+					output.retrying(event);
 					break;
 				case "finish":
-					record.finishReason = event.finishReason;
-					recorder.llmCallChanged(index);
+					output.setFinishReason(call, event.finishReason);
+					finished = true;
 					break;
 				case "error": {
 					if (event.code === "aborted") return { status: "aborted" };
@@ -546,10 +451,8 @@ export class GenerationExecution implements GenerationProgress {
 				}
 			}
 		}
-		if (record.finishReason !== undefined) {
-			record.finishedAt = this.#env.now();
-			record.outputEnd = parts.length;
-			recorder.llmCallChanged(index);
+		if (finished) {
+			output.endLlmCall(call, now());
 			return undefined;
 		}
 		if (this.#signal.aborted) return { status: "aborted" };
@@ -573,6 +476,7 @@ export class GenerationExecution implements GenerationProgress {
 		const { db, now } = this.#env;
 		const { registry, options, projectContext } = enabled;
 		const signal = this.#signal;
+		const output = this.#output;
 		const ctx: ToolExecutionContext = {
 			signal,
 			saveBlob: (data, mediaType) => putBlob(db, { data, mediaType }),
@@ -600,32 +504,27 @@ export class GenerationExecution implements GenerationProgress {
 						),
 					}),
 		};
-		const runs = calls.map(({ part, position }) => {
-			const run: ToolRunRecord = {
+		const runs = calls.map(({ part, position }) => ({
+			part,
+			seq: output.startToolRun({
 				call: llmCall,
 				toolCallId: part.toolCallId,
 				toolName: part.toolName,
 				callPart: position,
 				startedAt: now(),
-			};
-			const seq = this.toolRuns.length;
-			this.toolRuns.push(run);
-			this.#recorder.toolRunChanged(seq);
-			return { run, seq };
-		});
+			}),
+		}));
 		const running = Promise.all(
-			calls.map(async ({ part }, i) => {
+			runs.map(async ({ part, seq }) => {
 				const result = await registry.execute(
 					{ toolName: part.toolName, input: part.input },
 					options,
 					ctx,
 				);
-				const entry = runs[i];
-				if (entry !== undefined) {
-					entry.run.finishedAt = now();
-					entry.run.isError = result.isError ?? false;
-					this.#recorder.toolRunChanged(entry.seq);
-				}
+				output.updateToolRun(seq, {
+					finishedAt: now(),
+					isError: result.isError ?? false,
+				});
 				return result;
 			}),
 		);
@@ -643,7 +542,7 @@ export class GenerationExecution implements GenerationProgress {
 		}
 		if (signal.aborted || results === undefined) return undefined;
 		const parts: ToolResultPart[] = [];
-		calls.forEach(({ part: call }, i) => {
+		runs.forEach(({ part: call, seq }, i) => {
 			const result = results[i];
 			if (result === undefined) return;
 			const part: ToolResultPart = {
@@ -655,12 +554,7 @@ export class GenerationExecution implements GenerationProgress {
 				...(result.body === undefined ? {} : { body: result.body }),
 				...(result.raw === undefined ? {} : { raw: result.raw }),
 			};
-			const position = this.#addPart(part);
-			const entry = runs[i];
-			if (entry !== undefined) {
-				entry.run.resultPart = position;
-				this.#recorder.toolRunChanged(entry.seq);
-			}
+			output.updateToolRun(seq, { resultPart: output.addPart(part) });
 			parts.push(part);
 		});
 		return parts;
@@ -698,7 +592,7 @@ export class GenerationExecution implements GenerationProgress {
 		return {
 			messagePart: (id, index) => contents.get(id)?.content[index],
 			outputPart: (index) => {
-				const part = this.parts[index];
+				const part = this.#output.parts[index];
 				return part === undefined ? undefined : structuredClone(part);
 			},
 		};

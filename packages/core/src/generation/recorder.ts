@@ -171,7 +171,7 @@ export class GenerationRecorder {
 		this.#db.transaction(() => {
 			if (messageId !== null) {
 				updateStreamingMessage(this.#db, messageId, {
-					content: progress.parts,
+					content: [...progress.parts],
 				});
 			}
 			this.#writeRecords(progress, calls, toolRuns);
@@ -190,7 +190,7 @@ export class GenerationRecorder {
 	): GenerationEventData {
 		const generation = this.#generation;
 		const messageId = this.#messageId;
-		const content: MessageContent = structuredClone(progress.parts);
+		const content: MessageContent = structuredClone([...progress.parts]);
 		const now = this.#now();
 		progress.llmCalls.forEach(({ record }, index) => {
 			if (record.finishedAt !== undefined && record.outputEnd !== undefined) {
