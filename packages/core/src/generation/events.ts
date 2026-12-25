@@ -16,10 +16,6 @@ export class GenerationEventBuffer {
 		return this.#closed;
 	}
 
-	get lastSeq(): number {
-		return this.#events.length;
-	}
-
 	// The buffer closes itself after a terminal event.
 	push(data: GenerationEventData): GenerationEvent {
 		if (this.#closed) throw new Error("The event buffer is closed");

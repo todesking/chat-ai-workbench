@@ -115,17 +115,6 @@ const columnsWithStatus = {
 	...statusColumns,
 };
 
-export function getConversationWithStatus(
-	db: Db,
-	id: string,
-): ConversationWithStatus | undefined {
-	return db
-		.select(columnsWithStatus)
-		.from(conversations)
-		.where(eq(conversations.id, id))
-		.get();
-}
-
 // Adds the status of the conversation to a row read or written elsewhere.
 export function withConversationStatus(
 	db: Db,

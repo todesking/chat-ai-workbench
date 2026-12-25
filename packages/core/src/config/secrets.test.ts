@@ -33,7 +33,7 @@ describe("SecretsFile", () => {
 		expect(warnings).toEqual([]);
 	});
 
-	it("stores, lists and deletes secrets", () => {
+	it("stores and deletes secrets", () => {
 		const path = join(tmp, "secrets.json");
 		const secrets = new SecretsFile(path, logger);
 		secrets.set("a", "1");
@@ -41,7 +41,7 @@ describe("SecretsFile", () => {
 		expect(statSync(path).mode & 0o777).toBe(0o600);
 		expect(secrets.has("a")).toBe(true);
 		expect(secrets.has("toString")).toBe(false);
-		expect(secrets.names()).toEqual(["a", "b"]);
+		expect(secrets.has("b")).toBe(true);
 		expect(secrets.get("b")).toBe("2");
 		expect(secrets.delete("a")).toBe(true);
 		expect(secrets.delete("a")).toBe(false);
@@ -71,7 +71,7 @@ describe("SecretsFile", () => {
 		expect(() => secrets.set("b", "2")).toThrow(SecretsFileError);
 		expect(readFileSync(path, "utf8")).toBe('{"a": 1}');
 		writeFileSync(path, "{");
-		expect(() => secrets.names()).toThrow(SecretsFileError);
+		expect(() => secrets.has("a")).toThrow(SecretsFileError);
 	});
 
 	it("does not quote the file's content in parse errors", () => {

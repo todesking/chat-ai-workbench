@@ -25,10 +25,6 @@ export class SecretsFile {
 		return Object.hasOwn(this.#read(), name);
 	}
 
-	names(): string[] {
-		return Object.keys(this.#read());
-	}
-
 	get(name: string): string | undefined {
 		const secrets = this.#read();
 		return Object.hasOwn(secrets, name) ? secrets[name] : undefined;

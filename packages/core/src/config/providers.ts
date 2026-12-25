@@ -178,10 +178,6 @@ export class Providers {
 		return this.#secrets.has(name);
 	}
 
-	listSecretNames(): string[] {
-		return this.#secrets.names();
-	}
-
 	setSecret(name: string, value: string): void {
 		this.#secrets.set(name, value);
 		this.#events?.publish({ type: "config" });

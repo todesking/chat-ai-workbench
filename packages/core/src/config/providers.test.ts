@@ -95,7 +95,6 @@ describe("Providers secrets", () => {
 		providers.setSecret("main", "sk-test");
 		expect(providers.hasSecret("main")).toBe(true);
 		expect(providers.hasSecret("other")).toBe(false);
-		expect(providers.listSecretNames()).toEqual(["main"]);
 		expect(statSync(store.paths.secretsPath).mode & 0o777).toBe(0o600);
 		expect(JSON.stringify(store.getConfig())).not.toContain("sk-test");
 		expect(providers.deleteSecret("main")).toBe(true);

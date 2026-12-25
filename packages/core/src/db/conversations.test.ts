@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createConversation,
 	getConversation,
-	getConversationWithStatus,
 	listConversations,
 	markConversationSeen,
 	requireConversation,
@@ -151,7 +150,7 @@ describe("conversations in projects", () => {
 		expect(
 			updateConversation(db, created.id, { projectId: null }),
 		).toMatchObject({ projectId: null, title: "kept", updatedAt: 100 });
-		expect(getConversationWithStatus(db, created.id)?.projectId).toBeNull();
+		expect(getConversation(db, created.id)?.projectId).toBeNull();
 	});
 
 	it("reject unknown projects", () => {
@@ -473,9 +472,7 @@ describe("conversation status", () => {
 		const conv = getConversation(db, id);
 		if (conv === undefined) throw new Error("missing");
 		const expected = { ...conv, running: true, unseenResult: "error" };
-		expect(getConversationWithStatus(db, id)).toEqual(expected);
 		expect(withConversationStatus(db, conv)).toEqual(expected);
-		expect(getConversationWithStatus(db, "missing")).toBeUndefined();
 	});
 
 	it("is computed for the trash too", () => {
