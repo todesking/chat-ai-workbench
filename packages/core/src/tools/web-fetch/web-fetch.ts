@@ -2,6 +2,7 @@ import type { JsonObject, ToolResultBlob } from "@caw/shared";
 import * as z from "zod";
 import { countCodePoints, textRange } from "../../text-range.ts";
 import { discardBody, readBodyWithin } from "../response-body.ts";
+import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
 	type AppTool,
 	defineTool,
@@ -636,35 +637,6 @@ function failureResult(
 	return result;
 }
 
-class TimeoutError extends Error {}
-
-// Runs `run` with a signal aborted by the call's signal or after `timeoutMs`,
-// throwing a TimeoutError for the latter and the call's reason for the former.
-async function withTimeout<T>(
-	ctx: ToolContext,
-	timeoutMs: number,
-	run: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-	const timeout = new AbortController();
-	const timer = setTimeout(() => {
-		timeout.abort(new Error("web_fetch timed out"));
-	}, timeoutMs);
-	const signal = AbortSignal.any([ctx.signal, timeout.signal]);
-	try {
-		return await run(signal);
-	} catch (error) {
-		if (ctx.signal.aborted) throw ctx.signal.reason;
-		if (timeout.signal.aborted) throw new TimeoutError();
-		throw error;
-	} finally {
-		clearTimeout(timer);
-	}
-}
-
-function timeoutMessage(timeoutMs: number): string {
-	return `No complete response within ${timeoutMs / 1000} seconds`;
-}
-
 const FALLBACK_STATUSES = new Set([401, 403, 429, 451]);
 
 // The URL for Kagi to fetch what the direct fetch failed on, without its
@@ -681,13 +653,10 @@ function fallbackUrl(failure: WebFetchFailure): string | undefined {
 	return new URL(url).protocol === "https:" ? cacheKey(url) : undefined;
 }
 
-function toKagiFailure(error: unknown, limits: WebFetchLimits) {
+function toKagiFailure(error: unknown) {
 	if (error instanceof KagiExtractFailure) return error;
 	if (error instanceof TimeoutError) {
-		return new KagiExtractFailure(
-			"timeout",
-			timeoutMessage(limits.kagiTimeoutMs),
-		);
+		return new KagiExtractFailure("timeout", error.message);
 	}
 	return new KagiExtractFailure("network_error", networkErrorMessage(error));
 }
@@ -729,7 +698,7 @@ async function kagiFallback(
 		);
 	} catch (error) {
 		if (ctx.signal.aborted) throw ctx.signal.reason;
-		const kagiFailure = toKagiFailure(error, limits);
+		const kagiFailure = toKagiFailure(error);
 		const result = failureResult(url, failure, {
 			fallback: failureDetail(
 				kagiFailure.code,
@@ -793,7 +762,7 @@ export function createWebFetchTool(
 				if (ctx.signal.aborted) throw ctx.signal.reason;
 				failure =
 					error instanceof TimeoutError
-						? new WebFetchFailure("timeout", timeoutMessage(limits.timeoutMs))
+						? new WebFetchFailure("timeout", error.message)
 						: toFailure(error);
 			}
 			const target = options.kagiExtractFallback

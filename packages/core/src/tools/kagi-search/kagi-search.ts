@@ -12,6 +12,7 @@ import {
 	readErrorBody,
 } from "../kagi.ts";
 import { readBodyWithin } from "../response-body.ts";
+import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
 	type AppTool,
 	defineTool,
@@ -353,24 +354,15 @@ async function loadPage(
 	limits: KagiSearchLimits,
 	ctx: ToolContext,
 ): Promise<LoadedResponse> {
-	const timeout = new AbortController();
-	const timer = setTimeout(() => {
-		timeout.abort(new Error("kagi_search timed out"));
-	}, limits.timeoutMs);
-	const signal = AbortSignal.any([ctx.signal, timeout.signal]);
 	try {
-		return await loadResponse(requestBody, maxAge, limits, ctx, signal);
+		return await withTimeout(ctx, limits.timeoutMs, (signal) =>
+			loadResponse(requestBody, maxAge, limits, ctx, signal),
+		);
 	} catch (error) {
-		if (ctx.signal.aborted) throw ctx.signal.reason;
-		if (timeout.signal.aborted) {
-			throw new KagiSearchFailure(
-				"timeout",
-				`No complete response within ${limits.timeoutMs / 1000} seconds`,
-			);
+		if (error instanceof TimeoutError) {
+			throw new KagiSearchFailure("timeout", error.message);
 		}
 		throw error;
-	} finally {
-		clearTimeout(timer);
 	}
 }
 
