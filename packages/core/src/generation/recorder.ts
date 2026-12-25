@@ -234,12 +234,12 @@ export class GenerationRecorder {
 		for (const { call, raw } of pendingRaw) this.#rawSaved(call, raw);
 		const finalContent = messageId === null ? null : content;
 		switch (outcome.status) {
-			case "complete":
-				return {
-					type: "finished",
-					...stepTotals(progress.llmCalls.map((call) => call.record)),
-					content: finalContent,
-				};
+			case "complete": {
+				const { usage, finishReason } = stepTotals(
+					progress.llmCalls.map((call) => call.record),
+				);
+				return { type: "finished", usage, finishReason, content: finalContent };
+			}
 			case "aborted":
 				return { type: "aborted", content: finalContent };
 			case "error":

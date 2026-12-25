@@ -80,6 +80,7 @@ describe("GET /api/generations/:id/events", () => {
 			type: "llm-call-start",
 			seq: 2,
 			call: 0,
+			elidedToolResults: 0,
 		});
 		expect(events.at(-1)?.json).toMatchObject({
 			type: "finished",

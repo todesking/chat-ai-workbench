@@ -15,7 +15,7 @@ const events: GenerationEvent[] = [
 		purpose: "reply",
 		messageId: null,
 	},
-	{ seq: 2, type: "llm-call-start", call: 0 },
+	{ seq: 2, type: "llm-call-start", call: 0, elidedToolResults: 0 },
 	{ seq: 3, type: "part-start", index: 0, partType: "reasoning" },
 	{ seq: 4, type: "delta", index: 0, text: "Hi" },
 	{

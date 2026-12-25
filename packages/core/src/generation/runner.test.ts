@@ -232,6 +232,7 @@ describe("postMessages", () => {
 				outputStart: 0,
 				outputEnd: 1,
 				context: expect.any(Object),
+				elidedToolResults: 0,
 			},
 		]);
 		expect(getToolRuns(db, id)).toEqual([]);
@@ -828,7 +829,12 @@ describe("events", () => {
 			messageId: result.generation?.assistantMessageId,
 		});
 		// Sent without tools too.
-		expect(events[1]).toEqual({ seq: 2, type: "llm-call-start", call: 0 });
+		expect(events[1]).toEqual({
+			seq: 2,
+			type: "llm-call-start",
+			call: 0,
+			elidedToolResults: 0,
+		});
 		expect(events[2]).toMatchObject({ attempt: 1, delayMs: 1000 });
 		expect(events[3]).toMatchObject({ index: 0, partType: "text" });
 		expect(events[4]).toMatchObject({ index: 0, text: "a" });
@@ -1003,6 +1009,7 @@ describe("execution", () => {
 		expect(stepTotals(getLlmCalls(db, id))).toEqual({
 			usage: null,
 			finishReason: null,
+			elidedToolResults: 0,
 		});
 		expect(getGeneration(db, id)?.finishedAt).not.toBeNull();
 		expect((await events).at(-1)).toEqual({
@@ -1376,6 +1383,7 @@ describe("execution", () => {
 					attempts: [{ startedAt: 0, finishedAt: 1, status: 200 }],
 					outputStart: 0,
 					context: expect.any(Object),
+					elidedToolResults: 0,
 				},
 			]);
 			expect(generation?.finishedAt).not.toBeNull();

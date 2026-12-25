@@ -1,6 +1,7 @@
 import type {
 	ContentPart,
 	ContextPart,
+	ContextPartRef,
 	ContextTool,
 	ContextToolChoice,
 	ModelContext,
@@ -29,6 +30,14 @@ export function renderSystem(
 	return sections.length === 0
 		? undefined
 		: sections.map((section) => section.text).join("\n\n");
+}
+
+// Tells the parts of a generation's contexts apart. Undefined for a part added
+// by the application, which is not referred to.
+export function contextPartKey(ref: ContextPartRef): string | undefined {
+	if ("inline" in ref) return undefined;
+	if ("output" in ref) return `output ${ref.output}`;
+	return `${ref.message} ${ref.part}`;
 }
 
 export function resolveContextPart(

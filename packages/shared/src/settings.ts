@@ -63,6 +63,9 @@ export const GenerationSettingsSchema = z.strictObject({
 	// The input tokens above which the provider compacts the history. Ignored
 	// by the providers that cannot (see `supportsCompaction`).
 	compactThreshold: z.number().int().positive().optional(),
+	// The estimated input tokens above which the application sends a short text
+	// instead of old tool results. Works with every provider.
+	elideToolResultsThreshold: z.number().int().positive().optional(),
 	prefetchUrls: PrefetchUrlsSchema.optional(),
 });
 export type GenerationSettings = z.infer<typeof GenerationSettingsSchema>;

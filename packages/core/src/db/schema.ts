@@ -183,8 +183,19 @@ export const generationLlmCalls = sqliteTable(
 		outputEnd: integer("output_end"),
 		// What the call gave the model.
 		context: text("context", { mode: "json" }).$type<ModelContext>().notNull(),
+		// How many tool results the context elides.
+		elidedToolResults: integer("elided_tool_results").notNull().default(0),
 	},
-	(t) => [primaryKey({ columns: [t.generationId, t.call] })],
+	(t) => [
+		primaryKey({ columns: [t.generationId, t.call] }),
+		// SQLite reads through the context to get to the column after it; the
+		// index gives the count without that.
+		index("generation_llm_calls_elided_tool_results_idx").on(
+			t.generationId,
+			t.call,
+			t.elidedToolResults,
+		),
+	],
 );
 
 // The request body of each LLM call, the same for all its attempts.

@@ -20,7 +20,11 @@ import {
 	textAttachment,
 	toolResultTexts,
 } from "../llm/messages.ts";
-import { type ContextPartReader, renderContextPart } from "./render.ts";
+import {
+	type ContextPartReader,
+	contextPartKey,
+	renderContextPart,
+} from "./render.ts";
 import { storedContextReader } from "./resolve.ts";
 import { type CountTokens, loadTokenCounter } from "./token-counter.ts";
 
@@ -55,7 +59,13 @@ export type SizeSource = {
 	count: CountTokens;
 	// The text of a blob, undefined when it is not stored.
 	blobText(hash: string): string | undefined;
+	// The sizes counted so far of the parts sent as they are, by
+	// `contextPartKey`. Given when the contexts of one generation are counted one
+	// after another, so that each part is counted once.
+	known?: Map<string, PartSize>;
 };
+
+type PartSize = number | "uncounted" | null;
 
 function sum(values: readonly number[]): number {
 	return values.reduce((total, value) => total + value, 0);
@@ -70,7 +80,7 @@ function sentPartSize(
 	role: MessageRole,
 	part: ContentPart,
 	source: SizeSource,
-): number | "uncounted" | null {
+): PartSize {
 	const { count } = source;
 	switch (part.type) {
 		case "text":
@@ -113,11 +123,16 @@ function messageSizes(
 ): { parts: (number | null)[]; uncounted: boolean } {
 	const rendered = message.parts.map((part) => renderContextPart(part, reader));
 	const sent = sentParts(message.role, rendered);
-	const sizes = rendered.map((part, index) =>
-		part !== undefined && sent[index]
-			? sentPartSize(message.role, part, source)
-			: null,
-	);
+	const sizes = message.parts.map(({ ref, treatment }, index) => {
+		const part = rendered[index];
+		if (part === undefined || !sent[index]) return null;
+		const key = treatment === undefined ? contextPartKey(ref) : undefined;
+		const known = key === undefined ? undefined : source.known?.get(key);
+		if (known !== undefined) return known;
+		const size = sentPartSize(message.role, part, source);
+		if (key !== undefined) source.known?.set(key, size);
+		return size;
+	});
 	return {
 		parts: sizes.map((size) => (size === "uncounted" ? null : size)),
 		uncounted: sizes.includes("uncounted"),
@@ -148,6 +163,20 @@ export function inputSizes(
 		messages,
 		uncounted,
 	};
+}
+
+// The size of all that is counted.
+export function totalInputSize({
+	system,
+	tools,
+	messages,
+}: InputSizes): number {
+	return sum([...system, ...tools, ...messages.flat().filter(isCounted)]);
+}
+
+export function storedBlobText(db: Db, hash: string): string | undefined {
+	const blob = getBlob(db, hash);
+	return blob === undefined ? undefined : new TextDecoder().decode(blob.data);
 }
 
 // The parts the call wrote (undefined: not found). Tool results are the
@@ -352,13 +381,7 @@ export async function getLlmCallTokens(
 	const source: SizeSource = {
 		count,
 		blobText: (hash) => {
-			if (!texts.has(hash)) {
-				const blob = getBlob(db, hash);
-				texts.set(
-					hash,
-					blob === undefined ? undefined : new TextDecoder().decode(blob.data),
-				);
-			}
+			if (!texts.has(hash)) texts.set(hash, storedBlobText(db, hash));
 			return texts.get(hash);
 		},
 	};

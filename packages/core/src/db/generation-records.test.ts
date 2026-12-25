@@ -1,9 +1,11 @@
 import type { ModelContext } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
 import {
 	appendResponseChunks,
+	getLastLlmCallContext,
 	getLlmCallContext,
 	getLlmCallRaw,
 	getLlmCalls,
@@ -97,11 +99,13 @@ const first: LlmCallRecord = {
 	outputStart: 0,
 	outputEnd: 3,
 	context,
+	elidedToolResults: 0,
 };
 
 const second: LlmCallRecord = {
 	startedAt: 141,
 	outputStart: 5,
+	elidedToolResults: 2,
 	context: {
 		...context,
 		messages: [
@@ -211,6 +215,7 @@ describe("LLM calls", () => {
 			output_start: 0,
 			output_end: 3,
 			context: JSON.stringify(context),
+			elided_tool_results: 0,
 		});
 	});
 
@@ -521,13 +526,25 @@ describe("getLlmCallContext", () => {
 	});
 });
 
+describe("getLastLlmCallContext", () => {
+	it("gives the context of the call with the highest number", () => {
+		const id = create();
+		expect(getLastLlmCallContext(db, id)).toBeUndefined();
+		saveLlmCall(db, id, 1, second);
+		saveLlmCall(db, id, 0, first);
+		saveLlmCall(db, create(), 2, first);
+		expect(getLastLlmCallContext(db, id)).toEqual(second.context);
+	});
+});
+
 describe("withStepTotals", () => {
 	function save(
 		id: string,
-		calls: readonly Pick<
+		calls: readonly (Pick<
 			LlmCallRecord,
 			"usage" | "finishReason" | "providerUsage"
-		>[],
+		> &
+			Partial<Pick<LlmCallRecord, "elidedToolResults">>)[],
 	): void {
 		calls.forEach((record, index) => {
 			saveTestLlmCall(db, id, index, { startedAt: 1, ...record });
@@ -542,7 +559,7 @@ describe("withStepTotals", () => {
 		return { usage, finishReason, providerUsage };
 	}
 
-	it("adds the summed usage and the last call's finish reason", () => {
+	it("adds the summed usage, and the finish reason and the elided results of the last call", () => {
 		const none = create();
 		const running = create();
 		const finished = create();
@@ -568,15 +585,22 @@ describe("withStepTotals", () => {
 				id: finished,
 				usage: { ...usage, inputTokens: 105, outputTokens: 26 },
 				finishReason: "stop",
+				elidedToolResults: 2,
 			},
-			{ id: none, usage: null, finishReason: null },
-			{ id: running, usage, finishReason: null },
-			{ id: unreported, usage: null, finishReason: "stop" },
+			{ id: none, usage: null, finishReason: null, elidedToolResults: 0 },
+			{ id: running, usage, finishReason: null, elidedToolResults: 2 },
+			{
+				id: unreported,
+				usage: null,
+				finishReason: "stop",
+				elidedToolResults: 0,
+			},
 		]);
 		expect(withStepTotals(db, [])).toEqual([]);
 		expect(stepTotals(getLlmCalls(db, running))).toEqual({
 			usage,
 			finishReason: null,
+			elidedToolResults: 2,
 		});
 	});
 
@@ -592,18 +616,19 @@ describe("withStepTotals", () => {
 			},
 		]);
 		expect(withStepTotals(db, [{ id }])).toEqual([
-			{ id, usage: null, finishReason: null },
+			{ id, usage: null, finishReason: null, elidedToolResults: 0 },
 		]);
 		expect(stepTotals(getLlmCalls(db, id))).toEqual({
 			usage: null,
 			finishReason: null,
+			elidedToolResults: 0,
 		});
 	});
 
 	it("gives no usage nor finish reason for a generation without LLM calls", () => {
 		const id = create();
 		expect(withStepTotals(db, [{ id, extra: 1 }])).toEqual([
-			{ id, extra: 1, usage: null, finishReason: null },
+			{ id, extra: 1, usage: null, finishReason: null, elidedToolResults: 0 },
 		]);
 	});
 
@@ -619,6 +644,7 @@ describe("withStepTotals", () => {
 			id,
 			usage: { inputTokens: 30, outputTokens: 1, reasoningTokens: 0 },
 			finishReason: "stop",
+			elidedToolResults: 0,
 		});
 		expect(Object.keys(totals?.usage ?? {}).sort()).toEqual([
 			"inputTokens",
@@ -634,7 +660,7 @@ describe("withStepTotals", () => {
 			call(undefined, "length", { a: 1 }),
 		]);
 		expect(withStepTotals(db, [{ id }])).toEqual([
-			{ id, usage: null, finishReason: "length" },
+			{ id, usage: null, finishReason: "length", elidedToolResults: 0 },
 		]);
 	});
 
@@ -642,7 +668,12 @@ describe("withStepTotals", () => {
 		const id = create();
 		save(id, [call({ outputTokens: 3 }, "tool-calls"), call(undefined)]);
 		expect(withStepTotals(db, [{ id }])).toEqual([
-			{ id, usage: { outputTokens: 3 }, finishReason: null },
+			{
+				id,
+				usage: { outputTokens: 3 },
+				finishReason: null,
+				elidedToolResults: 0,
+			},
 		]);
 	});
 
@@ -662,15 +693,57 @@ describe("withStepTotals", () => {
 				[c, create(), a, b].map((id) => ({ id })),
 			),
 		).toEqual([
-			{ id: c, usage: { totalTokens: 66 }, finishReason: "r11" },
-			expect.objectContaining({ usage: null, finishReason: null }),
-			{ id: a, usage: { inputTokens: 1 }, finishReason: "stop" },
+			{
+				id: c,
+				usage: { totalTokens: 66 },
+				finishReason: "r11",
+				elidedToolResults: 0,
+			},
+			expect.objectContaining({
+				usage: null,
+				finishReason: null,
+				elidedToolResults: 0,
+			}),
+			{
+				id: a,
+				usage: { inputTokens: 1 },
+				finishReason: "stop",
+				elidedToolResults: 0,
+			},
 			{
 				id: b,
 				usage: { inputTokens: 2, outputTokens: 5 },
 				finishReason: "length",
+				elidedToolResults: 0,
 			},
 		]);
+	});
+
+	it("takes the number of elided results of the last call even when it is lower", () => {
+		const id = create();
+		save(id, [
+			{ ...call(undefined, "tool-calls"), elidedToolResults: 3 },
+			{ ...call(undefined, "tool-calls"), elidedToolResults: 5 },
+			call(undefined, "stop"),
+		]);
+		expect(withStepTotals(db, [{ id }])).toMatchObject([
+			{ elidedToolResults: 0 },
+		]);
+	});
+
+	it("reads the number of elided results from its index", () => {
+		const plan = z
+			.array(z.object({ detail: z.string() }))
+			.parse(
+				db.$client
+					.prepare(
+						"EXPLAIN QUERY PLAN SELECT elided_tool_results FROM generation_llm_calls WHERE generation_id = 'g' ORDER BY call DESC LIMIT 1",
+					)
+					.all(),
+			);
+		expect(plan.map(({ detail }) => detail).join()).toContain(
+			"COVERING INDEX generation_llm_calls_elided_tool_results_idx",
+		);
 	});
 
 	it("agrees with stepTotals over the saved calls", () => {

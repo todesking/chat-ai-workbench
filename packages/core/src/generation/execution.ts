@@ -16,6 +16,7 @@ import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
 import { hasHostedTool, supportsCompaction } from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
+import { startElision } from "./elision.ts";
 import { resolveEnabledTools } from "./enabled-tools.ts";
 import { runLlmCall } from "./llm-call.ts";
 import type { GenerationOutput } from "./output.ts";
@@ -27,6 +28,8 @@ import { type PlacedCall, runTools, type ToolRunTargets } from "./tool-runs.ts";
 import type { ExecutionEnvironment, Outcome } from "./types.ts";
 
 export const DEFAULT_MAX_STEPS = 8;
+
+type InputMessage = ContextInputMessage & { generationId: string | null };
 
 // Item IDs and signatures are only known to the account a text was written
 // with, so another provider gets the text alone.
@@ -146,11 +149,20 @@ export class GenerationExecution {
 		const input = this.#inputMessages();
 		this.#output.reserveToolCallIds(input.flatMap(({ content }) => content));
 		const reader = this.#partReader(input);
+		const threshold = plan.elideToolResultsThreshold;
+		const elide =
+			threshold === undefined
+				? undefined
+				: await startElision(this.#env.db, {
+						threshold,
+						messages: input,
+						reader,
+					});
 		// maxSteps counts the LLM calls.
 		for (let index = 0; ; index++) {
 			if (signal.aborted) return { status: "aborted" };
 			const last = index >= maxSteps - 1;
-			const context = buildModelContext({
+			const built = buildModelContext({
 				purpose: generation.purpose,
 				provider: generation.provider,
 				messages: input,
@@ -169,6 +181,7 @@ export class GenerationExecution {
 				),
 				output: this.#output.parts,
 			});
+			const context = elide === undefined ? built : elide(built);
 			const rendered = renderModelContext(context, reader);
 			const outputStart = this.#output.parts.length;
 			const outcome = await runLlmCall(this.#env, this.#output, context, {
@@ -205,7 +218,7 @@ export class GenerationExecution {
 	}
 
 	// The input messages that still exist.
-	#inputMessages(): ContextInputMessage[] {
+	#inputMessages(): InputMessage[] {
 		const { db } = this.#env;
 		const messages = this.#generation.inputMessageIds.flatMap((id) => {
 			const message = getMessage(db, id);
@@ -227,6 +240,7 @@ export class GenerationExecution {
 						? content
 						: withoutTextMetadata(content),
 				provider,
+				generationId,
 			};
 		});
 	}

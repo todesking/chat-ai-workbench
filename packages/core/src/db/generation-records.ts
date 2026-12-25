@@ -10,7 +10,7 @@ import {
 	type ResponseChunk,
 	ResponseChunksSchema,
 } from "@caw/shared";
-import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import * as z from "zod";
 import type { Db } from "./database.ts";
@@ -41,6 +41,8 @@ export type LlmCallRecord = {
 	outputStart: number;
 	outputEnd?: number;
 	context: ModelContext;
+	// How many tool results the context elides.
+	elidedToolResults: number;
 };
 
 const LlmCallRecordSchema = z.strictObject({
@@ -52,6 +54,7 @@ const LlmCallRecordSchema = z.strictObject({
 	outputStart: IndexSchema,
 	outputEnd: IndexSchema.optional(),
 	context: ModelContextSchema,
+	elidedToolResults: IndexSchema,
 });
 
 // One tool run.
@@ -128,20 +131,25 @@ export function sumUsage(
 	return total;
 }
 
-// The usage and the finish reason of a generation, which only its LLM calls
-// hold.
+// What only the LLM calls of a generation hold: the usage of all of them, and
+// the finish reason and the number of elided tool results of the last one.
 export type StepTotals = {
 	usage: GenerationUsage | null;
 	finishReason: string | null;
+	elidedToolResults: number;
 };
 
 // Takes the LLM calls in order.
 export function stepTotals(
-	calls: readonly Pick<LlmCallRecord, "usage" | "finishReason">[],
+	calls: readonly Pick<
+		LlmCallRecord,
+		"usage" | "finishReason" | "elidedToolResults"
+	>[],
 ): StepTotals {
 	return {
 		usage: sumUsage(calls.map((call) => call.usage)),
 		finishReason: calls.at(-1)?.finishReason ?? null,
+		elidedToolResults: calls.at(-1)?.elidedToolResults ?? 0,
 	};
 }
 
@@ -164,6 +172,7 @@ export function withStepTotals<T extends { id: string }>(
 			finishReason: sql<
 				string | null
 			>`(select last.finish_reason from generation_llm_calls last where last.generation_id = generation_llm_calls.generation_id order by last.call desc limit 1)`,
+			elidedToolResults: sql<number>`(select last.elided_tool_results from generation_llm_calls last where last.generation_id = generation_llm_calls.generation_id order by last.call desc limit 1)`,
 		})
 		.from(generationLlmCalls)
 		.where(
@@ -183,11 +192,15 @@ export function withStepTotals<T extends { id: string }>(
 			usage ??= {};
 			usage[key] = value;
 		}
-		totals.set(row.generationId, { usage, finishReason: row.finishReason });
+		totals.set(row.generationId, {
+			usage,
+			finishReason: row.finishReason,
+			elidedToolResults: row.elidedToolResults,
+		});
 	}
 	return items.map((item) => ({
 		...item,
-		...(totals.get(item.id) ?? { usage: null, finishReason: null }),
+		...(totals.get(item.id) ?? stepTotals([])),
 	}));
 }
 
@@ -219,6 +232,7 @@ export function saveLlmCall(
 		outputStart: parsed.outputStart,
 		outputEnd: parsed.outputEnd ?? null,
 		context: parsed.context,
+		elidedToolResults: parsed.elidedToolResults,
 	};
 	db.insert(generationLlmCalls)
 		.values({ generationId, call: index, ...values })
@@ -354,6 +368,7 @@ function llmCallFromRow(
 			: { providerUsage: JsonValueSchema.parse(row.providerUsage) }),
 		outputStart: row.outputStart,
 		outputEnd: optional(row.outputEnd),
+		elidedToolResults: row.elidedToolResults,
 	};
 }
 
@@ -437,6 +452,21 @@ export function getLlmCallContext(
 		.select({ context: generationLlmCalls.context })
 		.from(generationLlmCalls)
 		.where(ofCall(generationLlmCalls, generationId, call))
+		.get();
+	return row === undefined ? undefined : ModelContextSchema.parse(row.context);
+}
+
+// The context of the generation's last LLM call, undefined when it has none.
+export function getLastLlmCallContext(
+	db: Db,
+	generationId: string,
+): ModelContext | undefined {
+	const row = db
+		.select({ context: generationLlmCalls.context })
+		.from(generationLlmCalls)
+		.where(eq(generationLlmCalls.generationId, generationId))
+		.orderBy(desc(generationLlmCalls.call))
+		.limit(1)
 		.get();
 	return row === undefined ? undefined : ModelContextSchema.parse(row.context);
 }

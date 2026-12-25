@@ -767,7 +767,7 @@ describe("generation record migrations", () => {
 			expect(getLlmCalls(db, "g1")).toEqual([]);
 			expect(getToolRuns(db, "g1")).toEqual([]);
 			expect(withStepTotals(db, [{ id: "g1" }])).toEqual([
-				{ id: "g1", usage: null, finishReason: null },
+				{ id: "g1", usage: null, finishReason: null, elidedToolResults: 0 },
 			]);
 
 			saveTestLlmCall(db, "g1", 0, {

@@ -32,6 +32,7 @@ describe("GenerationSettingsSchema", () => {
 			tools: { web_fetch: { maxChars: 1000 }, other: {} },
 			maxSteps: 8,
 			compactThreshold: 200_000,
+			elideToolResultsThreshold: 100_000,
 		};
 		expect(GenerationSettingsSchema.parse(settings)).toEqual(settings);
 	});
@@ -103,6 +104,13 @@ describe("GenerationSettingsSchema tools and maxSteps", () => {
 		},
 	);
 
+	it.each([0, -1, 1.5, "8", null])(
+		"rejects elideToolResultsThreshold %j",
+		(elideToolResultsThreshold) => {
+			expect(parse({ elideToolResultsThreshold }).success).toBe(false);
+		},
+	);
+
 	it("is part of the preset settings", () => {
 		expect(
 			PresetSettingsSchema.parse({
@@ -111,6 +119,7 @@ describe("GenerationSettingsSchema tools and maxSteps", () => {
 				tools: { web_fetch: {} },
 				maxSteps: 3,
 				compactThreshold: 1000,
+				elideToolResultsThreshold: 2000,
 			}),
 		).toEqual({
 			provider: "p",
@@ -118,6 +127,7 @@ describe("GenerationSettingsSchema tools and maxSteps", () => {
 			tools: { web_fetch: {} },
 			maxSteps: 3,
 			compactThreshold: 1000,
+			elideToolResultsThreshold: 2000,
 		});
 	});
 });

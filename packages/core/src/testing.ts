@@ -11,6 +11,7 @@ export {
 export type { ChatGptAuthSource } from "./config/providers.ts";
 
 export { TITLE_REQUEST } from "./context/title-request.ts";
+export { loadTokenCounter } from "./context/token-counter.ts";
 
 export { DataDirInUseError } from "./data-dir-lock.ts";
 

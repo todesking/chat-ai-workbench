@@ -128,6 +128,7 @@ function titlePlan(
 		prefetch: undefined,
 		tools: undefined,
 		callSettings: withoutCompaction(settings),
+		elideToolResultsThreshold: undefined,
 		usesProjectContext: false,
 		saveResult: (parts) => saveTitle(db, conversationId, parts, titleBefore),
 	};
