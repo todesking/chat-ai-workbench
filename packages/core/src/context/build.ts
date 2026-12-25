@@ -9,7 +9,7 @@ import type {
 	ModelContext,
 	ProjectContext,
 } from "@caw/shared";
-import { pairedToolCallIds } from "../llm/messages.ts";
+import { pairedToolCallIds, sentParts } from "../llm/messages.ts";
 import { projectSystemSections } from "./project-system.ts";
 import { TITLE_REQUEST } from "./title-request.ts";
 
@@ -151,14 +151,15 @@ function sentToolNames(
 	messages: readonly ContextMessage[],
 ): string[] {
 	const names = inputs.flatMap(({ role, content }, index) => {
-		if (role !== "assistant") return [];
 		const parts = messages[index]?.parts;
-		const sent = content.filter((_, i) => parts?.[i]?.treatment === undefined);
-		const paired = pairedToolCallIds(sent);
-		return sent.flatMap((part) =>
-			part.type === "tool-call" &&
-			part.providerExecuted !== true &&
-			paired.has(part.toolCallId)
+		const sent = sentParts(
+			role,
+			content.map((part, i) =>
+				parts?.[i]?.treatment === undefined ? part : undefined,
+			),
+		);
+		return content.flatMap((part, i) =>
+			sent[i] && part.type === "tool-call" && part.providerExecuted !== true
 				? [part.toolName]
 				: [],
 		);
