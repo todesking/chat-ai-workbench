@@ -59,6 +59,17 @@ export const DEFAULT_WEB_FETCH_LIMITS: WebFetchLimits = {
 	kagiTimeoutMs: 20_000,
 };
 
+// One call of the tool.
+export type WebFetchCall = {
+	url: string;
+	offset: number;
+	maxChars: number;
+	// In seconds; 0 neither reads nor writes the cache.
+	cacheMaxAge: number;
+	limits: WebFetchLimits;
+	ctx: ToolContext;
+};
+
 const REQUEST_HEADERS = {
 	"user-agent":
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
@@ -199,9 +210,7 @@ type FetchedPage = {
 };
 
 async function fetchFollowingRedirects(
-	url: string,
-	limits: WebFetchLimits,
-	ctx: ToolContext,
+	{ url, limits, ctx }: WebFetchCall,
 	signal: AbortSignal,
 ): Promise<FetchedPage> {
 	let current = url;
@@ -328,18 +337,12 @@ type PageResponse = {
 };
 
 async function fetchPage(
-	url: string,
-	limits: WebFetchLimits,
-	ctx: ToolContext,
+	call: WebFetchCall,
 	signal: AbortSignal,
 ): Promise<PageResponse> {
+	const { limits, ctx } = call;
 	const fetchedAt = ctx.now().toISOString();
-	const { finalUrl, response } = await fetchFollowingRedirects(
-		url,
-		limits,
-		ctx,
-		signal,
-	);
+	const { finalUrl, response } = await fetchFollowingRedirects(call, signal);
 	const status = response.status;
 	if (status < 200 || status >= 300) {
 		await discardBody(response);
@@ -382,16 +385,16 @@ async function fetchPage(
 	};
 }
 
-function cachedPage(
-	url: string,
-	maxAge: number,
-	ctx: ToolContext,
-): PageResponse | undefined {
+function cachedPage({
+	url,
+	cacheMaxAge,
+	ctx,
+}: WebFetchCall): PageResponse | undefined {
 	const entry = readCachedBlob(
 		ctx,
 		cacheKey(url),
 		CachedResponseSchema,
-		maxAge,
+		cacheMaxAge,
 	);
 	if (entry === undefined) return undefined;
 	const { value, bytes } = entry;
@@ -410,16 +413,13 @@ function cachedPage(
 
 // Fetches the page and caches the response when it was not in the cache.
 async function loadPage(
-	url: string,
+	call: WebFetchCall,
 	cached: PageResponse | undefined,
-	maxAge: number,
-	limits: WebFetchLimits,
-	ctx: ToolContext,
 	signal: AbortSignal,
 ): Promise<PageResponse> {
 	if (cached !== undefined) return cached;
-	const page = await fetchPage(url, limits, ctx, signal);
-	if (maxAge > 0) {
+	const page = await fetchPage(call, signal);
+	if (call.cacheMaxAge > 0) {
 		const value: CachedResponse = {
 			finalUrl: page.finalUrl,
 			status: page.status,
@@ -427,7 +427,7 @@ async function loadPage(
 			rawBlobHash: page.raw.blobHash,
 			fetchedAt: page.fetchedAt,
 		};
-		ctx.cache.set(cacheKey(url), value);
+		call.ctx.cache.set(cacheKey(call.url), value);
 	}
 	return page;
 }
@@ -501,15 +501,13 @@ type TextSource = {
 	cached: boolean;
 };
 
-// Cuts the text at `offset` and `maxChars`, with notes on where it continues,
+// Cuts the text at the call's `offset` and `maxChars`, with notes on where it continues,
 // and completes `output`. `failureOutput` goes into an invalid offset error.
 async function textResult(
+	{ offset, maxChars, ctx }: WebFetchCall,
 	output: JsonObject,
 	body: ExtractedBody,
 	source: TextSource,
-	offset: number,
-	maxChars: number,
-	ctx: ToolContext,
 	failureOutput: JsonObject = {},
 ): Promise<ToolResult> {
 	const { text, mediaType } = body;
@@ -545,35 +543,29 @@ async function textResult(
 }
 
 async function pageResult(
-	url: string,
-	offset: number,
+	call: WebFetchCall,
 	page: PageResponse,
-	maxChars: number,
-	ctx: ToolContext,
 	signal: AbortSignal,
 ): Promise<ToolResult> {
 	const { finalUrl, status } = page;
 	const output: JsonObject = {
-		url,
+		url: call.url,
 		finalUrl,
 		status,
 		title: null,
 		source: "direct",
 	};
 	const body = await extractBody(page, output, signal);
-	return textResult(output, body, page, offset, maxChars, ctx);
+	return textResult(call, output, body, page);
 }
 
 async function kagiExtractResult(
-	url: string,
-	offset: number,
+	call: WebFetchCall,
 	page: KagiExtractPage,
 	fallbackFrom: JsonObject,
-	maxChars: number,
-	ctx: ToolContext,
 ): Promise<ToolResult> {
 	const output: JsonObject = {
-		url,
+		url: call.url,
 		finalUrl: page.url,
 		status: null,
 		title: null,
@@ -582,16 +574,16 @@ async function kagiExtractResult(
 	};
 	try {
 		return await textResult(
+			call,
 			output,
 			{ text: page.markdown, mediaType: "text/markdown; charset=utf-8" },
 			page,
-			offset,
-			maxChars,
-			ctx,
 			{ source: "kagi_extract", fallbackFrom },
 		);
 	} catch (error) {
-		if (error instanceof WebFetchFailure) return failureResult(url, error);
+		if (error instanceof WebFetchFailure) {
+			return failureResult(call.url, error);
+		}
 		throw error;
 	}
 }
@@ -650,24 +642,16 @@ function toKagiFailure(error: unknown) {
 	return new KagiExtractFailure("network_error", networkErrorMessage(error));
 }
 
-type Options = { maxChars: number; cacheMaxAge: number };
-
 async function kagiFallback(
-	url: string,
-	offset: number,
+	call: WebFetchCall,
 	target: string,
 	failure: WebFetchFailure,
-	options: Options,
-	limits: WebFetchLimits,
-	ctx: ToolContext,
 ): Promise<ToolResult> {
-	const { cacheMaxAge: maxAge, maxChars } = options;
+	const { url, cacheMaxAge, limits, ctx } = call;
 	const key = cacheKey(url);
-	if (maxAge > 0) {
-		const cached = cachedKagiExtract(key, maxAge, ctx);
-		if (cached !== undefined) {
-			return cachedKagiExtractResult(url, offset, cached, maxChars, ctx);
-		}
+	if (cacheMaxAge > 0) {
+		const cached = cachedKagiExtract(key, cacheMaxAge, ctx);
+		if (cached !== undefined) return cachedKagiExtractResult(call, cached);
 	}
 	const fallbackFrom = failureDetail(
 		failure.code,
@@ -698,25 +682,15 @@ async function kagiFallback(
 		if (kagiFailure.raw !== undefined) result.raw = kagiFailure.raw;
 		return result;
 	}
-	if (maxAge > 0) cacheKagiExtract(key, page, fallbackFrom, ctx);
-	return kagiExtractResult(url, offset, page, fallbackFrom, maxChars, ctx);
+	if (cacheMaxAge > 0) cacheKagiExtract(key, page, fallbackFrom, ctx);
+	return kagiExtractResult(call, page, fallbackFrom);
 }
 
 function cachedKagiExtractResult(
-	url: string,
-	offset: number,
+	call: WebFetchCall,
 	cached: CachedKagiExtract,
-	maxChars: number,
-	ctx: ToolContext,
 ): Promise<ToolResult> {
-	return kagiExtractResult(
-		url,
-		offset,
-		cached,
-		cached.fallbackFrom,
-		maxChars,
-		ctx,
-	);
+	return kagiExtractResult(call, cached, cached.fallbackFrom);
 }
 
 export function createWebFetchTool(
@@ -731,21 +705,22 @@ export function createWebFetchTool(
 		async execute(input, options, ctx) {
 			ctx.signal.throwIfAborted();
 			const { url, offset } = input;
-			const { cacheMaxAge: maxAge, maxChars } = options;
-			const cached = maxAge > 0 ? cachedPage(url, maxAge, ctx) : undefined;
+			const { maxChars, cacheMaxAge, kagiExtractFallback } = options;
+			const call = { url, offset, maxChars, cacheMaxAge, limits, ctx };
+			const cached = cacheMaxAge > 0 ? cachedPage(call) : undefined;
 			// A page Kagi fetched before is read again from the cache, so that
 			// reading on from an offset fetches nothing and is not charged again.
-			if (cached === undefined && options.kagiExtractFallback && maxAge > 0) {
-				const extracted = cachedKagiExtract(cacheKey(url), maxAge, ctx);
+			if (cached === undefined && kagiExtractFallback && cacheMaxAge > 0) {
+				const extracted = cachedKagiExtract(cacheKey(url), cacheMaxAge, ctx);
 				if (extracted !== undefined) {
-					return cachedKagiExtractResult(url, offset, extracted, maxChars, ctx);
+					return cachedKagiExtractResult(call, extracted);
 				}
 			}
 			let failure: WebFetchFailure;
 			try {
 				return await withTimeout(ctx, limits.timeoutMs, async (signal) => {
-					const page = await loadPage(url, cached, maxAge, limits, ctx, signal);
-					return await pageResult(url, offset, page, maxChars, ctx, signal);
+					const page = await loadPage(call, cached, signal);
+					return await pageResult(call, page, signal);
 				});
 			} catch (error) {
 				if (ctx.signal.aborted) throw ctx.signal.reason;
@@ -754,11 +729,9 @@ export function createWebFetchTool(
 						? new WebFetchFailure("timeout", error.message)
 						: toFailure(error);
 			}
-			const target = options.kagiExtractFallback
-				? fallbackUrl(failure)
-				: undefined;
+			const target = kagiExtractFallback ? fallbackUrl(failure) : undefined;
 			if (target === undefined) return failureResult(url, failure);
-			return kagiFallback(url, offset, target, failure, options, limits, ctx);
+			return kagiFallback(call, target, failure);
 		},
 	});
 }
