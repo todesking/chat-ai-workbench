@@ -191,6 +191,31 @@ function PrefetchField({
 	);
 }
 
+function ElideThresholdField({
+	form,
+	errors,
+	onChange,
+}: {
+	form: SettingsForm;
+	errors: FieldErrors;
+	onChange: (form: SettingsForm) => void;
+}) {
+	return (
+		<TextField
+			label="Leave out old tool results above (tokens)"
+			error={errors.elideToolResultsThreshold}
+			hint="When the input is longer than this, tool results are sent as a short text instead, from the oldest, until the input is about half as long. They stay in the conversation, and the model can call the tools again. The tokens are estimated, so stay well below the model's limit. Leave empty to send them all."
+			className="sm:w-32"
+			inputMode="numeric"
+			placeholder="Never"
+			value={form.elideToolResultsThreshold}
+			onChange={(elideToolResultsThreshold) =>
+				onChange({ ...form, elideToolResultsThreshold })
+			}
+		/>
+	);
+}
+
 function CompactThresholdField({
 	form,
 	errors,
@@ -285,6 +310,7 @@ export function GenerationSettingsEditor({
 				providerType={provider?.type}
 				onChange={onChange}
 			/>
+			<ElideThresholdField form={form} errors={errors} onChange={onChange} />
 			<CompactThresholdField
 				form={form}
 				errors={errors}

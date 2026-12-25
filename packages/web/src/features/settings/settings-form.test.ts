@@ -385,6 +385,58 @@ describe("compactThreshold", () => {
 	});
 });
 
+describe("elideToolResultsThreshold", () => {
+	const withThreshold: GenerationSettings = {
+		...base,
+		elideToolResultsThreshold: 90_000,
+	};
+
+	it("is kept when other fields are edited", () => {
+		expect(formFromSettings(withThreshold).elideToolResultsThreshold).toBe(
+			"90000",
+		);
+		expect(edit(withThreshold, (form) => ({ ...form, system: "Hi" }))).toEqual({
+			ok: true,
+			settings: { ...withThreshold, system: "Hi" },
+		});
+	});
+
+	it("is set, and removed when it is cleared", () => {
+		expect(formFromSettings(base).elideToolResultsThreshold).toBe("");
+		const set = edit(base, (form) => ({
+			...form,
+			elideToolResultsThreshold: "90000",
+		}));
+		expect(set).toEqual({ ok: true, settings: withThreshold });
+		const cleared = edit(withThreshold, (form) => ({
+			...form,
+			elideToolResultsThreshold: "",
+		}));
+		expect(cleared).toEqual({ ok: true, settings: base });
+		if (!set.ok || !cleared.ok) throw new Error("invalid");
+		expect(settingsPatch(base, set.settings)).toEqual({
+			ok: true,
+			patch: { elideToolResultsThreshold: 90_000 },
+		});
+		expect(settingsPatch(withThreshold, cleared.settings)).toEqual({
+			ok: true,
+			patch: { elideToolResultsThreshold: null },
+		});
+	});
+
+	it.each(["0", "-5", "1.5", "many"])(
+		"takes no %s",
+		(elideToolResultsThreshold) => {
+			expect(
+				edit(base, (form) => ({ ...form, elideToolResultsThreshold })),
+			).toEqual({
+				ok: false,
+				errors: { elideToolResultsThreshold: expect.any(String) },
+			});
+		},
+	);
+});
+
 describe("reasoningChoices", () => {
 	const values = (...args: Parameters<typeof reasoningChoices>) =>
 		reasoningChoices(...args).options.map(({ value }) => value);

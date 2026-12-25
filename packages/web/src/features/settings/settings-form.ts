@@ -98,6 +98,7 @@ export type SettingsForm = {
 	// The enabled tools, in the order of the settings.
 	tools: ToolForm[];
 	maxSteps: string;
+	elideToolResultsThreshold: string;
 	compactThreshold: string;
 	prefetch: PrefetchMode;
 	// Empty means the default; only used while `prefetch` is not "off".
@@ -120,6 +121,7 @@ export type SettingsField =
 	| "tools"
 	| ToolField
 	| "maxSteps"
+	| "elideToolResultsThreshold"
 	| "compactThreshold"
 	| "prefetchUrls"
 	| "prefetchMaxUrls";
@@ -220,6 +222,7 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 		extraBody: jsonText(settings.extraBody),
 		tools: toolForms(settings),
 		maxSteps: numberText(settings.maxSteps),
+		elideToolResultsThreshold: numberText(settings.elideToolResultsThreshold),
 		compactThreshold: numberText(settings.compactThreshold),
 		prefetch: settings.prefetchUrls?.onError ?? "off",
 		prefetchMaxUrls: numberText(settings.prefetchUrls?.maxUrls),
@@ -269,6 +272,7 @@ const FIELDS = new Set<string>([
 	"extraBody",
 	"tools",
 	"maxSteps",
+	"elideToolResultsThreshold",
 	"compactThreshold",
 	"prefetchUrls",
 	"prefetchMaxUrls",
@@ -572,6 +576,13 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			form.maxSteps,
 			before.maxSteps,
 			original.maxSteps,
+			parseNumber,
+		),
+		elideToolResultsThreshold: read(
+			"elideToolResultsThreshold",
+			form.elideToolResultsThreshold,
+			before.elideToolResultsThreshold,
+			original.elideToolResultsThreshold,
 			parseNumber,
 		),
 		compactThreshold: read(
