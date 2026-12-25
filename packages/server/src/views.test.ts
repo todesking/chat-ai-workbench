@@ -196,7 +196,12 @@ describe("conversations recorded when messages had their own status", () => {
 				generation:
 					message.generation === null
 						? null
-						: { ...message.generation, usage: null, finishReason: null },
+						: {
+								...message.generation,
+								usage: null,
+								finishReason: null,
+								elidedToolResults: 0,
+							},
 			})),
 		);
 		expect(before[1]?.generation).toMatchObject({
