@@ -105,7 +105,6 @@ export function messageViews(db: Db, rows: Message[]): MessageView[] {
 	}));
 }
 
-// The context is served on its own.
 function llmCallView(call: LlmCall): GenerationView["llmCalls"][number] {
 	return {
 		call: call.call,

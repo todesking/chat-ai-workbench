@@ -20,7 +20,11 @@ import {
 	withStepTotals,
 } from "./generation-records.ts";
 import { createGeneration } from "./generations.ts";
-import { saveTestLlmCall, saveTestToolRuns } from "./test-helpers.ts";
+import {
+	getLlmCallsWithContext,
+	saveTestLlmCall,
+	saveTestToolRuns,
+} from "./test-helpers.ts";
 
 let db: Db;
 let conversationId: string;
@@ -177,8 +181,8 @@ describe("LLM calls", () => {
 			{ ...first, call: 0, attempts },
 			{ ...second, call: 1, attempts: [{ startedAt: 142 }] },
 		];
-		expect(getLlmCalls(db, id)).toEqual(expected);
-		expect(JSON.parse(JSON.stringify(getLlmCalls(db, id)))).toEqual(
+		expect(getLlmCallsWithContext(db, id)).toEqual(expected);
+		expect(JSON.parse(JSON.stringify(getLlmCallsWithContext(db, id)))).toEqual(
 			JSON.parse(JSON.stringify(expected)),
 		);
 		expect(getLlmCalls(db, create())).toEqual([]);
@@ -235,7 +239,7 @@ describe("LLM calls", () => {
 			{ call: 1, attempt: 0 },
 			{ startedAt: 142, finishedAt: 159, status: 200 },
 		);
-		expect(getLlmCalls(db, id)[1]).toEqual({
+		expect(getLlmCallsWithContext(db, id)[1]).toEqual({
 			...finished,
 			call: 1,
 			attempts: [{ startedAt: 142, finishedAt: 159, status: 200 }],
@@ -245,11 +249,26 @@ describe("LLM calls", () => {
 			attempts: [{ startedAt: 142, responseChunks: [{ t: 0, data: "x" }] }],
 		});
 		expect(rowCounts()).toEqual([4, 1, 8, 1, 4]);
-		expect(getLlmCalls(db, other)[1]).toEqual({
+		expect(getLlmCallsWithContext(db, other)[1]).toEqual({
 			...second,
 			call: 1,
 			attempts: [{ startedAt: 142 }],
 		});
+	});
+
+	it("are listed without reading their contexts", () => {
+		const id = create();
+		saveExample(id);
+		db.$client
+			.prepare("UPDATE generation_llm_calls SET context = '{broken'")
+			.run();
+		const { context: _first, ...firstCall } = first;
+		const { context: _second, ...secondCall } = second;
+		expect(getLlmCalls(db, id)).toEqual([
+			{ ...firstCall, call: 0, attempts },
+			{ ...secondCall, call: 1, attempts: [{ startedAt: 142 }] },
+		]);
+		expect(() => getLlmCallContext(db, id, 0)).toThrow();
 	});
 
 	it("keep the order of more than ten calls and attempts", () => {
@@ -293,7 +312,7 @@ describe("LLM calls", () => {
 		expect(() =>
 			saveAttempt(db, id, { call: 2, attempt: 0 }, { startedAt: 1 }),
 		).toThrow(/FOREIGN KEY/);
-		expect(getLlmCalls(db, id)).toEqual([
+		expect(getLlmCallsWithContext(db, id)).toEqual([
 			{ ...first, call: 0, attempts },
 			{ ...second, call: 1, attempts: [{ startedAt: 142 }] },
 		]);

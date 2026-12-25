@@ -10,6 +10,7 @@ import {
 } from "../db/generation-records.ts";
 import { createGeneration, getGeneration } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import { type GenerationPlan, replyPlan } from "./plan.ts";
 import { GenerationRecorder } from "./recorder.ts";
@@ -179,7 +180,7 @@ describe("flush", () => {
 		expect(getMessage(db, "reply")?.content).toEqual([
 			{ type: "text", text: "a" },
 		]);
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -199,7 +200,7 @@ describe("closeLlmCall", () => {
 		stream.finish("tool-calls");
 		recorder.closeLlmCall(progress, 0);
 		expect(warnings).toEqual([]);
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -269,7 +270,7 @@ describe("LLM calls", () => {
 		first.rawData.attempts = [{ startedAt: 1 }];
 		recorder.llmCallChanged(0);
 		recorder.flush(progress);
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -364,7 +365,7 @@ describe("LLM calls", () => {
 				cacheWriteInputTokens: 6,
 			},
 		});
-		expect(getLlmCalls(db, generationId)).toEqual([
+		expect(getLlmCallsWithContext(db, generationId)).toEqual([
 			{
 				call: 0,
 				startedAt: 0,
@@ -435,7 +436,7 @@ describe("LLM calls", () => {
 		}
 		recorder.llmCallChanged(0);
 		recorder.flush(progress);
-		const saved = getLlmCalls(db, generationId);
+		const saved = getLlmCallsWithContext(db, generationId);
 
 		for (const [name, operation] of [
 			["insert", "INSERT"],
@@ -453,7 +454,7 @@ describe("LLM calls", () => {
 		recorder.flush(progress);
 		recorder.finalize(progress, { status: "complete" });
 		expect(warnings).toEqual([]);
-		const calls = getLlmCalls(db, generationId);
+		const calls = getLlmCallsWithContext(db, generationId);
 		expect(calls).toHaveLength(2);
 		expect(calls[0]).toEqual(saved[0]);
 	});

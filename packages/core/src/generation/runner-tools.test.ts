@@ -26,6 +26,7 @@ import {
 import { getGeneration, listGenerations } from "../db/generations.ts";
 import { addMessage, getMessage } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { streamLlm } from "../llm/adapter.ts";
 import { toModelMessages } from "../llm/messages.ts";
 import {
@@ -325,7 +326,7 @@ describe("tool steps", () => {
 				{ role: "user", parts: [{ ref: { message: userId, part: 0 } }] },
 			],
 		};
-		const calls = getLlmCalls(db, id);
+		const calls = getLlmCallsWithContext(db, id);
 		expect(calls).toEqual([
 			expect.objectContaining({
 				call: 0,
@@ -750,7 +751,7 @@ describe("tool steps", () => {
 		stream.finish();
 		await runner.wait(id);
 		expect(getGeneration(db, id)?.toolOptions).toBeNull();
-		expect(getLlmCalls(db, id)).toEqual([
+		expect(getLlmCallsWithContext(db, id)).toEqual([
 			{
 				call: 0,
 				startedAt: expect.any(Number),

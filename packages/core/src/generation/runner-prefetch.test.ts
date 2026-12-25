@@ -17,6 +17,7 @@ import {
 } from "../db/generation-records.ts";
 import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { toModelMessages } from "../llm/messages.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolResult } from "../tools/types.ts";
@@ -227,7 +228,7 @@ describe("replies without tools after a reply with web_fetch", () => {
 			status: "complete",
 			toolOptions: null,
 		});
-		expect(getLlmCalls(db, id)[0]?.context).toMatchObject({
+		expect(getLlmCallsWithContext(db, id)[0]?.context).toMatchObject({
 			tools: definitions,
 			toolChoice: "none",
 		});
@@ -305,7 +306,7 @@ describe("URL prefetch", () => {
 			output: content,
 			toolOptions: { web_fetch: { maxChars: 100 } },
 		});
-		const calls = getLlmCalls(db, id);
+		const calls = getLlmCallsWithContext(db, id);
 		expect(calls).toEqual([
 			expect.objectContaining({
 				call: 0,

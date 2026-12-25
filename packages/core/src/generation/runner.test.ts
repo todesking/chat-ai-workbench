@@ -19,6 +19,7 @@ import {
 import { getGeneration } from "../db/generations.ts";
 import { addMessage, getMessage, listMessages } from "../db/messages.ts";
 import { generations } from "../db/schema.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { GenerationRequestError, SAVE_FAILED_ERROR_CODE } from "./errors.ts";
 import type { PostMessagesInput } from "./prepare.ts";
 import { GenerationRunner } from "./runner.ts";
@@ -220,7 +221,7 @@ describe("postMessages", () => {
 			output: text("Hi there"),
 		});
 		const id = result.generation?.id ?? "";
-		expect(getLlmCalls(db, id)).toEqual([
+		expect(getLlmCallsWithContext(db, id)).toEqual([
 			{
 				call: 0,
 				startedAt: expect.any(Number),
@@ -344,7 +345,7 @@ describe("postMessages", () => {
 		// which providers may check.
 		expect(fourth.messages).toEqual([...third.messages, full(3), user(4)]);
 
-		const context = getLlmCalls(db, second.id)[0]?.context;
+		const context = getLlmCallsWithContext(db, second.id)[0]?.context;
 		expect(context?.messages[3]?.parts).toEqual([
 			{
 				ref: { message: expect.any(String), part: 0 },
@@ -1368,7 +1369,7 @@ describe("execution", () => {
 				output: null,
 			});
 			// The call stays as the last flush saved it.
-			expect(getLlmCalls(db, id)).toEqual([
+			expect(getLlmCallsWithContext(db, id)).toEqual([
 				{
 					call: 0,
 					startedAt: expect.any(Number),
