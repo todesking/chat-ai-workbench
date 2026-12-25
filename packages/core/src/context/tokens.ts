@@ -5,6 +5,7 @@ import type {
 	LlmCallInputTokens,
 	LlmCallOutputTokens,
 	LlmCallTokens,
+	MessageRole,
 	ModelContext,
 	TokenEstimate,
 } from "@caw/shared";
@@ -14,7 +15,7 @@ import { getLlmCall } from "../db/generation-records.ts";
 import { getGeneration } from "../db/generations.ts";
 import {
 	isTextAttachment,
-	pairedToolCallIds,
+	sentParts,
 	sentToolCallInput,
 	textAttachment,
 	toolResultTexts,
@@ -60,30 +61,47 @@ function sum(values: readonly number[]): number {
 	return values.reduce((total, value) => total + value, 0);
 }
 
-function isDefined<T>(value: T | undefined): value is T {
-	return value !== undefined;
-}
-
 function isCounted(value: number | null): value is number {
 	return value !== null;
 }
 
-function userPartSize(
+// The size of a part that is sent, in the form it is sent in.
+function sentPartSize(
+	role: MessageRole,
 	part: ContentPart,
 	source: SizeSource,
 ): number | "uncounted" | null {
+	const { count } = source;
 	switch (part.type) {
 		case "text":
-			return source.count(part.text);
+			return count(part.text);
+		case "reasoning":
+			// Without its text (sent encrypted), its size is not known.
+			return part.text === "" ? null : count(part.text);
+		case "tool-call":
+			return (
+				count(part.toolName) + count(JSON.stringify(sentToolCallInput(part)))
+			);
+		case "tool-result": {
+			const body =
+				part.body === undefined
+					? undefined
+					: source.blobText(part.body.blobHash);
+			return sum(toolResultTexts(part, body).map(count));
+		}
 		case "file": {
-			if (!isTextAttachment(part)) return "uncounted";
+			// Only a user message sends a text file as text.
+			if (role !== "user" || !isTextAttachment(part)) return "uncounted";
 			const text = source.blobText(part.blobHash);
 			return text === undefined
 				? "uncounted"
-				: source.count(textAttachment(part, text));
+				: count(textAttachment(part, text));
 		}
-		default:
-			// Not sent in user messages.
+		case "compaction":
+			// Sent encrypted.
+			return "uncounted";
+		case "source":
+			// Never sent.
 			return null;
 	}
 }
@@ -93,57 +111,17 @@ function messageSizes(
 	reader: ContextPartReader,
 	source: SizeSource,
 ): { parts: (number | null)[]; uncounted: boolean } {
-	const { count } = source;
 	const rendered = message.parts.map((part) => renderContextPart(part, reader));
-	let uncounted = false;
-	const counted = (size: number | "uncounted" | null) => {
-		if (size !== "uncounted") return size;
-		uncounted = true;
-		return null;
+	const sent = sentParts(message.role, rendered);
+	const sizes = rendered.map((part, index) =>
+		part !== undefined && sent[index]
+			? sentPartSize(message.role, part, source)
+			: null,
+	);
+	return {
+		parts: sizes.map((size) => (size === "uncounted" ? null : size)),
+		uncounted: sizes.includes("uncounted"),
 	};
-	if (message.role === "user") {
-		const parts = rendered.map((part) =>
-			part === undefined ? null : counted(userPartSize(part, source)),
-		);
-		return { parts, uncounted };
-	}
-	// The rules of `toAssistantMessages`.
-	const paired = pairedToolCallIds(rendered.filter(isDefined));
-	const sentResults = new Set<string>();
-	const parts = rendered.map((part): number | null => {
-		if (part === undefined) return null;
-		switch (part.type) {
-			case "text":
-				return count(part.text);
-			case "reasoning":
-				// Without its text (sent encrypted), its size is not known.
-				return part.text === "" ? null : count(part.text);
-			case "tool-call":
-				return paired.has(part.toolCallId)
-					? count(part.toolName) +
-							count(JSON.stringify(sentToolCallInput(part)))
-					: null;
-			case "tool-result": {
-				if (!paired.has(part.toolCallId) || sentResults.has(part.toolCallId)) {
-					return null;
-				}
-				sentResults.add(part.toolCallId);
-				const body =
-					part.body === undefined
-						? undefined
-						: source.blobText(part.body.blobHash);
-				return sum(toolResultTexts(part, body).map(count));
-			}
-			case "file":
-			case "compaction":
-				// Sent as a file part, or encrypted.
-				return counted("uncounted");
-			default:
-				// Sources are not sent.
-				return null;
-		}
-	});
-	return { parts, uncounted };
 }
 
 export function inputSizes(
