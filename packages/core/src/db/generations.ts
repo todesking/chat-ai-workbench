@@ -15,13 +15,13 @@ import {
 	type ToolOptions,
 	ToolOptionsSchema,
 } from "@caw/shared";
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { uuidv7 } from "../uuid.ts";
 import {
+	afterCursor,
 	type CursorConditions,
 	checkPageSize,
-	decodeCursor,
-	encodeCursor,
+	toPage,
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
@@ -168,10 +168,6 @@ export function listGenerations(
 		options.model,
 		options.includeDeleted === true,
 	];
-	const after =
-		options.cursor === undefined
-			? undefined
-			: decodeCursor(options.cursor, conditions);
 	const rows = db
 		.select({
 			id: generations.id,
@@ -214,33 +210,26 @@ export function listGenerations(
 				options.includeDeleted || options.conversationId !== undefined
 					? undefined
 					: isNull(conversations.deletedAt),
-				after === undefined
-					? undefined
-					: or(
-							lt(generations.startedAt, after.key),
-							and(
-								eq(generations.startedAt, after.key),
-								lt(generations.id, after.id),
-							),
-						),
+				afterCursor(
+					generations.startedAt,
+					generations.id,
+					options.cursor,
+					conditions,
+				),
 			),
 		)
 		.orderBy(desc(generations.startedAt), desc(generations.id))
 		.limit(limit + 1)
 		.all();
-	const items = withStepTotals(db, rows.slice(0, limit)).map(
-		({ conversationDeletedAt, ...row }) => ({
-			...row,
-			conversationDeleted: conversationDeletedAt !== null,
-		}),
-	);
-	const last = items.at(-1);
+	const page = toPage(rows, limit, conditions, (row) => row.startedAt);
 	return {
-		items,
-		nextCursor:
-			rows.length > limit && last !== undefined
-				? encodeCursor({ key: last.startedAt, id: last.id }, conditions)
-				: undefined,
+		items: withStepTotals(db, page.items).map(
+			({ conversationDeletedAt, ...row }) => ({
+				...row,
+				conversationDeleted: conversationDeletedAt !== null,
+			}),
+		),
+		nextCursor: page.nextCursor,
 	};
 }
 

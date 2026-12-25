@@ -10,16 +10,14 @@ import {
 	getTableColumns,
 	isNotNull,
 	isNull,
-	lt,
-	or,
 	sql,
 } from "drizzle-orm";
 import { uuidv7 } from "../uuid.ts";
 import {
+	afterCursor,
 	type CursorConditions,
 	checkPageSize,
-	decodeCursor,
-	encodeCursor,
+	toPage,
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
@@ -207,10 +205,6 @@ export function listConversations(
 		sourceService,
 		sourceId,
 	];
-	const after =
-		options.cursor === undefined
-			? undefined
-			: decodeCursor(options.cursor, conditions);
 	const sortColumn =
 		state === "deleted" ? conversations.deletedAt : conversations.updatedAt;
 	const rows = db
@@ -228,26 +222,13 @@ export function listConversations(
 					? undefined
 					: eq(conversations.sourceService, sourceService),
 				sourceId === null ? undefined : eq(conversations.sourceId, sourceId),
-				after === undefined
-					? undefined
-					: or(
-							lt(sortColumn, after.key),
-							and(eq(sortColumn, after.key), lt(conversations.id, after.id)),
-						),
+				afterCursor(sortColumn, conversations.id, options.cursor, conditions),
 			),
 		)
 		.orderBy(desc(sortColumn), desc(conversations.id))
 		.limit(limit + 1)
 		.all();
-	const items = rows.slice(0, limit);
-	const last = items.at(-1);
-	return {
-		items,
-		nextCursor:
-			rows.length > limit && last !== undefined
-				? encodeCursor({ key: cursorKey(last, state), id: last.id }, conditions)
-				: undefined,
-	};
+	return toPage(rows, limit, conditions, (row) => cursorKey(row, state));
 }
 
 // The conversations of a project in the trash are all in the trash too.
