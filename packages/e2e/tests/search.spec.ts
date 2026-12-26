@@ -539,17 +539,13 @@ test.describe("the header of a conversation opened from the search", () => {
 			const parts = header(page);
 			for (const title of [TITLE, JAPANESE]) {
 				for (const projectId of [undefined, project.id]) {
-					const { conversationId } = await importConversation(api, {
-						title: projectId === undefined ? title : `${title} (2)`,
-						projectId,
-						messages: [{ key: "question", role: "user", content: "Ferries?" }],
-					});
+					const { id } = await createConversation(api, { title, projectId });
 					const crumb = parts.box.getByRole("link", { name: PROJECT });
 					const heights: number[] = [];
 					for (const query of [undefined, "ferries", JAPANESE, URL]) {
 						const search =
 							query === undefined ? "" : `?q=${encodeURIComponent(query)}`;
-						await page.goto(`/c/${conversationId}${search}`);
+						await page.goto(`/c/${id}${search}`);
 						await expect(parts.generations).toBeVisible();
 						await expect(crumb).toHaveCount(projectId === undefined ? 0 : 1);
 

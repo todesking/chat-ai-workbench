@@ -147,12 +147,14 @@ export async function importConversation(
 		title,
 		at = Date.now(),
 		projectId,
+		source = { service: "e2e", id: title },
 		messages,
 		activeLeafKey = messages.at(-1)?.key,
 	}: {
 		title: string;
 		at?: number;
 		projectId?: string;
+		source?: { service: string; id: string };
 		messages: readonly ImportedMessage[];
 		activeLeafKey?: string;
 	},
@@ -164,7 +166,7 @@ export async function importConversation(
 				projectId,
 				createdAt: at,
 				updatedAt: at,
-				source: { service: "e2e", id: title, updatedAt: at },
+				source: { ...source, updatedAt: at },
 				activeLeafKey: activeLeafKey ?? null,
 				messages: messages.map(({ content, ...message }, index) => ({
 					parentKey: messages[index - 1]?.key ?? null,
