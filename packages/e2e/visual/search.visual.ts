@@ -1,4 +1,8 @@
-import { createProject, importConversation } from "../src/api.ts";
+import {
+	createConversation,
+	createProject,
+	importConversation,
+} from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";
 import { scene } from "../src/scene.ts";
 import { dragSelect } from "../src/selection.ts";
@@ -145,12 +149,8 @@ scene(
 			query: string,
 			projectId?: string,
 		) => {
-			const { conversationId } = await importConversation(api, {
-				title,
-				projectId,
-				messages: [{ key: "question", role: "user", content: "The ferries?" }],
-			});
-			await page.goto(`/c/${conversationId}?q=${encodeURIComponent(query)}`);
+			const { id } = await createConversation(api, { title, projectId });
+			await page.goto(`/c/${id}?q=${encodeURIComponent(query)}`);
 			await expect(
 				page.getByRole("button", { name: "Clear search" }),
 			).toBeVisible();
@@ -166,7 +166,7 @@ scene(
 		};
 		const query = "ferries in the rainy season";
 		await shoot("", LONG_TITLE, query);
-		await shoot("in-project", `${LONG_TITLE} (2)`, query, project.id);
+		await shoot("in-project", LONG_TITLE, query, project.id);
 		await shoot(
 			"long-search",
 			"雨季のダルエスサラームとザンジバルのあいだの連絡船の運航について",
@@ -180,7 +180,7 @@ scene(
 	"header-beside-aside",
 	{
 		checks: [
-			"In the header of the main thread, the project's name, the title and the buttons are on one line, and the search chip is whole on the line below.",
+			"In the header of the main thread, the project's name, the title and the buttons are on one line, the line telling where it was imported from is below it, and the search chip is whole below that.",
 			"The header ends above the first message, which it does not cover.",
 		],
 		views: ["light-wide"],

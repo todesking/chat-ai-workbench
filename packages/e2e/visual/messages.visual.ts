@@ -1,18 +1,25 @@
 import type { ContentPart } from "@caw/shared";
 import { parseResponse } from "hono/client";
-import { type ApiClient, importConversation } from "../src/api.ts";
+import {
+	type ApiClient,
+	createProject,
+	importConversation,
+} from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";
 import { pngBytes } from "../src/png.ts";
 import { scene } from "../src/scene.ts";
 import {
 	assistantMessages,
 	composer,
+	mainThread,
 	messageBox,
 	userMessages,
 } from "../src/ui.ts";
 
 const LONG_NAME =
 	"2026-12-01-interview-transcripts-with-the-harbour-master-final-version.md";
+
+const CHATGPT_ID = "68f1a2b3-c4d5-8001-9e6f-0123456789ab";
 
 // Concentric circles in a black frame, which show whether the picture is cut
 // or stretched.
@@ -182,6 +189,7 @@ scene(
 	"imported",
 	{
 		checks: [
+			"Below the title a small muted line tells that the conversation was imported from ChatGPT, with its ID there, cut off with an ellipsis where the thread is narrow.",
 			"The question shows its picture above its text, and its version (2/2).",
 			"The reply shows its thinking folded in a box above the text, a citation chip in the text, and in its last row the model with imported and the date and time, and its version (1/2).",
 			"The question and the reply show the date they are from (May 10, 2024), not today's.",
@@ -193,6 +201,7 @@ scene(
 		const { conversationId } = await importConversation(api, {
 			title: "An imported conversation",
 			at: new Date(2024, 4, 10, 12).getTime(),
+			source: { service: "chatgpt", id: CHATGPT_ID },
 			activeLeafKey: "answer",
 			messages: [
 				{ key: "first", role: "user", content: "Where is this?" },
@@ -231,5 +240,43 @@ scene(
 		await expect(assistantMessages(page)).toContainText("Zanzibar");
 		await expect(userMessages(page).getByRole("img")).toBeVisible();
 		await shot();
+	},
+);
+
+scene(
+	"imported-header",
+	{
+		checks: [
+			"Below the project's name and the title, and starting where they do, a small muted line reads Imported from ChatGPT and the ID, cut off with an ellipsis where it does not fit.",
+			"The title, the buttons and the project's name are on one line; the line of the source is close below it and does not touch it.",
+			"With a search, its chip is on the line of the title where the thread is wide, and whole below the line of the source where it is narrow.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const project = await createProject(api, "Coast survey");
+		const { conversationId } = await importConversation(api, {
+			title: "An imported conversation about the harbours",
+			projectId: project.id,
+			source: { service: "chatgpt", id: CHATGPT_ID },
+			messages: [
+				{ key: "question", role: "user", content: "Which harbours?" },
+				{ key: "answer", role: "assistant", content: "Zanzibar and Tanga." },
+			],
+		});
+		const header = mainThread(page).locator("header");
+		for (const [name, search] of [
+			["", ""],
+			["from-search", "?q=harbours"],
+		] as const) {
+			await page.goto(`/c/${conversationId}${search}`);
+			await expect(
+				header.getByRole("link", { name: project.name }),
+			).toBeVisible();
+			await expect(assistantMessages(page)).toContainText("Zanzibar");
+			await shot(name, {
+				around: [header, userMessages(page)],
+				margin: 0,
+			});
+		}
 	},
 );
