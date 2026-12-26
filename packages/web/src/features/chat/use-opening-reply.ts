@@ -1,20 +1,17 @@
-import { type AnyRouter, useRouterState } from "@tanstack/react-router";
+import { type HistoryState, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Message } from "../../api/types.ts";
-import { historyKey } from "../../lib/history-key.ts";
 
-// The history entries made by sending the first message of a new
-// conversation, kept in memory only (after a reload, the conversation is
-// opened like any other).
-const sentEntries = new Set<string>();
+// The conversations started on this page, kept in memory only (after a reload,
+// a conversation is opened like any other).
+const startedConversations = new Set<string>();
 
-// Call right before navigating to a conversation just started, whose thread
-// then follows its end as after any other message sent.
-export function markNextEntryAsSent(router: AnyRouter): void {
-	const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
-		stop();
-		sentEntries.add(historyKey(toLocation));
-	});
+// The state for navigating to a conversation just started, whose thread then
+// follows its end as after any other message sent. It goes with the history
+// entry, as the navigation may be refused to keep unsaved changes.
+export function startedEntryState(conversationId: string): HistoryState {
+	startedConversations.add(conversationId);
+	return { startedConversationId: conversationId };
 }
 
 // The reply whose start a conversation just opened shows: the last message
@@ -29,7 +26,10 @@ export function useOpeningReply(
 	fresh: boolean,
 ): string | undefined {
 	const sent = useRouterState({
-		select: (state) => sentEntries.has(historyKey(state.location)),
+		select: ({ location }) => {
+			const started = location.state.startedConversationId;
+			return started !== undefined && startedConversations.has(started);
+		},
 	});
 	const [final, setFinal] = useState<{ id: string | undefined } | null>(null);
 	if (final !== null) return final.id;

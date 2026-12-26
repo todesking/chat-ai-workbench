@@ -202,5 +202,7 @@ declare module "@tanstack/react-router" {
 		// Set when a generation is opened from the list, so that its page can
 		// go back to the list with the same filters.
 		generationListSearch?: GenerationListSearch;
+		// Set when a conversation is opened by sending its first message.
+		startedConversationId?: string;
 	}
 }
