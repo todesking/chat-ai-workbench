@@ -40,6 +40,16 @@ export const NUMBER_PARAMS = [
 
 export type NumberParam = (typeof NUMBER_PARAMS)[number]["key"];
 
+// The settings outside `params` that are a number or not set. To add one, list
+// it here and in FIELD_OF_SETTING.
+const NUMBER_SETTINGS = [
+	"maxSteps",
+	"elideToolResultsThreshold",
+	"compactThreshold",
+] as const satisfies readonly (keyof GenerationSettings)[];
+
+type NumberTexts = Record<(typeof NUMBER_SETTINGS)[number], string>;
+
 export const REASONING_OPTIONS = [
 	{ value: "provider-default", label: "Provider default" },
 	{ value: "none", label: "None" },
@@ -83,7 +93,7 @@ export const PREFETCH_OPTIONS = [
 export type ToolForm = { name: string; options: ToolOptionsDraft };
 
 // The editor's state. Empty text means "not set" (the provider's default).
-export type SettingsForm = {
+export type SettingsForm = NumberTexts & {
 	presetId: string | undefined;
 	provider: string;
 	model: string;
@@ -97,9 +107,6 @@ export type SettingsForm = {
 	extraBody: string;
 	// The enabled tools, in the order of the settings.
 	tools: ToolForm[];
-	maxSteps: string;
-	elideToolResultsThreshold: string;
-	compactThreshold: string;
 	prefetch: PrefetchMode;
 	// Empty means the default; only used while `prefetch` is not "off".
 	prefetchMaxUrls: string;
@@ -107,24 +114,26 @@ export type SettingsForm = {
 	source: GenerationSettings;
 };
 
+const FIXED_FIELDS = [
+	"presetId",
+	"provider",
+	"model",
+	"system",
+	...NUMBER_PARAMS.map(({ key }) => key),
+	"reasoning",
+	"stopSequences",
+	"providerOptions",
+	"extraBody",
+	"tools",
+	...NUMBER_SETTINGS,
+	"prefetchUrls",
+	"prefetchMaxUrls",
+] as const;
+
 export type SettingsField =
-	| "presetId"
-	| "provider"
-	| "model"
-	| "system"
-	| NumberParam
-	| "reasoning"
-	| "stopSequences"
-	| "providerOptions"
+	| (typeof FIXED_FIELDS)[number]
 	| ProviderOptionField
-	| "extraBody"
-	| "tools"
-	| ToolField
-	| "maxSteps"
-	| "elideToolResultsThreshold"
-	| "compactThreshold"
-	| "prefetchUrls"
-	| "prefetchMaxUrls";
+	| ToolField;
 
 // An option of the provider with a field of its own; the errors of
 // "providerOptions" itself are about the JSON text.
@@ -197,6 +206,17 @@ function numberText(value: number | undefined): string {
 	return value === undefined ? "" : String(value);
 }
 
+function hasEveryNumber(texts: Partial<NumberTexts>): texts is NumberTexts {
+	return NUMBER_SETTINGS.every((key) => texts[key] !== undefined);
+}
+
+function numberTexts(settings: GenerationSettings): NumberTexts {
+	const texts: Partial<NumberTexts> = {};
+	for (const key of NUMBER_SETTINGS) texts[key] = numberText(settings[key]);
+	if (!hasEveryNumber(texts)) throw new Error("A number setting has no text");
+	return texts;
+}
+
 export function formFromSettings(settings: GenerationSettings): SettingsForm {
 	const params = settings.params ?? {};
 	return {
@@ -221,9 +241,7 @@ export function formFromSettings(settings: GenerationSettings): SettingsForm {
 		providerOptions: providerOptionsDraft(settings.providerOptions),
 		extraBody: jsonText(settings.extraBody),
 		tools: toolForms(settings),
-		maxSteps: numberText(settings.maxSteps),
-		elideToolResultsThreshold: numberText(settings.elideToolResultsThreshold),
-		compactThreshold: numberText(settings.compactThreshold),
+		...numberTexts(settings),
 		prefetch: settings.prefetchUrls?.onError ?? "off",
 		prefetchMaxUrls: numberText(settings.prefetchUrls?.maxUrls),
 		source: settings,
@@ -260,41 +278,52 @@ export function isToolLocked(form: SettingsForm, name: string): boolean {
 	return form.prefetch !== "off" && name === PREFETCH_TOOL;
 }
 
-const FIELDS = new Set<string>([
-	"presetId",
-	"provider",
-	"model",
-	"system",
-	...NUMBER_PARAMS.map(({ key }) => key),
-	"reasoning",
-	"stopSequences",
-	"providerOptions",
-	"extraBody",
-	"tools",
-	"maxSteps",
-	"elideToolResultsThreshold",
-	"compactThreshold",
-	"prefetchUrls",
-	"prefetchMaxUrls",
-]);
+const FIELDS = new Set<string>(FIXED_FIELDS);
 
 function isField(value: unknown): value is SettingsField {
 	return typeof value === "string" && FIELDS.has(value);
 }
 
+type FieldOfPath = (rest: readonly PropertyKey[]) => SettingsField | null;
+
+// The field that edits each setting, or how to find it from the rest of the
+// path; a new setting fails the type check here until it is listed.
+const FIELD_OF_SETTING = {
+	provider: "provider",
+	model: "model",
+	presetId: "presetId",
+	system: "system",
+	params: ([key]) => (isField(key) ? key : null),
+	providerOptions: "providerOptions",
+	extraBody: "extraBody",
+	tools: ([name, key]) => {
+		if (typeof name !== "string") return "tools";
+		return typeof key === "string"
+			? toolOptionField(name, key)
+			: toolField(name);
+	},
+	maxSteps: "maxSteps",
+	elideToolResultsThreshold: "elideToolResultsThreshold",
+	compactThreshold: "compactThreshold",
+	prefetchUrls: ([key]) =>
+		key === "maxUrls" ? "prefetchMaxUrls" : "prefetchUrls",
+} as const satisfies Record<
+	keyof GenerationSettings,
+	SettingsField | FieldOfPath
+>;
+
+function isSetting(
+	value: PropertyKey | undefined,
+): value is keyof GenerationSettings {
+	return value !== undefined && Object.hasOwn(FIELD_OF_SETTING, value);
+}
+
 // The editor field a settings path belongs to.
 export function fieldOf(path: readonly PropertyKey[]): SettingsField | null {
-	const [first, second, third] = path;
-	if (first === "tools" && typeof second === "string") {
-		return typeof third === "string"
-			? toolOptionField(second, third)
-			: toolField(second);
-	}
-	if (first === "prefetchUrls" && second === "maxUrls") {
-		return "prefetchMaxUrls";
-	}
-	const field = first === "params" ? second : first;
-	return isField(field) ? field : null;
+	const [setting, ...rest] = path;
+	if (!isSetting(setting)) return null;
+	const field = FIELD_OF_SETTING[setting];
+	return typeof field === "function" ? field(rest) : field;
 }
 
 function parseNumber(text: string): Parsed<number> {
@@ -523,6 +552,17 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 		form.reasoning !== before.reasoning ||
 		NUMBER_PARAMS.some(({ key }) => form.params[key] !== before.params[key]);
 
+	const numbers: Record<string, unknown> = {};
+	for (const key of NUMBER_SETTINGS) {
+		numbers[key] = read(
+			key,
+			form[key],
+			before[key],
+			original[key],
+			parseNumber,
+		);
+	}
+
 	function readPrefetch(): PrefetchUrls | undefined {
 		if (
 			form.prefetch === before.prefetch &&
@@ -571,27 +611,7 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			parseJson,
 		),
 		tools: readTools(form.tools, original.tools, errors),
-		maxSteps: read(
-			"maxSteps",
-			form.maxSteps,
-			before.maxSteps,
-			original.maxSteps,
-			parseNumber,
-		),
-		elideToolResultsThreshold: read(
-			"elideToolResultsThreshold",
-			form.elideToolResultsThreshold,
-			before.elideToolResultsThreshold,
-			original.elideToolResultsThreshold,
-			parseNumber,
-		),
-		compactThreshold: read(
-			"compactThreshold",
-			form.compactThreshold,
-			before.compactThreshold,
-			original.compactThreshold,
-			parseNumber,
-		),
+		...numbers,
 		prefetchUrls: readPrefetch(),
 	};
 
@@ -599,8 +619,8 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 	if (!result.success) {
 		for (const issue of result.error.issues) {
 			const field = fieldOf(issue.path);
-			if (field === null || errors[field] !== undefined) continue;
-			errors[field] =
+			if (field === null) continue;
+			errors[field] ??=
 				(field === "provider" || field === "model") && candidate[field] === ""
 					? "Required"
 					: issue.message;
