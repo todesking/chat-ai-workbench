@@ -72,7 +72,7 @@ function count(table: string): number {
 }
 
 function send(conversationId: string, parentId: string | null = null) {
-	const result = runner.postMessages({
+	const result = operations.conversations.postMessages({
 		conversationId,
 		parentId,
 		message: { role: "user", content: text("Q") },

@@ -391,7 +391,7 @@ export function conversationRoutes(deps: AppDeps) {
 		.openapi(postMessagesRoute, (c) => {
 			const { id } = c.req.valid("param");
 			const body = c.req.valid("json");
-			const result = runner.postMessages({
+			const result = conversations.postMessages({
 				conversationId: id,
 				parentId: body.parentId,
 				...(body.message === undefined ? {} : { message: body.message }),

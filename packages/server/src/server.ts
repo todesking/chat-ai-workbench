@@ -137,6 +137,7 @@ async function startLocked(
 	resources.runner = runner;
 	const { conversations, projects, unusedBlobs } = createOperations({
 		db,
+		config,
 		events,
 		runner,
 		logger,

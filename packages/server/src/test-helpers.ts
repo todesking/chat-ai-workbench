@@ -155,6 +155,7 @@ export function createTestContext(
 	});
 	const { conversations, projects, unusedBlobs } = createOperations({
 		db,
+		config: store,
 		events,
 		runner,
 		logger,

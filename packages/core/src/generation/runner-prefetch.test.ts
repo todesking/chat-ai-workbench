@@ -19,10 +19,12 @@ import { getGeneration, listGenerations } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import { toModelMessages } from "../llm/messages.ts";
+import type { Conversations } from "../operations/conversations.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolResult } from "../tools/types.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { GenerationRunner } from "./runner.ts";
 import { type MockLlm, mockLlm, testProviders } from "./test-helpers.ts";
 
 const config: Config = {
@@ -90,6 +92,7 @@ const echoTool = defineTool({
 let db: Db;
 let llm: MockLlm;
 let runner: GenerationRunner;
+let conversations: Conversations;
 let clock: number;
 let conversationId: string;
 
@@ -98,7 +101,7 @@ function text(value: string) {
 }
 
 function post(message: string, settings: JsonObject, parentId?: string) {
-	const result = runner.postMessages({
+	const result = conversations.postMessages({
 		conversationId,
 		parentId: parentId ?? null,
 		message: { role: "user", content: text(message) },
@@ -168,7 +171,7 @@ beforeEach(() => {
 	};
 	fetched = [];
 	clock = 1000;
-	runner = new GenerationRunner({
+	({ runner, conversations } = runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
@@ -176,7 +179,7 @@ beforeEach(() => {
 		tools: createToolRegistry([webFetchTool, echoTool]),
 		now: () => ++clock,
 		logger: { warn: () => {} },
-	});
+	}));
 	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
 });
 
@@ -536,7 +539,7 @@ describe("URL prefetch", () => {
 
 	it("does not prefetch in title generations", async () => {
 		const untitled = createConversation(db, { now: 2 }).id;
-		runner.postMessages({
+		conversations.postMessages({
 			conversationId: untitled,
 			parentId: null,
 			message: { role: "user", content: text("Read https://a.example/") },

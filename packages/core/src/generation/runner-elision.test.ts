@@ -28,10 +28,12 @@ import {
 } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { getLlmCallsWithContext } from "../db/test-helpers.ts";
+import type { Conversations } from "../operations/conversations.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolResult } from "../tools/types.ts";
 import { PREFETCH_FAILED_ERROR_CODE } from "./errors.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,
@@ -100,6 +102,7 @@ const webFetchTool = defineTool({
 let db: Db;
 let llm: MockLlm;
 let runner: GenerationRunner;
+let conversations: Conversations;
 let conversationId: string;
 
 beforeAll(async () => {
@@ -110,14 +113,14 @@ beforeEach(() => {
 	vi.mocked(loadTokenCounter).mockClear();
 	db = openMemoryDatabase();
 	llm = mockLlm();
-	runner = new GenerationRunner({
+	({ runner, conversations } = runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
 		streamLlm: llm.streamLlm,
 		tools: createToolRegistry([webFetchTool]),
 		logger: { warn: () => {} },
-	});
+	}));
 	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
 });
 
@@ -129,7 +132,7 @@ afterEach(async () => {
 type Reply = { id: string; messageId: string; streams: MockLlmStream[] };
 
 function post(text: string, parentId: string | null, patch: JsonObject) {
-	const { generation } = runner.postMessages({
+	const { generation } = conversations.postMessages({
 		conversationId,
 		parentId,
 		message: { role: "user", content: [{ type: "text", text }] },
@@ -311,7 +314,7 @@ describe("the replies after one with elided results", () => {
 
 	it("go on without them in an aside too", async () => {
 		const first = await ask(4);
-		const { generation } = runner.postMessages({
+		const { generation } = conversations.postMessages({
 			conversationId,
 			parentId: first.messageId,
 			message: {
@@ -338,7 +341,7 @@ describe("the replies after one with elided results", () => {
 		const second = await ask(3, { parentId: first.messageId });
 		expect(elidedCounts(second)).toEqual([3, 3, 3, 6]);
 		const parentId = getMessage(db, second.messageId)?.parentId ?? null;
-		const { generation } = runner.postMessages({
+		const { generation } = conversations.postMessages({
 			conversationId,
 			parentId,
 			generate: {},

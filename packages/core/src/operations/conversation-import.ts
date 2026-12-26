@@ -5,20 +5,20 @@ import {
 	type MessageAside,
 	type MessageRole,
 } from "@caw/shared";
-import { checkProject } from "./db/conversations.ts";
-import type { Db } from "./db/database.ts";
+import { checkProject } from "../db/conversations.ts";
+import type { Db } from "../db/database.ts";
 import {
 	createImportedConversation,
 	findImportedConversation,
-} from "./db/imported-conversations.ts";
-import type { Conversation } from "./db/schema.ts";
-import { GenerationRequestError } from "./generation/errors.ts";
+} from "../db/imported-conversations.ts";
+import type { Conversation } from "../db/schema.ts";
+import { uuidv7 } from "../uuid.ts";
+import { MessageError } from "./errors.ts";
 import {
 	checkBlobReferences,
 	checkSourceParts,
 	validateAside,
-} from "./generation/message-checks.ts";
-import { uuidv7 } from "./uuid.ts";
+} from "./message-checks.ts";
 
 export type ImportErrorCode = "already_imported";
 
@@ -46,7 +46,7 @@ export type ImportedConversation = {
 // ZodError for an invalid input or tree, ImportError already_imported when a
 // conversation (in the trash or not) has the same source, RepositoryError
 // invalid_reference for a project that does not exist or is in the trash or
-// a missing blob, and GenerationRequestError invalid_aside / invalid_sources
+// a missing blob, and MessageError invalid_aside / invalid_sources
 // for a message breaking those rules.
 export function importConversation(
 	db: Db,
@@ -139,7 +139,7 @@ function findActiveLeafKey(
 ): string | undefined {
 	if (input.activeLeafKey !== null) {
 		if (nodes.get(input.activeLeafKey)?.inAside) {
-			throw new GenerationRequestError(
+			throw new MessageError(
 				"invalid_aside",
 				`message ${input.activeLeafKey} is inside an aside and cannot be the active leaf`,
 			);

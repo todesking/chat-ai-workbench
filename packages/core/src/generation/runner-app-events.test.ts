@@ -4,7 +4,9 @@ import { createConversation, getConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getGeneration } from "../db/generations.ts";
 import { listMessages } from "../db/messages.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { Conversations } from "../operations/conversations.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
+import type { GenerationRunner } from "./runner.ts";
 import { type MockLlm, mockLlm, testProviders } from "./test-helpers.ts";
 
 const config: Config = {
@@ -18,6 +20,7 @@ const config: Config = {
 let db: Db;
 let llm: MockLlm;
 let runner: GenerationRunner;
+let conversations: Conversations;
 let events: AppEvent[];
 // What a subscriber reads from the database when it receives each event.
 let stored: unknown[];
@@ -40,7 +43,7 @@ beforeEach(() => {
 	llm = mockLlm();
 	events = [];
 	stored = [];
-	runner = new GenerationRunner({
+	({ runner, conversations } = runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
@@ -53,7 +56,7 @@ beforeEach(() => {
 			},
 		},
 		logger: { warn: () => {} },
-	});
+	}));
 });
 
 afterEach(async () => {
@@ -70,7 +73,7 @@ function newConversation(title: string | null = "Chat"): string {
 }
 
 function send(conversationId: string): string {
-	const { generation } = runner.postMessages({
+	const { generation } = conversations.postMessages({
 		conversationId,
 		parentId: null,
 		message: { role: "user", content: text("Q") },
@@ -89,7 +92,7 @@ function published() {
 describe("GenerationRunner app events", () => {
 	it("reports an added message", () => {
 		const id = newConversation();
-		runner.postMessages({
+		conversations.postMessages({
 			conversationId: id,
 			parentId: null,
 			message: { role: "user", content: text("Q") },
@@ -103,7 +106,7 @@ describe("GenerationRunner app events", () => {
 	it("reports nothing when the request is rejected", () => {
 		const id = newConversation();
 		expect(() =>
-			runner.postMessages({
+			conversations.postMessages({
 				conversationId: id,
 				parentId: null,
 				generate: {},

@@ -1,7 +1,7 @@
-import type { AppEvent, GenerationEvent } from "@caw/shared";
+import type { GenerationEvent } from "@caw/shared";
 import type { AppEventPublisher } from "../app-event-bus.ts";
 import type { Db } from "../db/database.ts";
-import type { Generation, Message } from "../db/schema.ts";
+import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import { toEventIterator } from "../event-iterator.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
@@ -20,7 +20,6 @@ import type {
 import { GenerationExecution } from "./execution.ts";
 import { GenerationOutput } from "./output.ts";
 import { type GenerationPlan, replyPlan } from "./plan.ts";
-import { type PostMessagesInput, prepareMessages } from "./prepare.ts";
 import { withProjectDocumentTools } from "./project-context.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { TitleGenerations } from "./title.ts";
@@ -58,11 +57,6 @@ export type GenerationRunnerOptions = {
 	logger?: Logger;
 };
 
-export type PostMessagesResult = {
-	messages: Message[];
-	generation?: { id: string; assistantMessageId: string };
-};
-
 export type SubscribeOptions = {
 	// Only events with a greater seq are sent (SSE Last-Event-ID).
 	after?: number;
@@ -76,10 +70,6 @@ type Job = {
 };
 
 export { DEFAULT_MAX_STEPS } from "./execution.ts";
-
-function conversationEvent(id: string): AppEvent {
-	return { type: "conversation", id, detail: true };
-}
 
 export class GenerationRunner {
 	readonly #db: Db;
@@ -132,46 +122,27 @@ export class GenerationRunner {
 		});
 	}
 
-	// Adds the message and/or creates the generation in one transaction, then
-	// starts the generation in the background.
-	postMessages(input: PostMessagesInput): PostMessagesResult {
-		if (input.message === undefined && input.generate === undefined) {
-			throw new GenerationRequestError(
-				"empty_request",
-				"Either message or generate is required",
-			);
-		}
-		if (input.generate !== undefined && this.#closing) {
-			throw new GenerationRequestError(
-				"shutting_down",
-				"The server is shutting down",
-			);
-		}
-		const now = this.#now();
-		const config = this.#config.getConfig();
-		const result = prepareMessages(this.#db, config, input, now);
-		if (result.generation === undefined) {
-			this.#conversationChanged(input.conversationId);
-			return { messages: result.messages };
-		}
-		const { generation, assistant } = result.generation;
-		this.#start(generation, assistant.id, replyPlan(generation.settings));
-		this.#conversationChanged(input.conversationId);
-		return {
-			messages: result.messages,
-			generation: { id: generation.id, assistantMessageId: assistant.id },
-		};
-	}
-
-	// Starts a title generation from the conversation's displayed branch that
-	// replaces its title (see TitleGenerations.regenerate).
-	regenerateTitle(conversationId: string): Generation {
+	// Throws GenerationRequestError shutting_down once the runner is closing.
+	checkOpen(): void {
 		if (this.#closing) {
 			throw new GenerationRequestError(
 				"shutting_down",
 				"The server is shutting down",
 			);
 		}
+	}
+
+	// Runs a reply recorded together with its empty assistant message in the
+	// background. Call checkOpen before recording them, without an await in
+	// between.
+	startReply(generation: Generation, assistantMessageId: string): void {
+		this.#start(generation, assistantMessageId, replyPlan(generation.settings));
+	}
+
+	// Starts a title generation from the conversation's displayed branch that
+	// replaces its title (see TitleGenerations.regenerate).
+	regenerateTitle(conversationId: string): Generation {
+		this.checkOpen();
 		return this.#titles.regenerate(conversationId);
 	}
 
@@ -303,7 +274,7 @@ export class GenerationRunner {
 	}
 
 	#conversationChanged(id: string): void {
-		this.#appEvents?.publish(conversationEvent(id));
+		this.#appEvents?.publish({ type: "conversation", id, detail: true });
 	}
 
 	async #run(

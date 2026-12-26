@@ -1,6 +1,7 @@
 import type { AppEventPublisher } from "../app-event-bus.ts";
 import type { Db } from "../db/database.ts";
 import type { GenerationRunner } from "../generation/runner.ts";
+import type { GenerationConfigSource } from "../generation/types.ts";
 import type { Logger } from "../logger.ts";
 import { Conversations } from "./conversations.ts";
 import { Projects } from "./projects.ts";
@@ -8,8 +9,12 @@ import { UnusedBlobs } from "./unused-blobs.ts";
 
 export type OperationsOptions = {
 	db: Db;
+	config: GenerationConfigSource;
 	events: AppEventPublisher;
-	runner: Pick<GenerationRunner, "stopConversations" | "forget" | "whenIdle">;
+	runner: Pick<
+		GenerationRunner,
+		"checkOpen" | "startReply" | "stopConversations" | "forget" | "whenIdle"
+	>;
 	now?: () => number;
 	logger?: Logger;
 };

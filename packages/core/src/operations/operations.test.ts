@@ -72,7 +72,10 @@ beforeEach(() => {
 				stored.push(readBack(event));
 			},
 		},
+		config: { getConfig: () => ({ providers: {}, presets: [] }) },
 		runner: {
+			checkOpen: () => {},
+			startReply: () => {},
 			stopConversations: () => Promise.reject(new Error("not expected")),
 			forget: () => {},
 			// Never settles: the operations must not wait for it.

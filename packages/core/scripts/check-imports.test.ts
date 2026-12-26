@@ -74,7 +74,7 @@ describe("checkSource", () => {
 		).toEqual([]);
 		expect(check("uuid.ts", 'import { a } from "./logger.ts";')).toEqual([]);
 		expect(
-			check("index.ts", 'export { a } from "./conversation-import.ts";'),
+			check("index.ts", 'export { a } from "./settings-resolution.ts";'),
 		).toEqual([]);
 	});
 

@@ -10,7 +10,7 @@ import {
 import { hasBlob } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
-import { GenerationRequestError } from "./errors.ts";
+import { MessageError } from "./errors.ts";
 
 type CheckedMessage = {
 	role: MessageRole;
@@ -40,20 +40,20 @@ export function checkBlobReferences(db: Db, content: MessageContent): void {
 	}
 }
 
-// Throws GenerationRequestError invalid_sources for source parts on a user
+// Throws MessageError invalid_sources for source parts on a user
 // message or two with the same sourceId.
 export function checkSourceParts(message: CheckedMessage): void {
 	const ids = new Set<string>();
 	for (const part of message.content) {
 		if (part.type !== "source") continue;
 		if (message.role !== "assistant") {
-			throw new GenerationRequestError(
+			throw new MessageError(
 				"invalid_sources",
 				"Only an assistant message can have sources",
 			);
 		}
 		if (ids.has(part.sourceId)) {
-			throw new GenerationRequestError(
+			throw new MessageError(
 				"invalid_sources",
 				`Duplicate source id ${part.sourceId}`,
 			);
@@ -62,7 +62,7 @@ export function checkSourceParts(message: CheckedMessage): void {
 	}
 }
 
-// Returns the message's valid aside mark, or throws GenerationRequestError
+// Returns the message's valid aside mark, or throws MessageError
 // invalid_aside. `parentRole` is undefined for an unknown parent, which is
 // left to the caller.
 export function validateAside(
@@ -73,20 +73,20 @@ export function validateAside(
 	if (message.aside == null) return null;
 	const parsed = MessageAsideSchema.safeParse(message.aside);
 	if (!parsed.success) {
-		throw new GenerationRequestError(
+		throw new MessageError(
 			"invalid_aside",
 			`Invalid aside: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
 		);
 	}
 	if (message.role !== "user") {
-		throw new GenerationRequestError(
+		throw new MessageError(
 			"invalid_aside",
 			"Only a user message can start an aside",
 		);
 	}
 	if (parentId !== null && parentRole === undefined) return parsed.data;
 	if (parentRole !== "assistant") {
-		throw new GenerationRequestError(
+		throw new MessageError(
 			"invalid_aside",
 			"An aside must follow an assistant message",
 		);
