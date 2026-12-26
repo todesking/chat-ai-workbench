@@ -380,7 +380,7 @@ export function conversationRoutes(deps: AppDeps) {
 		})
 		.openapi(purgeRoute, async (c) => {
 			const { id } = c.req.valid("param");
-			await runner.purgeConversation(id);
+			await conversations.purge(id);
 			return c.body(null, 204);
 		})
 		.openapi(seenRoute, (c) => {

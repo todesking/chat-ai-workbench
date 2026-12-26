@@ -174,15 +174,15 @@ describe("POST /api/blobs", () => {
 			PostMessagesResultSchema,
 		);
 
-		await t.runner.deleteUnusedBlobs();
+		await t.unusedBlobs.delete();
 		expect(getBlob(t.db, unsent.hash)).toBeDefined();
 
 		vi.setSystemTime(start + UPLOADED_BLOB_GRACE_MS - 1);
-		await t.runner.deleteUnusedBlobs();
+		await t.unusedBlobs.delete();
 		expect(getBlob(t.db, unsent.hash)).toBeDefined();
 
 		vi.setSystemTime(start + UPLOADED_BLOB_GRACE_MS);
-		await t.runner.deleteUnusedBlobs();
+		await t.unusedBlobs.delete();
 		expect(getBlob(t.db, unsent.hash)).toBeUndefined();
 		expect(getBlob(t.db, sent.hash)).toBeDefined();
 	});

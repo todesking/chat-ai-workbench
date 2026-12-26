@@ -51,6 +51,8 @@ export {
 	withStatus,
 } from "./generation/test-helpers.ts";
 
+export type { UnusedBlobs } from "./operations/unused-blobs.ts";
+
 export { createTextProjectDocument } from "./projects/documents.ts";
 export type { DocumentErrorCode } from "./projects/errors.ts";
 

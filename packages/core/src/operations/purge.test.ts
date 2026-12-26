@@ -15,13 +15,15 @@ import {
 	getProject,
 	trashProject,
 } from "../db/projects.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { GenerationRunner } from "../generation/runner.ts";
 import {
 	type MockLlm,
 	mockLlm,
 	settle,
 	testProviders,
-} from "./test-helpers.ts";
+} from "../generation/test-helpers.ts";
+import type { Operations } from "./operations.ts";
+import { runnerWithOperations } from "./test-helpers.ts";
 
 const config: Config = {
 	providers: {
@@ -34,6 +36,7 @@ const config: Config = {
 let db: Db;
 let llm: MockLlm;
 let runner: GenerationRunner;
+let operations: Operations;
 let events: AppEvent[];
 let warn: ReturnType<typeof vi.fn<(message: string) => void>>;
 
@@ -42,14 +45,14 @@ beforeEach(() => {
 	llm = mockLlm();
 	events = [];
 	warn = vi.fn<(message: string) => void>();
-	runner = new GenerationRunner({
+	({ runner, ...operations } = runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
 		streamLlm: llm.streamLlm,
 		events: { publish: (event) => events.push(event) },
 		logger: { warn },
-	});
+	}));
 });
 
 afterEach(async () => {
@@ -125,7 +128,7 @@ function conversationWithBlobs(blobs: {
 	return id;
 }
 
-describe("purgeConversation", () => {
+describe("Conversations.purge", () => {
 	it("aborts the running reply and title generation before deleting", async () => {
 		const { id } = createConversation(db);
 		const first = send(id);
@@ -144,7 +147,7 @@ describe("purgeConversation", () => {
 		softDeleteConversation(db, id);
 		events.length = 0;
 
-		await runner.purgeConversation(id);
+		await operations.conversations.purge(id);
 
 		expect(title.closed && running.closed).toBe(true);
 		expect(runner.isRunning(second.id)).toBe(false);
@@ -174,7 +177,7 @@ describe("purgeConversation", () => {
 		await llm.next();
 		softDeleteConversation(db, id);
 
-		const purged = runner.purgeConversation(id);
+		const purged = operations.conversations.purge(id);
 		const late = send(id);
 		await purged;
 
@@ -198,7 +201,7 @@ describe("purgeConversation", () => {
 				if (getConversation(db, id) !== undefined) late = send(id).id;
 			});
 
-			await runner.purgeConversation(id);
+			await operations.conversations.purge(id);
 			expect(late !== undefined && runner.isRunning(late)).toBe(false);
 			await posted;
 
@@ -212,14 +215,14 @@ describe("purgeConversation", () => {
 		const generation = send(id);
 		await llm.next();
 
-		await expect(runner.purgeConversation(id)).rejects.toThrow(
+		await expect(operations.conversations.purge(id)).rejects.toThrow(
 			expect.objectContaining({
 				constructor: RepositoryError,
 				code: "not_deleted",
 			}),
 		);
 		expect(runner.isRunning(generation.id)).toBe(true);
-		await expect(runner.purgeConversation("missing")).rejects.toThrow(
+		await expect(operations.conversations.purge("missing")).rejects.toThrow(
 			expect.objectContaining({ code: "not_found" }),
 		);
 	});
@@ -249,7 +252,7 @@ describe("purgeConversation", () => {
 		conversationWithBlobs(shared);
 		softDeleteConversation(db, purged);
 
-		await runner.purgeConversation(purged);
+		await operations.conversations.purge(purged);
 
 		for (const hash of Object.values(shared)) {
 			expect(getBlob(db, hash)).toBeDefined();
@@ -267,7 +270,7 @@ describe("purgeConversation", () => {
 		const stream = await llm.next();
 		softDeleteConversation(db, purged);
 
-		await runner.purgeConversation(purged);
+		await operations.conversations.purge(purged);
 		await settle();
 
 		expect(getConversation(db, purged)).toBeUndefined();
@@ -283,7 +286,7 @@ describe("purgeConversation", () => {
 	});
 });
 
-describe("purgeProject", () => {
+describe("Projects.purge", () => {
 	it("aborts the running generations of its conversations before deleting", async () => {
 		const project = createProject(db, { name: "P" });
 		const { id } = createConversation(db, { projectId: project.id });
@@ -315,7 +318,7 @@ describe("purgeProject", () => {
 		expect(runner.isRunning(second.id)).toBe(true);
 		events.length = 0;
 
-		await runner.purgeProject(project.id);
+		await operations.projects.purge(project.id);
 
 		expect(title.closed && running.closed).toBe(true);
 		expect(otherStream.closed).toBe(false);
@@ -359,7 +362,7 @@ describe("purgeProject", () => {
 		await llm.next();
 		trashProject(db, project.id);
 
-		const purged = runner.purgeProject(project.id);
+		const purged = operations.projects.purge(project.id);
 		const late = send(id);
 		await purged;
 
@@ -376,7 +379,7 @@ describe("purgeProject", () => {
 		);
 		trashProject(db, project.id);
 
-		await runner.purgeProject(project.id);
+		await operations.projects.purge(project.id);
 
 		expect(events).toHaveLength(3);
 		expect(events.slice(0, 2)).toEqual(
@@ -397,7 +400,7 @@ describe("purgeProject", () => {
 		await llm.next();
 		events.length = 0;
 
-		await expect(runner.purgeProject(project.id)).rejects.toThrow(
+		await expect(operations.projects.purge(project.id)).rejects.toThrow(
 			expect.objectContaining({
 				constructor: RepositoryError,
 				code: "not_deleted",
@@ -406,20 +409,20 @@ describe("purgeProject", () => {
 		expect(runner.isRunning(generation.id)).toBe(true);
 		expect(getConversation(db, id)).toBeDefined();
 		expect(events).toEqual([]);
-		await expect(runner.purgeProject("missing")).rejects.toThrow(
+		await expect(operations.projects.purge("missing")).rejects.toThrow(
 			expect.objectContaining({ code: "not_found" }),
 		);
 	});
 });
 
-describe("deleteUnusedBlobs", () => {
+describe("UnusedBlobs", () => {
 	it("logs a failure instead of throwing", async () => {
 		blob("unused");
 		db.$client.exec(
 			"CREATE TRIGGER blobs_keep BEFORE DELETE ON blobs BEGIN SELECT RAISE(ABORT, 'kept'); END",
 		);
 
-		await runner.deleteUnusedBlobs();
+		await operations.unusedBlobs.delete();
 
 		expect(count("blobs")).toBe(1);
 		expect(warn).toHaveBeenCalledWith(
@@ -427,12 +430,46 @@ describe("deleteUnusedBlobs", () => {
 		);
 	});
 
+	it("deletes once for the calls made while a generation runs", async () => {
+		const { id } = createConversation(db, { title: "Chat" });
+		const generation = send(id);
+		const stream = await llm.next();
+		const whenIdle = vi.spyOn(runner, "whenIdle");
+		blob("unused");
+		const deletions = [
+			operations.unusedBlobs.delete(),
+			operations.unusedBlobs.delete(),
+		];
+		blob("also unused");
+		await settle();
+		expect(count("blobs")).toBe(2);
+
+		stream.finish();
+		await runner.wait(generation.id);
+		await Promise.all(deletions);
+
+		expect(count("blobs")).toBe(0);
+		expect(whenIdle).toHaveBeenCalledTimes(1);
+		blob("later");
+		await operations.unusedBlobs.delete();
+		expect(count("blobs")).toBe(0);
+	});
+
+	it("deletes on every call while no generation runs", () => {
+		blob("first");
+		void operations.unusedBlobs.delete();
+		expect(count("blobs")).toBe(0);
+		blob("second");
+		void operations.unusedBlobs.delete();
+		expect(count("blobs")).toBe(0);
+	});
+
 	it("does nothing after the runner closed", async () => {
 		const { id } = createConversation(db, { title: "Chat" });
 		send(id);
 		await llm.next();
 		blob("unused");
-		const deletion = runner.deleteUnusedBlobs();
+		const deletion = operations.unusedBlobs.delete();
 
 		await runner.close();
 		await deletion;

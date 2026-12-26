@@ -36,6 +36,7 @@ import { toModelMessages } from "../llm/messages.ts";
 import { openaiResponsesStream } from "../llm/openai-fixtures.ts";
 import { mockFetch, type SseEvent, sseChunks } from "../llm/test-helpers.ts";
 import type { LlmMessage, LlmRequest } from "../llm/types.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
 import {
 	createKagiSearchTool,
 	KAGI_SEARCH_URL,
@@ -44,7 +45,7 @@ import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
 import type { PostMessagesInput } from "./prepare.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,
@@ -167,7 +168,7 @@ function setRaw(stream: MockLlmStream, step: number) {
 function createRunner(
 	options: Partial<ConstructorParameters<typeof GenerationRunner>[0]> = {},
 ) {
-	return new GenerationRunner({
+	return runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
@@ -188,7 +189,7 @@ beforeEach(() => {
 	gates = new Map();
 	gateStarts = [];
 	clock = 1000;
-	runner = createRunner();
+	({ runner } = createRunner());
 	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
 });
 
@@ -681,12 +682,12 @@ describe("tool steps", () => {
 			...config,
 			providers: { mock: { type: "anthropic" } },
 		};
-		runner = createRunner({
+		({ runner } = createRunner({
 			config: { getConfig: () => structuredClone(anthropic) },
 			providers: testProviders(() => anthropic),
 			streamLlm: (request) => streamLlm(request, { fetch: mock.fetch }),
 			tools: createToolRegistry([webFetch]),
-		});
+		}));
 		const { id, assistantMessageId } = post({
 			params: { maxOutputTokens: 1024 },
 			tools: { web_fetch: {} },
@@ -823,11 +824,11 @@ describe("request bodies after a reply with tools, without enabled tools", () =>
 		const mock = mockFetch([{ kind: "stream", chunks: sseChunks(response) }]);
 		const current: Config = { ...config, providers: { mock: { type } } };
 		await runner.close();
-		runner = createRunner({
+		({ runner } = createRunner({
 			config: { getConfig: () => structuredClone(current) },
 			providers: testProviders(() => current),
 			streamLlm: (request) => streamLlm(request, { fetch: mock.fetch }),
-		});
+		}));
 		const user = addMessage(db, {
 			conversationId,
 			parentId: null,
@@ -1038,7 +1039,7 @@ describe("tool options from config.json", () => {
 			},
 		};
 		await runner.close();
-		runner = createRunner({ config: { getConfig: () => current } });
+		({ runner } = createRunner({ config: { getConfig: () => current } }));
 	});
 
 	async function echoOutput(stream: MockLlmStream) {
@@ -1172,7 +1173,7 @@ describe("tool cache", () => {
 					headers: { "content-type": "text/plain" },
 				}),
 		);
-		const fetching = createRunner({
+		const { runner: fetching, conversations } = createRunner({
 			tools: createToolRegistry([createWebFetchTool()]),
 			toolFetch,
 		});
@@ -1214,7 +1215,7 @@ describe("tool cache", () => {
 						headers: { "content-type": "text/plain" },
 					}),
 		);
-		const fetching = createRunner({
+		const { runner: fetching, conversations } = createRunner({
 			tools: createToolRegistry([createWebFetchTool(), createKagiSearchTool()]),
 			toolFetch,
 			providers: testProviders(() => config, {
@@ -1255,7 +1256,7 @@ describe("tool cache", () => {
 				{ isError: false, output: { cached: false } },
 			]);
 			softDeleteConversation(db, conversationId);
-			await fetching.purgeConversation(conversationId);
+			await conversations.purge(conversationId);
 			for (const result of first) {
 				expect(getBlob(db, result.raw?.blobHash ?? "")).toBeUndefined();
 			}
@@ -1287,7 +1288,7 @@ describe("tool API keys", () => {
 		});
 		const requested: string[] = [];
 		const invalidated: string[] = [];
-		const keyed = createRunner({
+		const { runner: keyed } = createRunner({
 			tools: createToolRegistry([keyTool]),
 			providers: testProviders(() => config, {
 				toolApiKey: async (tool) => {

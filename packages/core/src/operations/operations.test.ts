@@ -72,9 +72,11 @@ beforeEach(() => {
 				stored.push(readBack(event));
 			},
 		},
-		blobs: {
+		runner: {
+			stopConversations: () => Promise.reject(new Error("not expected")),
+			forget: () => {},
 			// Never settles: the operations must not wait for it.
-			deleteUnusedBlobs() {
+			whenIdle() {
 				expect(db.$client.inTransaction).toBe(false);
 				log.push(CLEANUP);
 				return new Promise(() => {});

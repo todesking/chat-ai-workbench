@@ -135,9 +135,15 @@ async function startLocked(
 		...options.runner,
 	});
 	resources.runner = runner;
+	const { conversations, projects, unusedBlobs } = createOperations({
+		db,
+		events,
+		runner,
+		logger,
+	});
 	// Blobs left by conversations purged before a crash, or by generations it
 	// cut off. Nothing runs yet, so this is done before listening.
-	await runner.deleteUnusedBlobs();
+	await unusedBlobs.delete();
 	let listeningPort = options.port ?? serverPort(config.getConfig());
 	let webRoot =
 		options.webRoot === null
@@ -154,7 +160,8 @@ async function startLocked(
 		config,
 		providers,
 		runner,
-		...createOperations({ db, events, blobs: runner }),
+		conversations,
+		projects,
 		chatgptAuth,
 		events,
 		backup: database.backup,
