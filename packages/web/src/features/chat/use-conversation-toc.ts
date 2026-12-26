@@ -18,6 +18,7 @@ import {
 	type TocTarget,
 	tocKey,
 } from "./conversation-toc.ts";
+import { siblingsOf } from "./conversation-tree.ts";
 import { messageArticles } from "./message-elements.ts";
 import { messageText } from "./message-text.ts";
 
@@ -79,8 +80,9 @@ function collect(thread: HTMLElement): Collected {
 }
 
 // The table of contents of the main thread (`thread`, its scrolling
-// element, with its sticky `header`) showing `messages`, while `enabled`:
-// the entries (headings read from the rendered replies again whenever the
+// element, with its sticky `header`) showing `messages`, while `enabled`
+// (`children`: `childrenByParent` of all the conversation's messages): the
+// entries (headings read from the rendered replies again whenever the
 // thread's DOM changes), the entry being read (the last one whose target is
 // above the top of the thread's view, below the header; else the first)
 // and `jump`, which scrolls the thread to an entry's target after calling
@@ -89,12 +91,14 @@ export function useConversationToc({
 	thread,
 	header,
 	messages,
+	children,
 	enabled,
 	release,
 }: {
 	thread: RefObject<HTMLElement | null>;
 	header: RefObject<HTMLElement | null>;
 	messages: readonly Message[];
+	children: Map<string | null, Message[]>;
 	enabled: boolean;
 	release: () => void;
 }): {
@@ -117,10 +121,11 @@ export function useConversationToc({
 						id: message.id,
 						role: "assistant",
 						headings: headings.get(message.id) ?? [],
+						versions: siblingsOf(children, message).length,
 					},
 		);
 		return buildToc(toc);
-	}, [messages, headings]);
+	}, [messages, children, headings]);
 	const flat = useRef<TocItem[]>([]);
 	// Before the effects that call `updateActive`.
 	useLayoutEffect(() => {

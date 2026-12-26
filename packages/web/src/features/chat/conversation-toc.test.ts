@@ -19,6 +19,7 @@ const reply = (id: string, ...headings: [number, string][]): TocMessage => ({
 	id,
 	role: "assistant",
 	headings: headings.map(([level, text]): TocHeading => ({ level, text })),
+	versions: 1,
 });
 
 type Outline = (string | [string, Outline])[];
@@ -118,6 +119,57 @@ describe("buildToc", () => {
 
 	it("lists headings before any user message at the top level", () => {
 		expect(outline(buildToc([reply("a1", [2, "Intro"])]))).toEqual(["Intro"]);
+	});
+});
+
+describe("the versions of a reply", () => {
+	const versions = (id: string, count: number): TocMessage => ({
+		id,
+		role: "assistant",
+		headings: [{ level: 1, text: `Heading of ${id}` }],
+		versions: count,
+	});
+	const counts = (messages: readonly TocMessage[]) =>
+		flattenToc(buildToc(messages)).map((item) => [
+			item.label,
+			item.replyVersions,
+		]);
+
+	it("are counted on the user message when there are several", () => {
+		expect(
+			counts([
+				user("u1", "Q1"),
+				versions("a1", 1),
+				user("u2", "Q2"),
+				versions("a2", 3),
+			]),
+		).toEqual([
+			["Q1", undefined],
+			["Heading of a1", undefined],
+			["Q2", 3],
+			["Heading of a2", undefined],
+		]);
+	});
+
+	it("are not counted for a user message without a reply", () => {
+		expect(
+			counts([user("u1", "Q1"), user("u2", "Q2"), versions("a2", 2)]),
+		).toEqual([
+			["Q1", undefined],
+			["Q2", 2],
+			["Heading of a2", undefined],
+		]);
+		expect(counts([user("u1", "Q1")])).toEqual([["Q1", undefined]]);
+	});
+
+	it("are those of the reply right after the user message", () => {
+		expect(
+			counts([user("u1", "Q1"), versions("a1", 2), versions("a2", 3)])[0],
+		).toEqual(["Q1", 2]);
+		expect(
+			counts([user("u1", "Q1"), versions("a1", 1), versions("a2", 3)])[0],
+		).toEqual(["Q1", undefined]);
+		expect(counts([versions("a1", 2)])).toEqual([["Heading of a1", undefined]]);
 	});
 });
 

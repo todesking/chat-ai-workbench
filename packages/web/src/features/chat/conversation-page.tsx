@@ -105,6 +105,7 @@ export function ConversationPage({
 		thread: mainColumn,
 		header: mainHeader,
 		messages: main.path,
+		children: chat.children,
 		enabled: loaded && (tocPanel.inline || tocPanel.sheetOpen),
 		release: end.release,
 	});

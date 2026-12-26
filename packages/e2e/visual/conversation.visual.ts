@@ -323,6 +323,16 @@ const TRAVEL_REPLY = [
 
 const LUGGAGE_REPLY = `## Luggage\n\n${paragraphs(8)}`;
 
+// Replies to `question` besides the one shown.
+function otherVersions(question: string, count: number) {
+	return Array.from({ length: count }, (_, i) => ({
+		key: `${question}-version${i + 1}`,
+		parentKey: question,
+		role: "assistant" as const,
+		content: PARAGRAPH,
+	}));
+}
+
 scene(
 	"table-of-contents",
 	{
@@ -331,6 +341,8 @@ scene(
 			"Long labels are cut off with an ellipsis within the column.",
 			"The entry being read is highlighted, and only that one.",
 			"The button of the table of contents looks pressed while the column is shown.",
+			"The first question has a 12 and the second one a 3 at the right end of their entries, aligned with each other, and no heading has a number.",
+			"The numbers are readable but quieter than the questions, also on the highlighted entry in the images named question.",
 		],
 	},
 	async ({ api, page, shot, view }) => {
@@ -343,9 +355,21 @@ scene(
 					content:
 						"How do I get to Zanzibar, and what should I know before I leave?",
 				},
-				{ key: "answer1", role: "assistant", content: TRAVEL_REPLY },
+				...otherVersions("question1", 11),
+				{
+					key: "answer1",
+					parentKey: "question1",
+					role: "assistant",
+					content: TRAVEL_REPLY,
+				},
 				{ key: "question2", role: "user", content: "And the luggage?" },
-				{ key: "answer2", role: "assistant", content: LUGGAGE_REPLY },
+				...otherVersions("question2", 2),
+				{
+					key: "answer2",
+					parentKey: "question2",
+					role: "assistant",
+					content: LUGGAGE_REPLY,
+				},
 			],
 		});
 		await page.goto(`/c/${conversationId}`);
@@ -353,15 +377,20 @@ scene(
 		const button = page.getByRole("button", { name: "Table of contents" });
 		await button.click();
 		const toc = page.getByRole("navigation", { name: "Table of contents" });
-		await toc.getByRole("button", { name: "Fares" }).click();
-		if (view.endsWith("narrow")) {
-			// Choosing an entry closed the sheet.
-			await expect(toc).toBeHidden();
-			await button.click();
-		}
-		await expect(toc.locator("[aria-current=location]")).toHaveCount(1);
-		await page.mouse.move(300, 500);
+		const choose = async (name: string) => {
+			await toc.getByRole("button", { name }).click();
+			if (view.endsWith("narrow")) {
+				// Choosing an entry closed the sheet.
+				await expect(toc).toBeHidden();
+				await button.click();
+			}
+			await expect(toc.locator("[aria-current=location]")).toContainText(name);
+			await page.mouse.move(300, 500);
+		};
+		await choose("Fares");
 		await shot();
+		await choose("How do I get to Zanzibar");
+		await shot("question");
 	},
 );
 
