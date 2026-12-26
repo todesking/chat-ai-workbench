@@ -11,7 +11,9 @@ import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { getGeneration } from "../db/generations.ts";
 import { addMessage, listMessages } from "../db/messages.ts";
 import { type Generation, generations } from "../db/schema.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { Conversations } from "../operations/conversations.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
+import type { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,
@@ -56,10 +58,11 @@ const baseConfig: Config = {
 let db: Db;
 let llm: MockLlm;
 let runner: GenerationRunner;
+let conversations: Conversations;
 let conversationId: string;
 
-function createRunner(config: Config): GenerationRunner {
-	return new GenerationRunner({
+function createRunner(config: Config) {
+	return runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
@@ -82,7 +85,7 @@ function titleGenerations(): Generation[] {
 
 // Sends a message and completes the reply; returns the reply's IDs.
 async function reply(answer = "Answer") {
-	const result = runner.postMessages({
+	const result = conversations.postMessages({
 		conversationId,
 		parentId: null,
 		message: { role: "user", content: text("Question") },
@@ -107,7 +110,7 @@ async function answerTitle(stream: MockLlmStream, title: string) {
 beforeEach(() => {
 	db = openMemoryDatabase();
 	llm = mockLlm();
-	runner = createRunner(baseConfig);
+	({ runner, conversations } = createRunner(baseConfig));
 	conversationId = createConversation(db, { now: 1 }).id;
 });
 
@@ -162,7 +165,7 @@ describe("title generation", () => {
 	});
 
 	it("leaves earlier reasoning out of the title request", async () => {
-		const result = runner.postMessages({
+		const result = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Question") },
@@ -189,7 +192,7 @@ describe("title generation", () => {
 	});
 
 	it("drops a reply that holds only reasoning from the title request", async () => {
-		const result = runner.postMessages({
+		const result = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Question") },
@@ -238,7 +241,7 @@ describe("title generation", () => {
 				},
 			],
 		});
-		const result = runner.postMessages({
+		const result = conversations.postMessages({
 			conversationId,
 			parentId: toolOnly.id,
 			message: { role: "user", content: text("Again") },
@@ -280,7 +283,7 @@ describe("title generation", () => {
 			role: "assistant",
 			content: text("Answer"),
 		});
-		const aside = runner.postMessages({
+		const aside = conversations.postMessages({
 			conversationId,
 			parentId: answer.id,
 			message: {
@@ -294,7 +297,7 @@ describe("title generation", () => {
 		asideStream.text("Detail");
 		asideStream.finish();
 		await runner.wait(aside.generation?.id ?? "");
-		const followUp = runner.postMessages({
+		const followUp = conversations.postMessages({
 			conversationId,
 			parentId: aside.generation?.assistantMessageId ?? "",
 			message: { role: "user", content: text("And?") },
@@ -309,7 +312,7 @@ describe("title generation", () => {
 		expect(titleGenerations()).toHaveLength(0);
 		expect(getConversation(db, conversationId)?.title).toBeNull();
 
-		const main = runner.postMessages({
+		const main = conversations.postMessages({
 			conversationId,
 			parentId: answer.id,
 			message: { role: "user", content: text("Next") },
@@ -325,7 +328,7 @@ describe("title generation", () => {
 	});
 
 	it("does not start after a failed or aborted reply", async () => {
-		const failed = runner.postMessages({
+		const failed = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Q") },
@@ -335,7 +338,7 @@ describe("title generation", () => {
 		stream.fail({ code: "server_error", message: "500", retryable: true });
 		await runner.wait(failed.generation?.id ?? "");
 
-		const aborted = runner.postMessages({
+		const aborted = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Q") },
@@ -350,7 +353,7 @@ describe("title generation", () => {
 	});
 
 	it("does not start after a reply whose result could not be saved", async () => {
-		const result = runner.postMessages({
+		const result = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Q") },
@@ -380,10 +383,10 @@ describe("title generation", () => {
 
 	it("uses the configured title preset", async () => {
 		await runner.close();
-		runner = createRunner({
+		({ runner, conversations } = createRunner({
 			...baseConfig,
 			titleGeneration: { presetId: "title-preset" },
-		});
+		}));
 		await reply();
 		const stream = await llm.next();
 		expect(stream.request.settings).toEqual({
@@ -429,14 +432,14 @@ describe("title generation", () => {
 	});
 
 	it("starts only one title generation per conversation at a time", async () => {
-		const first = runner.postMessages({
+		const first = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("A") },
 			generate: {},
 		});
 		const firstStream = await llm.next();
-		const second = runner.postMessages({
+		const second = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("B") },
@@ -550,7 +553,7 @@ describe("title regeneration", () => {
 	// A completed reply in a conversation that already has a title.
 	async function titledReply(settings?: Record<string, string>) {
 		updateConversation(db, conversationId, { title: "Old title" });
-		const result = runner.postMessages({
+		const result = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Question") },
@@ -661,10 +664,10 @@ describe("title regeneration", () => {
 
 	it("uses the configured title preset", async () => {
 		await runner.close();
-		runner = createRunner({
+		({ runner, conversations } = createRunner({
 			...baseConfig,
 			titleGeneration: { presetId: "title-preset" },
-		});
+		}));
 		await titledReply();
 		runner.regenerateTitle(conversationId);
 		const stream = await llm.next();
@@ -679,7 +682,7 @@ describe("title regeneration", () => {
 	});
 
 	it("starts when the active leaf is a user message", async () => {
-		const [message] = runner.postMessages({
+		const [message] = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Only a question") },
@@ -720,7 +723,7 @@ describe("title regeneration", () => {
 	});
 
 	it("refuses while the active leaf is being generated", async () => {
-		const result = runner.postMessages({
+		const result = conversations.postMessages({
 			conversationId,
 			parentId: null,
 			message: { role: "user", content: text("Question") },

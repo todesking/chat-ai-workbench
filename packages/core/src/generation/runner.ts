@@ -1,15 +1,7 @@
-import type { AppEvent, GenerationEvent } from "@caw/shared";
+import type { GenerationEvent } from "@caw/shared";
 import type { AppEventPublisher } from "../app-event-bus.ts";
-import { deleteUnreferencedBlobs } from "../db/blobs.ts";
 import type { Db } from "../db/database.ts";
-import { listProjectConversationIds } from "../db/projects.ts";
-import {
-	checkProjectPurgeable,
-	checkPurgeable,
-	purgeConversation,
-	purgeProject,
-} from "../db/purge.ts";
-import type { Generation, Message } from "../db/schema.ts";
+import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import { toEventIterator } from "../event-iterator.ts";
 import { streamLlm as defaultStreamLlm } from "../llm/adapter.ts";
@@ -28,7 +20,6 @@ import type {
 import { GenerationExecution } from "./execution.ts";
 import { GenerationOutput } from "./output.ts";
 import { type GenerationPlan, replyPlan } from "./plan.ts";
-import { type PostMessagesInput, prepareMessages } from "./prepare.ts";
 import { withProjectDocumentTools } from "./project-context.ts";
 import { GenerationRecorder } from "./recorder.ts";
 import { TitleGenerations } from "./title.ts";
@@ -66,11 +57,6 @@ export type GenerationRunnerOptions = {
 	logger?: Logger;
 };
 
-export type PostMessagesResult = {
-	messages: Message[];
-	generation?: { id: string; assistantMessageId: string };
-};
-
 export type SubscribeOptions = {
 	// Only events with a greater seq are sent (SSE Last-Event-ID).
 	after?: number;
@@ -84,10 +70,6 @@ type Job = {
 };
 
 export { DEFAULT_MAX_STEPS } from "./execution.ts";
-
-function conversationEvent(id: string): AppEvent {
-	return { type: "conversation", id, detail: true };
-}
 
 export class GenerationRunner {
 	readonly #db: Db;
@@ -103,7 +85,6 @@ export class GenerationRunner {
 	readonly #tools: ToolRegistry;
 	readonly #titles: TitleGenerations;
 	#closing = false;
-	#blobDeletion: Promise<void> | undefined;
 
 	constructor(options: GenerationRunnerOptions) {
 		this.#db = options.db;
@@ -141,46 +122,27 @@ export class GenerationRunner {
 		});
 	}
 
-	// Adds the message and/or creates the generation in one transaction, then
-	// starts the generation in the background.
-	postMessages(input: PostMessagesInput): PostMessagesResult {
-		if (input.message === undefined && input.generate === undefined) {
-			throw new GenerationRequestError(
-				"empty_request",
-				"Either message or generate is required",
-			);
-		}
-		if (input.generate !== undefined && this.#closing) {
-			throw new GenerationRequestError(
-				"shutting_down",
-				"The server is shutting down",
-			);
-		}
-		const now = this.#now();
-		const config = this.#config.getConfig();
-		const result = prepareMessages(this.#db, config, input, now);
-		if (result.generation === undefined) {
-			this.#conversationChanged(input.conversationId);
-			return { messages: result.messages };
-		}
-		const { generation, assistant } = result.generation;
-		this.#start(generation, assistant.id, replyPlan(generation.settings));
-		this.#conversationChanged(input.conversationId);
-		return {
-			messages: result.messages,
-			generation: { id: generation.id, assistantMessageId: assistant.id },
-		};
-	}
-
-	// Starts a title generation from the conversation's displayed branch that
-	// replaces its title (see TitleGenerations.regenerate).
-	regenerateTitle(conversationId: string): Generation {
+	// Throws GenerationRequestError shutting_down once the runner is closing.
+	checkOpen(): void {
 		if (this.#closing) {
 			throw new GenerationRequestError(
 				"shutting_down",
 				"The server is shutting down",
 			);
 		}
+	}
+
+	// Runs a reply recorded together with its empty assistant message in the
+	// background. Call checkOpen before recording them, without an await in
+	// between.
+	startReply(generation: Generation, assistantMessageId: string): void {
+		this.#start(generation, assistantMessageId, replyPlan(generation.settings));
+	}
+
+	// Starts a title generation from the conversation's displayed branch that
+	// replaces its title (see TitleGenerations.regenerate).
+	regenerateTitle(conversationId: string): Generation {
+		this.checkOpen();
 		return this.#titles.regenerate(conversationId);
 	}
 
@@ -214,106 +176,37 @@ export class GenerationRunner {
 		}
 	}
 
-	// Deletes a conversation in the trash with everything recorded in it. Its
-	// running generations are aborted and finalized first. Then the blobs it
-	// alone used are deleted, once no generation runs (not awaited).
-	// Throws RepositoryError: not_found, not_deleted.
-	purgeConversation(conversationId: string): Promise<void> {
-		return this.#purge(
-			() => {
-				checkPurgeable(this.#db, conversationId);
-				return [conversationId];
-			},
-			() => ({
-				generationIds: purgeConversation(this.#db, conversationId),
-				events: [conversationEvent(conversationId)],
-			}),
-		);
-	}
-
-	// Deletes a project in the trash with its documents and conversations and
-	// everything recorded in them, like purgeConversation: the running
-	// generations of its conversations are aborted and finalized first.
-	// Throws RepositoryError: not_found, not_deleted (before aborting
-	// anything).
-	purgeProject(projectId: string): Promise<void> {
-		return this.#purge(
-			() => {
-				checkProjectPurgeable(this.#db, projectId);
-				return listProjectConversationIds(this.#db, projectId);
-			},
-			() => {
-				const { conversationIds, generationIds } = purgeProject(
-					this.#db,
-					projectId,
-				);
-				return {
-					generationIds,
-					events: [
-						...conversationIds.map(conversationEvent),
-						{ type: "project", projectId },
-					],
-				};
-			},
-		);
-	}
-
-	// `check` gives the conversations to be deleted, and throws, before anything
-	// is aborted, when they are not in the trash. `purge` deletes them and gives
-	// the deleted generations and the events to publish.
-	async #purge(
-		check: () => readonly string[],
-		purge: () => {
-			generationIds: readonly string[];
-			events: readonly AppEvent[];
-		},
-	): Promise<void> {
+	// Aborts the running generations of the conversations, waits for them to be
+	// finalized and calls `action`. `conversationIds` is read again after each
+	// wait, as generations may have started meanwhile; when it throws, nothing
+	// more is aborted and `action` is not called.
+	async stopConversations<T>(
+		conversationIds: () => readonly string[],
+		action: () => T,
+	): Promise<T> {
 		for (;;) {
-			const conversationIds = new Set(check());
+			const ids = new Set(conversationIds());
 			const jobs = [...this.#jobs.values()].filter((job) =>
-				conversationIds.has(job.conversationId),
+				ids.has(job.conversationId),
 			);
-			if (jobs.length === 0) break;
+			// No await between this check and the action: no generation of the
+			// conversations can start in between.
+			if (jobs.length === 0) return action();
 			for (const job of jobs) job.controller.abort();
 			await Promise.all(jobs.map((job) => job.done));
 		}
-		// No await between the check above and the deletion: no generation of
-		// the conversations can start in between.
-		const { generationIds, events } = purge();
+	}
+
+	// Drops the event buffers of deleted generations.
+	forget(generationIds: readonly string[]): void {
 		this.#events.forget(generationIds);
-		for (const event of events) this.#appEvents?.publish(event);
-		void this.deleteUnusedBlobs();
 	}
 
-	// Deletes the blobs that no message or generation output refers to. Blobs
-	// saved by a running tool are not referenced yet, so this waits until no
-	// generation runs. Failures are logged, never thrown.
-	deleteUnusedBlobs(): Promise<void> {
-		if (this.#jobs.size === 0) {
-			this.#deleteUnusedBlobsNow();
-			return Promise.resolve();
-		}
-		this.#blobDeletion ??= this.#deleteUnusedBlobsWhenIdle();
-		return this.#blobDeletion;
-	}
-
-	async #deleteUnusedBlobsWhenIdle(): Promise<void> {
-		while (this.#jobs.size > 0) {
-			await Promise.all([...this.#jobs.values()].map((job) => job.done));
-		}
-		this.#blobDeletion = undefined;
-		this.#deleteUnusedBlobsNow();
-	}
-
-	#deleteUnusedBlobsNow(): void {
-		if (this.#closing) return;
-		try {
-			deleteUnreferencedBlobs(this.#db, { now: this.#now() });
-		} catch (error) {
-			this.#logger.warn(
-				`Failed to delete unused blobs: ${errorMessage(error)}`,
-			);
-		}
+	// Calls `action` while no generation runs: at once when none does, else
+	// after they have ended. Not called when the runner is closing by then.
+	async whenIdle(action: () => void): Promise<void> {
+		while (this.#jobs.size > 0) await this.idle();
+		if (!this.#closing) action();
 	}
 
 	// Without a live buffer (finished long ago, or run by an earlier server
@@ -381,7 +274,7 @@ export class GenerationRunner {
 	}
 
 	#conversationChanged(id: string): void {
-		this.#appEvents?.publish(conversationEvent(id));
+		this.#appEvents?.publish({ type: "conversation", id, detail: true });
 	}
 
 	async #run(

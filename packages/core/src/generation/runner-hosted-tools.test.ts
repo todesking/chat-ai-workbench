@@ -28,10 +28,12 @@ import {
 	type SseEvent,
 	sseChunks,
 } from "../llm/test-helpers.ts";
+import type { Conversations } from "../operations/conversations.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool } from "../tools/types.ts";
 import { webSearchTool } from "../tools/web-search.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	mockLlm,
@@ -116,6 +118,7 @@ let mock: ReturnType<typeof mockFetch>;
 // Used instead of the real adapter while set.
 let hand: MockLlm | undefined;
 let runner: GenerationRunner;
+let conversations: Conversations;
 let current: Config;
 let conversationId: string;
 
@@ -126,7 +129,7 @@ beforeEach(() => {
 	mock = mockFetch(responses);
 	hand = undefined;
 	current = structuredClone(config);
-	runner = new GenerationRunner({
+	({ runner, conversations } = runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(current) },
 		providers: testProviders(() => current, { apiKey: async () => "key" }),
@@ -136,7 +139,7 @@ beforeEach(() => {
 				: hand.streamLlm(request),
 		tools: createToolRegistry([echoTool, webSearchTool]),
 		logger: { warn: () => {} },
-	});
+	}));
 	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
 });
 
@@ -152,7 +155,7 @@ function respond(...streams: SseEvent[][]): void {
 }
 
 function post(settings: JsonObject, parentId: string | null = null) {
-	const { generation } = runner.postMessages({
+	const { generation } = conversations.postMessages({
 		conversationId,
 		parentId,
 		message: { role: "user", content: [{ type: "text", text: "Q" }] },

@@ -20,7 +20,6 @@ export { ConfigStore, ConfigStoreError } from "./config/store.ts";
 export { getResolvedLlmCallContext } from "./context/resolve.ts";
 export { getLlmCallTokens } from "./context/tokens.ts";
 
-export { ImportError } from "./conversation-import.ts";
 export { type DataDirLock, lockDataDir } from "./data-dir-lock.ts";
 
 export { getBlob } from "./db/blobs.ts";
@@ -84,7 +83,9 @@ export type { FetchFunction, LlmError, LlmErrorCode } from "./llm/types.ts";
 export { consoleLogger, type Logger } from "./logger.ts";
 export { isTextMediaType } from "./media-type.ts";
 
+export { ImportError } from "./operations/conversation-import.ts";
 export type { Conversations } from "./operations/conversations.ts";
+export { MessageError } from "./operations/errors.ts";
 export { createOperations } from "./operations/operations.ts";
 export type { Projects } from "./operations/projects.ts";
 

@@ -380,7 +380,7 @@ export function conversationRoutes(deps: AppDeps) {
 		})
 		.openapi(purgeRoute, async (c) => {
 			const { id } = c.req.valid("param");
-			await runner.purgeConversation(id);
+			await conversations.purge(id);
 			return c.body(null, 204);
 		})
 		.openapi(seenRoute, (c) => {
@@ -391,7 +391,7 @@ export function conversationRoutes(deps: AppDeps) {
 		.openapi(postMessagesRoute, (c) => {
 			const { id } = c.req.valid("param");
 			const body = c.req.valid("json");
-			const result = runner.postMessages({
+			const result = conversations.postMessages({
 				conversationId: id,
 				parentId: body.parentId,
 				...(body.message === undefined ? {} : { message: body.message }),

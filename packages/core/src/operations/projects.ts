@@ -5,12 +5,14 @@ import {
 	createProject,
 	deleteProjectDocument,
 	getProjectDocument,
+	listProjectConversationIds,
 	type ProjectWithActivity,
 	restoreProject,
 	trashProject,
 	type UpdateProjectInput,
 	updateProject,
 } from "../db/projects.ts";
+import { checkProjectPurgeable, purgeProject } from "../db/purge.ts";
 import type { Project, ProjectDocument } from "../db/schema.ts";
 import type { GenerationRunner } from "../generation/runner.ts";
 import {
@@ -21,12 +23,13 @@ import {
 	updateProjectDocumentText,
 	uploadProjectDocument,
 } from "../projects/documents.ts";
+import type { UnusedBlobs } from "./unused-blobs.ts";
 
 export type ProjectsOptions = {
 	db: Db;
 	events: AppEventPublisher;
-	// Deletes the blobs that changed and deleted documents leave behind.
-	blobs: Pick<GenerationRunner, "deleteUnusedBlobs">;
+	runner: Pick<GenerationRunner, "stopConversations" | "forget">;
+	unusedBlobs: UnusedBlobs;
 	now?: () => number;
 };
 
@@ -36,13 +39,15 @@ export type ProjectsOptions = {
 export class Projects {
 	readonly #db: Db;
 	readonly #events: AppEventPublisher;
-	readonly #blobs: ProjectsOptions["blobs"];
+	readonly #runner: ProjectsOptions["runner"];
+	readonly #unusedBlobs: UnusedBlobs;
 	readonly #now: () => number;
 
 	constructor(options: ProjectsOptions) {
 		this.#db = options.db;
 		this.#events = options.events;
-		this.#blobs = options.blobs;
+		this.#runner = options.runner;
+		this.#unusedBlobs = options.unusedBlobs;
 		this.#now = options.now ?? Date.now;
 	}
 
@@ -69,6 +74,25 @@ export class Projects {
 		this.#conversationsChanged(restored);
 		this.#changed(id);
 		return project;
+	}
+
+	// Deletes a project in the trash with its documents and conversations and
+	// everything recorded in them, like Conversations.purge. Throws
+	// RepositoryError: not_found, not_deleted.
+	purge(id: string): Promise<void> {
+		return this.#runner.stopConversations(
+			() => {
+				checkProjectPurgeable(this.#db, id);
+				return listProjectConversationIds(this.#db, id);
+			},
+			() => {
+				const { conversationIds, generationIds } = purgeProject(this.#db, id);
+				this.#runner.forget(generationIds);
+				this.#conversationsChanged(conversationIds);
+				this.#changed(id);
+				void this.#unusedBlobs.delete();
+			},
+		);
 	}
 
 	createTextDocument(
@@ -111,14 +135,14 @@ export class Projects {
 			return updated ?? getProjectDocument(this.#db, projectId, id);
 		});
 		this.#changed(projectId);
-		if (text !== undefined) void this.#blobs.deleteUnusedBlobs();
+		if (text !== undefined) void this.#unusedBlobs.delete();
 		return document;
 	}
 
 	deleteDocument(projectId: string, id: string): void {
 		deleteProjectDocument(this.#db, projectId, id);
 		this.#changed(projectId);
-		void this.#blobs.deleteUnusedBlobs();
+		void this.#unusedBlobs.delete();
 	}
 
 	#changed(projectId: string): void {

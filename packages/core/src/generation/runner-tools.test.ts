@@ -36,6 +36,9 @@ import { toModelMessages } from "../llm/messages.ts";
 import { openaiResponsesStream } from "../llm/openai-fixtures.ts";
 import { mockFetch, type SseEvent, sseChunks } from "../llm/test-helpers.ts";
 import type { LlmMessage, LlmRequest } from "../llm/types.ts";
+import type { Conversations } from "../operations/conversations.ts";
+import type { PostMessagesInput } from "../operations/prepare-messages.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
 import {
 	createKagiSearchTool,
 	KAGI_SEARCH_URL,
@@ -43,8 +46,7 @@ import {
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool, type ToolFetch, type ToolResult } from "../tools/types.ts";
 import { createWebFetchTool } from "../tools/web-fetch/web-fetch.ts";
-import type { PostMessagesInput } from "./prepare.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { GenerationRunner } from "./runner.ts";
 import {
 	type MockLlm,
 	type MockLlmStream,
@@ -124,6 +126,7 @@ const registry = createToolRegistry([echoTool, gateTool, failTool]);
 let db: Db;
 let llm: MockLlm;
 let runner: GenerationRunner;
+let conversations: Conversations;
 let clock: number;
 let conversationId: string;
 
@@ -138,7 +141,7 @@ function post(settings: JsonObject, parentId: string | null = null) {
 		message: { role: "user", content: text("Q") },
 		generate: { patch: settings },
 	};
-	const result = runner.postMessages(input);
+	const result = conversations.postMessages(input);
 	if (result.generation === undefined) throw new Error("no generation");
 	return result.generation;
 }
@@ -167,7 +170,7 @@ function setRaw(stream: MockLlmStream, step: number) {
 function createRunner(
 	options: Partial<ConstructorParameters<typeof GenerationRunner>[0]> = {},
 ) {
-	return new GenerationRunner({
+	return runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
@@ -188,7 +191,7 @@ beforeEach(() => {
 	gates = new Map();
 	gateStarts = [];
 	clock = 1000;
-	runner = createRunner();
+	({ runner, conversations } = createRunner());
 	conversationId = createConversation(db, { title: "Chat", now: 1 }).id;
 });
 
@@ -681,12 +684,12 @@ describe("tool steps", () => {
 			...config,
 			providers: { mock: { type: "anthropic" } },
 		};
-		runner = createRunner({
+		({ runner, conversations } = createRunner({
 			config: { getConfig: () => structuredClone(anthropic) },
 			providers: testProviders(() => anthropic),
 			streamLlm: (request) => streamLlm(request, { fetch: mock.fetch }),
 			tools: createToolRegistry([webFetch]),
-		});
+		}));
 		const { id, assistantMessageId } = post({
 			params: { maxOutputTokens: 1024 },
 			tools: { web_fetch: {} },
@@ -823,11 +826,11 @@ describe("request bodies after a reply with tools, without enabled tools", () =>
 		const mock = mockFetch([{ kind: "stream", chunks: sseChunks(response) }]);
 		const current: Config = { ...config, providers: { mock: { type } } };
 		await runner.close();
-		runner = createRunner({
+		({ runner, conversations } = createRunner({
 			config: { getConfig: () => structuredClone(current) },
 			providers: testProviders(() => current),
 			streamLlm: (request) => streamLlm(request, { fetch: mock.fetch }),
-		});
+		}));
 		const user = addMessage(db, {
 			conversationId,
 			parentId: null,
@@ -1038,7 +1041,9 @@ describe("tool options from config.json", () => {
 			},
 		};
 		await runner.close();
-		runner = createRunner({ config: { getConfig: () => current } });
+		({ runner, conversations } = createRunner({
+			config: { getConfig: () => current },
+		}));
 	});
 
 	async function echoOutput(stream: MockLlmStream) {
@@ -1125,7 +1130,7 @@ describe("tool options from config.json", () => {
 describe("title generation after a reply with tools", () => {
 	it("gets neither tools nor tool parts", async () => {
 		const untitled = createConversation(db, { now: 2 }).id;
-		const result = runner.postMessages({
+		const result = conversations.postMessages({
 			conversationId: untitled,
 			parentId: null,
 			message: { role: "user", content: text("Summarize") },
@@ -1172,12 +1177,12 @@ describe("tool cache", () => {
 					headers: { "content-type": "text/plain" },
 				}),
 		);
-		const fetching = createRunner({
+		const { runner: fetching, conversations } = createRunner({
 			tools: createToolRegistry([createWebFetchTool()]),
 			toolFetch,
 		});
 		const fetchPage = async () => {
-			const result = fetching.postMessages({
+			const result = conversations.postMessages({
 				conversationId,
 				parentId: null,
 				message: { role: "user", content: text("Q") },
@@ -1214,7 +1219,7 @@ describe("tool cache", () => {
 						headers: { "content-type": "text/plain" },
 					}),
 		);
-		const fetching = createRunner({
+		const { runner: fetching, conversations } = createRunner({
 			tools: createToolRegistry([createWebFetchTool(), createKagiSearchTool()]),
 			toolFetch,
 			providers: testProviders(() => config, {
@@ -1222,7 +1227,7 @@ describe("tool cache", () => {
 			}),
 		});
 		const useTools = async (inConversation: string) => {
-			const result = fetching.postMessages({
+			const result = conversations.postMessages({
 				conversationId: inConversation,
 				parentId: null,
 				message: { role: "user", content: text("Q") },
@@ -1255,7 +1260,7 @@ describe("tool cache", () => {
 				{ isError: false, output: { cached: false } },
 			]);
 			softDeleteConversation(db, conversationId);
-			await fetching.purgeConversation(conversationId);
+			await conversations.purge(conversationId);
 			for (const result of first) {
 				expect(getBlob(db, result.raw?.blobHash ?? "")).toBeUndefined();
 			}
@@ -1287,7 +1292,7 @@ describe("tool API keys", () => {
 		});
 		const requested: string[] = [];
 		const invalidated: string[] = [];
-		const keyed = createRunner({
+		const { runner: keyed, conversations } = createRunner({
 			tools: createToolRegistry([keyTool]),
 			providers: testProviders(() => config, {
 				toolApiKey: async (tool) => {
@@ -1300,7 +1305,7 @@ describe("tool API keys", () => {
 			}),
 		});
 		try {
-			const result = keyed.postMessages({
+			const result = conversations.postMessages({
 				conversationId,
 				parentId: null,
 				message: { role: "user", content: text("Q") },

@@ -9,10 +9,12 @@ import { getGeneration } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { createProject, updateProject } from "../db/projects.ts";
 import { generations } from "../db/schema.ts";
+import type { Conversations } from "../operations/conversations.ts";
+import { runnerWithOperations } from "../operations/test-helpers.ts";
 import { createTextProjectDocument } from "../projects/documents.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool } from "../tools/types.ts";
-import { GenerationRunner } from "./runner.ts";
+import type { GenerationRunner } from "./runner.ts";
 import { type MockLlm, mockLlm, testProviders } from "./test-helpers.ts";
 
 const config: Config = {
@@ -48,6 +50,7 @@ const echoTool = defineTool({
 let db: Db;
 let llm: MockLlm;
 let runner: GenerationRunner;
+let conversations: Conversations;
 let clock: number;
 let projectId: string;
 
@@ -58,7 +61,7 @@ beforeEach(() => {
 	db = openMemoryDatabase();
 	llm = mockLlm();
 	clock = 1000;
-	runner = new GenerationRunner({
+	({ runner, conversations } = runnerWithOperations({
 		db,
 		config: { getConfig: () => structuredClone(config) },
 		providers: testProviders(() => config),
@@ -66,7 +69,7 @@ beforeEach(() => {
 		tools: createToolRegistry([echoTool]),
 		now: () => ++clock,
 		logger: { warn: () => {} },
-	});
+	}));
 	projectId = createProject(db, {
 		name: "Research",
 		instructions: "Cite the documents.",
@@ -98,7 +101,7 @@ function post(
 		aside?: string;
 	} = {},
 ) {
-	const result = runner.postMessages({
+	const result = conversations.postMessages({
 		conversationId,
 		parentId: options.parentId ?? null,
 		message: {

@@ -6,6 +6,7 @@ import {
 	GenerationRequestError,
 	ImportError,
 	type Logger,
+	MessageError,
 	RepositoryError,
 	SecretsFileError,
 } from "@caw/core";
@@ -148,6 +149,9 @@ export function toApiError(error: unknown, logger: Logger): ApiError {
 					? 503
 					: 400;
 		return new ApiError(status, error.code, error.message);
+	}
+	if (error instanceof MessageError) {
+		return new ApiError(400, error.code, error.message);
 	}
 	if (error instanceof SettingsError) {
 		return error.code === "invalid_settings"

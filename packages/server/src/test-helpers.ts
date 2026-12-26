@@ -20,6 +20,7 @@ import {
 	openMemoryDatabase,
 	TITLE_REQUEST,
 	type ToolRegistry,
+	type UnusedBlobs,
 } from "@caw/core/testing";
 import { type AppEvent, AppEventSchema, type Config } from "@caw/shared";
 import { expect } from "vitest";
@@ -61,6 +62,7 @@ export type TestContext = {
 	// unless `answerTitles` is false.
 	nextStream(): Promise<MockLlmStream>;
 	runner: GenerationRunner;
+	unusedBlobs: UnusedBlobs;
 	chatgptAuth: ChatGptAuth;
 	events: AppEventBus;
 	config: Config;
@@ -151,12 +153,20 @@ export function createTestContext(
 			? {}
 			: { eventRetentionMs: options.eventRetentionMs }),
 	});
+	const { conversations, projects, unusedBlobs } = createOperations({
+		db,
+		config: store,
+		events,
+		runner,
+		logger,
+	});
 	const app = createApp({
 		db,
 		config: store,
 		providers,
 		runner,
-		...createOperations({ db, events, blobs: runner }),
+		conversations,
+		projects,
 		chatgptAuth,
 		events,
 		backup: () => backupDatabase(db, { backupsDir: join(dataDir, "backups") }),
@@ -200,6 +210,7 @@ export function createTestContext(
 			}
 		},
 		runner,
+		unusedBlobs,
 		chatgptAuth,
 		events,
 		config,

@@ -301,7 +301,7 @@ function documentName(fileName: string): string {
 }
 
 export function projectRoutes(deps: AppDeps) {
-	const { db, runner, projects } = deps;
+	const { db, projects } = deps;
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const { state } = c.req.valid("query");
@@ -334,7 +334,7 @@ export function projectRoutes(deps: AppDeps) {
 		})
 		.openapi(purgeRoute, async (c) => {
 			const { id } = c.req.valid("param");
-			await runner.purgeProject(id);
+			await projects.purge(id);
 			return c.body(null, 204);
 		})
 		.openapi(listDocumentsRoute, (c) => {

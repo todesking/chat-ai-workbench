@@ -1,16 +1,9 @@
 export type GenerationRequestErrorCode =
-	// Neither a message nor a generation was requested.
-	| "empty_request"
 	// The node right before the generation position is not a user message.
 	| "invalid_generation_position"
 	| "provider_not_found"
 	// The parent message is still being generated.
 	| "parent_streaming"
-	// The aside mark is invalid or not on a user message under an assistant
-	// message.
-	| "invalid_aside"
-	// `source` parts on a user message, or two with the same `sourceId`.
-	| "invalid_sources"
 	// The conversation has no messages to generate a title from.
 	| "empty_conversation"
 	// A title generation of the conversation is already running.
