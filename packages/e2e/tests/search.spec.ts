@@ -609,26 +609,22 @@ test.describe("the header of a conversation opened from the search", () => {
 		expect((await rect(clear)).y).toBeGreaterThan((await rect(title)).bottom);
 	});
 
-	test("names the generations link in a tooltip only while it is an icon", async ({
+	test("names the generations link, an icon at any width, in a tooltip", async ({
 		page,
 		api,
 	}) => {
 		const { conversationId } = await importLongChat(api);
-		const { title, toc, generations } = header(page);
+		const { title, generations } = header(page);
 		const tooltip = page.getByRole("tooltip");
 		await page.goto(`/c/${conversationId}`);
-		await generations.hover();
-		await nextFrames(page);
-		await expect(tooltip).toHaveCount(0);
-		await toc.hover();
-		await expect(tooltip).toHaveText("Table of contents");
-
-		await title.hover();
-		await page.setViewportSize({ width: 390, height: 800 });
-		await expect(tooltip).toHaveCount(0);
-		await generations.hover();
-		await expect(tooltip).toHaveText("Generations");
-		expect((await rect(generations)).width).toBeLessThan(40);
+		for (const width of [1280, 390]) {
+			await title.hover();
+			await page.setViewportSize({ width, height: 800 });
+			await expect(tooltip).toHaveCount(0);
+			await generations.hover();
+			await expect(tooltip).toHaveText("Generations");
+			expect((await rect(generations)).width).toBeLessThan(40);
+		}
 	});
 
 	test("does not cover the hit, nor what the table of contents goes to", async ({

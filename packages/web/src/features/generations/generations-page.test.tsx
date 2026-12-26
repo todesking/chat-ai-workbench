@@ -592,8 +592,8 @@ describe("navigation between the list and the details", () => {
 			await screen.findByRole("heading", { name: "Trip plans" })
 		).closest("header");
 		if (header === null) throw new Error("no header");
-		expect(
-			within(header).getByRole("link", { name: "Generations" }),
-		).toHaveAttribute("href", "/generations?conversationId=c1");
+		const link = within(header).getByRole("link", { name: "Generations" });
+		expect(link).toHaveAttribute("href", "/generations?conversationId=c1");
+		expect(link).toHaveTextContent(/^$/);
 	});
 });
