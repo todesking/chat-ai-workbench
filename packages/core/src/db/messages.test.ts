@@ -1,5 +1,4 @@
 import type { MessageRole } from "@caw/shared";
-import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createConversation } from "./conversations.ts";
 import { type Db, openMemoryDatabase } from "./database.ts";
@@ -11,13 +10,10 @@ import {
 	getMessageByGenerationId,
 	getMessageStatus,
 	getMessages,
-	getPathToRoot,
-	hasAsideAncestor,
 	listMessages,
 	listSiblings,
 	updateStreamingMessage,
 } from "./messages.ts";
-import { messages } from "./schema.ts";
 
 let db: Db;
 let conversationId: string;
@@ -181,35 +177,6 @@ describe("asides", () => {
 			}),
 		).toThrow();
 	});
-
-	it("tells whether a message is in an aside", () => {
-		const root = add(null, 10);
-		const reply = add(root.id, 20, "assistant");
-		const main = add(reply.id, 30);
-		const asideRoot = addMessage(db, {
-			conversationId,
-			parentId: reply.id,
-			role: "user",
-			content: [],
-			aside: { quote: "q" },
-			now: 40,
-		});
-		const asideReply = add(asideRoot.id, 50, "assistant");
-		const grandchild = add(asideReply.id, 60);
-		expect(hasAsideAncestor(db, asideRoot.id)).toBe(true);
-		expect(hasAsideAncestor(db, asideReply.id)).toBe(true);
-		expect(hasAsideAncestor(db, grandchild.id)).toBe(true);
-		expect(hasAsideAncestor(db, root.id)).toBe(false);
-		expect(hasAsideAncestor(db, reply.id)).toBe(false);
-		expect(hasAsideAncestor(db, main.id)).toBe(false);
-		expect(hasAsideAncestor(db, "missing")).toBe(false);
-
-		db.update(messages)
-			.set({ parentId: main.id })
-			.where(eq(messages.id, root.id))
-			.run();
-		expect(hasAsideAncestor(db, main.id)).toBe(false);
-	});
 });
 
 describe("getMessageByGenerationId", () => {
@@ -320,18 +287,6 @@ describe("tree operations", () => {
 		const a2x = add(a2.id, 70, "assistant");
 		return { root, a, a1, b, b1, a2, a2x };
 	}
-
-	it("returns the path from the root to a leaf", () => {
-		const t = buildTree();
-		expect(getPathToRoot(db, t.a2x.id).map((m) => m.id)).toEqual([
-			t.root.id,
-			t.a.id,
-			t.a2.id,
-			t.a2x.id,
-		]);
-		expect(getPathToRoot(db, t.root.id).map((m) => m.id)).toEqual([t.root.id]);
-		expect(getPathToRoot(db, "missing")).toEqual([]);
-	});
 
 	it("lists siblings oldest first, including roots", () => {
 		const t = buildTree();

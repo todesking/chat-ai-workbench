@@ -16,7 +16,6 @@ import {
 	isNull,
 	lt,
 	or,
-	sql,
 } from "drizzle-orm";
 import { uuidv7 } from "../uuid.ts";
 import type { Db } from "./database.ts";
@@ -195,57 +194,6 @@ export function updateStreamingMessage(
 			.returning()
 			.get();
 	});
-}
-
-function selectByIdsInOrder(db: Db, ids: string[]): Message[] {
-	if (ids.length === 0) return [];
-	const rows = db
-		.select()
-		.from(messages)
-		.where(inArray(messages.id, ids))
-		.all();
-	const byId = new Map(rows.map((row) => [row.id, row]));
-	return ids.flatMap((id) => {
-		const row = byId.get(id);
-		return row === undefined ? [] : [row];
-	});
-}
-
-// Whether the message or one of its ancestors is the root of an aside.
-export function hasAsideAncestor(db: Db, messageId: string): boolean {
-	const visited = new Set<string>();
-	let id: string | null = messageId;
-	while (id !== null && !visited.has(id)) {
-		visited.add(id);
-		const row:
-			| { parentId: string | null; aside: MessageAside | null }
-			| undefined = db
-			.select({ parentId: messages.parentId, aside: messages.aside })
-			.from(messages)
-			.where(eq(messages.id, id))
-			.get();
-		if (row === undefined) return false;
-		if (row.aside !== null) return true;
-		id = row.parentId;
-	}
-	return false;
-}
-
-// Returns the path from the root to `leafId` (root first), or an empty array
-// if the message does not exist.
-export function getPathToRoot(db: Db, leafId: string): Message[] {
-	const ids = db
-		.all<{ id: string }>(sql`
-			WITH RECURSIVE path(id, parent_id, depth) AS (
-				SELECT id, parent_id, 0 FROM messages WHERE id = ${leafId}
-				UNION ALL
-				SELECT m.id, m.parent_id, p.depth + 1
-				FROM messages m JOIN path p ON m.id = p.parent_id
-			)
-			SELECT id FROM path ORDER BY depth DESC
-		`)
-		.map((row) => row.id);
-	return selectByIdsInOrder(db, ids);
 }
 
 // Siblings share the parent (roots share the conversation); the result

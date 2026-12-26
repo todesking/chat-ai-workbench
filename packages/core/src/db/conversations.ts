@@ -21,7 +21,7 @@ import {
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
-import { hasAsideAncestor } from "./messages.ts";
+import { hasAsideAncestor } from "./message-tree.ts";
 import { projectState } from "./projects.ts";
 import { type Conversation, conversations, messages } from "./schema.ts";
 

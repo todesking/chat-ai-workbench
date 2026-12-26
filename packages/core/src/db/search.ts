@@ -1,14 +1,13 @@
 import {
 	type ConversationSearchHit,
 	highlightSegments,
-	type MessageAside,
 	SEARCH_QUERY_MAX_LENGTH,
 	SEARCH_QUERY_MAX_TERMS,
 	type SearchSegment,
 	splitSearchQuery,
 	stripCitationMarkers,
 } from "@caw/shared";
-import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, isNull, type SQL, sql } from "drizzle-orm";
 import {
 	type ConversationWithStatus,
 	withConversationStatus,
@@ -21,7 +20,8 @@ import {
 } from "./cursor.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
-import { conversations, messages } from "./schema.ts";
+import { pathInTree, readMessageTree } from "./message-tree.ts";
+import { conversations } from "./schema.ts";
 
 export type SearchConversationsOptions = {
 	query: string;
@@ -237,56 +237,25 @@ function placeResolver(
 	conversationId: string,
 	activeLeafId: string | null,
 ): (messageId: string) => HitPlace | null {
-	const tree = new Map(
-		db
-			.select({
-				id: messages.id,
-				parentId: messages.parentId,
-				aside: messages.aside,
-			})
-			.from(messages)
-			.where(eq(messages.conversationId, conversationId))
-			.all()
-			.map(
-				(
-					m,
-				): [
-					string,
-					{ parentId: string | null; aside: MessageAside | null },
-				] => [m.id, m],
-			),
+	const tree = readMessageTree(db, conversationId);
+	const activePath = new Set(
+		activeLeafId === null
+			? []
+			: pathInTree(tree, activeLeafId).map((m) => m.id),
 	);
-	const activePath = new Set<string>();
-	for (
-		let id = activeLeafId;
-		id !== null && !activePath.has(id);
-		id = tree.get(id)?.parentId ?? null
-	) {
-		if (!tree.has(id)) break;
-		activePath.add(id);
-	}
 	return (messageId) => {
-		if (!tree.has(messageId)) return null;
-		let outerAsideRoot: { parentId: string } | undefined;
-		const visited = new Set<string>();
-		for (
-			let id: string | null = messageId;
-			id !== null && !visited.has(id);
-			id = tree.get(id)?.parentId ?? null
-		) {
-			visited.add(id);
-			const node = tree.get(id);
-			if (node === undefined) break;
-			if (node.aside !== null && node.parentId !== null) {
-				outerAsideRoot = { parentId: node.parentId };
-			}
-		}
-		if (outerAsideRoot !== undefined) {
+		const path = pathInTree(tree, messageId);
+		if (path.length === 0) return null;
+		// The parent of the outermost aside's root.
+		const sourceId = path.find(
+			(m) => m.aside !== null && m.parentId !== null,
+		)?.parentId;
+		if (sourceId != null) {
 			return {
 				branch: "aside",
 				asideSource: {
-					id: outerAsideRoot.parentId,
-					onActiveBranch: activePath.has(outerAsideRoot.parentId),
+					id: sourceId,
+					onActiveBranch: activePath.has(sourceId),
 				},
 			};
 		}

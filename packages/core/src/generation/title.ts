@@ -8,11 +8,8 @@ import {
 import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
-import {
-	getMessage,
-	getMessageStatus,
-	hasAsideAncestor,
-} from "../db/messages.ts";
+import { hasAsideAncestor } from "../db/message-tree.ts";
+import { getMessage, getMessageStatus } from "../db/messages.ts";
 import type { Generation } from "../db/schema.ts";
 import { errorMessage } from "../error-message.ts";
 import type { Logger } from "../logger.ts";
