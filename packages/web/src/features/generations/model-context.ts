@@ -8,6 +8,7 @@ export type SystemSource = ModelContext["system"][number]["source"];
 
 export const SYSTEM_SOURCE_LABELS: Record<SystemSource, string> = {
 	settings: "Settings",
+	project_name: "Project name",
 	project_instructions: "Project instructions",
 	project_documents: "Project documents",
 	app: "App",

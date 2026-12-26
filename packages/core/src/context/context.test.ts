@@ -231,13 +231,17 @@ describe("buildModelContext", () => {
 		const context = build({ projectContext: project });
 		expect(context.system.map((section) => section.source)).toEqual([
 			"settings",
+			"project_name",
 			"project_instructions",
 			"project_documents",
 		]);
 		expect(context.system[1]?.text).toBe(
+			"<project_name>\nProject\n</project_name>",
+		);
+		expect(context.system[2]?.text).toBe(
 			"<project_instructions>\nAnswer in French.\n</project_instructions>",
 		);
-		expect(context.system[2]?.text).toContain(
+		expect(context.system[3]?.text).toContain(
 			"- d1: notes.md (text/markdown, 42 chars)",
 		);
 		expect(renderModelContext(context, reader()).system).toBe(
@@ -245,13 +249,31 @@ describe("buildModelContext", () => {
 		);
 	});
 
-	it("leaves blank sections out", () => {
+	it("gives the name of a project without instructions and documents", () => {
 		expect(
 			build({
 				system: "  \n",
-				projectContext: { ...project, instructions: null, documents: [] },
+				projectContext: {
+					...project,
+					instructions: null,
+					documents: [],
+					tools: [],
+				},
 			}).system,
-		).toEqual([]);
+		).toEqual([
+			{
+				source: "project_name",
+				text: "<project_name>\nProject\n</project_name>",
+			},
+		]);
+	});
+
+	it("has no project sections without a project", () => {
+		expect(build().system).toEqual([{ source: "settings", text: "Be brief." }]);
+	});
+
+	it("leaves blank sections out", () => {
+		expect(build({ system: "  \n" }).system).toEqual([]);
 		expect(build({ system: undefined }).system).toEqual([]);
 	});
 

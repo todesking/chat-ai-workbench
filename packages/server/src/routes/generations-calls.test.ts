@@ -212,6 +212,10 @@ describe("GET /api/generations/:id/calls/:call/context", () => {
 		expect(context.system).toEqual([
 			{ source: "settings", text: "Be brief" },
 			{
+				source: "project_name",
+				text: "<project_name>\nResearch\n</project_name>",
+			},
+			{
 				source: "project_instructions",
 				text: expect.stringContaining("Cite the documents."),
 			},

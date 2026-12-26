@@ -9,6 +9,7 @@ import { getGeneration } from "../db/generations.ts";
 import { getMessage } from "../db/messages.ts";
 import { createProject, updateProject } from "../db/projects.ts";
 import { generations } from "../db/schema.ts";
+import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import type { Conversations } from "../operations/conversations.ts";
 import { runnerWithOperations } from "../operations/test-helpers.ts";
 import { createTextProjectDocument } from "../projects/documents.ts";
@@ -135,6 +136,7 @@ function catalog(lines: string[]): string {
 	].join("\n");
 }
 
+const NAME = "<project_name>\nResearch\n</project_name>";
 const INSTRUCTIONS =
 	"<project_instructions>\nCite the documents.\n</project_instructions>";
 
@@ -147,6 +149,7 @@ describe("the project context of replies", () => {
 		expect(stream.request.settings.system).toBe(
 			[
 				"Be brief.",
+				NAME,
 				INSTRUCTIONS,
 				catalog([`- ${notes.id}: Notes (text/plain, 10 chars)`]),
 			].join("\n\n"),
@@ -167,15 +170,24 @@ describe("the project context of replies", () => {
 		await runner.wait(id);
 		const generation = getGeneration(db, id);
 		expect(generation?.projectContext).toEqual(expected);
+		expect(getLlmCallsWithContext(db, id)[0]?.context.system).toEqual([
+			{ source: "settings", text: "Be brief." },
+			{ source: "project_name", text: NAME },
+			{ source: "project_instructions", text: INSTRUCTIONS },
+			{
+				source: "project_documents",
+				text: catalog([`- ${notes.id}: Notes (text/plain, 10 chars)`]),
+			},
+		]);
 		// The snapshot keeps the settings' own system prompt.
 		expect(generation?.settings.system).toBe("Be brief.");
 	});
 
-	it("leaves out the instructions and the documents when there are none", async () => {
+	it("gives the name alone without instructions and documents", async () => {
 		updateProject(db, projectId, { instructions: null });
 		const { id } = post(conversation());
 		const stream = await llm.next();
-		expect(stream.request.settings.system).toBe("Be brief.");
+		expect(stream.request.settings.system).toBe(`Be brief.\n\n${NAME}`);
 		expect(stream.request.tools).toBeUndefined();
 		stream.text("A");
 		stream.finish();
@@ -195,17 +207,19 @@ describe("the project context of replies", () => {
 		const { id } = post(conversation(), { patch: { system: null } });
 		const stream = await llm.next();
 		expect(stream.request.settings.system).toBe(
-			catalog([`- ${notes.id}: Notes (text/plain, 4 chars)`]),
+			[NAME, catalog([`- ${notes.id}: Notes (text/plain, 4 chars)`])].join(
+				"\n\n",
+			),
 		);
 		stream.finish();
 		await runner.wait(id);
 		expect(getGeneration(db, id)?.projectContext?.instructions).toBeNull();
 	});
 
-	it("sends the instructions alone without a system prompt in the settings", async () => {
+	it("sends the name and the instructions without a system prompt in the settings", async () => {
 		const { id } = post(conversation(), { patch: { system: null } });
 		const stream = await llm.next();
-		expect(stream.request.settings.system).toBe(INSTRUCTIONS);
+		expect(stream.request.settings.system).toBe(`${NAME}\n\n${INSTRUCTIONS}`);
 		stream.finish();
 		await runner.wait(id);
 	});
@@ -239,6 +253,9 @@ describe("the project context of replies", () => {
 			.where(eq(generations.purpose, "title"))
 			.all();
 		expect(titles.map((title) => title.projectContext)).toEqual([null]);
+		expect(
+			titles.map(({ id }) => getLlmCallsWithContext(db, id)[0]?.context.system),
+		).toEqual([[{ source: "settings", text: "Name it." }]]);
 	});
 
 	it("uses the project as it is when the reply starts", async () => {
@@ -254,11 +271,19 @@ describe("the project context of replies", () => {
 		});
 		const stream = await llm.next();
 		expect(stream.request.settings.system).toBe(
-			"Be brief.\n\n<project_instructions>\nNew.\n</project_instructions>",
+			[
+				"Be brief.",
+				"<project_name>\nRenamed\n</project_name>",
+				"<project_instructions>\nNew.\n</project_instructions>",
+			].join("\n\n"),
 		);
 		stream.finish();
 		await runner.wait(second.id);
 		expect(getGeneration(db, second.id)?.projectContext?.name).toBe("Renamed");
+		// The recorded context keeps the name it was given.
+		expect(
+			getLlmCallsWithContext(db, first.id)[0]?.context.system[1]?.text,
+		).toBe(NAME);
 
 		updateConversation(db, conversationId, { projectId: null });
 		const third = post(conversationId, {
@@ -287,6 +312,7 @@ describe("the project context of replies", () => {
 		expect(stream.request.settings.system).toBe(
 			[
 				"Be brief.",
+				NAME,
 				INSTRUCTIONS,
 				catalog([`- ${notes.id}: Notes (text/plain, 4 chars)`]),
 			].join("\n\n"),

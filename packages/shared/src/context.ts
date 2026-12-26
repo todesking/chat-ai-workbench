@@ -9,6 +9,7 @@ import { orNull } from "./schema-helpers.ts";
 
 export const SystemSectionSourceSchema = z.enum([
 	"settings",
+	"project_name",
 	"project_instructions",
 	"project_documents",
 	"app",
