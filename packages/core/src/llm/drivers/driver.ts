@@ -6,7 +6,7 @@ import type {
 import type { LanguageModel, ToolSet } from "ai";
 import type * as z from "zod";
 import type { ModelListClient, RemoteModel } from "../models.ts";
-import type { FetchFunction, ResolvedProvider } from "../types.ts";
+import type { FetchFunction, LlmRequest, ResolvedProvider } from "../types.ts";
 
 export type ProviderCall = {
 	params: GenerationSettings["params"];
@@ -17,7 +17,8 @@ export type ProviderCall = {
 export type ProviderCallSettings = Pick<
 	GenerationSettings,
 	"model" | "extraBody" | "compactThreshold"
->;
+> &
+	Pick<LlmRequest, "disableCompaction">;
 
 // Builds the SDK's tool from the options, valid for the tool's schema.
 export type HostedToolFactory = (options: JsonObject) => ToolSet[string];
@@ -42,8 +43,8 @@ export type ProviderDriver = {
 	// The options to offer for editing, under `namespace` in providerOptions.
 	// Settings are not checked against the schema.
 	options?: { namespace: string; schema: z.ZodObject };
-	// Whether `prepareCall` applies `compactThreshold` and the provider takes
-	// back the compaction parts it wrote.
+	// Whether `prepareCall` applies `compactThreshold` and `disableCompaction`,
+	// and the provider takes back the compaction parts it wrote.
 	supportsCompaction?: boolean;
 	// The tools the provider runs itself, by the name they have in the tool
 	// registry. Calls the provider runs of any other tool are ignored.

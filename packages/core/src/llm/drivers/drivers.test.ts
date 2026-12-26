@@ -179,13 +179,30 @@ describe("compactThreshold", () => {
 		},
 	);
 
+	it.each(["openai", "chatgpt"] as const)(
+		"is not used for %s with compaction disabled, nor is a configured one",
+		(type) => {
+			const prepare = (openai: JsonObject) =>
+				providerDriver(type).prepareCall(
+					{ params: undefined, providerOptions: { openai } },
+					{ model: "m", compactThreshold: 5000, disableCompaction: true },
+				).providerOptions;
+			const others = { textVerbosity: "low", serviceTier: "priority" };
+			const prepared = prepare({ ...others, contextManagement });
+			expect(prepared?.openai).toMatchObject(others);
+			expect(prepared?.openai).not.toHaveProperty("contextManagement");
+			expect(prepare(others)).toEqual(prepared);
+		},
+	);
+
 	it.each(["anthropic", "google", "openai-compatible"] as const)(
-		"is ignored for %s",
+		"is ignored for %s, as is disabling compaction",
 		(type) => {
 			expect(
 				providerDriver(type).prepareCall(structuredClone(call), {
 					model: "m",
 					compactThreshold: 5000,
+					disableCompaction: true,
 				}),
 			).toEqual(call);
 		},

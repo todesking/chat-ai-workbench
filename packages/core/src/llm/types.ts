@@ -51,6 +51,8 @@ export type LlmRequest = {
 	tools?: ContextTool[];
 	// Defaults to "auto".
 	toolChoice?: ContextToolChoice;
+	// Keeps the provider from compacting the history, whatever the settings say.
+	disableCompaction?: boolean;
 };
 
 export type LlmErrorCode =
