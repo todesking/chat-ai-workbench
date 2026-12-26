@@ -12,7 +12,7 @@ import {
 } from "../../components/markdown/citation-sources.ts";
 import { Markdown } from "../../components/markdown/markdown.tsx";
 import type { SourceMark } from "../../components/markdown/source-marks.ts";
-import { prettyJson } from "../../lib/format.ts";
+import { formatDateTime, prettyJson } from "../../lib/format.ts";
 import { prefetchFailures } from "../generations/generation-details.ts";
 import { generationErrorLinks } from "../settings/chatgpt.ts";
 import { displayGroups, displayItems } from "../tools/tool-parts.ts";
@@ -58,6 +58,14 @@ function Toolbar({ siblings, actions, asides }: Controls) {
 			{siblings !== undefined && <SiblingSwitcher {...siblings} />}
 			{actions !== undefined && <MessageActionBar actions={actions} />}
 		</div>
+	);
+}
+
+function MessageTime({ createdAt }: { createdAt: number }) {
+	return (
+		<time dateTime={new Date(createdAt).toISOString()}>
+			{formatDateTime(createdAt)}
+		</time>
 	);
 }
 
@@ -111,7 +119,12 @@ function UserMessage({
 							{text}
 						</div>
 					)}
-					<Toolbar {...controls} />
+					<div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+						<p className="text-xs text-muted-foreground">
+							<MessageTime createdAt={message.createdAt} />
+						</p>
+						<Toolbar {...controls} />
+					</div>
 				</>
 			)}
 		</article>
@@ -328,8 +341,11 @@ function AssistantMessage({
 			)}
 			{/* Kept above the composer while the reply is in view. */}
 			<div className="sticky-above-composer z-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-background py-1">
-				<p className="text-xs text-muted-foreground">
-					{[model, tokens].filter((value) => value != null).join(" · ")}
+				<p className="text-xs wrap-anywhere text-muted-foreground">
+					{[model, tokens]
+						.filter((value) => value != null)
+						.map((value) => `${value} · `)}
+					<MessageTime createdAt={message.createdAt} />
 				</p>
 				<Toolbar {...controls} />
 			</div>

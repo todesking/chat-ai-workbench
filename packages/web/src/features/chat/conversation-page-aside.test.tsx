@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../api/queries.ts";
 import type { ConversationDetail, Message } from "../../api/types.ts";
+import { formatDateTime } from "../../lib/format.ts";
 import { conversation, message } from "../../test-fixtures.ts";
 import { streams } from "../../test-generation-streams.ts";
 import {
@@ -166,6 +167,12 @@ describe("aside pane", () => {
 		expect(
 			within(pane).queryByRole("button", { name: "Back to the outer aside" }),
 		).toBeNull();
+
+		expect(
+			within(pane)
+				.getAllByRole("time")
+				.map((time) => time.textContent),
+		).toEqual([formatDateTime(5), formatDateTime(6)]);
 
 		const main = mainThread();
 		expect(within(main).getByText("Reply a2")).toBeInTheDocument();
