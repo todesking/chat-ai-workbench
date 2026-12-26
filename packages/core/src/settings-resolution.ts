@@ -13,9 +13,9 @@ import { requireConversation } from "./db/conversations.ts";
 import type { Db } from "./db/database.ts";
 import { RepositoryError } from "./db/errors.ts";
 import { getGeneration } from "./db/generations.ts";
-import { getPathToRoot } from "./db/messages.ts";
+import { getMessagePath, type MessagePathNode } from "./db/message-tree.ts";
 import { getProject } from "./db/projects.ts";
-import type { Generation, Message } from "./db/schema.ts";
+import type { Generation } from "./db/schema.ts";
 
 export type SettingsContext = {
 	db: Db;
@@ -31,7 +31,7 @@ export type SettingsRequest = {
 
 export type AncestorGeneration = {
 	generation: Generation;
-	message: Message;
+	message: MessagePathNode;
 };
 
 // The generation of the nearest assistant message at or above `messageId`
@@ -41,12 +41,12 @@ export function findAncestorGeneration(
 	db: Db,
 	messageId: string,
 ): AncestorGeneration | undefined {
-	return nearestGenerationOnPath(db, getPathToRoot(db, messageId));
+	return nearestGenerationOnPath(db, getMessagePath(db, messageId));
 }
 
 function nearestGenerationOnPath(
 	db: Db,
-	path: Message[],
+	path: MessagePathNode[],
 ): AncestorGeneration | undefined {
 	for (const message of path.toReversed()) {
 		if (message.role !== "assistant" || message.generationId === null) {
@@ -69,7 +69,7 @@ export function resolveEffectiveSettings(
 ): EffectiveSettings {
 	const conversation = requireConversation(db, conversationId);
 	if (parentId !== null) {
-		const path = getPathToRoot(db, parentId);
+		const path = getMessagePath(db, parentId);
 		if (path.at(-1)?.conversationId !== conversationId) {
 			throw new RepositoryError(
 				"invalid_reference",

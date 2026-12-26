@@ -15,13 +15,8 @@ import {
 import type { Db } from "../db/database.ts";
 import { RepositoryError } from "../db/errors.ts";
 import { createGeneration } from "../db/generations.ts";
-import {
-	addMessage,
-	getMessage,
-	getMessageStatus,
-	getPathToRoot,
-	hasAsideAncestor,
-} from "../db/messages.ts";
+import { getMessagePath, hasAsideAncestor } from "../db/message-tree.ts";
+import { addMessage, getMessage, getMessageStatus } from "../db/messages.ts";
 import type { Generation, Message } from "../db/schema.ts";
 import {
 	resolveGenerationSettings,
@@ -89,7 +84,7 @@ export function createGenerationRecord(
 		purpose: input.purpose,
 		settings: input.settings,
 		providerSnapshot: providerSnapshot(config, input.settings.provider),
-		inputMessageIds: getPathToRoot(db, input.lastMessageId).map((m) => m.id),
+		inputMessageIds: getMessagePath(db, input.lastMessageId).map((m) => m.id),
 		now: input.now,
 	});
 }
