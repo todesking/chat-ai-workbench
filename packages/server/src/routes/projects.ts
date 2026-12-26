@@ -1,5 +1,4 @@
 import {
-	getProject,
 	getProjectDocumentText,
 	isTextMediaType,
 	listProjectDocuments,
@@ -7,6 +6,7 @@ import {
 	PDF_DOCUMENT_MAX_BYTES,
 	type ProjectDocument,
 	type ProjectWithActivity,
+	requireProject,
 } from "@caw/core";
 import {
 	CreateProjectBodySchema,
@@ -312,16 +312,16 @@ export function projectRoutes(deps: AppDeps) {
 		})
 		.openapi(createProjectRoute, (c) => {
 			const project = projects.create(c.req.valid("json"));
-			return c.json(projectView(getProject(db, project.id)), 201);
+			return c.json(projectView(requireProject(db, project.id)), 201);
 		})
 		.openapi(getRoute, (c) => {
 			const { id } = c.req.valid("param");
-			return c.json(projectView(getProject(db, id)), 200);
+			return c.json(projectView(requireProject(db, id)), 200);
 		})
 		.openapi(updateRoute, (c) => {
 			const { id } = c.req.valid("param");
 			projects.update(id, c.req.valid("json"));
-			return c.json(projectView(getProject(db, id)), 200);
+			return c.json(projectView(requireProject(db, id)), 200);
 		})
 		.openapi(deleteRoute, (c) => {
 			const { id } = c.req.valid("param");

@@ -105,7 +105,7 @@ export function checkProjectEditable(db: Db, id: string): void {
 }
 
 // Also gives projects in the trash. Throws RepositoryError not_found.
-export function getProject(db: Db, id: string): ProjectWithActivity {
+export function requireProject(db: Db, id: string): ProjectWithActivity {
 	const row = db
 		.select(columnsWithActivity)
 		.from(projects)
@@ -210,7 +210,7 @@ export function restoreProject(
 		const state = projectState(db, id);
 		if (state === undefined) throw notFound(id);
 		if (state === "active")
-			return { project: getProject(db, id), restored: [] };
+			return { project: requireProject(db, id), restored: [] };
 		db.update(projects)
 			.set({ deletedAt: null })
 			.where(eq(projects.id, id))
@@ -227,7 +227,7 @@ export function restoreProject(
 			.returning({ id: conversations.id })
 			.all()
 			.map((row) => row.id);
-		return { project: getProject(db, id), restored };
+		return { project: requireProject(db, id), restored };
 	});
 }
 
@@ -286,7 +286,7 @@ export function createProjectDocument(
 }
 
 // Throws RepositoryError not_found, also for a document of another project.
-export function getProjectDocument(
+export function requireProjectDocument(
 	db: Db,
 	projectId: string,
 	id: string,

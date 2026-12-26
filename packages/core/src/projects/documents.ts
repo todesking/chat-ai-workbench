@@ -3,8 +3,8 @@ import type { Db } from "../db/database.ts";
 import {
 	checkProjectEditable,
 	createProjectDocument,
-	getProjectDocument,
 	replaceDocumentChunks,
+	requireProjectDocument,
 	updateProjectDocument,
 } from "../db/projects.ts";
 import type { ProjectDocument } from "../db/schema.ts";
@@ -214,7 +214,7 @@ export function updateProjectDocumentText(
 ): ProjectDocument {
 	return db.transaction(() => {
 		checkProjectEditable(db, projectId);
-		const document = getProjectDocument(db, projectId, id);
+		const document = requireProjectDocument(db, projectId, id);
 		if (!isTextMediaType(document.mediaType)) {
 			throw new DocumentError(
 				"document_not_editable",
@@ -251,7 +251,7 @@ export function getProjectDocumentText(
 	projectId: string,
 	id: string,
 ): { document: ProjectDocument; text: string } {
-	const document = getProjectDocument(db, projectId, id);
+	const document = requireProjectDocument(db, projectId, id);
 	const blob = getBlob(db, document.textHash);
 	if (blob === undefined) {
 		throw new Error(`the text blob of document ${id} is missing`);

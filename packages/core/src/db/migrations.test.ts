@@ -6,7 +6,7 @@ import { migrateDatabase, openMemoryDatabase } from "./database.ts";
 import { getLlmCalls } from "./generation-records.ts";
 import { getGeneration, getMessageGenerations } from "./generations.ts";
 import { updateStreamingMessage } from "./messages.ts";
-import { getProject } from "./projects.ts";
+import { requireProject } from "./projects.ts";
 import { migrationsBefore } from "./test-helpers.ts";
 
 let dir: string;
@@ -282,7 +282,7 @@ describe("project trash migration", () => {
 				["c2", 5, 0],
 				["c3", null, 0],
 			]);
-			expect(getProject(db, "p1")).toMatchObject({
+			expect(requireProject(db, "p1")).toMatchObject({
 				deletedAt: null,
 				conversationCount: 1,
 			});

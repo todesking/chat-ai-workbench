@@ -12,7 +12,7 @@ import { addMessage } from "../db/messages.ts";
 import {
 	createProject,
 	createProjectDocument,
-	getProject,
+	requireProject,
 	trashProject,
 } from "../db/projects.ts";
 import type { GenerationRunner } from "../generation/runner.ts";
@@ -323,7 +323,7 @@ describe("Projects.purge", () => {
 		expect(title.closed && running.closed).toBe(true);
 		expect(otherStream.closed).toBe(false);
 		expect(runner.isRunning(elsewhere.id)).toBe(true);
-		expect(() => getProject(db, project.id)).toThrow(
+		expect(() => requireProject(db, project.id)).toThrow(
 			expect.objectContaining({ code: "not_found" }),
 		);
 		expect(getConversation(db, id)).toBeUndefined();

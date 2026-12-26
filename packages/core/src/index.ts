@@ -51,10 +51,10 @@ export {
 	listMessages,
 } from "./db/messages.ts";
 export {
-	getProject,
 	listProjectDocuments,
 	listProjects,
 	type ProjectWithActivity,
+	requireProject,
 } from "./db/projects.ts";
 export type {
 	Conversation,

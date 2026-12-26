@@ -1,7 +1,7 @@
 import type { ProjectContext } from "@caw/shared";
 import { getConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
-import { getProject, listProjectDocuments } from "../db/projects.ts";
+import { listProjectDocuments, requireProject } from "../db/projects.ts";
 import {
 	projectDocumentTools,
 	READ_PROJECT_DOCUMENT_TOOL,
@@ -19,7 +19,7 @@ export function resolveProjectContext(
 	return db.transaction(() => {
 		const projectId = getConversation(db, conversationId)?.projectId;
 		if (projectId === undefined || projectId === null) return null;
-		const project = getProject(db, projectId);
+		const project = requireProject(db, projectId);
 		const documents = listProjectDocuments(db, projectId).map((document) => ({
 			id: document.id,
 			name: document.name,
