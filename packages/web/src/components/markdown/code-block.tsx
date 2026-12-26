@@ -13,6 +13,7 @@ import {
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { HighlighterCore } from "shiki/core";
 import { toast } from "sonner";
+import { writeClipboardText } from "../../lib/clipboard.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	highlightToHast,
@@ -105,7 +106,7 @@ function CopyButton({ text }: { text: string }) {
 
 	const copy = async () => {
 		try {
-			await navigator.clipboard.writeText(text);
+			await writeClipboardText(text);
 			setCopied(true);
 		} catch (error) {
 			toast.error("Could not copy the code", {
