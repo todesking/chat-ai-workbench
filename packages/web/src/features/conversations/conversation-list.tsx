@@ -14,6 +14,7 @@ import { conversationListQuery, projectListQuery } from "../../api/queries.ts";
 import type { ConversationSummary } from "../../api/types.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
+import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
 	DropdownMenu,
@@ -29,7 +30,6 @@ import {
 } from "../chat/conversation-status.ts";
 import { MoveToProjectDialog } from "../projects/move-to-project-dialog.tsx";
 import { groupByDate } from "./date-groups.ts";
-import { RenameConversationDialog } from "./rename-conversation-dialog.tsx";
 import { useTitleRegeneration } from "./use-title-regeneration.ts";
 
 function useDeleteConversation() {
@@ -271,8 +271,11 @@ export function ConversationList() {
 			{loadError}
 			<LoadMoreButton list={list} variant="ghost" size="sm" />
 			{renaming !== null && (
-				<RenameConversationDialog
-					currentTitle={renaming.title ?? ""}
+				<RenameDialog
+					title="Rename conversation"
+					description="Set the title of this conversation."
+					label="Title"
+					currentName={renaming.title ?? ""}
 					onSave={(title) => rename.mutateAsync({ id: renaming.id, title })}
 					onOpenChange={(open) => {
 						if (!open) setRenaming(null);
