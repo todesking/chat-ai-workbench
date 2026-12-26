@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
-import { type Ref, useRef } from "react";
+import type { Ref } from "react";
 import { projectQuery } from "../../api/queries.ts";
 import type { ConversationDetail } from "../../api/types.ts";
 import { Button } from "../../components/ui/button.tsx";
@@ -58,29 +58,16 @@ function SearchChip({
 	);
 }
 
-// The link to the conversation's generations: an icon where the header has no
-// room for its label.
 function GenerationsLink({ conversationId }: { conversationId: string }) {
-	const label = useRef<HTMLSpanElement>(null);
 	return (
-		<IconTooltip
-			label="Generations"
-			needed={() =>
-				label.current !== null &&
-				getComputedStyle(label.current).position === "absolute"
-			}
-		>
-			<Button
-				asChild
-				variant="ghost"
-				size="sm"
-				className="shrink-0 @max-md:px-1.5"
-			>
-				<Link to="/generations" search={{ conversationId }}>
-					<Activity className="size-4 @md:size-3.5" />
-					<span ref={label} className="@max-md:sr-only">
-						Generations
-					</span>
+		<IconTooltip label="Generations">
+			<Button asChild variant="ghost" size="icon-sm">
+				<Link
+					to="/generations"
+					search={{ conversationId }}
+					aria-label="Generations"
+				>
+					<Activity />
 				</Link>
 			</Button>
 		</IconTooltip>
