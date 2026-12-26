@@ -10,6 +10,7 @@ import {
 import type { ProjectDocument } from "../db/schema.ts";
 import { isTextMediaType, PDF_MEDIA_TYPE } from "../media-type.ts";
 import { countCodePoints, splitText } from "../text-range.ts";
+import { decodeUtf8 } from "../utf8.ts";
 import { DocumentError } from "./errors.ts";
 import { documentMediaType, textDocumentMediaType } from "./media-type.ts";
 
@@ -19,7 +20,6 @@ export const PDF_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 export const DOCUMENT_CHUNK_CHARS = 2000;
 
 const DEFAULT_TEXT_MEDIA_TYPE = "text/markdown";
-const BOM = [0xef, 0xbb, 0xbf];
 
 const encoder = new TextEncoder();
 
@@ -28,10 +28,6 @@ function tooLarge(maxBytes: number): DocumentError {
 		"document_too_large",
 		`The document exceeds ${maxBytes} bytes`,
 	);
-}
-
-function hasBom(bytes: Uint8Array): boolean {
-	return BOM.every((byte, i) => bytes[i] === byte);
 }
 
 type DocumentContent = {
@@ -68,16 +64,14 @@ function textContent(bytes: Uint8Array, mediaType: string): DocumentContent {
 	if (bytes.byteLength > TEXT_DOCUMENT_MAX_BYTES) {
 		throw tooLarge(TEXT_DOCUMENT_MAX_BYTES);
 	}
-	const body = hasBom(bytes) ? bytes.subarray(BOM.length) : bytes;
-	let text: string;
-	try {
-		text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-			body,
-		);
-	} catch {
+	const decoded = decodeUtf8(bytes);
+	if (decoded === undefined) {
 		throw new DocumentError("invalid_document", "The text is not valid UTF-8");
 	}
-	return content({ bytes: body, mediaType: textBlobType(mediaType) }, text);
+	return content(
+		{ bytes: decoded.body, mediaType: textBlobType(mediaType) },
+		decoded.text,
+	);
 }
 
 function textContentOf(text: string, mediaType: string): DocumentContent {
