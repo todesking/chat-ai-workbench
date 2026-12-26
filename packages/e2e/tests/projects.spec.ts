@@ -91,12 +91,9 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 	});
 	await expect(projectLink).toHaveAttribute("aria-current", "page");
 
-	// Set its instructions and preset.
+	// Set its preset and instructions.
 	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Project settings" });
-	await settings
-		.getByRole("textbox", { name: "Instructions" })
-		.fill("Answer like a gardener.");
 	await settings.getByRole("combobox", { name: "Preset" }).click();
 	await page.getByRole("option", { name: "Garden preset" }).click();
 	await settings.getByRole("button", { name: "Save" }).click();
@@ -104,6 +101,13 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 	await expect(
 		composer(page).getByRole("button", { name: "Preset", exact: true }),
 	).toHaveText(/Garden preset/);
+	await page.getByRole("tab", { name: "System Prompt" }).click();
+	await expect(page).toHaveURL(/\?tab=system-prompt$/);
+	await page
+		.getByRole("textbox", { name: "Instructions" })
+		.fill("Answer like a gardener.");
+	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(page.getByText("Unsaved changes")).toHaveCount(0);
 
 	// A chat started on the project page is in the project and gets its
 	// instructions.
@@ -639,6 +643,128 @@ test("asks before a reload or closing the tab with unsaved changes to a document
 	await expect(text).toHaveValue("Water at noon.");
 	expect(dialogs).toHaveLength(3);
 });
+
+test("asks before a project's unsaved instructions are lost", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { id } = await parseResponse(
+		api.api.projects.$post({
+			json: { name: "Garden", instructions: "Be brief." },
+		}),
+	);
+	const dialogs: string[] = [];
+	page.on("dialog", async (dialog) => {
+		dialogs.push(dialog.type());
+		await dialog.dismiss();
+	});
+	await page.goto(`/p/${id}?tab=system-prompt`);
+	const text = page.getByRole("textbox", { name: "Instructions" });
+	const tab = (name: string) => page.getByRole("tab", { name });
+	const question = page.getByRole("dialog", {
+		name: "Discard unsaved changes?",
+	});
+	const answer = async (name: string) => {
+		await question.getByRole("button", { name }).click();
+		await expect(question).toHaveCount(0);
+	};
+	await text.fill("Be brief. Name the plants.");
+	await expect(page.getByText("Unsaved changes")).toBeVisible();
+
+	await test.step("reloading", async () => {
+		await page.evaluate(() => location.reload());
+		await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+		await expect(text).toHaveValue("Be brief. Name the plants.");
+	});
+
+	await test.step("clicking another tab, once per click", async () => {
+		await tab("Chats").click();
+		await answer("Keep editing");
+		await expect(tab("Chats")).toBeFocused();
+		await nextFrames(page);
+		await expect(question).toHaveCount(0);
+		await expect(tab("System Prompt")).toHaveAttribute("aria-selected", "true");
+		await expect(text).toHaveValue("Be brief. Name the plants.");
+	});
+
+	await test.step("choosing another tab with the keyboard", async () => {
+		await tab("System Prompt").focus();
+		await page.keyboard.press("ArrowLeft");
+		await expect(tab("Documents")).toBeFocused();
+		await expect(question).toHaveCount(0);
+		for (const key of ["Enter", "Space"]) {
+			await page.keyboard.press(key);
+			await expect(question).toBeVisible();
+			await nextFrames(page);
+			await expect(question).toBeVisible();
+			await page.keyboard.press("Escape");
+			await expect(question).toHaveCount(0);
+			await expect(tab("Documents")).toBeFocused();
+		}
+		await expect(text).toHaveValue("Be brief. Name the plants.");
+	});
+
+	await test.step("starting a chat, which is kept", async () => {
+		llm.reply("Just above a bud.");
+		await send(page, "Where do I cut?");
+		await answer("Keep editing");
+		await expect(page).toHaveURL(`/p/${id}?tab=system-prompt`);
+		await expect(text).toHaveValue("Be brief. Name the plants.");
+		await expect(messageBox(page)).toHaveValue("");
+		await expect(
+			sidebar(page).getByRole("link", { name: /in project Garden$/ }),
+		).toHaveCount(1);
+		// It got the instructions saved.
+		await expect.poll(() => llm.requestsOf("reply").length).toBe(1);
+		const system = systemPrompt(llm.requestsOf("reply")[0]);
+		expect(system).toContain("Be brief.");
+		expect(system).not.toContain("Name the plants.");
+	});
+
+	await test.step("discarding", async () => {
+		await tab("Chats").click();
+		await answer("Discard changes");
+		await expect(page).toHaveURL(`/p/${id}`);
+		await expect(
+			page.getByRole("list", { name: "Project conversations" }),
+		).toBeVisible();
+		await nextFrames(page);
+		await expect(question).toHaveCount(0);
+		await tab("System Prompt").click();
+		await expect(text).toHaveValue("Be brief.");
+	});
+	expect(dialogs).toEqual(["beforeunload"]);
+});
+
+for (const place of ["page", "sidebar"] as const) {
+	test(`deletes a project with unsaved instructions from its ${place}`, async ({
+		page,
+		api,
+	}) => {
+		const { id } = await createProject(api, "Garden");
+		await page.goto(`/p/${id}?tab=system-prompt`);
+		await page.getByRole("textbox", { name: "Instructions" }).fill("Draft");
+		await expect(page.getByText("Unsaved changes")).toBeVisible();
+		if (place === "page") {
+			await deleteOpenProject(page);
+		} else {
+			await chooseProjectAction(page, "Garden", "Delete");
+			await page
+				.getByRole("dialog", { name: 'Delete "Garden"?' })
+				.getByRole("button", { name: "Delete project" })
+				.click();
+		}
+		await expect(page).toHaveURL(/\/$/);
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(
+			page.getByText('Project "Garden" moved to the trash'),
+		).toBeVisible();
+		await expect(
+			projectsSection(page).getByText("No projects yet"),
+		).toBeVisible();
+	});
+}
 
 test("restores a project on its page, with its document and the unsent message", async ({
 	page,

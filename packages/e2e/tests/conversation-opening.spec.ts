@@ -351,6 +351,40 @@ for (const from of ["home page", "project page"] as const) {
 	});
 }
 
+test("opens conversations as usual after staying on a project's page when sending", async ({
+	page,
+	api,
+	llm,
+}) => {
+	await importConversation(api, {
+		title: "Other",
+		messages: rounds(paragraphs(1, 20)),
+	});
+	const { id } = await createProject(api, "Atlas");
+	await page.goto(`/p/${id}?tab=system-prompt`);
+	const instructions = page.getByRole("textbox", { name: "Instructions" });
+	await instructions.fill("Be brief.");
+	llm.reply(paragraphs(1, 12));
+	llm.title("New chat");
+	await send(page, "Write a long answer");
+	await page.getByRole("button", { name: "Keep editing" }).click();
+	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+	await expect(
+		sidebar(page).getByRole("link", { name: "New chat in project Atlas" }),
+	).toBeVisible();
+
+	const reply = assistantMessages(page).last();
+	for (const [title, last] of [
+		["Other", 20],
+		["New chat", 12],
+	] as const) {
+		await openFromSidebar(page, title);
+		await expect(reply).toContainText(`Paragraph ${last} `);
+		await expectBelowHeader(page, reply);
+	}
+});
+
 test("opens at a reply that the page did not know of yet", async ({
 	page,
 	api,
