@@ -183,7 +183,8 @@ scene(
 	{
 		checks: [
 			"The question shows its picture above its text, and its version (2/2).",
-			"The reply shows its thinking folded in a box above the text, a citation chip in the text, and in its last row the model with imported, and its version (1/2).",
+			"The reply shows its thinking folded in a box above the text, a citation chip in the text, and in its last row the model with imported and the date and time, and its version (1/2).",
+			"The question and the reply show the date they are from (May 10, 2024), not today's.",
 			"The conversation is in the sidebar under the date it is from.",
 		],
 		views: ["light-wide", "dark-narrow"],

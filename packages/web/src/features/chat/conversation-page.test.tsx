@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../api/queries.ts";
 import type { ContentPart, ConversationDetail } from "../../api/types.ts";
+import { formatDateTime } from "../../lib/format.ts";
 import { conversation, message, project } from "../../test-fixtures.ts";
 import { streams } from "../../test-generation-streams.ts";
 import {
@@ -36,6 +37,10 @@ vi.mock(
 
 function detailRoute(get: () => ConversationDetail): ApiRoute {
 	return ["GET", /^\/api\/conversations\/c1$/, get];
+}
+
+function dateTime(article: HTMLElement) {
+	return within(article).getByRole("time");
 }
 
 const contentStart: GenerationEventData[] = [
@@ -94,7 +99,9 @@ describe("ConversationPage", () => {
 		expect(
 			within(reply).getByText("Answer").closest("strong"),
 		).toBeInTheDocument();
-		expect(within(reply).getByText("model-x · 1.2k tok")).toBeInTheDocument();
+		expect(dateTime(reply).parentElement?.textContent).toBe(
+			`model-x · 1.2k tok · ${formatDateTime(2)}`,
+		);
 		const reasoning = within(reply).getByRole("button", { name: "Reasoning" });
 		expect(reasoning).toHaveAttribute("aria-expanded", "false");
 		expect(within(reply).queryByText("thoughts")).toBeNull();
@@ -102,6 +109,48 @@ describe("ConversationPage", () => {
 		// Reasoning is rendered as Markdown too.
 		await userEvent.click(reasoning);
 		expect(within(reply).getByText("thoughts").tagName).toBe("EM");
+	});
+
+	it("shows the date and time of every message", async () => {
+		const at = (hour: number) => Date.UTC(2026, 10, 3, hour, 4);
+		mockApi([
+			detailRoute(() =>
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1", { createdAt: at(1) }),
+						message.reply("a1", {
+							parentId: "u1",
+							createdAt: at(2),
+							generation: null,
+						}),
+						message.user("u2", { parentId: "a1", createdAt: at(3) }),
+						message.reply("a2", {
+							parentId: "u2",
+							createdAt: at(4),
+							generation: { model: "model-x", status: "running" },
+						}),
+					],
+				}),
+			),
+		]);
+		await renderApp("/c/c1");
+
+		const articles = await screen.findAllByRole("article");
+		expect(articles.map((a) => dateTime(a).textContent)).toEqual(
+			[1, 2, 3, 4].map((hour) => formatDateTime(at(hour))),
+		);
+		expect(articles.map((a) => dateTime(a).getAttribute("datetime"))).toEqual(
+			[1, 2, 3, 4].map((hour) => `2026-11-03T0${hour}:04:00.000Z`),
+		);
+		// A reply added by hand has nothing else to tell.
+		expect(articles.map((a) => dateTime(a).parentElement?.textContent)).toEqual(
+			[
+				formatDateTime(at(1)),
+				formatDateTime(at(2)),
+				formatDateTime(at(3)),
+				`model-x · ${formatDateTime(at(4))}`,
+			],
+		);
 	});
 
 	it("shows the imported model of a reply without a generation", async () => {
@@ -129,7 +178,9 @@ describe("ConversationPage", () => {
 		if (imported === undefined || added === undefined) {
 			throw new Error("missing replies");
 		}
-		expect(within(imported).getByText("gpt-4o · imported")).toBeInTheDocument();
+		expect(within(imported).getByText(/^gpt-4o · imported ·/)).toContainElement(
+			dateTime(imported),
+		);
 		expect(within(added).queryByText(/imported/)).toBeNull();
 		expect(within(added).queryByText(/model-x/)).toBeNull();
 	});
@@ -273,7 +324,7 @@ describe("ConversationPage", () => {
 		const reply = await screen.findByRole("article", {
 			name: "Assistant message",
 		});
-		const row = within(reply).getByText("model-x · 1.2k tok").parentElement;
+		const row = within(reply).getByText(/^model-x · 1.2k tok/).parentElement;
 		expect(row).toHaveClass("sticky-above-composer");
 		const question = screen.getByRole("article", { name: "User message" });
 		expect(question.querySelector(".sticky-above-composer")).toBeNull();
@@ -1249,11 +1300,13 @@ describe("ConversationPage", () => {
 			const editor = await screen.findByRole("textbox", {
 				name: "Edit message",
 			});
+			expect(within(question).queryByRole("time")).toBeNull();
 			await userEvent.type(editor, " changed");
 			await userEvent.click(
 				within(question).getByRole("button", { name: "Cancel" }),
 			);
 			expect(screen.getByText("Question")).toBeInTheDocument();
+			expect(dateTime(question)).toBeInTheDocument();
 			expect(
 				screen.queryByRole("textbox", { name: "Edit message" }),
 			).toBeNull();
@@ -1430,6 +1483,7 @@ describe("ConversationPage", () => {
 			).toBeInTheDocument();
 			const reply = (await screen.findByText("Bold")).closest("article");
 			if (reply === null) throw new Error("no article");
+			expect(dateTime(reply)).toBeInTheDocument();
 			await user_.click(within(reply).getByRole("button", { name: "Copy" }));
 			await waitFor(async () =>
 				expect(await navigator.clipboard.readText()).toBe(
@@ -1439,6 +1493,13 @@ describe("ConversationPage", () => {
 			expect(
 				await screen.findByText("Copied to the clipboard"),
 			).toBeInTheDocument();
+
+			const question = screen.getByRole("article", { name: "User message" });
+			expect(dateTime(question)).toBeInTheDocument();
+			await user_.click(within(question).getByRole("button", { name: "Copy" }));
+			await waitFor(async () =>
+				expect(await navigator.clipboard.readText()).toBe("Question"),
+			);
 		});
 	});
 

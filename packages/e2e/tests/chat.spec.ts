@@ -2,6 +2,7 @@ import type { Locator } from "@playwright/test";
 import {
 	createConversation,
 	postedMessage,
+	regenerate,
 	sendAside,
 	sendMessage,
 	waitForConversation,
@@ -301,6 +302,75 @@ for (const [name, viewport] of [
 				asideAssistantMessages(page).getByText(PROSE, { exact: true }),
 			);
 		});
+	});
+}
+
+// Checks that the texts and the buttons in the last row of `message` are
+// within the row, and that no text is over a button.
+async function expectLastRowInOrder(message: Locator) {
+	const info = message.locator("p", { has: message.page().getByRole("time") });
+	const row = info.locator("xpath=..");
+	const buttons = await row.getByRole("button").all();
+	expect(buttons.length).toBeGreaterThan(1);
+	await expectWithinWidth(row, [info, ...buttons]);
+	await expectNotCut(info);
+	const text = await boxOf(info);
+	for (const button of buttons) {
+		const box = await boxOf(button);
+		expect(
+			box.x >= text.x + text.width ||
+				box.x + box.width <= text.x ||
+				box.y >= text.y + text.height ||
+				box.y + box.height <= text.y,
+		).toBe(true);
+	}
+}
+
+for (const model of [
+	"vendor/a-model-with-an-extremely-long-name-2026-12-01-preview",
+	// Without a place to break it.
+	"model_".repeat(15),
+]) {
+	test(`keeps the last rows of the messages in order with the model ${model}`, async ({
+		page,
+		api,
+	}) => {
+		const { id } = await createConversation(api, { title: "Rows" });
+		const patch = { model };
+		const posted = await sendMessage(api, id, null, "Question", patch);
+		await waitForConversation(api, id);
+		const questionId = postedMessage(posted, "user").id;
+		const second = await regenerate(api, id, questionId, patch);
+		await waitForConversation(api, id);
+		const aside = await sendAside(
+			api,
+			id,
+			postedMessage(second, "assistant").id,
+			"Fake",
+			"Why?",
+		);
+		await waitForConversation(api, id);
+
+		for (const width of [320, 390, 600, 1280]) {
+			await test.step(`${width}px`, async () => {
+				await page.setViewportSize({ width, height: 844 });
+				await page.goto(`/c/${id}`);
+				const reply = assistantMessages(page);
+				await expect(reply.getByText("2/2")).toBeVisible();
+				await expect(reply.getByText(model)).toBeVisible();
+				await expectLastRowInOrder(reply);
+				await expectLastRowInOrder(userMessages(page));
+				await expectNotCut(mainThread(page));
+
+				await page.goto(
+					`/c/${id}?aside=${postedMessage(aside, "assistant").id}`,
+				);
+				await expect(asideAssistantMessages(page)).toBeVisible();
+				await animationsFinished(asidePane(page));
+				await expectLastRowInOrder(asideAssistantMessages(page));
+				await expectLastRowInOrder(asideUserMessages(page));
+			});
+		}
 	});
 }
 
