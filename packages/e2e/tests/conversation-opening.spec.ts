@@ -19,6 +19,7 @@ import {
 } from "../src/thread-scroll.ts";
 import {
 	assistantMessages,
+	chooseRegenerate,
 	mainThread,
 	projectsSection,
 	send,
@@ -233,6 +234,75 @@ test("stays at the start of a reply being generated until scrolled to the end", 
 	await stream.finish();
 	await expect(reply).toHaveAttribute("aria-busy", "false");
 	await expectAtEnd(main);
+});
+
+test("goes to the end when sending, regenerating or showing a longer branch after opening", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { conversationId: id } = await importConversation(api, {
+		title: "Branches",
+		messages: [
+			...rounds(paragraphs(1, 20)),
+			{ key: "q3", role: "user", content: "Third question" },
+			{ key: "a3", role: "assistant", content: paragraphs(1, 12) },
+			{
+				key: "b2",
+				parentKey: "q2",
+				role: "assistant",
+				content: paragraphs(21, 40),
+			},
+		],
+	});
+	const main = mainThread(page);
+	const reply = assistantMessages(page).last();
+	const open = async () => {
+		await page.goto(`/c/${id}`);
+		await expect(reply).toContainText("Paragraph 40 ");
+		await expectBelowHeader(page, reply);
+	};
+	const followNextReply = () => {
+		const stream = llm.replyStream();
+		return async () => {
+			for (let n = 51; n <= 58; n++) {
+				await stream.send(paragraphs(n, n));
+				await expect(reply).toContainText(`Paragraph ${n} `);
+				await expectAtEnd(main);
+			}
+			await stream.finish();
+			await expect(reply).toHaveAttribute("aria-busy", "false");
+			await expectAtEnd(main);
+		};
+	};
+
+	await open();
+	await test.step("showing a longer branch", async () => {
+		await reply.getByRole("button", { name: "Previous version" }).click();
+		await expect(userMessages(page).last()).toContainText("Third question");
+		await expectAtEnd(main);
+		await assistantMessages(page)
+			.nth(1)
+			.getByRole("button", { name: "Next version" })
+			.click();
+		await expect(reply).toContainText("Paragraph 40 ");
+	});
+
+	await open();
+	await test.step("regenerating", async () => {
+		const follow = followNextReply();
+		await chooseRegenerate(page, reply);
+		await follow();
+	});
+
+	await page.reload();
+	await expect(reply).toContainText("Paragraph 58 ");
+	await expectBelowHeader(page, reply);
+	await test.step("sending", async () => {
+		const follow = followNextReply();
+		await send(page, "One more question");
+		await follow();
+	});
 });
 
 for (const from of ["home page", "project page"] as const) {
