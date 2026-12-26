@@ -58,6 +58,26 @@ function SearchChip({
 	);
 }
 
+// Where the conversation was imported from. A click selects the whole ID, also
+// where it is cut off.
+function ImportSource({
+	source,
+}: {
+	source: NonNullable<ConversationDetail["source"]>;
+}) {
+	const service = source.service === "chatgpt" ? "ChatGPT" : source.service;
+	const label = `Imported from ${service} · `;
+	return (
+		<p
+			className="order-1 -mt-1.5 basis-full truncate text-xs text-muted-foreground"
+			title={`${label}${source.id}`}
+		>
+			{label}
+			<span className="select-all">{source.id}</span>
+		</p>
+	);
+}
+
 function GenerationsLink({ conversationId }: { conversationId: string }) {
 	return (
 		<IconTooltip label="Generations">
@@ -84,7 +104,10 @@ export function ConversationHeader({
 	onToggleToc,
 }: {
 	ref: Ref<HTMLElement>;
-	conversation: Pick<ConversationDetail, "id" | "title" | "projectId">;
+	conversation: Pick<
+		ConversationDetail,
+		"id" | "title" | "projectId" | "source"
+	>;
 	// The search the conversation was opened from.
 	searchQuery: string | undefined;
 	tocPressed: boolean;
@@ -104,7 +127,7 @@ export function ConversationHeader({
 			ref={ref}
 			className="@container sticky top-0 z-10 bg-background px-6 pt-6 pb-3"
 		>
-			<div className="flex items-center gap-4 @max-2xl:flex-wrap @max-2xl:gap-y-2 @max-md:gap-x-2">
+			<div className="flex flex-wrap items-center gap-x-4 gap-y-2 @max-md:gap-x-2">
 				<div className="flex min-w-0 flex-1 items-center gap-2 @max-md:gap-1">
 					{conversation.projectId !== null && (
 						<ProjectCrumb projectId={conversation.projectId} />
@@ -113,6 +136,9 @@ export function ConversationHeader({
 						{conversation.title ?? UNTITLED}
 					</h1>
 				</div>
+				{conversation.source !== null && (
+					<ImportSource source={conversation.source} />
+				)}
 				{searchQuery !== undefined && (
 					<div className="max-w-1/3 min-w-0 @max-2xl:order-last @max-2xl:max-w-full @max-2xl:basis-full">
 						<SearchChip query={searchQuery} onClear={clearSearch} />
