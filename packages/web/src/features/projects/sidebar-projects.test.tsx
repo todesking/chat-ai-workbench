@@ -1,8 +1,15 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { conversation, project } from "../../test-fixtures.ts";
-import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import { conversation, project, projectDocument } from "../../test-fixtures.ts";
+import {
+	appEvents,
+	deferred,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../../test-utils.tsx";
 
 vi.mock("../../api/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
@@ -16,6 +23,8 @@ describe("SidebarProjects", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		localStorage.clear();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("lists the projects in the order of the API", async () => {
@@ -194,5 +203,272 @@ describe("SidebarProjects", () => {
 		await waitFor(() =>
 			expect(link("Alpha")).not.toHaveAttribute("aria-current"),
 		);
+	});
+
+	async function chooseAction(name: string, item: string) {
+		const user = userEvent.setup();
+		await user.click(
+			await within(projectsSection()).findByRole("button", {
+				name: `Actions for ${name}`,
+			}),
+		);
+		await user.click(await screen.findByRole("menuitem", { name: item }));
+		return user;
+	}
+
+	describe("rename", () => {
+		const beta = project("pr1", {
+			name: "Beta",
+			presetId: "p1",
+			instructions: "Be brief.",
+		});
+
+		async function openRename() {
+			const user = await chooseAction("Beta", "Rename…");
+			const dialog = within(
+				await screen.findByRole("dialog", { name: "Rename project" }),
+			);
+			return {
+				user,
+				input: dialog.getByRole("textbox", { name: "Name" }),
+				save: dialog.getByRole("button", { name: "Save" }),
+			};
+		}
+
+		it("sends only the trimmed name, and closes", async () => {
+			let current = beta;
+			const api = mockApi([
+				["GET", /^\/api\/projects$/, () => ({ items: [current] })],
+				["GET", /^\/api\/projects\/pr1$/, () => current],
+				[
+					"PATCH",
+					/^\/api\/projects\/pr1$/,
+					({ body }) => {
+						current = { ...current, ...(body as { name: string }) };
+						return current;
+					},
+				],
+			]);
+			await renderApp("/p/pr1");
+			const { user, input } = await openRename();
+			expect(input).toHaveValue("Beta");
+			expect(input).toHaveAttribute("maxlength", "200");
+			await user.clear(input);
+			await user.type(input, "  Gamma  {Enter}");
+			expect(
+				await within(projectsSection()).findByRole("link", { name: "Gamma" }),
+			).toBeInTheDocument();
+			expect(
+				await screen.findByRole("heading", { name: "Gamma" }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+			expect(
+				api.requests.filter((r) => r.method === "PATCH").map((r) => r.body),
+			).toEqual([{ name: "Gamma" }]);
+		});
+
+		it("does not save a blank or unchanged name", async () => {
+			mockApi([["GET", /^\/api\/projects$/, () => ({ items: [beta] })]]);
+			await renderApp("/settings/general");
+			const { user, input, save } = await openRename();
+			expect(save).toBeDisabled();
+			await user.clear(input);
+			await user.type(input, "   ");
+			expect(save).toBeDisabled();
+			await user.clear(input);
+			await user.type(input, " Beta ");
+			expect(save).toBeDisabled();
+			await user.type(input, "x");
+			expect(save).toBeEnabled();
+		});
+
+		it("keeps the typed name when saving fails", async () => {
+			mockApi([
+				["GET", /^\/api\/projects$/, () => ({ items: [beta] })],
+				[
+					"PATCH",
+					/^\/api\/projects\/pr1$/,
+					() =>
+						new Reply(500, {
+							error: { code: "internal_error", message: "boom" },
+						}),
+				],
+			]);
+			await renderApp("/settings/general");
+			const { user, input, save } = await openRename();
+			await user.clear(input);
+			await user.type(input, "Kept{Enter}");
+			expect(await screen.findByText(/boom/)).toBeInTheDocument();
+			await waitFor(() => expect(save).toBeEnabled());
+			expect(input).toBeInTheDocument();
+			expect(input).toHaveValue("Kept");
+		});
+	});
+
+	describe("delete", () => {
+		// Two projects, of which "Beta" can be deleted, once `held` if given.
+		function mockProjects(held?: Promise<void>) {
+			let items = [
+				project("pr1", { name: "Beta", conversationCount: 3 }),
+				project("pr2", { name: "Alpha" }),
+			];
+			return mockApi([
+				["GET", /^\/api\/projects$/, () => ({ items })],
+				[
+					"GET",
+					/^\/api\/projects\/(pr\d)$/,
+					({ params }) => project(params[0] ?? "", { name: "Open" }),
+				],
+				[
+					"GET",
+					/^\/api\/projects\/pr1\/documents\/d1$/,
+					() => projectDocument.detail("d1", { text: "Hello" }),
+				],
+				[
+					"GET",
+					/^\/api\/conversations\/c(\d)$/,
+					({ params }) =>
+						conversation.detail(`c${params[0]}`, {
+							projectId: `pr${params[0]}`,
+						}),
+				],
+				[
+					"DELETE",
+					/^\/api\/projects\/pr1$/,
+					async () => {
+						await held;
+						items = items.filter((item) => item.id !== "pr1");
+						return undefined;
+					},
+				],
+			]);
+		}
+
+		async function confirmDeletion() {
+			const user = await chooseAction("Beta", "Delete");
+			const dialog = within(
+				await screen.findByRole("dialog", { name: 'Delete "Beta"?' }),
+			);
+			await user.click(dialog.getByRole("button", { name: "Delete project" }));
+			return user;
+		}
+
+		async function expectDeleted() {
+			expect(
+				await screen.findByText('Project "Beta" moved to the trash'),
+			).toBeInTheDocument();
+			await waitFor(() =>
+				expect(
+					within(projectsSection()).queryByRole("link", { name: "Beta" }),
+				).toBeNull(),
+			);
+			expect(screen.queryByRole("dialog")).toBeNull();
+		}
+
+		it("asks first, and does nothing when cancelled", async () => {
+			const api = mockProjects();
+			await renderApp("/settings/general");
+			const user = await chooseAction("Beta", "Delete");
+			const dialog = await screen.findByRole("dialog", {
+				name: 'Delete "Beta"?',
+			});
+			expect(dialog).toHaveTextContent(
+				"The project is moved to the trash with its documents and 3 conversations.",
+			);
+			await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+			expect(screen.queryByRole("dialog")).toBeNull();
+			expect(api.requests.some((r) => r.method === "DELETE")).toBe(false);
+			expect(
+				within(projectsSection()).getByRole("link", { name: "Beta" }),
+			).toBeInTheDocument();
+		});
+
+		it.each([
+			["the project", "/p/pr1"],
+			["a document of the project", "/p/pr1/documents/d1"],
+			["a conversation of the project", "/c/c1"],
+		])("goes home from %s", async (_name, path) => {
+			mockProjects();
+			const { router } = await renderApp(path);
+			await waitFor(() =>
+				expect(
+					within(projectsSection()).getByRole("link", { name: "Beta" }),
+				).toHaveAttribute("aria-current"),
+			);
+			await confirmDeletion();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe("/");
+		});
+
+		it.each([
+			["another page", "/settings/general"],
+			["another project", "/p/pr2"],
+			["a conversation of another project", "/c/c2"],
+		])("stays on %s", async (_name, path) => {
+			mockProjects();
+			const { router } = await renderApp(path);
+			await confirmDeletion();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe(path);
+		});
+
+		it("goes by the page shown when the deletion was confirmed", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			const { router } = await renderApp("/settings/general");
+			await confirmDeletion();
+			await router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c1" },
+			});
+			await waitFor(() =>
+				expect(
+					// Behind the dialog.
+					screen.getByRole("link", { name: "Beta", hidden: true }),
+				).toHaveAttribute("aria-current"),
+			);
+			held.resolve();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe("/c/c1");
+		});
+
+		it("goes home without asking about a document's unsaved changes", async () => {
+			mockProjects();
+			const { router } = await renderApp("/p/pr1/documents/d1");
+			await userEvent.type(
+				await screen.findByRole("textbox", { name: "Text" }),
+				"!",
+			);
+			await confirmDeletion();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe("/");
+		});
+
+		it("shows a failure in the dialog and stays", async () => {
+			mockApi([
+				[
+					"GET",
+					/^\/api\/projects$/,
+					() => ({ items: [project("pr1", { name: "Beta" })] }),
+				],
+				[
+					"GET",
+					/^\/api\/projects\/pr1$/,
+					() => project("pr1", { name: "Beta" }),
+				],
+				[
+					"DELETE",
+					/^\/api\/projects\/pr1$/,
+					() =>
+						new Reply(500, { error: { code: "internal", message: "Oops" } }),
+				],
+			]);
+			const { router } = await renderApp("/p/pr1");
+			await confirmDeletion();
+			expect(
+				await within(screen.getByRole("dialog")).findByRole("alert"),
+			).toHaveTextContent("Oops");
+			expect(router.state.location.pathname).toBe("/p/pr1");
+		});
 	});
 });
