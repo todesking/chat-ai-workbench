@@ -188,7 +188,8 @@ export class GenerationExecution {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
-				settings: withSystem(plan.callSettings, rendered.system),
+				settings: withSystem(generation.settings, rendered.system),
+				disableCompaction: plan.disableCompaction,
 				messages: rendered.messages,
 				signal,
 				loadFile: this.#loadFile,

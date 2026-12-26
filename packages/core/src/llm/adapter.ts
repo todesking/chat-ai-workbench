@@ -152,7 +152,7 @@ async function run(
 	);
 	const call = driver.prepareCall(
 		{ params: settings.params, providerOptions: settings.providerOptions },
-		settings,
+		{ ...settings, disableCompaction: request.disableCompaction ?? false },
 	);
 	const messages = await toModelMessages(request.messages, {
 		loadFile: request.loadFile,
