@@ -60,7 +60,7 @@ function upload(name: string, bytes: Uint8Array, contentType?: string) {
 		name,
 		bytes,
 		...(contentType === undefined ? {} : { contentType }),
-		now: 5,
+		now: () => 5,
 	});
 }
 

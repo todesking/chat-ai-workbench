@@ -1,5 +1,5 @@
-import { createConversation } from "@caw/core";
 import {
+	createConversation,
 	createToolRegistry,
 	defineTool,
 	kagiSearchTool,

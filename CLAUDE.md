@@ -20,7 +20,7 @@ Rules across packages:
 
 - Shapes that cross a process or persistence boundary (the DB's JSON columns, `config.json`, request and response bodies, SSE, error codes) are defined once, in `@caw/shared`. A shape used only inside one module stays in that module.
 - Put what several features use in a place that depends on none of them (`packages/core/src` itself, `components/common` in the web package), not in the directory of the feature that used it first.
-- An operation that changes what the web app shows publishes an `AppEvent` after the change has been written, from the operation's entry point (a route, `GenerationRunner`, `Providers`, `ChatGptAuth`) and never from the functions in `packages/core/src/db`. The web app refreshes from these events instead of polling.
+- An operation that changes what the web app shows publishes an `AppEvent` after the change has been written, from the operation's entry point (`packages/core/src/operations`, `GenerationRunner`, `Providers`, `ChatGptAuth`) and never from the functions in `packages/core/src/db`. The web app refreshes from these events instead of polling.
 - API keys and tokens must never appear in errors, logs, API responses, tool results or client caches.
 - Unit tests must not reach the network: pass a mock `fetch`.
 

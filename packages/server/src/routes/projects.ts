@@ -1,9 +1,5 @@
 import {
-	createProject,
-	createTextProjectDocument,
-	deleteProjectDocument,
 	getProject,
-	getProjectDocument,
 	getProjectDocumentText,
 	isTextMediaType,
 	listProjectDocuments,
@@ -11,12 +7,6 @@ import {
 	PDF_DOCUMENT_MAX_BYTES,
 	type ProjectDocument,
 	type ProjectWithActivity,
-	renameProjectDocument,
-	restoreProject,
-	trashProject,
-	updateProject,
-	updateProjectDocumentText,
-	uploadProjectDocument,
 } from "@caw/core";
 import {
 	CreateProjectBodySchema,
@@ -311,14 +301,7 @@ function documentName(fileName: string): string {
 }
 
 export function projectRoutes(deps: AppDeps) {
-	const { db, runner, events } = deps;
-	const publish = (projectId: string) =>
-		events.publish({ type: "project", projectId });
-	const publishConversations = (ids: readonly string[]) => {
-		for (const id of ids) {
-			events.publish({ type: "conversation", id, detail: true });
-		}
-	};
+	const { db, runner, projects } = deps;
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const { state } = c.req.valid("query");
@@ -328,8 +311,7 @@ export function projectRoutes(deps: AppDeps) {
 			);
 		})
 		.openapi(createProjectRoute, (c) => {
-			const project = createProject(db, c.req.valid("json"));
-			publish(project.id);
+			const project = projects.create(c.req.valid("json"));
 			return c.json(projectView(getProject(db, project.id)), 201);
 		})
 		.openapi(getRoute, (c) => {
@@ -338,22 +320,17 @@ export function projectRoutes(deps: AppDeps) {
 		})
 		.openapi(updateRoute, (c) => {
 			const { id } = c.req.valid("param");
-			updateProject(db, id, c.req.valid("json"));
-			publish(id);
+			projects.update(id, c.req.valid("json"));
 			return c.json(projectView(getProject(db, id)), 200);
 		})
 		.openapi(deleteRoute, (c) => {
 			const { id } = c.req.valid("param");
-			publishConversations(trashProject(db, id));
-			publish(id);
+			projects.trash(id);
 			return c.body(null, 204);
 		})
 		.openapi(restoreRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const { project, restored } = restoreProject(db, id);
-			publishConversations(restored);
-			publish(id);
-			return c.json(projectView(project), 200);
+			return c.json(projectView(projects.restore(id)), 200);
 		})
 		.openapi(purgeRoute, async (c) => {
 			const { id } = c.req.valid("param");
@@ -369,11 +346,10 @@ export function projectRoutes(deps: AppDeps) {
 		})
 		.openapi(createDocumentRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const document = createTextProjectDocument(db, {
+			const document = projects.createTextDocument({
 				projectId: id,
 				...c.req.valid("json"),
 			});
-			publish(id);
 			return c.json(documentView(document), 201);
 		})
 		.openapi(
@@ -385,14 +361,13 @@ export function projectRoutes(deps: AppDeps) {
 				if (name === "") {
 					throw new ApiError(400, "bad_request", "The file has no name");
 				}
-				const document = await uploadProjectDocument(db, {
+				const document = await projects.uploadDocument({
 					projectId: id,
 					name,
 					contentType: file.type,
 					bytes: new Uint8Array(await file.arrayBuffer()),
 					signal: c.req.raw.signal,
 				});
-				publish(id);
 				return c.json(documentView(document), 201);
 			},
 			fileUploadHook,
@@ -404,26 +379,16 @@ export function projectRoutes(deps: AppDeps) {
 		})
 		.openapi(updateDocumentRoute, (c) => {
 			const { id, documentId } = c.req.valid("param");
-			const { name, text } = c.req.valid("json");
-			const document = db.transaction(() => {
-				let updated =
-					text === undefined
-						? undefined
-						: updateProjectDocumentText(db, id, documentId, text);
-				if (name !== undefined) {
-					updated = renameProjectDocument(db, id, documentId, name);
-				}
-				return updated ?? getProjectDocument(db, id, documentId);
-			});
-			publish(id);
-			if (text !== undefined) void runner.deleteUnusedBlobs();
+			const document = projects.updateDocument(
+				id,
+				documentId,
+				c.req.valid("json"),
+			);
 			return c.json(documentView(document), 200);
 		})
 		.openapi(deleteDocumentRoute, (c) => {
 			const { id, documentId } = c.req.valid("param");
-			deleteProjectDocument(db, id, documentId);
-			publish(id);
-			void runner.deleteUnusedBlobs();
+			projects.deleteDocument(id, documentId);
 			return c.body(null, 204);
 		});
 }

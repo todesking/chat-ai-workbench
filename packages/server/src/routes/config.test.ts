@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createConversation } from "@caw/core";
+import { createConversation } from "@caw/core/testing";
 import {
 	AppSettingsSchema,
 	BackupResultSchema,

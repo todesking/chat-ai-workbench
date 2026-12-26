@@ -1,15 +1,9 @@
 import {
 	type Conversation,
-	createConversation,
-	importConversation,
 	listConversations,
 	listMessages,
-	markConversationSeen,
 	requireConversation,
 	resolveEffectiveSettings,
-	restoreConversation,
-	softDeleteConversation,
-	updateConversation,
 	withConversationStatus,
 } from "@caw/core";
 import {
@@ -27,7 +21,6 @@ import {
 	UpdateConversationBodySchema,
 } from "@caw/shared";
 import { createRoute, z } from "@hono/zod-openapi";
-import { notFound } from "../errors.ts";
 import { IdParamSchema } from "../params.ts";
 import {
 	type AppDeps,
@@ -310,11 +303,9 @@ const regenerateTitleRoute = createRoute({
 });
 
 export function conversationRoutes(deps: AppDeps) {
-	const { db, config, runner, events } = deps;
+	const { db, config, runner, conversations } = deps;
 	const view = (row: Conversation) =>
 		conversationView(withConversationStatus(db, row));
-	const publish = (id: string, detail = true) =>
-		events.publish({ type: "conversation", id, detail });
 	return createRouter()
 		.openapi(listRoute, (c) => {
 			const { sourceService, sourceId, ...query } = c.req.valid("query");
@@ -339,28 +330,24 @@ export function conversationRoutes(deps: AppDeps) {
 		})
 		.openapi(createConversationRoute, (c) => {
 			const body = c.req.valid("json");
-			const conversation = createConversation(db, {
+			const conversation = conversations.create({
 				title: body.title,
 				defaultSettings: body.defaultSettings,
 				projectId: body.projectId,
 			});
-			publish(conversation.id);
 			return c.json(view(conversation), 201);
 		})
 		.openapi(importRoute, (c) => {
-			const result = importConversation(db, c.req.valid("json"));
-			const { conversation } = result;
-			publish(conversation.id);
-			if (conversation.projectId !== null) {
-				events.publish({ type: "project", projectId: conversation.projectId });
-			}
+			const { conversation, messageIds } = conversations.import(
+				c.req.valid("json"),
+			);
 			return c.json(
 				{
 					conversation: {
 						...view(conversation),
 						messages: messageViews(db, listMessages(db, conversation.id)),
 					},
-					messageIds: result.messageIds,
+					messageIds,
 				},
 				201,
 			);
@@ -378,20 +365,17 @@ export function conversationRoutes(deps: AppDeps) {
 		})
 		.openapi(updateRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const conversation = updateConversation(db, id, c.req.valid("json"));
-			publish(id);
+			const conversation = conversations.update(id, c.req.valid("json"));
 			return c.json(view(conversation), 200);
 		})
 		.openapi(deleteRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const conversation = softDeleteConversation(db, id);
-			publish(id);
+			const conversation = conversations.trash(id);
 			return c.json(view(conversation), 200);
 		})
 		.openapi(restoreRoute, (c) => {
 			const { id } = c.req.valid("param");
-			const conversation = restoreConversation(db, id);
-			publish(id);
+			const conversation = conversations.restore(id);
 			return c.json(view(conversation), 200);
 		})
 		.openapi(purgeRoute, async (c) => {
@@ -401,10 +385,7 @@ export function conversationRoutes(deps: AppDeps) {
 		})
 		.openapi(seenRoute, (c) => {
 			const { id } = c.req.valid("param");
-			if (!markConversationSeen(db, id)) {
-				throw notFound(`conversation ${id} not found`);
-			}
-			publish(id, false);
+			conversations.markSeen(id);
 			return c.body(null, 204);
 		})
 		.openapi(postMessagesRoute, (c) => {

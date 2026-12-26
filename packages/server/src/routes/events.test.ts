@@ -1,8 +1,7 @@
 import { writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { createConversation } from "@caw/core";
-import { settle } from "@caw/core/testing";
+import { createConversation, settle } from "@caw/core/testing";
 import {
 	type AppEvent,
 	ConversationSchema,
