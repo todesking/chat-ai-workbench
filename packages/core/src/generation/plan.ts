@@ -11,8 +11,8 @@ export type GenerationPlan = {
 	prefetch: PrefetchUrls | undefined;
 	// The settings of the tools to enable, without the project document tools.
 	tools: GenerationSettings["tools"];
-	// The settings of the LLM calls.
-	callSettings: GenerationSettings;
+	// Whether to keep the provider from compacting the history.
+	disableCompaction: boolean;
 	usesProjectContext: boolean;
 	// Undefined: old tool results are sent whatever their size.
 	elideToolResultsThreshold: number | undefined;
@@ -26,7 +26,7 @@ export function replyPlan(settings: GenerationSettings): GenerationPlan {
 	return {
 		prefetch,
 		tools: withPrefetchTool(settings.tools, prefetch),
-		callSettings: settings,
+		disableCompaction: false,
 		usesProjectContext: true,
 		elideToolResultsThreshold: settings.elideToolResultsThreshold,
 	};

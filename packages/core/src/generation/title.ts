@@ -63,18 +63,6 @@ export function titleGenerationSettings(
 	return titlePresetSettings(config) ?? inheritedTitleSettings(reply);
 }
 
-// The settings without what makes OpenAI compact the history, which only pays
-// off in a conversation that goes on.
-export function withoutCompaction(
-	settings: GenerationSettings,
-): GenerationSettings {
-	const { compactThreshold: _, ...rest } = settings;
-	const { providerOptions } = rest;
-	if (providerOptions?.openai?.contextManagement === undefined) return rest;
-	const { contextManagement: _removed, ...openai } = providerOptions.openai;
-	return { ...rest, providerOptions: { ...providerOptions, openai } };
-}
-
 // Takes the first non-empty line and strips decorations models tend to add.
 export function normalizeTitle(text: string): string | null {
 	const line = text
@@ -118,13 +106,14 @@ export function saveTitle(
 // saved only if the conversation's title is still `titleBefore`.
 function titlePlan(
 	db: Db,
-	{ conversationId, settings }: Generation,
+	{ conversationId }: Generation,
 	titleBefore: string | null,
 ): GenerationPlan {
 	return {
 		prefetch: undefined,
 		tools: undefined,
-		callSettings: withoutCompaction(settings),
+		// A compaction only pays off in a conversation that goes on.
+		disableCompaction: true,
 		elideToolResultsThreshold: undefined,
 		usesProjectContext: false,
 		saveResult: (parts) => saveTitle(db, conversationId, parts, titleBefore),
