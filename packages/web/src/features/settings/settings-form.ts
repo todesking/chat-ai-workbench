@@ -619,7 +619,13 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 	if (!result.success) {
 		for (const issue of result.error.issues) {
 			const field = fieldOf(issue.path);
-			if (field === null) continue;
+			if (field === null) {
+				// Without it, saving would be refused with no reason shown.
+				errors.extraBody ??= [issue.path.join("."), issue.message]
+					.filter((text) => text !== "")
+					.join(": ");
+				continue;
+			}
 			errors[field] ??=
 				(field === "provider" || field === "model") && candidate[field] === ""
 					? "Required"

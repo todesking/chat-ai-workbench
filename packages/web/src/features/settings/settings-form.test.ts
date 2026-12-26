@@ -1,11 +1,12 @@
 import {
 	type GenerationSettings,
+	GenerationSettingsSchema,
 	getPresetStatus,
 	type Preset,
 	presetToSettings,
 	REASONING_LEVELS,
 } from "@caw/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	editProviderOption,
 	editProviderOptionsJson,
@@ -190,6 +191,27 @@ describe("settingsFromForm and settingsPatch", () => {
 			model: "Required",
 			stopSequences: "Enter a JSON array of strings",
 			extraBody: expect.any(String),
+		});
+	});
+
+	it.each([
+		["a parameter", { params: { unknown: 1 } }, /^params: .*unknown/],
+		["a setting", { unknown: 1 }, /^Unrecognized key.*unknown/],
+	])("reports an error about %s without a field", (_, members, message) => {
+		// The form writes no such member, so the schema's answer is replaced.
+		const failure = GenerationSettingsSchema.safeParse({
+			provider: "p",
+			model: "m",
+			...members,
+		});
+		const safeParse = vi
+			.spyOn(GenerationSettingsSchema, "safeParse")
+			.mockReturnValueOnce(failure);
+		const result = edit(base, (form) => form);
+		safeParse.mockRestore();
+		expect(result).toEqual({
+			ok: false,
+			errors: { extraBody: expect.stringMatching(message) },
 		});
 	});
 
