@@ -1,17 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { ApiError } from "../../api/client.ts";
-import { deleteProject, restoreProject } from "../../api/mutations.ts";
-import {
-	projectConversationsQuery,
-	projectQuery,
-	queryKeys,
-} from "../../api/queries.ts";
+import { restoreProject } from "../../api/mutations.ts";
+import { projectConversationsQuery, projectQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
-import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import {
 	LoadError,
 	RefetchNotice,
@@ -36,6 +31,7 @@ import { countLabel, formatDateTime } from "../../lib/format.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import { projectDraftKey } from "../chat/composer/composer-draft.ts";
 import { NewChatComposer } from "../chat/composer/new-chat-composer.tsx";
+import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
 import { ProjectDocuments } from "./project-documents.tsx";
 import { validateProjectSearch } from "./project-search.ts";
 import { ProjectSettingsDialog } from "./project-settings-dialog.tsx";
@@ -95,26 +91,9 @@ function ProjectConversations({ projectId }: { projectId: string }) {
 	);
 }
 
-function useDeleteProject(project: Project) {
-	const queryClient = useQueryClient();
-	const navigate = useNavigate();
-	return useMutation({
-		...deleteProject,
-		// Errors are shown in the dialog.
-		meta: { suppressErrorToast: true },
-		onSuccess: async () => {
-			// First, as the page would fetch the project again.
-			await navigate({ to: "/" });
-			queryClient.removeQueries({ queryKey: queryKeys.project(project.id) });
-			toast(`Project "${project.name}" moved to the trash`);
-		},
-	});
-}
-
 function ProjectActions({ project }: { project: Project }) {
 	const [editing, setEditing] = useState(false);
 	const [deleting, setDeleting] = useState(false);
-	const remove = useDeleteProject(project);
 	return (
 		<div className="flex shrink-0 items-center gap-1">
 			<Button variant="outline" size="sm" onClick={() => setEditing(true)}>
@@ -140,17 +119,9 @@ function ProjectActions({ project }: { project: Project }) {
 				<ProjectSettingsDialog project={project} onOpenChange={setEditing} />
 			)}
 			{deleting && (
-				<ConfirmDialog
-					title={`Delete "${project.name}"?`}
-					description={
-						<>
-							The project is moved to the trash with its documents and{" "}
-							{countLabel(project.conversationCount, "conversation")}. You can
-							restore it from the trash.
-						</>
-					}
-					confirmLabel="Delete project"
-					onConfirm={() => remove.mutateAsync(project.id)}
+				<DeleteProjectDialog
+					project={project}
+					shown
 					onOpenChange={setDeleting}
 				/>
 			)}
