@@ -246,6 +246,44 @@ describe("ConversationPage", () => {
 		);
 	});
 
+	it.each([
+		{ service: "chatgpt", id: "67a1-b2c3", from: "ChatGPT" },
+		{ service: "other-chat", id: "42", from: "other-chat" },
+	])(
+		"shows that the conversation was imported from $from",
+		async ({ service, id, from }) => {
+			mockApi([
+				detailRoute(() =>
+					conversation.detail("c1", {
+						title: "Chat",
+						source: { service, id, updatedAt: 1 },
+					}),
+				),
+			]);
+			await renderApp("/c/c1");
+			const header = (
+				await screen.findByRole("heading", { name: "Chat" })
+			).closest("header");
+			const text = `Imported from ${from} · ${id}`;
+			const line = screen.getByTitle(text);
+			expect(header).toContainElement(line);
+			expect(line).toHaveTextContent(text);
+		},
+	);
+
+	it("shows no source of a conversation made here", async () => {
+		mockApi([
+			detailRoute(() =>
+				conversation.detail("c1", { title: "Chat", source: null }),
+			),
+		]);
+		await renderApp("/c/c1");
+		expect(
+			await screen.findByRole("heading", { name: "Chat" }),
+		).toBeInTheDocument();
+		expect(screen.queryByText(/Imported from/)).toBeNull();
+	});
+
 	it("titles the browser tab like the page while loading and on errors", async () => {
 		let release = () => {};
 		const held = new Promise<void>((resolve) => {
