@@ -9,9 +9,10 @@ import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createConversation, openDatabase } from "@caw/core";
+import { openDatabase } from "@caw/core";
 import {
 	addMessage,
+	createConversation,
 	createGeneration,
 	DataDirInUseError,
 	mockLlm,

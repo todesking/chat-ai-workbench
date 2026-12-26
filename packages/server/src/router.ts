@@ -2,10 +2,12 @@ import type {
 	AppEventBus,
 	ChatGptAuth,
 	ConfigStore,
+	Conversations,
 	Db,
 	FetchFunction,
 	GenerationRunner,
 	Logger,
+	Projects,
 	Providers,
 } from "@caw/core";
 import { type ApiErrorCode, apiErrorBodySchema } from "@caw/shared";
@@ -54,11 +56,14 @@ export type AppDeps = {
 	// Providers with their credentials; changes to providers go through it.
 	providers: ProvidersApi;
 	runner: GenerationRunner;
+	// Changes to conversations and projects go through these.
+	conversations: Conversations;
+	projects: Projects;
 	// Sign in with ChatGPT for chatgpt providers.
 	chatgptAuth: ChatGptAuthApi;
-	// Where changes are reported; GET /api/events passes them on. The config,
-	// providers, runner and chatgptAuth report theirs to the same bus.
-	events: Pick<AppEventBus, "publish" | "subscribe">;
+	// The changes that GET /api/events passes on. The config, providers, runner,
+	// conversations, projects and chatgptAuth report theirs to this bus.
+	events: Pick<AppEventBus, "subscribe">;
 	// The listening port, used to validate Host and Origin and to build the
 	// ChatGPT sign-in's redirect URI.
 	port: number | (() => number);

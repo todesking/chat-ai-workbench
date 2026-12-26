@@ -20,19 +20,14 @@ export { ConfigStore, ConfigStoreError } from "./config/store.ts";
 export { getResolvedLlmCallContext } from "./context/resolve.ts";
 export { getLlmCallTokens } from "./context/tokens.ts";
 
-export { ImportError, importConversation } from "./conversation-import.ts";
+export { ImportError } from "./conversation-import.ts";
 export { type DataDirLock, lockDataDir } from "./data-dir-lock.ts";
 
 export { getBlob } from "./db/blobs.ts";
 export {
 	type ConversationWithStatus,
-	createConversation,
 	listConversations,
-	markConversationSeen,
 	requireConversation,
-	restoreConversation,
-	softDeleteConversation,
-	updateConversation,
 	withConversationStatus,
 } from "./db/conversations.ts";
 export { type Db, type OpenedDatabase, openDatabase } from "./db/database.ts";
@@ -57,16 +52,10 @@ export {
 	listMessages,
 } from "./db/messages.ts";
 export {
-	createProject,
-	deleteProjectDocument,
 	getProject,
-	getProjectDocument,
 	listProjectDocuments,
 	listProjects,
 	type ProjectWithActivity,
-	restoreProject,
-	trashProject,
-	updateProject,
 } from "./db/projects.ts";
 export type {
 	Conversation,
@@ -95,13 +84,13 @@ export type { FetchFunction, LlmError, LlmErrorCode } from "./llm/types.ts";
 export { consoleLogger, type Logger } from "./logger.ts";
 export { isTextMediaType } from "./media-type.ts";
 
+export type { Conversations } from "./operations/conversations.ts";
+export { createOperations } from "./operations/operations.ts";
+export type { Projects } from "./operations/projects.ts";
+
 export {
-	createTextProjectDocument,
 	getProjectDocumentText,
 	PDF_DOCUMENT_MAX_BYTES,
-	renameProjectDocument,
-	updateProjectDocumentText,
-	uploadProjectDocument,
 } from "./projects/documents.ts";
 export { DocumentError } from "./projects/errors.ts";
 

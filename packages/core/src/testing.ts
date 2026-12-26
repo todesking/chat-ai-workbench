@@ -17,7 +17,13 @@ export { DataDirInUseError } from "./data-dir-lock.ts";
 
 export { backupDatabase } from "./db/backup.ts";
 export { putBlob, UPLOADED_BLOB_GRACE_MS } from "./db/blobs.ts";
-export { getConversation } from "./db/conversations.ts";
+export {
+	createConversation,
+	getConversation,
+	markConversationSeen,
+	softDeleteConversation,
+	updateConversation,
+} from "./db/conversations.ts";
 export { migrateDatabase, openMemoryDatabase } from "./db/database.ts";
 export {
 	appendResponseChunks,
@@ -30,6 +36,7 @@ export {
 	updateGeneration,
 } from "./db/generations.ts";
 export { addMessage, getMessage, listSiblings } from "./db/messages.ts";
+export { createProject, trashProject } from "./db/projects.ts";
 export {
 	migrationsBefore,
 	saveTestLlmCall,
@@ -44,6 +51,7 @@ export {
 	withStatus,
 } from "./generation/test-helpers.ts";
 
+export { createTextProjectDocument } from "./projects/documents.ts";
 export type { DocumentErrorCode } from "./projects/errors.ts";
 
 export { kagiSearchTool } from "./tools/kagi-search/kagi-search.ts";
