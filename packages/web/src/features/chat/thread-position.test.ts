@@ -63,6 +63,15 @@ describe("placeMessage", () => {
 		expect(scroller.scrollTop).toBe(580);
 	});
 
+	it("scrolls the message's start to its scroll margin without an offset", () => {
+		const scroller = thread(["a", "b", "c", "d"]);
+		for (const article of scroller.querySelectorAll("article")) {
+			article.style.scrollMarginTop = "76.5px";
+		}
+		expect(placeMessage(scroller, "c")).toBe(true);
+		expect(scroller.scrollTop).toBe(523.5);
+	});
+
 	it("leaves the thread alone for a message it does not show", () => {
 		const scroller = thread(["a", "b"]);
 		scroller.scrollTop = 100;

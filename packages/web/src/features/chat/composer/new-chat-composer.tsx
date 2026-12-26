@@ -4,7 +4,7 @@ import {
 	presetToSettings,
 } from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { invalidateChanged } from "../../../api/changed-queries.ts";
 import { errorMessage, toApiError } from "../../../api/client.ts";
@@ -18,6 +18,7 @@ import {
 	sendUserMessage,
 } from "../chat-api.ts";
 import { useMounted } from "../use-mounted.ts";
+import { markNextEntryAsSent } from "../use-opening-reply.ts";
 import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 
@@ -46,6 +47,7 @@ export function NewChatComposer({
 	draftKey: string;
 }) {
 	const queryClient = useQueryClient();
+	const router = useRouter();
 	const navigate = useNavigate();
 	const mounted = useMounted();
 	const settings = useQuery(appSettingsQuery);
@@ -92,6 +94,7 @@ export function NewChatComposer({
 			seedConversation(queryClient, conversation, result);
 			// The user has gone to another page while it was being sent.
 			if (!mounted.current) return;
+			markNextEntryAsSent(router);
 			void navigate({
 				to: "/c/$conversationId",
 				params: { conversationId: conversation.id },

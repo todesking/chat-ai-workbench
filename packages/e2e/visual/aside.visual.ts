@@ -9,6 +9,7 @@ import {
 import { expect } from "../src/fixtures.ts";
 import { openReply, scene } from "../src/scene.ts";
 import { dragSelect, nextFrames } from "../src/selection.ts";
+import { expectAtEnd, wheel } from "../src/thread-scroll.ts";
 import {
 	asideAssistantMessages,
 	asidePane,
@@ -56,6 +57,8 @@ scene(
 		await page.goto(`/c/${conversationId}?aside=${leaf}`);
 		await expect(assistantMessages(page).last()).toContainText("Paragraph 30");
 		await expect(asideAssistantMessages(page)).toContainText("two");
+		await wheel(page, mainThread(page), 10_000);
+		await expectAtEnd(mainThread(page));
 		await shot("at-end");
 		for (const thread of [mainThread(page), asidePane(page)]) {
 			await thread.evaluate((e) => e.scrollBy(0, -300));

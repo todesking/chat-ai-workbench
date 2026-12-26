@@ -10,15 +10,19 @@ import {
 // thread.
 const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
-type Anchor = { messageId: string; offset: number };
+// Without an offset, the message's start is kept below the thread's header.
+type Anchor = { messageId: string; offset?: number };
 
 type Follow = {
 	scroller: HTMLElement | null;
 	// Whether to keep the thread at its end as its content grows.
 	pinned: boolean;
-	// A restored position to keep as the content changes size, until the
-	// user's next input in the thread.
+	// A restored or initial position to keep as the content changes size,
+	// until the user's next input in the thread.
 	anchor: Anchor | null;
+	// Whether the thread may still take its initial position: until the
+	// user's first input in it, or a restored position.
+	opening: boolean;
 	// The scroll position last seen, to tell a move up from content growing.
 	lastTop: number;
 	generating: boolean;
@@ -75,7 +79,7 @@ function holdAnchor(follow: Follow, scroller: HTMLElement, anchor: Anchor) {
 // it is). The returned ref goes on an element at the end of the thread's
 // messages.
 //
-// `release` stops following and drops a restored position, for a scroll
+// `release` stops following and drops a position being kept, for a scroll
 // the page makes to show something in the thread (such as a table of
 // contents entry): the thread follows again once it reaches its end.
 //
@@ -83,23 +87,30 @@ function holdAnchor(follow: Follow, scroller: HTMLElement, anchor: Anchor) {
 // of the first scroll to the end once the thread is rendered, and again
 // whenever another one is given; a message position is then kept as the
 // content changes size, until the user's next input or new messages.
+//
+// `openAt`, a message, has its start shown and kept in the same way instead
+// of the end when the thread is opened. Another one given before the user's
+// first input in the thread takes its place.
 export function useScrollToEnd(
 	messageCount: number,
 	contentVersion: unknown,
 	generating: boolean,
 	restore?: ThreadPosition,
+	openAt?: string,
 ) {
 	const end = useRef<HTMLDivElement | null>(null);
 	const follow = useRef<Follow>({
 		scroller: null,
 		pinned: true,
 		anchor: null,
+		opening: true,
 		lastTop: 0,
 		generating,
 		settling: true,
 	});
 	const lastCount = useRef(0);
 	const restored = useRef<ThreadPosition | undefined>(undefined);
+	const openedAt = useRef<string | undefined>(undefined);
 
 	const endRef = useCallback((element: HTMLDivElement | null) => {
 		end.current = element;
@@ -113,6 +124,7 @@ export function useScrollToEnd(
 		const onInput = () => {
 			state.settling = false;
 			state.anchor = null;
+			state.opening = false;
 		};
 		scroller.addEventListener("scroll", onScroll, { passive: true });
 		for (const type of INPUT_EVENTS) {
@@ -161,6 +173,7 @@ export function useScrollToEnd(
 		}
 		if (restore !== undefined && restore !== restored.current) {
 			restored.current = restore;
+			state.opening = false;
 			if (restore.atEnd) {
 				scrollToEnd(state, scroller);
 			} else {
@@ -172,16 +185,23 @@ export function useScrollToEnd(
 			}
 			return;
 		}
+		if (state.opening && openAt !== undefined && openAt !== openedAt.current) {
+			openedAt.current = openAt;
+			state.anchor = { messageId: openAt };
+			holdAnchor(state, scroller, state.anchor);
+			return;
+		}
 		track(state, scroller);
 		if (added) scrollToEnd(state, scroller);
 		else if (state.anchor !== null) holdAnchor(state, scroller, state.anchor);
 		else if (state.pinned) scrollToEnd(state, scroller);
-	}, [messageCount, contentVersion, generating, restore]);
+	}, [messageCount, contentVersion, generating, restore, openAt]);
 
 	const release = useCallback(() => {
 		const state = follow.current;
 		state.pinned = false;
 		state.anchor = null;
+		state.opening = false;
 		state.settling = false;
 	}, []);
 

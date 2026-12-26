@@ -69,7 +69,7 @@ test("copies without navigator.clipboard", async ({ page, api, llm }) => {
 	const copy = { name: "Copy", exact: true };
 
 	await test.step("messages", async () => {
-		// The conversation opens at its end.
+		// The conversation opens at its reply.
 		await expect
 			.poll(() => mainThread(page).evaluate((e) => e.scrollTop))
 			.toBeGreaterThan(0);
