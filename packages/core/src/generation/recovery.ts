@@ -1,7 +1,6 @@
 import type { GenerationErrorInfo } from "@caw/shared";
-import { eq } from "drizzle-orm";
 import type { Db } from "../db/database.ts";
-import { generations } from "../db/schema.ts";
+import { failRunningGenerations } from "../db/generations.ts";
 
 export const INTERRUPTED_ERROR_CODE = "interrupted";
 
@@ -17,11 +16,5 @@ export function recoverInterruptedGenerations(
 		code: INTERRUPTED_ERROR_CODE,
 		message: "The generation was interrupted by a server shutdown",
 	};
-	const recovered = db
-		.update(generations)
-		.set({ status: "error", error, finishedAt: now })
-		.where(eq(generations.status, "running"))
-		.returning({ id: generations.id })
-		.all();
-	return { generations: recovered.length };
+	return { generations: failRunningGenerations(db, error, now) };
 }
