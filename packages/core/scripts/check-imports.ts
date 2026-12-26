@@ -32,6 +32,7 @@ const MODULES: Record<string, readonly string[]> = {
 		BASE,
 	],
 	"conversation-import.ts": ["db", "generation", BASE],
+	operations: ["conversation-import.ts", "db", "generation", "projects", BASE],
 	// Declarations of untyped packages, used with `/// <reference path>`.
 	types: [],
 };

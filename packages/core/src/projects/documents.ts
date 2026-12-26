@@ -143,7 +143,8 @@ export type UploadProjectDocumentInput = {
 	contentType?: string | null;
 	bytes: Uint8Array;
 	signal?: AbortSignal;
-	now?: number;
+	// Read when the document is saved, after its text has been extracted.
+	now?: () => number;
 };
 
 // Adds an uploaded text or PDF file to a project, with its extracted text
@@ -170,7 +171,7 @@ export async function uploadProjectDocument(
 			projectId: input.projectId,
 			name: input.name,
 			mediaType,
-			...(input.now === undefined ? {} : { now: input.now }),
+			...(input.now === undefined ? {} : { now: input.now() }),
 		},
 		value,
 	);
