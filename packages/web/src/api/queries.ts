@@ -62,6 +62,7 @@ export const queryKeys = {
 	projectList: ["projects", "list"] as const,
 	// Under the project list so that refreshing it refreshes this too.
 	projectTrash: ["projects", "list", "deleted"] as const,
+	projectDetails: ["projects", "detail"] as const,
 	project: (id: string) => ["projects", "detail", id] as const,
 	// Under the project so that its event refreshes these too.
 	projectDocuments: (projectId: string) =>

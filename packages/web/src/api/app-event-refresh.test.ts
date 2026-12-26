@@ -111,6 +111,8 @@ describe("createAppEventRefresher", () => {
 				"pr1 chats",
 				"projects",
 				"project trash",
+				"pr1",
+				"pr2",
 				"c1",
 				"c1 settings",
 			],
@@ -118,7 +120,7 @@ describe("createAppEventRefresher", () => {
 		[
 			"only the lists when the conversation was seen",
 			{ type: "conversation", id: "c1", detail: false },
-			["list", "trash", "pr1 chats", "projects", "project trash"],
+			["list", "trash", "pr1 chats", "projects", "project trash", "pr1", "pr2"],
 		],
 		[
 			"the project list and the project with its documents",
@@ -167,6 +169,8 @@ describe("createAppEventRefresher", () => {
 			"pr1 chats",
 			"projects",
 			"project trash",
+			"pr1",
+			"pr2",
 			"c1",
 			"c1 settings",
 			"c2",
@@ -209,7 +213,9 @@ describe("createAppEventRefresher", () => {
 		expect(fetched.toSorted()).toEqual([
 			"c2",
 			"list",
+			"pr1",
 			"pr1 chats",
+			"pr2",
 			"project trash",
 			"projects",
 			"trash",
