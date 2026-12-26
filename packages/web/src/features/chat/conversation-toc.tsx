@@ -3,6 +3,19 @@ import { useLayoutEffect, useRef } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import type { TocItem, TocTarget } from "./conversation-toc.ts";
 
+function ReplyVersions({ count }: { count: number }) {
+	const description = `${count} versions of the reply`;
+	return (
+		<span
+			title={description}
+			className="relative ml-auto shrink-0 pl-1 font-normal text-muted-foreground tabular-nums"
+		>
+			<span aria-hidden>{count}</span>
+			<span className="sr-only">{description}</span>
+		</span>
+	);
+}
+
 function TocList({
 	items,
 	activeKey,
@@ -34,6 +47,12 @@ function TocList({
 							onClick={() => onSelect(item.target)}
 						>
 							<span className="min-w-0 truncate">{item.label}</span>
+							{item.replyVersions !== undefined && (
+								<>
+									{/* Parts the label from the count in the button's name. */}{" "}
+									<ReplyVersions count={item.replyVersions} />
+								</>
+							)}
 						</Button>
 						{item.children.length > 0 && (
 							<TocList

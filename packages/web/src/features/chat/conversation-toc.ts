@@ -13,8 +13,14 @@ export type TocHeading = { level: number; text: string };
 
 export type TocMessage =
 	| { id: string; role: "user"; text: string }
-	// `headings` are those of the reply's text, in order.
-	| { id: string; role: "assistant"; headings: readonly TocHeading[] };
+	// `headings` are those of the reply's text, in order. `versions` is how
+	// many versions of the reply there are, with itself.
+	| {
+			id: string;
+			role: "assistant";
+			headings: readonly TocHeading[];
+			versions: number;
+	  };
 
 // A message, or the `heading`-th of a reply's headings (its index in the
 // reply's `headings`).
@@ -26,6 +32,9 @@ export type TocItem = {
 	label: string;
 	// The full text, for a tooltip.
 	title: string;
+	// How many versions the reply right after a user message has, when there
+	// are several.
+	replyVersions?: number;
 	children: TocItem[];
 };
 
@@ -91,7 +100,7 @@ function headingItems(messageId: string, headings: readonly TocHeading[]) {
 export function buildToc(messages: readonly TocMessage[]): TocItem[] {
 	const items: TocItem[] = [];
 	let current: TocItem | undefined;
-	for (const message of messages) {
+	messages.forEach((message, index) => {
 		if (message.role === "user") {
 			const target = { messageId: message.id };
 			current = {
@@ -104,8 +113,15 @@ export function buildToc(messages: readonly TocMessage[]): TocItem[] {
 		} else {
 			const headings = headingItems(message.id, message.headings);
 			(current?.children ?? items).push(...headings);
+			if (
+				current !== undefined &&
+				messages[index - 1]?.role === "user" &&
+				message.versions > 1
+			) {
+				current.replyVersions = message.versions;
+			}
 		}
-	}
+	});
 	return items;
 }
 

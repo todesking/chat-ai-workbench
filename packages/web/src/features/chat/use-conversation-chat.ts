@@ -137,6 +137,7 @@ export function useConversationChat(
 
 	return {
 		conversation,
+		children,
 		main,
 		pane,
 		liveOf: (message: Message) =>
