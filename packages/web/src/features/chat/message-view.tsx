@@ -63,7 +63,10 @@ function Toolbar({ siblings, actions, asides }: Controls) {
 
 function MessageTime({ createdAt }: { createdAt: number }) {
 	return (
-		<time dateTime={new Date(createdAt).toISOString()}>
+		<time
+			dateTime={new Date(createdAt).toISOString()}
+			className="whitespace-nowrap"
+		>
 			{formatDateTime(createdAt)}
 		</time>
 	);
