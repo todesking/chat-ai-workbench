@@ -344,4 +344,160 @@ describe("table of contents", () => {
 		await openConversation();
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
+
+	describe("the versions of a reply", () => {
+		// u1 ─ a1 ─ u2 ─ a2, a2b, a2c (active)
+		//      │  └ u2b (edited) ─ b1, b2
+		//      ├ x1 [Intro] ─ xa1, xa2
+		//      └ y1 [Intro] ─ ya1
+		const versioned = () => [
+			message.user("u1", { text: "First question", createdAt: 1 }),
+			message.reply("a1", { parentId: "u1", text: "Intro", createdAt: 2 }),
+			message.user("u2", {
+				parentId: "a1",
+				text: "Second question",
+				createdAt: 3,
+			}),
+			...["a2", "a2b", "a2c"].map((id, i) =>
+				message.reply(id, { parentId: "u2", createdAt: 4 + i }),
+			),
+			message.user("u2b", {
+				parentId: "a1",
+				text: "Edited question",
+				createdAt: 7,
+			}),
+			...["b1", "b2"].map((id, i) =>
+				message.reply(id, { parentId: "u2b", createdAt: 8 + i }),
+			),
+			message.user("x1", {
+				parentId: "a1",
+				createdAt: 10,
+				aside: { quote: "Intro" },
+			}),
+			...["xa1", "xa2"].map((id, i) =>
+				message.reply(id, { parentId: "x1", createdAt: 11 + i }),
+			),
+			message.user("y1", {
+				parentId: "a1",
+				createdAt: 13,
+				aside: { quote: "Intro" },
+			}),
+			message.reply("ya1", { parentId: "y1", createdAt: 14 }),
+		];
+
+		// Keeps the active leaf like the server does, and answers a post with a
+		// running reply `new`.
+		function versionedApi() {
+			let detail = conversation.detail("c1", {
+				activeLeafId: "a2c",
+				messages: versioned(),
+			});
+			mockApi([
+				["GET", /^\/api\/conversations\/c1$/, () => detail],
+				[
+					"PATCH",
+					/^\/api\/conversations\/c1$/,
+					({ body }) => {
+						if (
+							typeof body === "object" &&
+							body !== null &&
+							"activeLeafId" in body &&
+							typeof body.activeLeafId === "string"
+						) {
+							detail = { ...detail, activeLeafId: body.activeLeafId };
+						}
+						const { messages: _, ...rest } = detail;
+						return rest;
+					},
+				],
+				[
+					"POST",
+					/^\/api\/conversations\/c1\/messages$/,
+					() => {
+						const reply = message.reply("new", {
+							parentId: "u2",
+							createdAt: 15,
+							generation: { status: "running" },
+						});
+						detail = {
+							...detail,
+							activeLeafId: "new",
+							messages: [...detail.messages, reply],
+						};
+						return { messages: [reply], generation: reply.generation };
+					},
+				],
+			]);
+		}
+
+		const expectEntries = (names: string[]) => {
+			const nav = toc();
+			if (nav === null) throw new Error("no table of contents");
+			const entries = within(nav).getAllByRole("button");
+			expect(entries).toHaveLength(names.length);
+			names.forEach((name, i) => {
+				expect(entries[i]).toHaveAccessibleName(name);
+			});
+		};
+
+		const article = async (text: string) => {
+			const thread = await screen.findByRole("region", { name: "Main thread" });
+			const found = (await within(thread).findByText(text)).closest("article");
+			if (found === null) throw new Error("Not in a message");
+			return within(found);
+		};
+
+		beforeEach(() => {
+			window.localStorage.setItem("caw:conversation-toc", "true");
+			versionedApi();
+		});
+
+		it("are counted beside the user message, without asides and edits", async () => {
+			await renderApp("/c/c1");
+			expect((await article("Text of a2c")).getByText("3/3")).toBeVisible();
+			expect((await article("Second question")).getByText("1/2")).toBeVisible();
+			expectEntries([
+				"First question",
+				"Second question 3 versions of the reply",
+			]);
+			const nav = toc();
+			if (nav === null) throw new Error("no table of contents");
+			expect(
+				within(nav).getByRole("button", { name: /^Second/ }),
+			).toHaveAttribute("title", "Second question");
+			expect(within(nav).getByTitle("3 versions of the reply")).toBeVisible();
+		});
+
+		it("are those of the branch shown", async () => {
+			await renderApp("/c/c1");
+			await userEvent.click(
+				(await article("Second question")).getByRole("button", {
+					name: "Next version",
+				}),
+			);
+			await screen.findByText("Text of b2");
+			expectEntries([
+				"First question",
+				"Edited question 2 versions of the reply",
+			]);
+		});
+
+		it("grow when another one is started", async () => {
+			await renderApp("/c/c1");
+			await userEvent.click(
+				(await article("Text of a2c")).getByRole("button", {
+					name: "Regenerate",
+				}),
+			);
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: "Regenerate" }),
+			);
+			await waitFor(() =>
+				expectEntries([
+					"First question",
+					"Second question 4 versions of the reply",
+				]),
+			);
+		});
+	});
 });
