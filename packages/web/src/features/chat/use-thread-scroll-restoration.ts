@@ -6,7 +6,7 @@ import { readThreadPosition, type ThreadPosition } from "./thread-position.ts";
 type SavedPosition = { conversationId: string; position: ThreadPosition };
 
 // The thread's position when each history entry was left, kept in memory
-// only (after a reload, a conversation opens at its end).
+// only (after a reload, a conversation is opened as if anew).
 const savedPositions = new Map<string, SavedPosition>();
 
 // Records where the conversation's main thread (`thread`, its scrolling

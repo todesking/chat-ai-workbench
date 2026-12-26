@@ -34,19 +34,24 @@ export function readThreadPosition(scroller: HTMLElement): ThreadPosition {
 	return { atEnd: true };
 }
 
-// Scrolls `scroller` so that the message is `offset` from its top edge
-// again; false when the message is not in it.
+function scrollMarginTop(element: HTMLElement): number {
+	return Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+}
+
+// Scrolls `scroller` so that the message is `offset` from its top edge, or
+// without one, where scrolling to its start puts it (its scroll margin, below
+// the thread's header); false when the message is not in it.
 export function placeMessage(
 	scroller: HTMLElement,
 	messageId: string,
-	offset: number,
+	offset?: number,
 ): boolean {
 	const article = findMessageArticle(scroller, messageId);
 	if (article === undefined) return false;
 	const delta =
 		article.getBoundingClientRect().top -
 		scroller.getBoundingClientRect().top -
-		offset;
+		(offset ?? scrollMarginTop(article));
 	if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
 	return true;
 }

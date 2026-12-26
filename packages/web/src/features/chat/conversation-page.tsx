@@ -23,6 +23,7 @@ import { type ThreadContext, ThreadMessages } from "./thread-messages.tsx";
 import { useConversationChat } from "./use-conversation-chat.ts";
 import { useConversationToc } from "./use-conversation-toc.ts";
 import { useHeightProperty } from "./use-height-property.ts";
+import { useOpeningReply } from "./use-opening-reply.ts";
 import { useScrollToEnd } from "./use-scroll-to-end.ts";
 import { useScrollToHit } from "./use-scroll-to-hit.ts";
 import { useSearchHighlight } from "./use-search-highlight.ts";
@@ -83,11 +84,17 @@ export function ConversationPage({
 		[headerHeight],
 	);
 	const restore = useThreadScrollRestoration(conversationId, mainColumn);
+	const openAt = useOpeningReply(
+		main.path,
+		hitId,
+		loaded && !conversation.isFetching,
+	);
 	const end = useScrollToEnd(
 		main.path.length,
 		main.leafLive?.content,
 		main.generatingId !== null,
 		restore,
+		openAt,
 	);
 	useScrollToHit(hitId, loaded);
 	useSearchHighlight(searchQuery);
