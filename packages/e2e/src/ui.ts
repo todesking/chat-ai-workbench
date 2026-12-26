@@ -45,6 +45,18 @@ export async function chooseConversationAction(
 	await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
+// Opens the menu of a project in the sidebar's list and picks `item`.
+export async function chooseProjectAction(
+	page: Page,
+	name: string,
+	item: string,
+): Promise<void> {
+	await projectsSection(page)
+		.getByRole("button", { name: `Actions for ${name}` })
+		.click();
+	await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
 // Has menus take a second to close, as on a busy machine, so that a test
 // can act before what follows their closing. Call it once the page is loaded.
 export async function closeMenusSlowly(page: Page): Promise<void> {

@@ -15,6 +15,7 @@ import {
 	animationsFinished,
 	assistantMessages,
 	chooseConversationAction,
+	chooseProjectAction,
 	closeMenusSlowly,
 	composer,
 	deleteOpenProject,
@@ -175,6 +176,108 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 		trashProjects(page).getByRole("listitem", { name: "Garden" }),
 	).toBeVisible();
 	await expect(page.getByText("No deleted conversations.")).toBeVisible();
+});
+
+test("renames and deletes projects from the sidebar", async ({ page, api }) => {
+	const { id } = await createProject(api, "Garden");
+	await createProject(api, "Kitchen");
+	const { id: chat } = await createConversation(api, {
+		title: "Roses",
+		projectId: id,
+	});
+	await page.goto(`/p/${id}`);
+	const section = projectsSection(page);
+	const button = (name: string) =>
+		section.getByRole("button", { name: `Actions for ${name}` });
+	const menu = page.locator("[data-slot=dropdown-menu-content]");
+	await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
+
+	await chooseProjectAction(page, "Garden", "Rename…");
+	const rename = page.getByRole("dialog", { name: "Rename project" });
+	const input = rename.getByRole("textbox", { name: "Name" });
+	await expect(input).toBeFocused();
+	// Until it has closed, the menu would give the focus back itself.
+	await expect(menu).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(rename).toHaveCount(0);
+	await expect(button("Garden")).toBeFocused();
+
+	await chooseProjectAction(page, "Garden", "Rename…");
+	await expect(input).toBeFocused();
+	// The name is selected, so that typing replaces it.
+	await page.keyboard.type("Orchard");
+	await page.keyboard.press("Enter");
+	await expect(rename).toHaveCount(0);
+	await expect(section.getByRole("link", { name: "Orchard" })).toBeVisible();
+	await expect(section.getByRole("link", { name: "Garden" })).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "Orchard" })).toBeVisible();
+	await expect(
+		sidebar(page).getByRole("link", { name: "Roses in project Orchard" }),
+	).toBeVisible();
+	await expect(button("Orchard")).toBeFocused();
+
+	// Another project than the one shown.
+	await chooseProjectAction(page, "Kitchen", "Delete");
+	const confirmKitchen = page.getByRole("dialog", {
+		name: 'Delete "Kitchen"?',
+	});
+	await expect(menu).toHaveCount(0);
+	await confirmKitchen.getByRole("button", { name: "Cancel" }).click();
+	await expect(confirmKitchen).toHaveCount(0);
+	await expect(button("Kitchen")).toBeFocused();
+	await chooseProjectAction(page, "Kitchen", "Delete");
+	await confirmKitchen.getByRole("button", { name: "Delete project" }).click();
+	await expect(confirmKitchen).toHaveCount(0);
+	await expect(section.getByRole("link")).toHaveText(["Orchard"]);
+	await expect(page.getByRole("heading", { name: "Orchard" })).toBeVisible();
+	await expect(page).toHaveURL(new RegExp(`/p/${id}$`));
+
+	// The project of the conversation shown.
+	await sidebar(page)
+		.getByRole("link", { name: /^Roses/ })
+		.click();
+	await expect(page).toHaveURL(new RegExp(`/c/${chat}$`));
+	await expect(
+		mainThread(page).getByRole("link", { name: "Orchard" }),
+	).toBeVisible();
+	await chooseProjectAction(page, "Orchard", "Delete");
+	const confirm = page.getByRole("dialog", { name: 'Delete "Orchard"?' });
+	await expect(confirm).toContainText("with its documents and 1 conversation");
+	await confirm.getByRole("button", { name: "Delete project" }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect(confirm).toHaveCount(0);
+	await expect(section.getByText("No projects yet")).toBeVisible();
+	await expect(sidebar(page).getByRole("link")).toHaveCount(0);
+});
+
+test("cuts a project's long name off before its menu button in the sidebar", async ({
+	page,
+	api,
+}) => {
+	for (const name of [
+		"Field notes and source documents of the East African coast survey",
+		"Ferries".repeat(20),
+	]) {
+		await createProject(api, name);
+	}
+	await page.goto("/");
+	const items = projectsSection(page).getByRole("listitem");
+	await expect(items).toHaveCount(2);
+	for (const item of await items.all()) {
+		const name = item.getByRole("link").locator("span");
+		await expect(name).toHaveCSS("text-overflow", "ellipsis");
+		expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(
+			true,
+		);
+		const [text, button, row] = await Promise.all(
+			[name, item.getByRole("button"), item].map((l) => l.boundingBox()),
+		);
+		if (!text || !button || !row) throw new Error("Not visible");
+		expect(text.x + text.width).toBeLessThanOrEqual(button.x);
+		expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width);
+		expect(button.y).toBeGreaterThanOrEqual(row.y);
+		expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height);
+	}
 });
 
 test("restores a project from the trash and deletes it permanently", async ({

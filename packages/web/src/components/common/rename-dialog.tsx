@@ -1,0 +1,51 @@
+import { useState } from "react";
+import { TextField } from "./field.tsx";
+import { FormDialog } from "./form-dialog.tsx";
+
+// An open dialog editing the name of something; render it only while it
+// should be shown. `onSave` gets the trimmed name, and shows its own errors.
+export function RenameDialog({
+	title,
+	description,
+	label,
+	currentName,
+	maxLength,
+	onSave,
+	onOpenChange,
+}: {
+	title: string;
+	description: string;
+	// The field's.
+	label: string;
+	// Empty for something without a name yet.
+	currentName: string;
+	maxLength?: number;
+	onSave: (name: string) => Promise<unknown>;
+	onOpenChange: (open: boolean) => void;
+}) {
+	const [name, setName] = useState(currentName);
+	const trimmed = name.trim();
+
+	return (
+		<FormDialog
+			title={title}
+			description={description}
+			submitLabel="Save"
+			submitDisabled={trimmed === "" || trimmed === currentName}
+			showError={false}
+			onSubmit={async () => {
+				await onSave(trimmed);
+			}}
+			onOpenChange={onOpenChange}
+		>
+			{/* The dialog focuses it and selects its text once, on opening:
+			    `autoFocus` would leave the text unselected. */}
+			<TextField
+				label={label}
+				maxLength={maxLength}
+				value={name}
+				onChange={setName}
+			/>
+		</FormDialog>
+	);
+}

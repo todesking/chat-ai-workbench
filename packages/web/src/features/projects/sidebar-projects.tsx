@@ -1,11 +1,22 @@
-import { useQuery } from "@tanstack/react-query";
+import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronRight, FolderClosed, Plus } from "lucide-react";
+import { ChevronRight, Ellipsis, FolderClosed, Plus } from "lucide-react";
 import { useState } from "react";
+import { updateProject } from "../../api/mutations.ts";
 import { conversationQuery, projectListQuery } from "../../api/queries.ts";
+import type { Project } from "../../api/types.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
+import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
+import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
 import { NewProjectDialog } from "./new-project-dialog.tsx";
 import {
 	PROJECTS_SECTION,
@@ -31,9 +42,67 @@ function useOpenProjectId(): string | null {
 	return conversationProject.data ?? null;
 }
 
+function ProjectItem({
+	project,
+	open,
+	onRename,
+	onDelete,
+}: {
+	project: Project;
+	open: boolean;
+	onRename: (project: Project) => void;
+	onDelete: (project: Project) => void;
+}) {
+	return (
+		<li className="relative">
+			<Link
+				to="/p/$projectId"
+				params={{ projectId: project.id }}
+				className={cn(
+					"flex items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent",
+					open && "bg-sidebar-accent font-medium",
+				)}
+				// The project page's link is current on its own; a
+				// conversation in the project is a place inside it.
+				aria-current={open ? "location" : undefined}
+				title={project.name}
+			>
+				<FolderClosed
+					aria-hidden
+					className="size-4 shrink-0 text-muted-foreground"
+				/>
+				<span className="min-w-0 flex-1 truncate">{project.name}</span>
+			</Link>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						className="absolute top-1/2 right-1 -translate-y-1/2"
+						aria-label={`Actions for ${project.name}`}
+					>
+						<Ellipsis />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuItem onSelect={() => onRename(project)}>
+						Rename…
+					</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => onDelete(project)}>
+						Delete
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</li>
+	);
+}
+
 function ProjectItems() {
 	const projects = useQuery(projectListQuery);
 	const openId = useOpenProjectId();
+	const rename = useMutation(updateProject);
+	const [renaming, setRenaming] = useState<Project | null>(null);
+	const [deleting, setDeleting] = useState<Project | null>(null);
 	if (projects.isPending) {
 		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
 	}
@@ -57,32 +126,41 @@ function ProjectItems() {
 		<>
 			{loadError}
 			<ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
-				{projects.data.map((project) => {
-					const open = project.id === openId;
-					return (
-						<li key={project.id}>
-							<Link
-								to="/p/$projectId"
-								params={{ projectId: project.id }}
-								className={cn(
-									"flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent",
-									open && "bg-sidebar-accent font-medium",
-								)}
-								// The project page's link is current on its own; a
-								// conversation in the project is a place inside it.
-								aria-current={open ? "location" : undefined}
-								title={project.name}
-							>
-								<FolderClosed
-									aria-hidden
-									className="size-4 shrink-0 text-muted-foreground"
-								/>
-								<span className="min-w-0 flex-1 truncate">{project.name}</span>
-							</Link>
-						</li>
-					);
-				})}
+				{projects.data.map((project) => (
+					<ProjectItem
+						key={project.id}
+						project={project}
+						open={project.id === openId}
+						onRename={setRenaming}
+						onDelete={setDeleting}
+					/>
+				))}
 			</ul>
+			{renaming !== null && (
+				<RenameDialog
+					title="Rename project"
+					description="Set the name of this project."
+					label="Name"
+					currentName={renaming.name}
+					maxLength={PROJECT_NAME_MAX_LENGTH}
+					onSave={(name) =>
+						rename.mutateAsync({ id: renaming.id, patch: { name } })
+					}
+					onOpenChange={(open) => {
+						if (!open) setRenaming(null);
+					}}
+				/>
+			)}
+			{deleting !== null && (
+				<DeleteProjectDialog
+					// As it is now: its conversations may change meanwhile.
+					project={projects.data.find((p) => p.id === deleting.id) ?? deleting}
+					shown={deleting.id === openId}
+					onOpenChange={(open) => {
+						if (!open) setDeleting(null);
+					}}
+				/>
+			)}
 		</>
 	);
 }

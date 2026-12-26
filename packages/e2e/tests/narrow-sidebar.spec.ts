@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import {
 	createConversation,
+	createProject,
 	getConversation,
 	sendMessage,
 	waitForConversation,
@@ -10,6 +11,7 @@ import { nextFrames } from "../src/selection.ts";
 import {
 	animationsFinished,
 	chooseConversationAction,
+	chooseProjectAction,
 	closeMenusSlowly,
 	composer,
 	messageBox,
@@ -106,6 +108,28 @@ test.describe("on a narrow screen", () => {
 		await expect(page).toHaveURL(/\/p\/[^/]+$/);
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
+		// The page can be used once the dialogs are gone.
+		await messageBox(page).click();
+		await page.keyboard.type("Hello");
+		await expect(messageBox(page)).toHaveValue("Hello");
+	});
+
+	test("deletes the open project from the sidebar's sheet", async ({
+		page,
+		api,
+	}) => {
+		const { id } = await createProject(api, "Garden");
+		await page.goto(`/p/${id}`);
+		await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
+		await openSheet(page);
+		await chooseProjectAction(page, "Garden", "Delete");
+		await page
+			.getByRole("dialog", { name: 'Delete "Garden"?' })
+			.getByRole("button", { name: "Delete project" })
+			.click();
+		await expect(page).toHaveURL(/\/$/);
+		await expect(page.getByText(/"Garden" moved to the trash/)).toBeVisible();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
 		// The page can be used once the dialogs are gone.
 		await messageBox(page).click();
 		await page.keyboard.type("Hello");
