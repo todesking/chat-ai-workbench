@@ -1,7 +1,8 @@
+import { DEFAULT_SUBMIT_KEY } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Suspense, useCallback, useRef, useState } from "react";
-import { appSettingsQuery, DEFAULT_SUBMIT_KEY } from "../../api/queries.ts";
+import { appSettingsQuery } from "../../api/queries.ts";
 import { RefetchNotice } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { useDocumentTitle } from "../../components/common/use-document-title.ts";

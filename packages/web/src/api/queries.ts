@@ -15,7 +15,7 @@ import {
 	type GenerationListSearch,
 	generationListParams,
 } from "./generation-list.ts";
-import type { LlmCall, SubmitKey } from "./types.ts";
+import type { LlmCall } from "./types.ts";
 
 const PAGE_SIZE = 50;
 const TRASH_PAGE_SIZE = 200;
@@ -144,8 +144,6 @@ export const configStatusQuery = queryOptions({
 	queryFn: () => apiCall(client.api.config.status.$get()),
 	refetchOnWindowFocus: true,
 });
-
-export const DEFAULT_SUBMIT_KEY: SubmitKey = "mod+enter";
 
 // Settings are parsed with the core schema so that they can be passed to the
 // `@caw/shared` helpers (the RPC client types JSON values differently).
