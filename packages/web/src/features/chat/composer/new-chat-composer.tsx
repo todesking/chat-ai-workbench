@@ -18,7 +18,7 @@ import {
 	sendUserMessage,
 } from "../chat-api.ts";
 import { useMounted } from "../use-mounted.ts";
-import { markNextEntryAsSent } from "../use-opening-reply.ts";
+import { navigateAsSent } from "../use-opening-reply.ts";
 import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 
@@ -94,10 +94,11 @@ export function NewChatComposer({
 			seedConversation(queryClient, conversation, result);
 			// The user has gone to another page while it was being sent.
 			if (!mounted.current) return;
-			markNextEntryAsSent(router);
-			void navigate({
-				to: "/c/$conversationId",
-				params: { conversationId: conversation.id },
+			navigateAsSent(router, () => {
+				void navigate({
+					to: "/c/$conversationId",
+					params: { conversationId: conversation.id },
+				});
 			});
 		},
 		onSettled: (sent) => {

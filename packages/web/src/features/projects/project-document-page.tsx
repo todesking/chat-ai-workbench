@@ -1,6 +1,6 @@
 import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, useBlocker } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
@@ -14,20 +14,14 @@ import { Field, TextField } from "../../components/common/field.tsx";
 import { RefetchNotice } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "../../components/ui/dialog.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import {
 	documentTypeLabel,
 	formatChars,
 	hasNoText,
 } from "../../lib/project-documents.ts";
+import { SaveButton } from "./save-button.tsx";
+import { UnsavedChangesDialog } from "./unsaved-changes-dialog.tsx";
 
 const route = getRouteApi("/p/$projectId/documents/$documentId");
 
@@ -56,41 +50,6 @@ function BackLink({ projectId }: { projectId: string }) {
 				? "Back to the project"
 				: `Back to ${project.data.name}`}
 		</Link>
-	);
-}
-
-// Asks before leaving with unsaved changes; render it only while blocked.
-function UnsavedChangesDialog({
-	onStay,
-	onDiscard,
-}: {
-	onStay: () => void;
-	onDiscard: () => void;
-}) {
-	return (
-		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open) onStay();
-			}}
-		>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Discard unsaved changes?</DialogTitle>
-					<DialogDescription>
-						Your changes to this document have not been saved.
-					</DialogDescription>
-				</DialogHeader>
-				<DialogFooter>
-					<Button type="button" variant="outline" onClick={onStay}>
-						Keep editing
-					</Button>
-					<Button type="button" variant="destructive" onClick={onDiscard}>
-						Discard changes
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
 	);
 }
 
@@ -160,12 +119,6 @@ function DocumentEditor({
 		});
 	};
 
-	const blocker = useBlocker({
-		shouldBlockFn: () => dirty,
-		enableBeforeUnload: () => dirty,
-		withResolver: true,
-	});
-
 	const textless = hasNoText(document);
 	return (
 		<Page
@@ -190,23 +143,11 @@ function DocumentEditor({
 							</a>
 						</Button>
 					)}
-					<Button
-						type="submit"
+					<SaveButton
 						form={formId}
-						size="sm"
-						disabled={!dirty || nameError !== undefined || save.isPending}
-					>
-						{/* As wide as "Saving..." all the time, so that saving does not
-						    wrap the title anew. */}
-						<span className="grid">
-							<span aria-hidden className="invisible col-start-1 row-start-1">
-								Saving...
-							</span>
-							<span className="col-start-1 row-start-1">
-								{save.isPending ? "Saving..." : "Save"}
-							</span>
-						</span>
-					</Button>
+						saving={save.isPending}
+						disabled={!dirty || nameError !== undefined}
+					/>
 				</div>
 			}
 		>
@@ -265,12 +206,7 @@ function DocumentEditor({
 					</Field>
 				)}
 			</form>
-			{blocker.status === "blocked" && (
-				<UnsavedChangesDialog
-					onStay={blocker.reset}
-					onDiscard={blocker.proceed}
-				/>
-			)}
+			<UnsavedChangesDialog unsaved={dirty} target="this document" />
 		</Page>
 	);
 }

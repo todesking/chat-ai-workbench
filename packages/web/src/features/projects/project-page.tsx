@@ -35,6 +35,7 @@ import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
 import { ProjectDocuments } from "./project-documents.tsx";
 import { validateProjectSearch } from "./project-search.ts";
 import { ProjectSettingsDialog } from "./project-settings-dialog.tsx";
+import { ProjectSystemPrompt } from "./project-system-prompt.tsx";
 
 const route = getRouteApi("/p/$projectId");
 
@@ -193,21 +194,37 @@ function ProjectView({
 				value={tab}
 				onValueChange={(value) =>
 					void navigate({
-						search: value === "documents" ? { tab: "documents" } : {},
+						search: validateProjectSearch({ tab: value }),
 						replace: true,
 					})
 				}
+				// Focusing another tab must not leave this one: its question about
+				// unsaved changes gives the focus back to the tab clicked, which
+				// would ask again.
+				activationMode={tab === "system-prompt" ? "manual" : "automatic"}
 				className="pt-2"
 			>
-				<TabsList>
+				<TabsList
+					onKeyDown={(event) => {
+						// The key has chosen the tab. It must not also press the button
+						// of the question about unsaved changes, focused meanwhile.
+						if (event.key === "Enter" || event.key === " ") {
+							event.preventDefault();
+						}
+					}}
+				>
 					<TabsTrigger value="chats">Chats</TabsTrigger>
 					<TabsTrigger value="documents">Documents</TabsTrigger>
+					<TabsTrigger value="system-prompt">System Prompt</TabsTrigger>
 				</TabsList>
 				<TabsContent value="chats">
 					<ProjectConversations projectId={project.id} />
 				</TabsContent>
 				<TabsContent value="documents">
 					<ProjectDocuments projectId={project.id} />
+				</TabsContent>
+				<TabsContent value="system-prompt">
+					<ProjectSystemPrompt project={project} />
 				</TabsContent>
 			</Tabs>
 		</Page>

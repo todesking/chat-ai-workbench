@@ -9,6 +9,7 @@ import {
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
+import { nextFrames } from "../src/selection.ts";
 import {
 	distanceFromEnd,
 	distanceFromHeader,
@@ -347,6 +348,70 @@ for (const from of ["home page", "project page"] as const) {
 		await expectBelowHeader(page, reply);
 		await openFromSidebar(page, "Other");
 		await openFromSidebar(page, "New chat");
+		await expectBelowHeader(page, reply);
+	});
+}
+
+test("adds no history entry for the link of the conversation just started", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { id } = await createProject(api, "Atlas");
+	await page.goto(`/p/${id}`);
+	llm.reply(paragraphs(1, 12));
+	llm.title("New chat");
+	await send(page, "Write a long answer");
+	const main = mainThread(page);
+	await expect(assistantMessages(page)).toContainText("Paragraph 12 ");
+	await expect(page.getByRole("heading", { level: 1 })).toHaveText("New chat");
+	await expectAtEnd(main);
+	const url = page.url();
+	const entries = () => page.evaluate(() => history.length);
+	const before = await entries();
+
+	await openFromSidebar(page, "New chat");
+	await nextFrames(page);
+	expect(await entries()).toBe(before);
+	await page.goBack();
+	await expect(page).toHaveURL(`/p/${id}`);
+	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Atlas");
+	await page.goForward();
+	await expect(page).toHaveURL(url);
+	await expect(assistantMessages(page)).toContainText("Paragraph 12 ");
+	await expectAtEnd(main);
+});
+
+for (const [first, last] of [
+	["Other", 20],
+	["New chat", 12],
+] as const) {
+	test(`opens "${first}" at its last reply after staying on a project's page when sending`, async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await importConversation(api, {
+			title: "Other",
+			messages: rounds(paragraphs(1, 20)),
+		});
+		const { id } = await createProject(api, "Atlas");
+		await page.goto(`/p/${id}?tab=system-prompt`);
+		const instructions = page.getByRole("textbox", { name: "Instructions" });
+		await instructions.fill("Be brief.");
+		llm.reply(paragraphs(1, 12));
+		llm.title("New chat");
+		await send(page, "Write a long answer");
+		await page.getByRole("button", { name: "Keep editing" }).click();
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+		await expect(
+			sidebar(page).getByRole("link", { name: "New chat in project Atlas" }),
+		).toBeVisible();
+
+		await openFromSidebar(page, first);
+		const reply = assistantMessages(page).last();
+		await expect(reply).toContainText(`Paragraph ${last} `);
 		await expectBelowHeader(page, reply);
 	});
 }

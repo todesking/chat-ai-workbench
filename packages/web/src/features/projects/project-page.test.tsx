@@ -6,6 +6,7 @@ import { conversation, message, project } from "../../test-fixtures.ts";
 import {
 	type ApiRoute,
 	appEvents,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -176,8 +177,21 @@ describe("ProjectPage", () => {
 		expect(
 			await screen.findByRole("tab", { name: "Documents", selected: true }),
 		).toBeInTheDocument();
+		await user.click(screen.getByRole("tab", { name: "System Prompt" }));
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ tab: "system-prompt" }),
+		);
+		expect(
+			await screen.findByRole("textbox", { name: "Instructions" }),
+		).toBeInTheDocument();
 		await user.click(screen.getByRole("tab", { name: "Chats" }));
 		await waitFor(() => expect(router.state.location.search).toEqual({}));
+		expect(screen.queryByRole("textbox", { name: "Instructions" })).toBeNull();
+		expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+			"Chats",
+			"Documents",
+			"System Prompt",
+		]);
 	});
 
 	it("saves the settings", async () => {
@@ -192,7 +206,7 @@ describe("ProjectPage", () => {
 					current = research({
 						name: "Renamed",
 						presetId: "p2",
-						instructions: "Answer in English.",
+						instructions: "Be brief.",
 					});
 					return current;
 				},
@@ -212,10 +226,7 @@ describe("ProjectPage", () => {
 		await user.type(name, "Renamed");
 		await user.click(dialog.getByRole("combobox", { name: "Preset" }));
 		await user.click(await screen.findByRole("option", { name: "Writer" }));
-		const instructions = dialog.getByRole("textbox", { name: "Instructions" });
-		expect(instructions).toHaveValue("Be brief.");
-		await user.clear(instructions);
-		await user.type(instructions, "Answer in English.");
+		expect(dialog.getAllByRole("textbox")).toEqual([name]);
 		await user.click(dialog.getByRole("button", { name: "Save" }));
 
 		expect(
@@ -225,11 +236,10 @@ describe("ProjectPage", () => {
 		expect(api.requests.find((r) => r.method === "PATCH")?.body).toEqual({
 			name: "Renamed",
 			presetId: "p2",
-			instructions: "Answer in English.",
 		});
 	});
 
-	it("puts the preset back to the default and clears the instructions", async () => {
+	it("puts the preset back to the default", async () => {
 		const api = mockApi([
 			...presetRoutes,
 			[
@@ -247,13 +257,11 @@ describe("ProjectPage", () => {
 		await user.click(
 			await screen.findByRole("option", { name: "Default preset" }),
 		);
-		await user.clear(dialog.getByRole("textbox", { name: "Instructions" }));
 		await user.click(dialog.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
 			expect(api.requests.find((r) => r.method === "PATCH")?.body).toEqual({
 				name: "Research",
 				presetId: null,
-				instructions: null,
 			}),
 		);
 	});
@@ -298,6 +306,245 @@ describe("ProjectPage", () => {
 		expect(
 			await screen.findByText('Project "Research" moved to the trash'),
 		).toBeInTheDocument();
+	});
+
+	describe("System Prompt tab", () => {
+		// The project, which a PATCH changes once `saving` resolves.
+		function mockProject(
+			instructions: string | null,
+			{
+				routes = [],
+				saving,
+			}: { routes?: ApiRoute[]; saving?: () => Promise<unknown> } = {},
+		) {
+			const state = { instructions };
+			const api = mockApi([
+				...presetRoutes,
+				["GET", /^\/api\/projects\/pr1$/, () => research(state)],
+				[
+					"PATCH",
+					/^\/api\/projects\/pr1$/,
+					async ({ body }) => {
+						await saving?.();
+						Object.assign(state, body);
+						return research(state);
+					},
+				],
+				["DELETE", /^\/api\/projects\/pr1$/, () => undefined],
+				...routes,
+			]);
+			const patches = () =>
+				api.requests.filter((r) => r.method === "PATCH").map((r) => r.body);
+			return { state, api, patches };
+		}
+
+		async function openTab() {
+			const { router } = await renderApp("/p/pr1?tab=system-prompt");
+			const input = await screen.findByRole("textbox", {
+				name: "Instructions",
+			});
+			return { router, input, user: userEvent.setup() };
+		}
+
+		const saveButton = () => screen.getByRole("button", { name: "Save" });
+
+		async function answerQuestion(answer: string) {
+			const dialog = await screen.findByRole("dialog", {
+				name: "Discard unsaved changes?",
+			});
+			expect(dialog).toHaveTextContent(
+				"Your changes to the instructions have not been saved.",
+			);
+			await userEvent.click(
+				within(dialog).getByRole("button", { name: answer }),
+			);
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		}
+
+		it("saves only the instructions", async () => {
+			const { patches } = mockProject("Be brief.");
+			const { input, user } = await openTab();
+			expect(
+				screen.getByRole("tab", { name: "System Prompt", selected: true }),
+			).toBeInTheDocument();
+			expect(input).toHaveValue("Be brief.");
+			expect(saveButton()).toBeDisabled();
+
+			await user.type(input, "{Enter}Cite. ");
+			expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+			await user.click(saveButton());
+			await waitFor(() =>
+				expect(screen.queryByText("Unsaved changes")).toBeNull(),
+			);
+			expect(await screen.findByText("Saved")).toBeInTheDocument();
+			expect(saveButton()).toBeDisabled();
+			expect(input).toHaveValue("Be brief.\nCite. ");
+			expect(patches()).toEqual([{ instructions: "Be brief.\nCite. " }]);
+		});
+
+		it("saves blank instructions as none", async () => {
+			const { patches } = mockProject("Be brief.");
+			const { input, user } = await openTab();
+			await user.clear(input);
+			await user.type(input, " {Enter}");
+			await user.click(saveButton());
+			await waitFor(() => expect(patches()).toEqual([{ instructions: null }]));
+			await waitFor(() => expect(input).toHaveValue(""));
+			// Blank again, it is as saved.
+			await user.type(input, " ");
+			expect(saveButton()).toBeDisabled();
+		});
+
+		it("keeps the text when saving fails", async () => {
+			mockProject("Be brief.", {
+				routes: [
+					[
+						"PATCH",
+						/^\/api\/projects\/pr1$/,
+						() =>
+							new Reply(500, {
+								error: { code: "internal_error", message: "boom" },
+							}),
+					],
+				],
+			});
+			const { router, input, user } = await openTab();
+			await user.type(input, "!");
+			await user.click(saveButton());
+			expect(await screen.findByText(/boom/)).toBeInTheDocument();
+			await waitFor(() => expect(saveButton()).toBeEnabled());
+			expect(input).toBeInTheDocument();
+			expect(input).toHaveValue("Be brief.!");
+			await user.click(screen.getByRole("tab", { name: "Chats" }));
+			await answerQuestion("Keep editing");
+			expect(router.state.location.search).toEqual({ tab: "system-prompt" });
+		});
+
+		it("keeps the edits made while saving", async () => {
+			const saving = deferred();
+			const { patches } = mockProject("Be brief", {
+				saving: () => saving.promise,
+			});
+			const { input, user } = await openTab();
+			await user.type(input, "!");
+			await user.click(saveButton());
+			expect(
+				await screen.findByRole("button", { name: "Saving..." }),
+			).toBeDisabled();
+			// Back to the text before this save.
+			await user.type(input, "{Backspace}");
+			expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+			saving.resolve();
+			await waitFor(() => expect(saveButton()).toBeEnabled());
+			expect(input).toHaveValue("Be brief");
+			await user.click(saveButton());
+			await waitFor(() =>
+				expect(patches()).toEqual([
+					{ instructions: "Be brief!" },
+					{ instructions: "Be brief" },
+				]),
+			);
+		});
+
+		it("follows changes made elsewhere until edited", async () => {
+			const { state, api } = mockProject("Be brief.");
+			const { input, user } = await openTab();
+			state.instructions = "Elsewhere";
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+			await waitFor(() => expect(input).toHaveValue("Elsewhere"));
+			expect(saveButton()).toBeDisabled();
+
+			// Edited and put back, it follows again.
+			await user.type(input, "!{Backspace}");
+			state.instructions = "Again";
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+			await waitFor(() => expect(input).toHaveValue("Again"));
+
+			await user.type(input, "!");
+			state.instructions = "Too late";
+			const fetches = () =>
+				api.requests.filter(
+					(r) => r.method === "GET" && r.path === "/api/projects/pr1",
+				).length;
+			const before = fetches();
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+			await waitFor(() => expect(fetches()).toBe(before + 1));
+			await user.type(input, "!");
+			expect(input).toHaveValue("Again!!");
+			expect(saveButton()).toBeEnabled();
+		});
+
+		it("asks before another tab is shown with unsaved changes", async () => {
+			mockProject("Be brief.");
+			const { router, input, user } = await openTab();
+			await user.type(input, "!");
+			await user.click(screen.getByRole("tab", { name: "Chats" }));
+			await answerQuestion("Keep editing");
+			expect(router.state.location.search).toEqual({ tab: "system-prompt" });
+			expect(input).toBeInTheDocument();
+			expect(input).toHaveValue("Be brief.!");
+
+			await user.click(screen.getByRole("tab", { name: "Chats" }));
+			await answerQuestion("Discard changes");
+			await waitFor(() => expect(router.state.location.search).toEqual({}));
+			await user.click(screen.getByRole("tab", { name: "System Prompt" }));
+			expect(
+				await screen.findByRole("textbox", { name: "Instructions" }),
+			).toHaveValue("Be brief.");
+			await user.click(screen.getByRole("tab", { name: "Documents" }));
+			await waitFor(() =>
+				expect(router.state.location.search).toEqual({ tab: "documents" }),
+			);
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
+
+		it("asks after a chat was started with unsaved changes, and keeps both", async () => {
+			const { api } = mockProject("Be brief.", {
+				routes: [
+					[
+						"POST",
+						/^\/api\/conversations$/,
+						() => conversation.withoutMessages("new1", { projectId: "pr1" }),
+					],
+					[
+						"POST",
+						/^\/api\/conversations\/new1\/messages$/,
+						() => ({ messages: [userMessage], generation: null }),
+					],
+				],
+			});
+			const { router, input, user } = await openTab();
+			await user.type(input, "!");
+			const box = screen.getByRole("textbox", { name: "Message" });
+			await user.type(box, "Hello{Control>}{Enter}{/Control}");
+			await answerQuestion("Keep editing");
+			expect(router.state.location.pathname).toBe("/p/pr1");
+			expect(input).toHaveValue("Be brief.!");
+			expect(box).toHaveValue("");
+			expect(
+				api.requests.filter((r) => r.method !== "GET").map((r) => r.path),
+			).toEqual(["/api/conversations", "/api/conversations/new1/messages"]);
+		});
+
+		it("goes home without asking when the project is deleted", async () => {
+			mockProject("Be brief.");
+			const { router, input, user } = await openTab();
+			await user.type(input, "!");
+			await user.click(screen.getByRole("button", { name: "Project actions" }));
+			await user.click(
+				await screen.findByRole("menuitem", { name: "Delete project" }),
+			);
+			await user.click(
+				within(await screen.findByRole("dialog")).getByRole("button", {
+					name: "Delete project",
+				}),
+			);
+			await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+			expect(
+				await screen.findByText('Project "Research" moved to the trash'),
+			).toBeInTheDocument();
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
 	});
 
 	it("shows a failed deletion in the dialog", async () => {

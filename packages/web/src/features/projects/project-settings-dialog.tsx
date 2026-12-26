@@ -4,13 +4,12 @@ import { useState } from "react";
 import { updateProject } from "../../api/mutations.ts";
 import { presetsQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
-import { Field, TextField } from "../../components/common/field.tsx";
+import { TextField } from "../../components/common/field.tsx";
 import { FormDialog } from "../../components/common/form-dialog.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
-import { Textarea } from "../../components/ui/textarea.tsx";
 
-// An open dialog editing a project's name, preset and instructions; render
-// it only while it should be shown.
+// An open dialog editing a project's name and preset; render it only while
+// it should be shown.
 export function ProjectSettingsDialog({
 	project,
 	onOpenChange,
@@ -26,7 +25,6 @@ export function ProjectSettingsDialog({
 	const presets = useQuery(presetsQuery);
 	const [name, setName] = useState(project.name);
 	const [preset, setPreset] = useState(project.presetId);
-	const [instructions, setInstructions] = useState(project.instructions ?? "");
 	const [submitted, setSubmitted] = useState(false);
 
 	const nameError = submitted && name.trim() === "" ? "Required" : undefined;
@@ -43,16 +41,14 @@ export function ProjectSettingsDialog({
 			patch: {
 				name: name.trim(),
 				presetId: preset,
-				instructions: instructions.trim() === "" ? null : instructions,
 			},
 		});
 	};
 
 	return (
 		<FormDialog
-			size="large"
 			title="Project settings"
-			description="The preset of new chats in the project, and instructions added to the system prompt of its conversations."
+			description="The name of the project, and the preset of new chats in it."
 			submitLabel="Save"
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
@@ -81,19 +77,6 @@ export function ProjectSettingsDialog({
 				value={preset}
 				onChange={setPreset}
 			/>
-			<Field
-				label="Instructions"
-				hint="Added to the system prompt of every reply in the project, including existing conversations."
-			>
-				{(control) => (
-					<Textarea
-						{...control}
-						className="max-h-96 min-h-32"
-						value={instructions}
-						onChange={(event) => setInstructions(event.target.value)}
-					/>
-				)}
-			</Field>
 		</FormDialog>
 	);
 }

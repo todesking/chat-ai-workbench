@@ -87,6 +87,40 @@ scene(
 );
 
 scene(
+	"system-prompt",
+	{
+		checks: [
+			"The three tabs are on one row within the page, with System Prompt highlighted.",
+			"The empty box is as wide as the page and several lines high, with its label above, the description under it, and Save, dimmed, under that.",
+			"The long instructions fill a box of limited height, without running over the description under it; Unsaved changes is beside Save, which is not dimmed.",
+			"The question about unsaved changes tells of the instructions, and its texts and buttons are within the dialog.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createProject(api, "Survey");
+		await page.goto(`/p/${id}?tab=system-prompt`);
+		const instructions = page.getByLabel("Instructions");
+		await expect(instructions).toHaveValue("");
+		await expect(page.getByRole("button", { name: "Preset" })).toBeVisible();
+		await shot("empty");
+		await instructions.fill(
+			"Answer in short sentences, and cite the documents the answer is based on by their names.\n\n- Give times as local time.\n".repeat(
+				12,
+			),
+		);
+		const save = page.getByRole("button", { name: "Save", exact: true });
+		await expect(save).toBeEnabled();
+		await save.scrollIntoViewIfNeeded();
+		await shot("long");
+		await page.getByRole("tab", { name: "Chats" }).click();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog).toBeVisible();
+		await shot("unsaved", { around: [dialog] });
+	},
+);
+
+scene(
 	"documents",
 	{
 		checks: [
@@ -218,11 +252,7 @@ scene(
 	async ({ api, page, shot }) => {
 		const { id } = await parseResponse(
 			api.api.projects.$post({
-				json: {
-					name: LONG_PROJECT,
-					presetId: "gone",
-					instructions: "Answer in short sentences.\nCite the documents.",
-				},
+				json: { name: LONG_PROJECT, presetId: "gone" },
 			}),
 		);
 		await api.api.presets[":id"].$delete({ param: { id: "gone" } });
@@ -241,8 +271,8 @@ scene(
 	"settings-save-failed",
 	{
 		checks: [
-			"The title and the buttons are whole at the top and the bottom of the dialog, and the fields scroll between them without showing through.",
-			"The error is in red in the row of the buttons, not cut off and not touching them.",
+			"The dialog has the name and the preset only, and its description tells of nothing else.",
+			"The error is in red between the fields and the buttons, not cut off and not touching them.",
 			"The buttons' row reaches the dialog's bottom and side borders, without a gap.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -259,14 +289,9 @@ scene(
 			.getByRole("main")
 			.getByRole("button", { name: "Settings", exact: true })
 			.click();
-		const { width } = page.viewportSize() ?? { width: 1280 };
-		await page.setViewportSize({ width, height: 480 });
 		const dialog = page.getByRole("dialog", { name: "Project settings" });
-		const instructions = dialog.getByLabel("Instructions");
-		await instructions.fill("Cite the documents.\n".repeat(12));
 		await dialog.getByRole("button", { name: "Save" }).click();
 		await expect(dialog.getByRole("alert")).toBeVisible();
-		await instructions.hover();
 		await shot("", { around: [dialog] });
 	},
 );

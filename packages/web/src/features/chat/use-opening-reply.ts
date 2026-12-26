@@ -1,4 +1,4 @@
-import { type AnyRouter, useRouterState } from "@tanstack/react-router";
+import { type RegisteredRouter, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Message } from "../../api/types.ts";
 import { historyKey } from "../../lib/history-key.ts";
@@ -8,13 +8,25 @@ import { historyKey } from "../../lib/history-key.ts";
 // opened like any other).
 const sentEntries = new Set<string>();
 
-// Call right before navigating to a conversation just started, whose thread
-// then follows its end as after any other message sent.
-export function markNextEntryAsSent(router: AnyRouter): void {
-	const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
-		stop();
-		sentEntries.add(historyKey(toLocation));
+// Runs `navigate`, which goes to a conversation just started, whose thread then
+// follows its end as after any other message sent. Only the entry of this
+// navigation is marked, as it may be refused to keep unsaved changes. The mark
+// is not in the location's state: the router would then take a link to the
+// conversation for another location, and add an entry for it.
+export function navigateAsSent(
+	router: RegisteredRouter,
+	navigate: () => void,
+): void {
+	// The blockers of a navigation are given its entry, and taken as it starts.
+	const stop = router.history.block({
+		enableBeforeUnload: false,
+		blockerFn: ({ nextLocation }) => {
+			sentEntries.add(historyKey(nextLocation));
+			return false;
+		},
 	});
+	navigate();
+	stop();
 }
 
 // The reply whose start a conversation just opened shows: the last message
