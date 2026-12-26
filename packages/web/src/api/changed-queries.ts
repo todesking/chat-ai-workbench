@@ -30,6 +30,12 @@ const EFFECTIVE_SETTINGS: QueryFilters = {
 	predicate: ({ queryKey }) => queryKey[3] === "effective-settings",
 };
 
+// The projects without their documents, which are under them.
+const PROJECT_DETAILS: QueryFilters = {
+	queryKey: queryKeys.projectDetails,
+	predicate: ({ queryKey }) => queryKey.length === 3,
+};
+
 // The queries whose data a change affects.
 export function changedQueries(change: Change): QueryFilters[] {
 	switch (change.type) {
@@ -40,6 +46,9 @@ export function changedQueries(change: Change): QueryFilters[] {
 				// projects in the trash (under the list's key), which show their
 				// conversation counts.
 				{ queryKey: queryKeys.projectList },
+				// Their conversation counts and last activity. All of them, as the
+				// event does not tell the projects, two of them for a move.
+				PROJECT_DETAILS,
 				...(change.detail
 					? [{ queryKey: queryKeys.conversation(change.id) }]
 					: []),

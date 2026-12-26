@@ -48,7 +48,9 @@ const ROUTES: ApiRoute[] = [
 ];
 
 const LISTS: Name[] = ["list", "projects"];
-const CONVERSATION: Name[] = [...LISTS, "c1"];
+// A change to a conversation also changes what the projects count.
+const SEEN: Name[] = [...LISTS, "p1", "p2"];
+const CONVERSATION: Name[] = [...SEEN, "c1"];
 const PROJECT: Name[] = ["projects", "p1", "p1 documents"];
 const WITH_CONVERSATIONS: Name[] = [...PROJECT, "p2", "list", "c1", "c2"];
 const CONFIG: Name[] = ["presets", "providers"];
@@ -85,10 +87,7 @@ const OPERATIONS: Record<string, [run: () => Promise<unknown>, Name[]]> = {
 		() => run(mutations.renameConversation, { id: "c1", title: "T" }),
 		CONVERSATION,
 	],
-	markConversationSeen: [
-		() => run(mutations.markConversationSeen, "c1"),
-		LISTS,
-	],
+	markConversationSeen: [() => run(mutations.markConversationSeen, "c1"), SEEN],
 	regenerateTitle: [() => run(mutations.regenerateTitle, "c1"), ["g1"]],
 	createProject: [() => run(mutations.createProject, "P"), PROJECT],
 	updateProject: [

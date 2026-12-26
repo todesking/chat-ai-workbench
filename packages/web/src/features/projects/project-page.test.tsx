@@ -337,6 +337,38 @@ describe("ProjectPage", () => {
 		).toBeInTheDocument();
 	});
 
+	it("counts the conversations anew on a conversation's event", async () => {
+		let conversationCount = 3;
+		mockApi([
+			[
+				"GET",
+				/^\/api\/projects\/pr1$/,
+				() => research({ conversationCount }),
+			],
+		]);
+		await renderApp("/p/pr1");
+		const user = userEvent.setup();
+		await user.click(
+			await screen.findByRole("button", { name: "Project actions" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Delete project" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", { name: 'Delete "Research"?' }),
+		);
+		expect(dialog.getByText(/moved to the trash/)).toHaveTextContent(
+			"3 conversations",
+		);
+		conversationCount = 2;
+		appEvents().onEvent({ type: "conversation", id: "c1", detail: false });
+		await waitFor(() =>
+			expect(dialog.getByText(/moved to the trash/)).toHaveTextContent(
+				"2 conversations",
+			),
+		);
+	});
+
 	describe("in the trash", () => {
 		it("shows only that it is in the trash and restores it", async () => {
 			let current = research({ deletedAt: 5, conversationCount: 1 });
