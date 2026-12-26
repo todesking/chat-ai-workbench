@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
 	type ApiClient,
 	createConversation,
+	importConversation,
 	postedMessage,
 	sendAside,
 	sendMessage,
@@ -14,6 +15,7 @@ import {
 	animationsFinished,
 	asidePane,
 	assistantMessages,
+	chooseRegenerate,
 	mainThread,
 	send,
 } from "../src/ui.ts";
@@ -86,6 +88,89 @@ async function expectJustBelowHeader(page: Page, target: Locator) {
 	const offset = await belowHeader(page, target);
 	expect(offset).toBeLessThanOrEqual(40);
 	await expect(target).toBeInViewport();
+}
+
+for (const { layout, viewport, inSheet } of [
+	{ layout: "column", viewport: { width: 1280, height: 720 }, inSheet: false },
+	{ layout: "sheet", viewport: { width: 390, height: 844 }, inSheet: true },
+]) {
+	test.describe(`the versions of a reply in the ${layout}`, () => {
+		test.use({ viewport });
+
+		test("are counted beside a label that is cut off", async ({
+			api,
+			llm,
+			page,
+		}) => {
+			const label = "WHAT SHOULD WE KNOW BEFORE WE MOVE HOME?";
+			const { conversationId } = await importConversation(api, {
+				title: "Moving",
+				messages: [
+					{ key: "question", role: "user", content: label },
+					{ key: "first", role: "assistant", content: "First version." },
+					{
+						key: "second",
+						parentKey: "question",
+						role: "assistant",
+						content: reply(1),
+					},
+				],
+			});
+			await page.goto(`/c/${conversationId}`);
+			await expect(heading(page, "Part 1.2")).toBeAttached();
+			await tocButton(page).click();
+			if (inSheet) {
+				await animationsFinished(
+					page.getByRole("dialog", { name: "Table of contents" }),
+				);
+			}
+
+			const expectCount = async (count: number) => {
+				const description = `${count} versions of the reply`;
+				const entry = toc(page).getByRole("button", {
+					name: `${label} ${description}`,
+					exact: true,
+				});
+				await expect(entry).toHaveAttribute("title", label);
+				const number = entry.getByTitle(description);
+				await expect(number).toBeInViewport({ ratio: 1 });
+				const text = entry.getByText(label, { exact: true });
+				expect(
+					await text.evaluate((e) => e.scrollWidth - e.clientWidth),
+				).toBeGreaterThan(0);
+				const [entryBox, textBox, numberBox] = await Promise.all(
+					[entry, text, number].map((locator) => locator.boundingBox()),
+				);
+				if (!entryBox || !textBox || !numberBox) throw new Error("Not visible");
+				expect(numberBox.x).toBeGreaterThanOrEqual(textBox.x + textBox.width);
+				expect(numberBox.x + numberBox.width).toBeLessThanOrEqual(
+					entryBox.x + entryBox.width,
+				);
+				return number;
+			};
+			const number = await expectCount(2);
+
+			// The number is a part of the entry.
+			await number.click();
+			await expectJustBelowHeader(
+				page,
+				mainThread(page).getByRole("article", { name: "User message" }),
+			);
+
+			const stream = llm.replyStream();
+			await chooseRegenerate(page, assistantMessages(page).last());
+			await stream.request;
+			if (inSheet) {
+				await tocButton(page).click();
+				await animationsFinished(
+					page.getByRole("dialog", { name: "Table of contents" }),
+				);
+			}
+			await expectCount(3);
+			await stream.send("Third version.");
+			await stream.finish();
+		});
+	});
 }
 
 test.describe("the table of contents", () => {
