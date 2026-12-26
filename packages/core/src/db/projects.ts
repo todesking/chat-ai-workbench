@@ -104,6 +104,14 @@ export function checkProjectEditable(db: Db, id: string): void {
 	if (state === "deleted") throw projectDeleted(id);
 }
 
+// The project's row alone, for callers that need no counts or activity. Also
+// gives projects in the trash. Throws RepositoryError not_found.
+export function requireProjectRow(db: Db, id: string): Project {
+	const row = db.select().from(projects).where(eq(projects.id, id)).get();
+	if (row === undefined) throw notFound(id);
+	return row;
+}
+
 // Also gives projects in the trash. Throws RepositoryError not_found.
 export function requireProject(db: Db, id: string): ProjectWithActivity {
 	const row = db

@@ -14,7 +14,7 @@ import type { Db } from "./db/database.ts";
 import { RepositoryError } from "./db/errors.ts";
 import { getGeneration } from "./db/generations.ts";
 import { getMessagePath, type MessagePathNode } from "./db/message-tree.ts";
-import { requireProject } from "./db/projects.ts";
+import { requireProjectRow } from "./db/projects.ts";
 import type { Generation } from "./db/schema.ts";
 
 export type SettingsContext = {
@@ -97,7 +97,7 @@ export function resolveEffectiveSettings(
 	const projectPresetId =
 		conversation.projectId === null
 			? null
-			: requireProject(db, conversation.projectId).presetId;
+			: requireProjectRow(db, conversation.projectId).presetId;
 	const presetId = projectPresetId ?? config.defaultPresetId;
 	if (presetId === undefined) {
 		throw new SettingsError(

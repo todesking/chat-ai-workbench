@@ -2,7 +2,7 @@ import { eq, inArray, type SQL } from "drizzle-orm";
 import { requireConversation } from "./conversations.ts";
 import type { Db } from "./database.ts";
 import { RepositoryError } from "./errors.ts";
-import { listProjectConversationIds, requireProject } from "./projects.ts";
+import { listProjectConversationIds, requireProjectRow } from "./projects.ts";
 import { conversations, generations, messages, projects } from "./schema.ts";
 
 // Throws RepositoryError: not_found, or not_deleted when the conversation is
@@ -29,7 +29,7 @@ export function purgeConversation(db: Db, id: string): string[] {
 // Throws RepositoryError: not_found, or not_deleted when the project is not
 // in the trash.
 export function checkProjectPurgeable(db: Db, id: string): void {
-	if (requireProject(db, id).deletedAt === null) {
+	if (requireProjectRow(db, id).deletedAt === null) {
 		throw new RepositoryError(
 			"not_deleted",
 			`project ${id} is not in the trash`,
