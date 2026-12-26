@@ -204,7 +204,15 @@ function ProjectView({
 				activationMode={tab === "system-prompt" ? "manual" : "automatic"}
 				className="pt-2"
 			>
-				<TabsList>
+				<TabsList
+					onKeyDown={(event) => {
+						// The key has chosen the tab. It must not also press the button
+						// of the question about unsaved changes, focused meanwhile.
+						if (event.key === "Enter" || event.key === " ") {
+							event.preventDefault();
+						}
+					}}
+				>
 					<TabsTrigger value="chats">Chats</TabsTrigger>
 					<TabsTrigger value="documents">Documents</TabsTrigger>
 					<TabsTrigger value="system-prompt">System Prompt</TabsTrigger>
