@@ -4,9 +4,9 @@ import {
 	type CreateProjectInput,
 	createProject,
 	deleteProjectDocument,
-	getProjectDocument,
 	listProjectConversationIds,
 	type ProjectWithActivity,
+	requireProjectDocument,
 	restoreProject,
 	trashProject,
 	type UpdateProjectInput,
@@ -132,7 +132,7 @@ export class Projects {
 			if (name !== undefined) {
 				updated = renameProjectDocument(this.#db, projectId, id, name, now);
 			}
-			return updated ?? getProjectDocument(this.#db, projectId, id);
+			return updated ?? requireProjectDocument(this.#db, projectId, id);
 		});
 		this.#changed(projectId);
 		if (text !== undefined) void this.#unusedBlobs.delete();

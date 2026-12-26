@@ -14,12 +14,12 @@ import {
 	createProject,
 	createProjectDocument,
 	deleteProjectDocument,
-	getProject,
-	getProjectDocument,
 	listDocumentChunks,
 	listProjectDocuments,
 	listProjects,
 	replaceDocumentChunks,
+	requireProject,
+	requireProjectDocument,
 	restoreProject,
 	trashProject,
 	updateProject,
@@ -92,7 +92,7 @@ describe("projects", () => {
 			updatedAt: 100,
 		});
 		expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
-		expect(getProject(db, created.id)).toEqual({
+		expect(requireProject(db, created.id)).toEqual({
 			...created,
 			deletedAt: null,
 			lastActivityAt: 100,
@@ -120,7 +120,7 @@ describe("projects", () => {
 		document(created.id, "b");
 		expect(listProjects(db)).toEqual([
 			{
-				...getProject(db, created.id),
+				...requireProject(db, created.id),
 				lastActivityAt: 100,
 				documentCount: 2,
 			},
@@ -128,7 +128,7 @@ describe("projects", () => {
 	});
 
 	it("are not found when they do not exist", () => {
-		expect(() => getProject(db, "missing")).toThrow(notFound);
+		expect(() => requireProject(db, "missing")).toThrow(notFound);
 		expect(() => updateProject(db, "missing", { name: "x" })).toThrow(notFound);
 		expect(() => updateProject(db, "missing", {})).toThrow(notFound);
 		expect(() => trashProject(db, "missing")).toThrow(notFound);
@@ -199,12 +199,12 @@ describe("projects", () => {
 		softDeleteConversation(db, alone.id);
 		createConversation(db, { projectId: other.id });
 		createConversation(db);
-		expect(getProject(db, project.id).conversationCount).toBe(2);
+		expect(requireProject(db, project.id).conversationCount).toBe(2);
 
 		trashProject(db, project.id);
 		// Those that restoring the project brings back.
-		expect(getProject(db, project.id).conversationCount).toBe(2);
-		expect(getProject(db, other.id).conversationCount).toBe(1);
+		expect(requireProject(db, project.id).conversationCount).toBe(2);
+		expect(requireProject(db, other.id).conversationCount).toBe(1);
 	});
 });
 
@@ -231,7 +231,7 @@ describe("projects in the trash", () => {
 
 		expect(trashProject(db, project.id, 1000)).toEqual([active.id]);
 
-		expect(getProject(db, project.id)).toMatchObject({
+		expect(requireProject(db, project.id)).toMatchObject({
 			deletedAt: 1000,
 			documentCount: 1,
 		});
@@ -251,7 +251,7 @@ describe("projects in the trash", () => {
 				deletedWithProject: false,
 			});
 		}
-		expect(getProjectDocument(db, project.id, doc.id)).toEqual(doc);
+		expect(requireProjectDocument(db, project.id, doc.id)).toEqual(doc);
 		expect(listDocumentChunks(db, doc.id)).toHaveLength(1);
 		expect(ftsMatches("bravo")).toHaveLength(1);
 		expect(listProjects(db).map((p) => p.id)).toEqual([other.id]);
@@ -261,12 +261,12 @@ describe("projects in the trash", () => {
 
 		// Already in the trash: nothing changes.
 		expect(trashProject(db, project.id, 2000)).toEqual([]);
-		expect(getProject(db, project.id).deletedAt).toBe(1000);
+		expect(requireProject(db, project.id).deletedAt).toBe(1000);
 	});
 
 	it("are restored with the conversations moved to the trash with them", () => {
 		const { project, active, alone } = seed();
-		const before = getProject(db, project.id);
+		const before = requireProject(db, project.id);
 		trashProject(db, project.id, 1000);
 
 		const { project: restored, restored: ids } = restoreProject(db, project.id);
@@ -332,9 +332,9 @@ describe("projects in the trash", () => {
 			replaceDocumentChunks(db, doc.id, [{ offset: 0, body: "x" }]),
 		).toThrow(deleted);
 
-		expect(getProject(db, project.id).name).toBe("p");
+		expect(requireProject(db, project.id).name).toBe("p");
 		expect(listProjectDocuments(db, project.id)).toEqual([doc]);
-		expect(getProjectDocument(db, project.id, doc.id)).toEqual(doc);
+		expect(requireProjectDocument(db, project.id, doc.id)).toEqual(doc);
 		expect(listDocumentChunks(db, doc.id).map((c) => c.body)).toEqual([
 			"alpha bravo charlie",
 		]);
@@ -410,7 +410,7 @@ describe("projects in the trash", () => {
 		expect(() => purgeProject(db, project.id)).toThrow(
 			repositoryError("not_deleted"),
 		);
-		expect(getProject(db, project.id).deletedAt).toBeNull();
+		expect(requireProject(db, project.id).deletedAt).toBeNull();
 
 		trashProject(db, project.id);
 		const purged = purgeProject(db, project.id);
@@ -421,10 +421,12 @@ describe("projects in the trash", () => {
 		expect(purged.generationIds.toSorted()).toEqual(
 			generationIds.slice(0, 2).toSorted(),
 		);
-		expect(() => getProject(db, project.id)).toThrow(notFound);
+		expect(() => requireProject(db, project.id)).toThrow(notFound);
 		expect(getConversation(db, active.id)).toBeUndefined();
 		expect(getConversation(db, alone.id)).toBeUndefined();
-		expect(() => getProjectDocument(db, project.id, doc.id)).toThrow(notFound);
+		expect(() => requireProjectDocument(db, project.id, doc.id)).toThrow(
+			notFound,
+		);
 		expect(listDocumentChunks(db, doc.id)).toEqual([]);
 		expect(ftsMatches("bravo")).toEqual([]);
 		expect(count("messages")).toBe(1);
@@ -497,7 +499,7 @@ describe("project documents", () => {
 			createdAt: 10,
 			updatedAt: 10,
 		});
-		expect(getProjectDocument(db, project.id, b.id)).toEqual(b);
+		expect(requireProjectDocument(db, project.id, b.id)).toEqual(b);
 		expect(listProjectDocuments(db, project.id)).toEqual([a, b]);
 
 		const updated = updateProjectDocument(db, project.id, b.id, {
@@ -526,7 +528,9 @@ describe("project documents", () => {
 		const other = createProject(db, { name: "other" });
 		const doc = document(project.id, "d");
 
-		expect(() => getProjectDocument(db, other.id, doc.id)).toThrow(notFound);
+		expect(() => requireProjectDocument(db, other.id, doc.id)).toThrow(
+			notFound,
+		);
 		expect(() =>
 			updateProjectDocument(db, other.id, doc.id, { name: "x" }),
 		).toThrow(notFound);
@@ -534,7 +538,7 @@ describe("project documents", () => {
 			notFound,
 		);
 		expect(() => deleteProjectDocument(db, other.id, doc.id)).toThrow(notFound);
-		expect(getProjectDocument(db, project.id, doc.id).name).toBe("d");
+		expect(requireProjectDocument(db, project.id, doc.id).name).toBe("d");
 		expect(() => listProjectDocuments(db, "missing")).toThrow(notFound);
 		expect(() => document("missing", "d")).toThrow(notFound);
 		expect(() => replaceDocumentChunks(db, "missing", [])).toThrow(notFound);

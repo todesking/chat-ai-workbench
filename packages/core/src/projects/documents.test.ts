@@ -3,9 +3,9 @@ import { deleteUnreferencedBlobs, getBlob } from "../db/blobs.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
 import {
 	createProject,
-	getProjectDocument,
 	listDocumentChunks,
 	listProjectDocuments,
+	requireProjectDocument,
 	trashProject,
 } from "../db/projects.ts";
 import { pdfBytes } from "../tools/web-fetch/fixtures.ts";
@@ -373,7 +373,9 @@ describe("updateProjectDocumentText", () => {
 		expect(() =>
 			updateProjectDocumentText(db, projectId, document.id, "changed"),
 		).toThrow(documentError("document_not_editable"));
-		expect(getProjectDocument(db, projectId, document.id)).toEqual(document);
+		expect(requireProjectDocument(db, projectId, document.id)).toEqual(
+			document,
+		);
 	});
 
 	it("leaves the document alone when the text is too large", () => {
@@ -390,7 +392,7 @@ describe("updateProjectDocumentText", () => {
 				"x".repeat(TEXT_DOCUMENT_MAX_BYTES + 1),
 			),
 		).toThrow(documentError("document_too_large"));
-		expect(getProjectDocument(db, projectId, created.id)).toEqual(created);
+		expect(requireProjectDocument(db, projectId, created.id)).toEqual(created);
 		expect(chunks(created.id)).toEqual([{ offset: 0, body: "text" }]);
 	});
 

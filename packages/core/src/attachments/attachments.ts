@@ -10,9 +10,9 @@ import {
 	PDF_MEDIA_TYPE,
 	uploadMediaType,
 } from "../media-type.ts";
+import { decodeUtf8 } from "../utf8.ts";
 import { AttachmentError } from "./errors.ts";
 
-const BOM = [0xef, 0xbb, 0xbf];
 const SUPPORTED = "images (PNG, JPEG, GIF, WebP), PDF and text are supported";
 
 function isImageMediaType(mediaType: string): boolean {
@@ -46,15 +46,11 @@ export function attachmentMediaType(
 }
 
 function textBytes(bytes: Uint8Array): Uint8Array {
-	const body = BOM.every((byte, i) => bytes[i] === byte)
-		? bytes.subarray(BOM.length)
-		: bytes;
-	try {
-		new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
-	} catch {
+	const decoded = decodeUtf8(bytes);
+	if (decoded === undefined) {
 		throw new AttachmentError("invalid_file", "The text is not valid UTF-8");
 	}
-	return body;
+	return decoded.body;
 }
 
 export type UploadAttachmentInput = {

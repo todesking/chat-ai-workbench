@@ -1,14 +1,14 @@
-import { type JsonObject, presetToSettings } from "@caw/shared";
+import {
+	DEFAULT_SUBMIT_KEY,
+	type JsonObject,
+	presetToSettings,
+} from "@caw/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { invalidateChanged } from "../../../api/changed-queries.ts";
 import { errorMessage, toApiError } from "../../../api/client.ts";
-import {
-	appSettingsQuery,
-	DEFAULT_SUBMIT_KEY,
-	presetsQuery,
-} from "../../../api/queries.ts";
+import { appSettingsQuery, presetsQuery } from "../../../api/queries.ts";
 import {
 	createConversation,
 	fetchConversation,

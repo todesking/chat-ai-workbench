@@ -9,9 +9,9 @@ import { type Db, openMemoryDatabase } from "../db/database.ts";
 import { listMessages } from "../db/messages.ts";
 import {
 	createProject,
-	getProject,
 	listDocumentChunks,
 	listProjectDocuments,
+	requireProject,
 	trashProject,
 } from "../db/projects.ts";
 import {
@@ -45,7 +45,7 @@ function readBack(event: AppEvent): unknown {
 		};
 	}
 	if (event.type === "project") {
-		const { name, deletedAt } = getProject(db, event.projectId);
+		const { name, deletedAt } = requireProject(db, event.projectId);
 		return {
 			name,
 			deletedAt,

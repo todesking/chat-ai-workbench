@@ -280,3 +280,21 @@ export function updateGeneration(
 		.returning()
 		.get();
 }
+
+// Returns the number of generations ended.
+export function failRunningGenerations(
+	db: Db,
+	error: GenerationErrorInfo,
+	finishedAt: number,
+): number {
+	return db
+		.update(generations)
+		.set({
+			status: "error",
+			error: GenerationErrorInfoSchema.parse(error),
+			finishedAt,
+		})
+		.where(eq(generations.status, "running"))
+		.returning({ id: generations.id })
+		.all().length;
+}
