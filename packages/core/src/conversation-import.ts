@@ -5,10 +5,13 @@ import {
 	type MessageAside,
 	type MessageRole,
 } from "@caw/shared";
-import { and, eq } from "drizzle-orm";
 import { checkProject } from "./db/conversations.ts";
 import type { Db } from "./db/database.ts";
-import { type Conversation, conversations, messages } from "./db/schema.ts";
+import {
+	createImportedConversation,
+	findImportedConversation,
+} from "./db/imported-conversations.ts";
+import type { Conversation } from "./db/schema.ts";
 import { GenerationRequestError } from "./generation/errors.ts";
 import {
 	checkBlobReferences,
@@ -37,22 +40,6 @@ export type ImportedConversation = {
 	// The created message's ID for each key of the input.
 	messageIds: Record<string, string>;
 };
-
-export function findImportedConversation(
-	db: Db,
-	source: { service: string; id: string },
-): string | undefined {
-	return db
-		.select({ id: conversations.id })
-		.from(conversations)
-		.where(
-			and(
-				eq(conversations.sourceService, source.service),
-				eq(conversations.sourceId, source.id),
-			),
-		)
-		.get()?.id;
-}
 
 // Creates a conversation with its whole message tree in one transaction,
 // with the given times and no generations, nor title generation. Throws a
@@ -94,49 +81,29 @@ export function importConversation(
 		const activeLeafKey = findActiveLeafKey(input, nodes);
 		const ids = messageIds(input.messages);
 
-		const created = db
-			.insert(conversations)
-			.values({
-				id: uuidv7(input.createdAt),
-				title: input.title,
-				createdAt: input.createdAt,
-				updatedAt: input.updatedAt,
-				seenAt: now,
-				projectId: input.projectId ?? null,
-				sourceService: input.source.service,
-				sourceId: input.source.id,
-				sourceUpdatedAt: input.source.updatedAt,
-			})
-			.returning()
-			.get();
 		const idOf = (key: string): string => {
 			const id = ids.get(key);
 			if (id === undefined) throw new Error(`no id for message ${key}`);
 			return id;
 		};
-		for (const message of input.messages) {
-			db.insert(messages)
-				.values({
-					id: idOf(message.key),
-					conversationId: created.id,
-					parentId: message.parentKey === null ? null : idOf(message.parentKey),
-					role: message.role,
-					content: message.content,
-					createdAt: message.createdAt,
-					aside: nodes.get(message.key)?.aside ?? null,
-					importedModel: message.model ?? null,
-				})
-				.run();
-		}
-		const conversation =
-			activeLeafKey === undefined
-				? created
-				: db
-						.update(conversations)
-						.set({ activeLeafId: idOf(activeLeafKey) })
-						.where(eq(conversations.id, created.id))
-						.returning()
-						.get();
+		const conversation = createImportedConversation(db, {
+			title: input.title,
+			createdAt: input.createdAt,
+			updatedAt: input.updatedAt,
+			seenAt: now,
+			projectId: input.projectId ?? null,
+			source: input.source,
+			messages: input.messages.map((message) => ({
+				id: idOf(message.key),
+				parentId: message.parentKey === null ? null : idOf(message.parentKey),
+				role: message.role,
+				content: message.content,
+				createdAt: message.createdAt,
+				aside: nodes.get(message.key)?.aside ?? null,
+				importedModel: message.model ?? null,
+			})),
+			activeLeafId: activeLeafKey === undefined ? null : idOf(activeLeafKey),
+		});
 		return { conversation, messageIds: Object.fromEntries(ids) };
 	});
 }
