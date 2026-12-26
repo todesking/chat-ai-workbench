@@ -414,9 +414,11 @@ test("shows what the first LLM call of a reply and of a title generation gave th
 		has: page.getByRole("heading", { name: "System", exact: true }),
 	});
 	await expect(system.getByRole("heading", { level: 4 })).toHaveText([
+		"Project name",
 		"Project instructions",
 		"Project documents",
 	]);
+	await expect(system).toContainText("Garden");
 	await expect(system).toContainText("Answer like a gardener.");
 	await expect(system).toContainText(": Notes (");
 	await expect(

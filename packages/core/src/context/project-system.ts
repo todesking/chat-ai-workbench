@@ -20,14 +20,21 @@ function documentCatalog(context: ProjectContext): string | undefined {
 }
 
 // The sections of the system prompt sent to the model: the settings'
-// `system`, the project's instructions and the list of its documents, those
-// that are not blank.
+// `system`, the project's name, its instructions and the list of its documents,
+// those that are not blank.
 export function projectSystemSections(
 	system: string | undefined,
 	context: ProjectContext | null,
 ): SystemSection[] {
 	const sections: { source: SystemSection["source"]; text?: string }[] = [
 		{ source: "settings", text: system },
+		{
+			source: "project_name",
+			text:
+				context === null
+					? undefined
+					: `<project_name>\n${context.name}\n</project_name>`,
+		},
 		{
 			source: "project_instructions",
 			text:

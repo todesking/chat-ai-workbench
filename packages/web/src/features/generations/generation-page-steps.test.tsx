@@ -79,7 +79,7 @@ describe("generation page", () => {
 		expect(screen.queryByText(/no longer exist/)).toBeNull();
 	});
 
-	it("shows the project's instructions and documents with their sources", async () => {
+	it("shows the project's name, instructions and documents with their sources", async () => {
 		mockApi(
 			routes(
 				() => snapshot(),
@@ -87,6 +87,10 @@ describe("generation page", () => {
 					...context,
 					system: [
 						{ source: "settings", text: "Be brief" },
+						{
+							source: "project_name",
+							text: "<project_name>\nResearch\n</project_name>",
+						},
 						{
 							source: "project_instructions",
 							text: "<project_instructions>\nUse metric units\n</project_instructions>",
@@ -107,11 +111,12 @@ describe("generation page", () => {
 		const sections = within(system).getAllByRole("heading", { level: 4 });
 		expect(sections.map((heading) => heading.textContent)).toEqual([
 			"Settings",
+			"Project name",
 			"Project instructions",
 			"Project documents",
 		]);
 		expect(system).toHaveTextContent(
-			/Project instructions.*Use metric units.*Project documents.*d1: notes\.md \(text\/markdown, 12 chars\)/,
+			/Project name.*Research.*Project instructions.*Use metric units.*Project documents.*d1: notes\.md \(text\/markdown, 12 chars\)/,
 		);
 	});
 

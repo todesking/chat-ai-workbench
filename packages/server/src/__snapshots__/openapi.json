@@ -3705,6 +3705,7 @@
 									"type": "string",
 									"enum": [
 										"settings",
+										"project_name",
 										"project_instructions",
 										"project_documents",
 										"app"
