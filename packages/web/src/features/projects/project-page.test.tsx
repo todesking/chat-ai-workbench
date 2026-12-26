@@ -340,11 +340,7 @@ describe("ProjectPage", () => {
 	it("counts the conversations anew on a conversation's event", async () => {
 		let conversationCount = 3;
 		mockApi([
-			[
-				"GET",
-				/^\/api\/projects\/pr1$/,
-				() => research({ conversationCount }),
-			],
+			["GET", /^\/api\/projects\/pr1$/, () => research({ conversationCount })],
 		]);
 		await renderApp("/p/pr1");
 		const user = userEvent.setup();
