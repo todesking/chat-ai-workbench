@@ -11,6 +11,13 @@ import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
 import {
+	distanceFromEnd,
+	expectAtEnd,
+	expectBelowHeader,
+	offsetInThread,
+	wheel,
+} from "../src/thread-scroll.ts";
+import {
 	asideAssistantMessages,
 	asidePane,
 	assistantMessages,
@@ -18,10 +25,6 @@ import {
 	send,
 	sidebar,
 } from "../src/ui.ts";
-
-// How far from the very end a thread may be and still count as at its end
-// (sub-pixel layout).
-const END_SLACK_PX = 2;
 
 // A reply with paragraphs and a code block, whose highlighting arrives after
 // the text is shown.
@@ -77,27 +80,6 @@ function message(page: Page, id: string | undefined): Locator {
 	return mainThread(page).locator(`article[data-message-id="${id}"]`);
 }
 
-function distanceFromEnd(scroller: Locator): Promise<number> {
-	return scroller.evaluate(
-		(element) =>
-			element.scrollHeight - element.scrollTop - element.clientHeight,
-	);
-}
-
-async function expectAtEnd(scroller: Locator): Promise<void> {
-	await expect
-		.poll(() => distanceFromEnd(scroller))
-		.toBeLessThanOrEqual(END_SLACK_PX);
-}
-
-// How far the top of `target` is from the top of the main thread.
-async function offsetInThread(page: Page, target: Locator): Promise<number> {
-	const thread = await mainThread(page).boundingBox();
-	const box = await target.boundingBox();
-	if (thread === null || box === null) throw new Error("Not visible");
-	return box.y - thread.y;
-}
-
 // Opens `title` from the sidebar (a new navigation).
 async function openFromSidebar(page: Page, title: string): Promise<void> {
 	await sidebar(page).getByRole("link", { name: title }).click();
@@ -128,7 +110,7 @@ test.describe("restoring the main thread's position", () => {
 		await openFromSidebar(page, "Conversation A");
 		const main = mainThread(page);
 		await expectHighlighted(page, COUNT);
-		await expectAtEnd(main);
+		await expectBelowHeader(page, message(page, a.messageIds.at(-1)));
 
 		await main.evaluate((element) => {
 			element.scrollTop = 0;
@@ -186,6 +168,7 @@ test.describe("restoring the main thread's position", () => {
 		await page.goto(`/c/${a.id}`);
 		const main = mainThread(page);
 		await expectHighlighted(page, COUNT);
+		await wheel(page, main, 5000);
 		await expectAtEnd(main);
 
 		await openFromSidebar(page, "Conversation B");
@@ -196,7 +179,7 @@ test.describe("restoring the main thread's position", () => {
 		await expectAtEnd(main);
 	});
 
-	test("opens the conversation at its end from the sidebar", async ({
+	test("opens the conversation at its last reply from the sidebar", async ({
 		page,
 	}) => {
 		await page.goto(`/c/${a.id}`);
@@ -209,7 +192,7 @@ test.describe("restoring the main thread's position", () => {
 
 		await openFromSidebar(page, "Conversation B");
 		await openFromSidebar(page, "Conversation A");
-		await expectAtEnd(main);
+		await expectBelowHeader(page, message(page, a.messageIds.at(-1)));
 	});
 
 	test("comes back to a search hit where it was left, not at the hit", async ({

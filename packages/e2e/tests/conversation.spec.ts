@@ -8,6 +8,7 @@ import {
 import { expect, test } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
 import { nextFrames } from "../src/selection.ts";
+import { settledScrollTop, wheel } from "../src/thread-scroll.ts";
 import {
 	assistantMessages,
 	chooseConversationAction,
@@ -649,7 +650,10 @@ test("keeps the reply's last row above the composer while reading it", async ({
 	const reply = assistantMessages(page);
 	await expect(reply.getByText("Line 80", { exact: true })).toBeAttached();
 
-	// Halfway through the reply.
+	// Halfway through the reply. The wheel ends keeping the reply's start in
+	// place, which a script's scrolling does not.
+	await wheel(page, mainThread(page), 100);
+	await settledScrollTop(mainThread(page));
 	await reply.getByText("Line 30", { exact: true }).evaluate((element) => {
 		element.scrollIntoView({ block: "center" });
 	});

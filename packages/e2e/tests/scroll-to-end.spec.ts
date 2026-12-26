@@ -12,6 +12,12 @@ import { expect, test, useServerConfig } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
 import { e2eConfig } from "../src/server.ts";
 import {
+	distanceFromEnd,
+	expectAtEnd,
+	settledScrollTop,
+	wheel,
+} from "../src/thread-scroll.ts";
+import {
 	animationsFinished,
 	asideAssistantMessages,
 	asidePane,
@@ -20,50 +26,6 @@ import {
 	mainThread,
 	send,
 } from "../src/ui.ts";
-
-// How far from the very end a thread may be and still count as at its end
-// (sub-pixel layout).
-const END_SLACK_PX = 2;
-
-function distanceFromEnd(scroller: Locator): Promise<number> {
-	return scroller.evaluate(
-		(element) =>
-			element.scrollHeight - element.scrollTop - element.clientHeight,
-	);
-}
-
-async function expectAtEnd(scroller: Locator): Promise<void> {
-	await expect
-		.poll(() => distanceFromEnd(scroller))
-		.toBeLessThanOrEqual(END_SLACK_PX);
-}
-
-// The scroll position once it has stopped moving for a few frames (wheel
-// scrolling may be animated).
-async function settledScrollTop(scroller: Locator): Promise<number> {
-	return scroller.evaluate(
-		(element) =>
-			new Promise<number>((resolve) => {
-				let last = element.scrollTop;
-				let still = 0;
-				const step = () => {
-					if (element.scrollTop === last) still++;
-					else still = 0;
-					last = element.scrollTop;
-					if (still >= 5) resolve(last);
-					else requestAnimationFrame(step);
-				};
-				requestAnimationFrame(step);
-			}),
-	);
-}
-
-async function wheel(page: Page, scroller: Locator, deltaY: number) {
-	const box = await scroller.boundingBox();
-	if (box === null) throw new Error("Not visible");
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
-	await page.mouse.wheel(0, deltaY);
-}
 
 function paragraph(n: number): string {
 	return `Paragraph ${n} ${"goes on with more words to wrap over several lines of the thread, ".repeat(6)}`;
