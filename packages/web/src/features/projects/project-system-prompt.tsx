@@ -1,0 +1,76 @@
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { updateProject } from "../../api/mutations.ts";
+import type { Project } from "../../api/types.ts";
+import { Field } from "../../components/common/field.tsx";
+import { Textarea } from "../../components/ui/textarea.tsx";
+import { SaveButton } from "./save-button.tsx";
+import { UnsavedChangesDialog } from "./unsaved-changes-dialog.tsx";
+
+// Blank instructions are saved as none.
+function toInstructions(text: string): string | null {
+	return text.trim() === "" ? null : text;
+}
+
+export function ProjectSystemPrompt({ project }: { project: Project }) {
+	const saved = project.instructions ?? "";
+	// Null until edited: the text then follows the fetched project.
+	const [draft, setDraft] = useState<string | null>(null);
+	const save = useMutation({
+		...updateProject,
+		onSuccess: () => {
+			toast.success("Saved");
+		},
+	});
+	const unsaved =
+		draft !== null &&
+		(save.isPending || toInstructions(draft) !== toInstructions(saved));
+
+	const submit = () => {
+		if (!unsaved || save.isPending) return;
+		save.mutate(
+			{ id: project.id, patch: { instructions: toInstructions(draft) } },
+			{
+				// Edits made while saving stay unsaved.
+				onSuccess: () =>
+					setDraft((current) => (current === draft ? null : current)),
+			},
+		);
+	};
+
+	return (
+		<form
+			className="flex flex-col gap-3 pt-2"
+			onSubmit={(event) => {
+				event.preventDefault();
+				submit();
+			}}
+		>
+			<Field
+				label="Instructions"
+				hint="Added to the system prompt of every reply in the project, including existing conversations."
+			>
+				{(control) => (
+					<Textarea
+						{...control}
+						className="max-h-96 min-h-48"
+						value={draft ?? saved}
+						onChange={({ target: { value } }) =>
+							// Put back to the saved text, it follows the project again,
+							// except while saving, when that text is about to change.
+							setDraft(value === saved && !save.isPending ? null : value)
+						}
+					/>
+				)}
+			</Field>
+			<div className="flex items-center gap-3">
+				<SaveButton saving={save.isPending} disabled={!unsaved} />
+				{unsaved && (
+					<p className="text-xs text-muted-foreground">Unsaved changes</p>
+				)}
+			</div>
+			<UnsavedChangesDialog unsaved={unsaved} target="the instructions" />
+		</form>
+	);
+}

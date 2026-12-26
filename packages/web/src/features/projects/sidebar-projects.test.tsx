@@ -432,17 +432,23 @@ describe("SidebarProjects", () => {
 			expect(router.state.location.pathname).toBe("/c/c1");
 		});
 
-		it("goes home without asking about a document's unsaved changes", async () => {
-			mockProjects();
-			const { router } = await renderApp("/p/pr1/documents/d1");
-			await userEvent.type(
-				await screen.findByRole("textbox", { name: "Text" }),
-				"!",
-			);
-			await confirmDeletion();
-			await expectDeleted();
-			expect(router.state.location.pathname).toBe("/");
-		});
+		it.each([
+			["a document", "/p/pr1/documents/d1", "Text"],
+			["the instructions", "/p/pr1?tab=system-prompt", "Instructions"],
+		])(
+			"goes home without asking about unsaved changes to %s",
+			async (_name, path, field) => {
+				mockProjects();
+				const { router } = await renderApp(path);
+				await userEvent.type(
+					await screen.findByRole("textbox", { name: field }),
+					"!",
+				);
+				await confirmDeletion();
+				await expectDeleted();
+				expect(router.state.location.pathname).toBe("/");
+			},
+		);
 
 		it("shows a failure in the dialog and stays", async () => {
 			mockApi([

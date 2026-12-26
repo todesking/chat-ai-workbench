@@ -29,7 +29,8 @@ export function DeleteProjectDialog({
 		onMutate: () => ({ leave: shown }),
 		onSuccess: async (_data, _id, { leave }) => {
 			// First, as the page would fetch the project again. Unsaved changes to
-			// a document are not asked about: they can no longer be saved.
+			// its instructions or a document are not asked about: they can no
+			// longer be saved.
 			if (leave) await navigate({ to: "/", ignoreBlocker: true });
 			queryClient.removeQueries({ queryKey: queryKeys.project(project.id) });
 			toast(`Project "${project.name}" moved to the trash`);
