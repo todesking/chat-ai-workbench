@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Db } from "./database.ts";
 import { type Message, messages } from "./schema.ts";
 
@@ -55,4 +55,21 @@ export function getMessagePath(db: Db, leafId: string): MessagePathNode[] {
 // Whether the message or one of its ancestors is the root of an aside.
 export function hasAsideAncestor(db: Db, messageId: string): boolean {
 	return getMessagePath(db, messageId).some((m) => m.aside !== null);
+}
+
+// Reads the tree of a conversation, for looking up several paths in it.
+export function readMessageTree(
+	db: Db,
+	conversationId: string,
+): Map<string, Pick<Message, "id" | "parentId" | "aside">> {
+	const rows = db
+		.select({
+			id: messages.id,
+			parentId: messages.parentId,
+			aside: messages.aside,
+		})
+		.from(messages)
+		.where(eq(messages.conversationId, conversationId))
+		.all();
+	return new Map(rows.map((row) => [row.id, row]));
 }
