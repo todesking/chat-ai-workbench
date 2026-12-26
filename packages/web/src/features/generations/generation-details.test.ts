@@ -67,6 +67,24 @@ describe("usageEntries", () => {
 		]);
 	});
 
+	it("lists cache writes after cache reads", () => {
+		expect(
+			usageEntries({
+				totalTokens: 30,
+				cacheWriteInputTokens: 4,
+				cachedInputTokens: 6,
+			}),
+		).toEqual([
+			{ key: "cachedInputTokens", label: "Cached input tokens", value: 6 },
+			{
+				key: "cacheWriteInputTokens",
+				label: "Cache write input tokens",
+				value: 4,
+			},
+			{ key: "totalTokens", label: "Total tokens", value: 30 },
+		]);
+	});
+
 	it("is empty without usage", () => {
 		expect(usageEntries(null)).toEqual([]);
 		expect(usageEntries({})).toEqual([]);
