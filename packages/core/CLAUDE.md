@@ -32,6 +32,7 @@ After editing `schema.ts`, run `pnpm --filter @caw/core db:generate --name <chan
 
 - Change providers through `Providers`, not `ConfigStore`, which does not clean up their credentials. A provider's ID (its key in `config.json`) never changes; show it to the user with `providerLabel`.
 - `AppEventBus` tells what changed, never the new values. `GenerationEventHub` is unrelated: it carries the progress of single generations.
+- Change conversations and projects through `src/operations` (posting messages and purging: `GenerationRunner`), not the functions of `src/db` and `src/projects`, which publish nothing.
 
 ## Generations and tools
 
