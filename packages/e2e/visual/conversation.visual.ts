@@ -10,6 +10,7 @@ import {
 import { expect } from "../src/fixtures.ts";
 import { openReply, type SceneContext, scene } from "../src/scene.ts";
 import { DEFAULT_PRESET_ID, e2eConfig, PROVIDER } from "../src/server.ts";
+import { settledScrollTop, wheel } from "../src/thread-scroll.ts";
 import {
 	asideAssistantMessages,
 	asideMessageBox,
@@ -85,6 +86,10 @@ scene(
 			title: "Ferries between Dar es Salaam and Zanzibar",
 		});
 		await expect(messageBox(page)).toBeVisible();
+		// Unlike a script's scrolling, the wheel ends keeping the reply's start
+		// in place.
+		await wheel(page, mainThread(page), -100);
+		await settledScrollTop(mainThread(page));
 		await mainThread(page).evaluate((e) => e.scrollTo(0, 0));
 		await scrollBehindRow(message, message.locator("pre").first());
 		await shot("code");
