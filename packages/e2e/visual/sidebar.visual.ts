@@ -133,6 +133,42 @@ scene(
 );
 
 scene(
+	"project-menu",
+	{
+		checks: [
+			"Each project has a menu button (three dots) at its right, and these are in one column with those of the conversations below.",
+			"The names of the projects are cut off with an ellipsis before the menu button, and the open project's background is around both its name and its button.",
+			"The menu of the Garden project lists Rename… and Delete, whole and readable.",
+		],
+		views: ["light-wide", "dark-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		await createConversation(api, { title: LONG_TITLE });
+		await createConversation(api, { title: "Short title" });
+		const { id } = await createProject(api, LONG_PROJECT);
+		await createProject(api, "Garden");
+		await page.goto(`/p/${id}`);
+		const box = await showSidebar(context);
+		const area = isNarrow(context) ? {} : { around: [box], margin: 0 };
+		await expect(
+			sidebar(page).getByRole("link", { name: "Short title" }),
+		).toBeVisible();
+		await expect(
+			projectsSection(page).getByRole("link", { name: LONG_PROJECT }),
+		).toHaveAttribute("aria-current", "page");
+		await shot("closed", area);
+		await projectsSection(page)
+			.getByRole("button", { name: "Actions for Garden" })
+			.click();
+		const menu = page.getByRole("menu");
+		await expect(menu).toBeVisible();
+		// Reaches the sidebar's edge and the conversations below.
+		await shot("open", { around: [menu], margin: 260 });
+	},
+);
+
+scene(
 	"settings-links",
 	{
 		checks: [
