@@ -402,7 +402,8 @@ scene(
 	"last-row",
 	{
 		checks: [
-			"The model and the number of tokens are muted at the left, and the aside's button, the version switcher (2/3, or 2/2) and the action icons are at the right, on the same line where there is room.",
+			"The model, the number of tokens and the date and time, separated by middle dots, are muted at the left, and the aside's button, the version switcher (2/3, or 2/2) and the action icons are at the right, on the same line where there is room.",
+			"The question's date and time are at the left of its buttons, in the same size and color as those of the reply.",
 			"The Regenerate button shows two arrows and a small arrow of a menu.",
 			"On the narrow screen and in the aside, what does not fit goes to another line without anything cut off or overlapping.",
 			"In the aside, the row and the composer have the background of what is around them.",
