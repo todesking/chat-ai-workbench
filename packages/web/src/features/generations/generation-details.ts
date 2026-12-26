@@ -64,21 +64,24 @@ export function formatTokens(usage: GenerationUsage | null): string {
 	return `${show(input)} / ${show(output)}`;
 }
 
-const USAGE_FIELDS = [
-	["inputTokens", "Input tokens"],
-	["outputTokens", "Output tokens"],
-	["reasoningTokens", "Reasoning tokens"],
-	["cachedInputTokens", "Cached input tokens"],
-	["totalTokens", "Total tokens"],
-] as const;
+// In display order; a new count fails the type check here until it is listed.
+const USAGE_FIELDS = {
+	inputTokens: "Input tokens",
+	outputTokens: "Output tokens",
+	reasoningTokens: "Reasoning tokens",
+	cachedInputTokens: "Cached input tokens",
+	cacheWriteInputTokens: "Cache write input tokens",
+	totalTokens: "Total tokens",
+} as const satisfies Record<keyof GenerationUsage, string>;
 
 export type UsageEntry = { key: string; label: string; value: number };
 
 // The token counts that the provider reported, in display order.
 export function usageEntries(usage: GenerationUsage | null): UsageEntry[] {
 	if (usage === null) return [];
-	return USAGE_FIELDS.flatMap(([key, label]) => {
-		const value = usage[key];
+	const counts: Partial<Record<string, number>> = usage;
+	return Object.entries(USAGE_FIELDS).flatMap(([key, label]) => {
+		const value = counts[key];
 		return typeof value === "number" ? [{ key, label, value }] : [];
 	});
 }
