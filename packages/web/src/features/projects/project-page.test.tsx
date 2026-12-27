@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../../api/types.ts";
@@ -699,6 +699,41 @@ describe("ProjectPage", () => {
 		await renderApp("/p/gone");
 		expect(
 			await screen.findByText("This project does not exist."),
+		).toBeInTheDocument();
+	});
+
+	it("keeps telling so while a missing project is fetched again", async () => {
+		const response = deferred();
+		let requests = 0;
+		mockApi([
+			[
+				"GET",
+				/^\/api\/projects\/gone$/,
+				async () => {
+					requests += 1;
+					if (requests > 1) await response.promise;
+					return new Reply(404, {
+						error: { code: "not_found", message: "Not found" },
+					});
+				},
+			],
+		]);
+		const { queryClient } = await renderApp("/p/gone");
+		expect(
+			await screen.findByText("This project does not exist."),
+		).toBeInTheDocument();
+		appEvents().onEvent({ type: "conversation", id: "c1", detail: false });
+		await waitFor(() => expect(requests).toBe(2));
+		// The screen follows the query's state a moment later.
+		await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+		expect(
+			screen.getByText("This project does not exist."),
+		).toBeInTheDocument();
+		expect(screen.queryByText(/Loading/)).toBeNull();
+		response.resolve();
+		await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+		expect(
+			screen.getByText("This project does not exist."),
 		).toBeInTheDocument();
 	});
 });

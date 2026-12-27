@@ -233,20 +233,27 @@ function ProjectView({
 
 export function ProjectPage({ projectId }: { projectId: string }) {
 	const project = useQuery(projectQuery(projectId));
-	if (project.isPending) {
-		return (
-			<Page title="Loading...">
-				<Placeholder>Loading the project...</Placeholder>
-			</Page>
-		);
+	// Fetching a failed query without data again makes it pending and drops
+	// its error, which must stay shown.
+	const [lastError, setLastError] = useState(project.error);
+	if (project.error !== null && project.error !== lastError) {
+		setLastError(project.error);
 	}
+	const error = project.error ?? lastError;
 	if (project.data === undefined) {
+		if (!project.isFetched || error === null) {
+			return (
+				<Page title="Loading...">
+					<Placeholder>Loading the project...</Placeholder>
+				</Page>
+			);
+		}
 		return (
 			<Page title="Project">
 				<Placeholder>
-					{project.error.status === 404
+					{error.status === 404
 						? "This project does not exist."
-						: `Failed to load the project: ${project.error.message}`}
+						: `Failed to load the project: ${error.message}`}
 				</Placeholder>
 			</Page>
 		);
