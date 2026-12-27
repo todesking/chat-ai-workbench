@@ -518,6 +518,21 @@ describe("ProjectPage", () => {
 			expect(saveButton()).toBeEnabled();
 		});
 
+		it("compares the text regardless of the kind of line breaks", async () => {
+			const { patches } = mockProject("a\r\nb");
+			const { router, input, user } = await openTab();
+			expect(input).toHaveValue("a\nb");
+			expect(saveButton()).toBeDisabled();
+			await user.type(input, "!");
+			expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+			await user.type(input, "{Backspace}");
+			expect(screen.queryByText("Unsaved changes")).toBeNull();
+			expect(saveButton()).toBeDisabled();
+			await user.click(screen.getByRole("tab", { name: "Chats" }));
+			await waitFor(() => expect(router.state.location.search).toEqual({}));
+			expect(patches()).toEqual([]);
+		});
+
 		it("asks before another tab is shown with unsaved changes", async () => {
 			mockProject("Be brief.");
 			const { router, input, user } = await openTab();

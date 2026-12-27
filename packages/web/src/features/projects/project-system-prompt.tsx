@@ -14,7 +14,8 @@ function toInstructions(text: string): string | null {
 }
 
 export function ProjectSystemPrompt({ project }: { project: Project }) {
-	const saved = project.instructions ?? "";
+	// With line breaks as a textarea gives them, for comparing.
+	const saved = (project.instructions ?? "").replace(/\r\n?/g, "\n");
 	// Null until edited: the text then follows the fetched project.
 	const [draft, setDraft] = useState<string | null>(null);
 	const save = useMutation({
