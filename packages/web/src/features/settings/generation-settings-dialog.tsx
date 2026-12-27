@@ -19,7 +19,7 @@ export type SettingsDialogProps = {
 	// What the changes are computed against; undefined while loading.
 	base: GenerationSettings | undefined;
 	presets?: readonly Preset[];
-	// Shown instead of the editor when the settings cannot be loaded.
+	// Shown instead of the editor while there is no `initial`.
 	error?: string | null;
 	// Receives the changes from `base` as a JSON Merge Patch.
 	onSubmit: (patch: JsonObject) => unknown;
@@ -86,14 +86,14 @@ export function GenerationSettingsDialog(props: SettingsDialogProps) {
 			description={description}
 			onOpenChange={onOpenChange}
 		>
-			{error != null ? (
+			{initial !== undefined ? (
+				<Body {...props} initial={initial} />
+			) : error != null ? (
 				<p className="pb-4 text-sm text-destructive">{error}</p>
-			) : initial === undefined ? (
+			) : (
 				<p className="pb-4 text-sm text-muted-foreground">
 					Loading the settings...
 				</p>
-			) : (
-				<Body {...props} initial={initial} />
 			)}
 		</DialogFrame>
 	);
