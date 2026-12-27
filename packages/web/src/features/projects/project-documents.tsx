@@ -242,18 +242,17 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
 			</Placeholder>
 		);
 	} else {
-		content = <DocumentTable documents={documents.data} />;
-		if (documents.data.some(hasNoText)) {
-			content = (
-				<>
-					{content}
+		content = (
+			<>
+				<DocumentTable documents={documents.data} />
+				{documents.data.some(hasNoText) && (
 					<p className="text-xs text-muted-foreground">
 						No text could be extracted from the PDFs marked "No text extracted"
 						(such as scans), so conversations cannot read them.
 					</p>
-				</>
-			);
-		}
+				)}
+			</>
+		);
 	}
 	return (
 		<div className="flex flex-col gap-3">
