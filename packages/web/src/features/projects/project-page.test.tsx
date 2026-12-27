@@ -502,7 +502,11 @@ describe("ProjectPage", () => {
 			const { router, input, user } = await openTab();
 			await user.type(input, "!");
 			await user.click(saveButton());
-			expect(await screen.findByText(/boom/)).toBeInTheDocument();
+			await waitFor(() =>
+				expect(shownToasts()).toEqual([
+					['Could not save the instructions of the project "Research"', "boom"],
+				]),
+			);
 			await waitFor(() => expect(saveButton()).toBeEnabled());
 			expect(input).toBeInTheDocument();
 			expect(input).toHaveValue("Be brief.!");
@@ -924,6 +928,30 @@ describe("ProjectPage", () => {
 			expect(
 				api.requests.filter((r) => r.method === "POST").map((r) => r.path),
 			).toEqual(["/api/projects/pr1/restore"]);
+		});
+
+		it("tells when it cannot be restored", async () => {
+			mockApi([
+				...presetRoutes,
+				["GET", /^\/api\/projects\/pr1$/, () => research({ deletedAt: 5 })],
+				[
+					"POST",
+					/^\/api\/projects\/pr1\/restore$/,
+					() =>
+						new Reply(500, {
+							error: { code: "internal", message: "Disk full" },
+						}),
+				],
+			]);
+			await renderApp("/p/pr1");
+			await userEvent.click(
+				await screen.findByRole("button", { name: "Restore" }),
+			);
+			await waitFor(() =>
+				expect(shownToasts()).toEqual([
+					['Could not restore the project "Research"', "Disk full"],
+				]),
+			);
 		});
 
 		it("shows the normal page when restored elsewhere", async () => {

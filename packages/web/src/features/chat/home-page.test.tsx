@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../api/queries.ts";
 import { conversation, message } from "../../test-fixtures.ts";
@@ -9,6 +10,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 vi.mock("../../api/generation-stream.ts", () => ({
@@ -42,6 +44,8 @@ describe("HomePage", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("creates a conversation on the first send and opens it", async () => {
@@ -66,7 +70,9 @@ describe("HomePage", () => {
 		const textbox = await screen.findByRole("textbox", { name: "Message" });
 		await user.type(textbox, "Hello");
 		await user.keyboard("{Control>}{Enter}{/Control}");
-		expect(await screen.findByText("Oops")).toBeInTheDocument();
+		await waitFor(() =>
+			expect(shownToasts()).toEqual([["Could not send the message", "Oops"]]),
+		);
 		expect(router.state.location.pathname).toBe("/");
 		expect(textbox).toHaveValue("Hello");
 		expect(

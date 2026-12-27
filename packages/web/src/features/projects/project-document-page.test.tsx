@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDocumentDetail } from "../../api/types.ts";
 import { project, projectDocument } from "../../test-fixtures.ts";
@@ -10,6 +11,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 vi.mock("../../api/generation-stream.ts", () => ({
@@ -59,6 +61,8 @@ function patches(api: ReturnType<typeof mockApi>) {
 describe("project document page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("edits and saves a text document", async () => {
@@ -289,6 +293,29 @@ describe("project document page", () => {
 		expect(
 			await screen.findByRole("tab", { name: "Documents", selected: true }),
 		).toBeInTheDocument();
+	});
+
+	it("tells of a failed save by the saved name, keeping the edits", async () => {
+		mockApi([
+			...routes(() => memo()),
+			[
+				"PATCH",
+				/^\/api\/projects\/pr1\/documents\/d1$/,
+				() =>
+					new Reply(500, { error: { code: "internal", message: "Disk full" } }),
+			],
+		]);
+		await renderApp("/p/pr1/documents/d1");
+		const name = await screen.findByRole("textbox", { name: "Name" });
+		await userEvent.clear(name);
+		await userEvent.type(name, "Notes");
+		await userEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(shownToasts()).toEqual([
+				['Could not save the document "Memo"', "Disk full"],
+			]),
+		);
+		expect(name).toHaveValue("Notes");
 	});
 
 	describe("left while saving", () => {
