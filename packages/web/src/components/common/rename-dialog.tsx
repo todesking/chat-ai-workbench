@@ -3,14 +3,14 @@ import { TextField } from "./field.tsx";
 import { FormDialog } from "./form-dialog.tsx";
 
 // An open dialog editing the name of something; render it only while it
-// should be shown. `onSave` gets the trimmed name; its error is shown
-// in the dialog.
+// should be shown. `onSave` gets the trimmed name.
 export function RenameDialog({
 	title,
 	description,
 	label,
 	currentName,
 	maxLength,
+	failureTitle,
 	onSave,
 	onOpenChange,
 }: {
@@ -21,6 +21,8 @@ export function RenameDialog({
 	// Empty for something without a name yet.
 	currentName: string;
 	maxLength?: number;
+	// See `useSubmit`; with the current name.
+	failureTitle: string;
 	onSave: (name: string) => Promise<unknown>;
 	onOpenChange: (open: boolean) => void;
 }) {
@@ -32,6 +34,7 @@ export function RenameDialog({
 			title={title}
 			description={description}
 			submitLabel="Save"
+			failureTitle={failureTitle}
 			submitDisabled={trimmed === "" || trimmed === currentName}
 			onSubmit={async () => {
 				await onSave(trimmed);

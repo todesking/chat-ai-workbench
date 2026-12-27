@@ -196,6 +196,7 @@ export function ChatGptSignIn({
 					title={`Sign out of ChatGPT for ${label}?`}
 					description="Generating with this provider fails until you sign in again."
 					confirmLabel="Sign out"
+					failureTitle={`Could not sign out of ChatGPT for "${label}"`}
 					onConfirm={signOut}
 					onOpenChange={(open) => {
 						if (!open) setConfirmingSignOut(false);

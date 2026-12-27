@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import { useMounted } from "../../lib/use-mounted.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -29,8 +28,8 @@ type FormProps = Pick<FrameProps, "size" | "onOpenChange" | "children"> & {
 	// Tells that fields are marked with errors.
 	invalid?: boolean;
 	submitDisabled?: boolean;
-	// Whether a failure is shown here; false when the caller shows it.
-	showError?: boolean;
+	// See `useSubmit`.
+	failureTitle: string | null;
 };
 
 // The open dialog around a `DialogForm`, for one that shows something else
@@ -66,20 +65,18 @@ export function DialogForm({
 	onSubmit,
 	invalid = false,
 	submitDisabled = false,
-	showError = true,
+	failureTitle,
 	onOpenChange,
 	children,
 }: FormProps) {
-	const mounted = useMounted();
-	const { submit, pending, error } = useSubmit(async () => {
-		const submitted = (await onSubmit()) !== false;
-		// Once closed, it would close the one opened after it.
-		if (submitted && mounted.current) onOpenChange(false);
+	const { submit, pending, error } = useSubmit(onSubmit, {
+		failureTitle,
+		onClose: () => onOpenChange(false),
 	});
 	const large = size === "large";
 	const messageClass = cn("text-xs text-destructive", large && "mr-auto");
 	const message =
-		showError && error !== null ? (
+		error !== null ? (
 			<p role="alert" className={messageClass}>
 				{error}
 			</p>

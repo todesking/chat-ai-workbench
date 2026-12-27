@@ -107,7 +107,7 @@ function NewDocumentDialog({
 
 	const create = useMutation({
 		...createProjectDocument,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 		onSuccess: (document) => {
 			if (mounted.current) {
@@ -136,6 +136,7 @@ function NewDocumentDialog({
 			title="New text document"
 			description="Create an empty Markdown document and open it for editing."
 			maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
+			failureTitle={(name) => `Could not create the document "${name}"`}
 			onCreate={(name) => create.mutateAsync({ projectId, name })}
 			onOpenChange={onOpenChange}
 		/>
@@ -151,7 +152,7 @@ function DeleteDocumentDialog({
 }) {
 	const remove = useMutation({
 		...deleteProjectDocument,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 		onSuccess: () => {
 			toast(`Document "${document.name}" deleted`);
@@ -162,6 +163,7 @@ function DeleteDocumentDialog({
 			title={`Delete "${document.name}"?`}
 			description="The document is deleted for good. Conversations in the project can no longer read it."
 			confirmLabel="Delete document"
+			failureTitle={`Could not delete the document "${document.name}"`}
 			onConfirm={() =>
 				remove.mutateAsync({
 					projectId: document.projectId,

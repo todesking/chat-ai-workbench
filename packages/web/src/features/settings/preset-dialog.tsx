@@ -33,7 +33,7 @@ export function PresetDialog({
 }) {
 	const save = useMutation({
 		...savePreset,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 	});
 	const [name, setName] = useState(existing?.name ?? "");
@@ -70,6 +70,11 @@ export function PresetDialog({
 			title={existing === undefined ? "Add preset" : `Edit ${existing.name}`}
 			description="A named set of generation settings to start conversations from."
 			submitLabel="Save"
+			failureTitle={
+				existing === undefined
+					? `Could not add the preset "${name.trim()}"`
+					: `Could not save the preset "${existing.name}"`
+			}
 			invalid={hasErrors}
 			onSubmit={submit}
 			onOpenChange={onOpenChange}

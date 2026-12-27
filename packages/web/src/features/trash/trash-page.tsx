@@ -200,6 +200,8 @@ function TrashedProjects() {
 						</>
 					}
 					confirmLabel="Delete permanently"
+					// Closes at once; the mutation tells of its failure.
+					failureTitle={null}
 					onConfirm={async () => purge.mutate(purgeTarget.id)}
 					onOpenChange={(open) => {
 						if (!open) setPurgeTarget(null);
@@ -295,6 +297,8 @@ export function TrashPage() {
 						</>
 					}
 					confirmLabel="Delete permanently"
+					// Closes at once; the mutation tells of its failure.
+					failureTitle={null}
 					onConfirm={async () => purge.mutate(purgeTarget.id)}
 					onOpenChange={(open) => {
 						if (!open) setPurgeTarget(null);

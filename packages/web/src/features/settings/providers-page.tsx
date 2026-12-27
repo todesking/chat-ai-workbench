@@ -226,7 +226,7 @@ export function ProvidersPage() {
 
 	const remove = useMutation({
 		...deleteProvider,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 	});
 
@@ -279,6 +279,7 @@ export function ProvidersPage() {
 					title={`Delete ${providerLabel(deleting.id, list)}?`}
 					description="Presets and conversations that use this provider are kept, but generating with them fails until a provider with the same ID is added."
 					confirmLabel="Delete"
+					failureTitle={`Could not delete the provider "${providerLabel(deleting.id, list)}"`}
 					onConfirm={() => remove.mutateAsync(deleting.id)}
 					onOpenChange={(open) => {
 						if (!open) setDeleting(null);

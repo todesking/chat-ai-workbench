@@ -19,7 +19,7 @@ export function NewProjectDialog({
 
 	const create = useMutation({
 		...createProject,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 		onSuccess: (project) => {
 			if (mounted.current) {
@@ -48,6 +48,7 @@ export function NewProjectDialog({
 			title="New project"
 			description="Group conversations with shared instructions and documents."
 			maxLength={PROJECT_NAME_MAX_LENGTH}
+			failureTitle={(name) => `Could not create the project "${name}"`}
 			onCreate={(name) => create.mutateAsync(name)}
 			onOpenChange={onOpenChange}
 		/>

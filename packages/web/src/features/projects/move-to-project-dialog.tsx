@@ -17,11 +17,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../../components/ui/dialog.tsx";
-import { useMounted } from "../../lib/use-mounted.ts";
 
 // An open dialog choosing the project to move a conversation to (any but
 // `currentProjectId`); render it only while it should be shown. It closes once
-// `onMove` resolves, and shows its error.
+// `onMove` resolves, and tells of its error.
 export function MoveToProjectDialog({
 	title,
 	currentProjectId,
@@ -36,11 +35,9 @@ export function MoveToProjectDialog({
 }) {
 	const projects = useQuery(projectListQuery);
 	const [search, setSearch] = useState("");
-	const mounted = useMounted();
-	const { submit, pending, error } = useSubmit(async (projectId: string) => {
-		await onMove(projectId);
-		// Once closed, it would close the one opened after it.
-		if (mounted.current) onOpenChange(false);
+	const { submit, pending, error } = useSubmit(onMove, {
+		failureTitle: `Could not move the conversation "${title}"`,
+		onClose: () => onOpenChange(false),
 	});
 	const term = search.trim().toLocaleLowerCase();
 	const choices = (projects.data ?? []).filter(

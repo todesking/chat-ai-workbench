@@ -279,7 +279,7 @@ function ConversationItems({
 
 // The list with the dialogs its menus open, which stay whatever the list shows.
 export function ConversationList() {
-	// Errors are shown in the dialogs.
+	// The dialogs tell of errors.
 	const meta = { suppressErrorToast: true };
 	const rename = useMutation({ ...renameConversation, meta });
 	const move = useMutation({ ...moveConversation, meta });
@@ -294,6 +294,7 @@ export function ConversationList() {
 					description="Set the title of this conversation."
 					label="Title"
 					currentName={renaming.title ?? ""}
+					failureTitle={`Could not rename the conversation "${renaming.title ?? UNTITLED}"`}
 					onSave={(title) => rename.mutateAsync({ id: renaming.id, title })}
 					onOpenChange={(open) => {
 						if (!open) setRenaming(null);

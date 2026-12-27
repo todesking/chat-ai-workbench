@@ -19,7 +19,7 @@ export function ProjectSettingsDialog({
 }) {
 	const update = useMutation({
 		...updateProject,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 	});
 	const presets = useQuery(presetsQuery);
@@ -50,6 +50,7 @@ export function ProjectSettingsDialog({
 			title="Project settings"
 			description="The name of the project, and the preset of new chats in it."
 			submitLabel="Save"
+			failureTitle={`Could not save the settings of the project "${project.name}"`}
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
 		>

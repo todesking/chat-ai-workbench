@@ -160,7 +160,7 @@ export function PresetsPage() {
 
 	const remove = useMutation({
 		...deletePreset,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 	});
 
@@ -223,6 +223,7 @@ export function PresetsPage() {
 							: "Conversations that started from it keep their settings."
 					}
 					confirmLabel="Delete"
+					failureTitle={`Could not delete the preset "${deleting.name}"`}
 					onConfirm={() => remove.mutateAsync(deleting.id)}
 					onOpenChange={(open) => {
 						if (!open) setDeleting(null);
