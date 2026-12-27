@@ -1,10 +1,12 @@
-import type { ContentPart } from "@caw/shared";
+import type { Config, ContentPart } from "@caw/shared";
 import type { Locator, Page } from "@playwright/test";
 import {
+	createConversation,
 	importConversation,
 	postedMessage,
 	regenerate,
 	sendAside,
+	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";
@@ -22,6 +24,19 @@ import {
 
 const LONG_MODEL =
 	"vendor/a-model-with-an-extremely-long-name-2026-12-01-preview";
+
+function longModelConfig(llmURL: string): Config {
+	return {
+		...e2eConfig(llmURL),
+		presets: [
+			{
+				id: DEFAULT_PRESET_ID,
+				name: "Fake",
+				settings: { provider: PROVIDER, model: LONG_MODEL },
+			},
+		],
+	};
+}
 
 const PARAGRAPH =
 	"The ferries leave the harbour in the morning and in the afternoon, and their number changes with the wind, the tide and the season of the year.";
@@ -442,16 +457,7 @@ scene(
 			"On the narrow screen and in the aside, what does not fit goes to another line without anything cut off or overlapping.",
 			"In the aside, the row and the composer have the background of what is around them.",
 		],
-		config: (llmURL) => ({
-			...e2eConfig(llmURL),
-			presets: [
-				{
-					id: DEFAULT_PRESET_ID,
-					name: "Fake",
-					settings: { provider: PROVIDER, model: LONG_MODEL },
-				},
-			],
-		}),
+		config: longModelConfig,
 		views: ["light-wide", "dark-narrow"],
 	},
 	async (context) => {
@@ -464,5 +470,53 @@ scene(
 			asideAssistantMessages(page).last().getByText("2/2"),
 		).toBeVisible();
 		await shot("aside");
+	},
+);
+
+scene(
+	"ended-early",
+	{
+		checks: [
+			"Except in the images named end, the start of the reply is at the top of the thread and its last row is right above the composer.",
+			"The last row starts with Failed in red, or with Aborted in the color of warnings, in a heavier font than the muted model, tokens and time after it.",
+			"Failed and Aborted are easy to read on the background, and stand out from the rest of the row.",
+			"On the narrow screen the long model name wraps without anything cut off or overlapping, and the buttons are whole.",
+			"In the images named end, the box with the error is above the row, and Aborted is only in the row.",
+		],
+		config: longModelConfig,
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, llm, page, shot }) => {
+		llm.usage = () => ({ prompt_tokens: 1_234_567, completion_tokens: 8_900 });
+		for (const outcome of ["Failed", "Aborted"] as const) {
+			const { id } = await createConversation(api, { title: "Ferries" });
+			// The first step's tokens are known when the second one ends early.
+			llm.replyToolCalls([{ name: "web_fetch", arguments: { url: "none" } }]);
+			const stream = llm.replyStream();
+			const posted = await sendMessage(
+				api,
+				id,
+				null,
+				"When do the ferries leave?",
+				{ tools: { web_fetch: {} } },
+			);
+			await stream.send(paragraphs(16));
+			await page.goto(`/c/${id}`);
+			const message = assistantMessages(page);
+			await expect(message.getByText(PARAGRAPH)).toHaveCount(16);
+			if (outcome === "Failed") await stream.abort();
+			else {
+				await api.api.generations[":id"].abort.$post({
+					param: { id: posted.generation?.id ?? "" },
+				});
+			}
+			await waitForConversation(api, id);
+			await page.reload();
+			await expect(message.getByText(outcome, { exact: true })).toBeVisible();
+			await shot(outcome.toLowerCase());
+			await wheel(page, mainThread(page), 10_000);
+			await settledScrollTop(mainThread(page));
+			await shot(`${outcome.toLowerCase()}-end`);
+		}
 	},
 );
