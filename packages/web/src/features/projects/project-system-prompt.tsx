@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import { updateProject } from "../../api/mutations.ts";
 import type { Project } from "../../api/types.ts";
@@ -13,15 +13,32 @@ function toInstructions(text: string): string | null {
 	return text.trim() === "" ? null : text;
 }
 
-export function ProjectSystemPrompt({ project }: { project: Project }) {
+// Null until edited: the text then follows the fetched project.
+export type InstructionsDraft = string | null;
+
+export function ProjectSystemPrompt({
+	project,
+	draft,
+	setDraft,
+}: {
+	project: Project;
+	draft: InstructionsDraft;
+	setDraft: Dispatch<SetStateAction<InstructionsDraft>>;
+}) {
 	// With line breaks as a textarea gives them, for comparing.
 	const saved = (project.instructions ?? "").replace(/\r\n?/g, "\n");
-	// Null until edited: the text then follows the fetched project.
-	const [draft, setDraft] = useState<string | null>(null);
 	const save = useMutation({
 		...updateProject,
-		onSuccess: () => {
+		// Not a callback of `mutate`, which would not be called once the project's
+		// move to the trash has unmounted this.
+		onSuccess: (_project, { patch }) => {
 			toast.success("Saved");
+			// Edits made while saving stay unsaved.
+			setDraft((current) =>
+				current !== null && toInstructions(current) === patch.instructions
+					? null
+					: current,
+			);
 		},
 	});
 	const unsaved =
@@ -30,14 +47,10 @@ export function ProjectSystemPrompt({ project }: { project: Project }) {
 
 	const submit = () => {
 		if (!unsaved || save.isPending) return;
-		save.mutate(
-			{ id: project.id, patch: { instructions: toInstructions(draft) } },
-			{
-				// Edits made while saving stay unsaved.
-				onSuccess: () =>
-					setDraft((current) => (current === draft ? null : current)),
-			},
-		);
+		save.mutate({
+			id: project.id,
+			patch: { instructions: toInstructions(draft) },
+		});
 	};
 
 	return (
@@ -71,7 +84,11 @@ export function ProjectSystemPrompt({ project }: { project: Project }) {
 					<p className="text-xs text-muted-foreground">Unsaved changes</p>
 				)}
 			</div>
-			<UnsavedChangesDialog unsaved={unsaved} target="the instructions" />
+			<UnsavedChangesDialog
+				unsaved={unsaved}
+				target="the instructions"
+				onDiscard={() => setDraft(null)}
+			/>
 		</form>
 	);
 }

@@ -14,10 +14,13 @@ import {
 export function UnsavedChangesDialog({
 	unsaved,
 	target,
+	onDiscard,
 }: {
 	unsaved: boolean;
 	// What was changed, as in "this document".
 	target: string;
+	// For changes that outlive the fields.
+	onDiscard?: () => void;
 }) {
 	const blocker = useBlocker({
 		shouldBlockFn: () => unsaved,
@@ -43,7 +46,14 @@ export function UnsavedChangesDialog({
 					<Button type="button" variant="outline" onClick={blocker.reset}>
 						Keep editing
 					</Button>
-					<Button type="button" variant="destructive" onClick={blocker.proceed}>
+					<Button
+						type="button"
+						variant="destructive"
+						onClick={() => {
+							onDiscard?.();
+							blocker.proceed();
+						}}
+					>
 						Discard changes
 					</Button>
 				</DialogFooter>
