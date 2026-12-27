@@ -121,7 +121,10 @@ export function useConversationToc({
 						id: message.id,
 						role: "assistant",
 						headings: headings.get(message.id) ?? [],
-						versions: siblingsOf(children, message).length,
+						// A user message can be a sibling of a reply in imported trees.
+						versions: siblingsOf(children, message).filter(
+							(sibling) => sibling.role === "assistant",
+						).length,
 					},
 		);
 		return buildToc(toc);

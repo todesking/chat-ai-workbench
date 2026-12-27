@@ -268,6 +268,12 @@ describe("POST /api/conversations/import", () => {
 				"validation_error",
 			],
 			[
+				"a time that a Date cannot hold",
+				{ messages: [message("u1", null, "user", 8.64e15 + 1)] },
+				400,
+				"validation_error",
+			],
+			[
 				"an unknown active leaf",
 				{ activeLeafKey: "nope" },
 				400,

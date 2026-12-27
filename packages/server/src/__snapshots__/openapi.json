@@ -37,15 +37,21 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"updatedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"deletedAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"projectId": {
@@ -107,6 +113,8 @@
 					"updatedAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "When the conversation was last updated in that service, as of the import"
 					}
 				},
@@ -171,15 +179,21 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"updatedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"deletedAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"projectId": {
@@ -544,15 +558,21 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"updatedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"deletedAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"projectId": {
@@ -1004,6 +1024,8 @@
 										},
 										"publishedAt": {
 											"type": "integer",
+											"minimum": -8640000000000000,
+											"maximum": 8640000000000000,
 											"description": "Unix time (ms)"
 										}
 									},
@@ -1043,6 +1065,8 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"aside": {
@@ -1197,10 +1221,14 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"updatedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"source": {
@@ -1491,6 +1519,8 @@
 										},
 										"publishedAt": {
 											"type": "integer",
+											"minimum": -8640000000000000,
+											"maximum": 8640000000000000,
 											"description": "Unix time (ms)"
 										}
 									},
@@ -1545,6 +1575,8 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"model": {
@@ -1971,11 +2003,15 @@
 					},
 					"startedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"finishedAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"messageId": {
@@ -2234,6 +2270,8 @@
 										},
 										"publishedAt": {
 											"type": "integer",
+											"minimum": -8640000000000000,
+											"maximum": 8640000000000000,
 											"description": "Unix time (ms)"
 										}
 									},
@@ -2304,11 +2342,15 @@
 								},
 								"startedAt": {
 									"type": "integer",
+									"minimum": -8640000000000000,
+									"maximum": 8640000000000000,
 									"description": "Unix time (ms)"
 								},
 								"finishedAt": {
 									"type": "integer",
 									"nullable": true,
+									"minimum": -8640000000000000,
+									"maximum": 8640000000000000,
 									"description": "Unix time (ms)"
 								},
 								"attempts": {
@@ -2444,11 +2486,15 @@
 								},
 								"startedAt": {
 									"type": "integer",
+									"minimum": -8640000000000000,
+									"maximum": 8640000000000000,
 									"description": "Unix time (ms)"
 								},
 								"finishedAt": {
 									"type": "integer",
 									"nullable": true,
+									"minimum": -8640000000000000,
+									"maximum": 8640000000000000,
 									"description": "Unix time (ms)"
 								},
 								"isError": {
@@ -2815,6 +2861,8 @@
 												},
 												"publishedAt": {
 													"type": "integer",
+													"minimum": -8640000000000000,
+													"maximum": 8640000000000000,
 													"description": "Unix time (ms)"
 												}
 											},
@@ -3234,19 +3282,27 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"updatedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"deletedAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "When the project was moved to the trash (null: out of the trash)"
 					},
 					"lastActivityAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "The newest `updatedAt` of the project's conversations out of the trash, or `createdAt` when there is none"
 					},
 					"documentCount": {
@@ -3364,10 +3420,14 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"updatedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					}
 				},
@@ -3455,10 +3515,14 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"updatedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"text": {
@@ -3596,11 +3660,15 @@
 					},
 					"startedAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"finishedAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"messageId": {
@@ -3655,6 +3723,8 @@
 							"properties": {
 								"startedAt": {
 									"type": "integer",
+									"minimum": -8640000000000000,
+									"maximum": 8640000000000000,
 									"description": "Unix time (ms)"
 								},
 								"responseChunks": {
@@ -4067,6 +4137,8 @@
 																			},
 																			"publishedAt": {
 																				"type": "integer",
+																				"minimum": -8640000000000000,
+																				"maximum": 8640000000000000,
 																				"description": "Unix time (ms)"
 																			}
 																		},
@@ -4403,6 +4475,8 @@
 															},
 															"publishedAt": {
 																"type": "integer",
+																"minimum": -8640000000000000,
+																"maximum": 8640000000000000,
 																"description": "Unix time (ms)"
 															}
 														},
@@ -4893,6 +4967,8 @@
 					"expiresAt": {
 						"type": "integer",
 						"nullable": true,
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "When the current access token expires (it is refreshed automatically)"
 					}
 				},
@@ -4911,6 +4987,8 @@
 					},
 					"expiresAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "When the sign-in request expires"
 					}
 				},
@@ -5666,6 +5744,8 @@
 					},
 					"createdAt": {
 						"type": "integer",
+						"minimum": -8640000000000000,
+						"maximum": 8640000000000000,
 						"description": "Unix time (ms)"
 					},
 					"segments": {

@@ -18,6 +18,7 @@ import {
 	chooseRegenerate,
 	mainThread,
 	send,
+	userMessages,
 } from "../src/ui.ts";
 
 const COUNT = 4;
@@ -152,10 +153,7 @@ for (const { layout, viewport, inSheet } of [
 
 			// The number is a part of the entry.
 			await number.click();
-			await expectJustBelowHeader(
-				page,
-				mainThread(page).getByRole("article", { name: "User message" }),
-			);
+			await expectJustBelowHeader(page, userMessages(page));
 
 			const stream = llm.replyStream();
 			await chooseRegenerate(page, assistantMessages(page).last());
@@ -198,9 +196,7 @@ test.describe("the table of contents", () => {
 		await toc(page)
 			.getByRole("button", { name: "Question 3", exact: true })
 			.click();
-		const question = mainThread(page)
-			.getByRole("article", { name: "User message" })
-			.filter({ hasText: "Question 3" });
+		const question = userMessages(page).filter({ hasText: "Question 3" });
 		await expectJustBelowHeader(page, question);
 	});
 
