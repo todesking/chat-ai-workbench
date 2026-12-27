@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ApiRoute,
 	chooseModel,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -325,6 +326,83 @@ describe("presets page", () => {
 		await confirmDelete(dialog);
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(listed()).toBeGreaterThan(before);
+	});
+
+	describe("a dialog opened after another whose response is late", () => {
+		// `respond` lets the change of "Fast" through, and waits for the list
+		// without that name.
+		async function holdChanges() {
+			const held = deferred();
+			let presets = PRESETS;
+			presetApi(undefined, [
+				["GET", /^\/api\/presets$/, () => presets],
+				[
+					"DELETE",
+					/^\/api\/presets\/a$/,
+					async () => {
+						await held.promise;
+						presets = presets.filter((p) => p.id !== "a");
+						return undefined;
+					},
+				],
+				[
+					"PATCH",
+					/^\/api\/presets\/a$/,
+					async () => {
+						await held.promise;
+						presets = presets.map((p) =>
+							p.id === "a" ? { ...p, name: "Faster" } : p,
+						);
+						return presets[0];
+					},
+				],
+			]);
+			await renderApp("/settings/presets");
+			return async () => {
+				held.resolve();
+				await waitFor(() =>
+					expect(
+						// Behind the dialog.
+						screen.queryByRole("listitem", { name: "Fast", hidden: true }),
+					).toBeNull(),
+				);
+			};
+		}
+
+		async function closeWithEscape() {
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+		}
+
+		async function openEdit(name: string) {
+			await userEvent.click(
+				(await item(name)).getByRole("button", { name: "Edit" }),
+			);
+			return within(await screen.findByRole("dialog"));
+		}
+
+		it("stays when deleting", async () => {
+			const respond = await holdChanges();
+			await confirmDelete(await openDelete("Fast"));
+			await closeWithEscape();
+			await openDelete("Smart");
+			await respond();
+			expect(
+				screen.getByRole("dialog", { name: "Delete Smart?" }),
+			).toBeInTheDocument();
+		});
+
+		it("stays with what was typed when editing", async () => {
+			const respond = await holdChanges();
+			const late = await openEdit("Fast");
+			await userEvent.type(late.getByLabelText("Name"), "er{Enter}");
+			await closeWithEscape();
+			const name = (await openEdit("Smart")).getByLabelText("Name");
+			await userEvent.type(name, "er");
+			await respond();
+			expect(name).toBeInTheDocument();
+			expect(name).toHaveValue("Smarter");
+		});
 	});
 
 	it("leaves the settings alone when deleting a preset not in use", async () => {

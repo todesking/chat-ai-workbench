@@ -17,6 +17,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../../components/ui/dialog.tsx";
+import { useMounted } from "../../lib/use-mounted.ts";
 
 // An open dialog choosing the project to move a conversation to (any but
 // `currentProjectId`); render it only while it should be shown. It closes once
@@ -35,9 +36,11 @@ export function MoveToProjectDialog({
 }) {
 	const projects = useQuery(projectListQuery);
 	const [search, setSearch] = useState("");
+	const mounted = useMounted();
 	const { submit, pending, error } = useSubmit(async (projectId: string) => {
 		await onMove(projectId);
-		onOpenChange(false);
+		// Once closed, it would close the one opened after it.
+		if (mounted.current) onOpenChange(false);
 	});
 	const term = search.trim().toLocaleLowerCase();
 	const choices = (projects.data ?? []).filter(

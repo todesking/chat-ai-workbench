@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { useMounted } from "../../lib/use-mounted.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -33,7 +34,8 @@ type FormProps = Pick<FrameProps, "size" | "onOpenChange" | "children"> & {
 };
 
 // The open dialog around a `DialogForm`, for one that shows something else
-// before its form; others use `FormDialog`.
+// before its form; others use `FormDialog`. Keep the form mounted from then on:
+// one that is gone does not close the dialog.
 export function DialogFrame({
 	title,
 	description,
@@ -68,8 +70,11 @@ export function DialogForm({
 	onOpenChange,
 	children,
 }: FormProps) {
+	const mounted = useMounted();
 	const { submit, pending, error } = useSubmit(async () => {
-		if ((await onSubmit()) !== false) onOpenChange(false);
+		const submitted = (await onSubmit()) !== false;
+		// Once closed, it would close the one opened after it.
+		if (submitted && mounted.current) onOpenChange(false);
 	});
 	const large = size === "large";
 	const messageClass = cn("text-xs text-destructive", large && "mr-auto");

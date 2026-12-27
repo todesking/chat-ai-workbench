@@ -13,7 +13,7 @@ function renderDialog(props: Props = {}) {
 	const onSubmit = vi.fn(async (): Promise<unknown> => undefined);
 	const onOpenChange = vi.fn<(open: boolean) => void>();
 	const onOuterSubmit = vi.fn();
-	render(
+	const { unmount } = render(
 		<QueryClientProvider client={createQueryClient()}>
 			<form onSubmit={onOuterSubmit}>
 				<FormDialog
@@ -29,7 +29,7 @@ function renderDialog(props: Props = {}) {
 			</form>
 		</QueryClientProvider>,
 	);
-	return { onSubmit, onOpenChange, onOuterSubmit };
+	return { onSubmit, onOpenChange, onOuterSubmit, unmount };
 }
 
 const save = () => screen.getByRole("button", { name: "Save" });
@@ -92,6 +92,19 @@ describe("FormDialog", () => {
 		expect(save()).toBeDisabled();
 		response.resolve();
 		await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[false]]));
+	});
+
+	it("does not close again when the response arrives after it is gone", async () => {
+		const response = deferred();
+		const { onOpenChange, unmount } = renderDialog({
+			onSubmit: () => response.promise,
+		});
+		await userEvent.click(save());
+		unmount();
+		response.resolve();
+		// Lets what waits for the response run.
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(onOpenChange).not.toHaveBeenCalled();
 	});
 
 	it("does not submit with submitDisabled", () => {

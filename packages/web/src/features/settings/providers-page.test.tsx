@@ -2,7 +2,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatGptStatus, Provider } from "../../api/types.ts";
-import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import {
+	appEvents,
+	deferred,
+	mockApi,
+	Reply,
+	renderApp,
+} from "../../test-utils.tsx";
 
 const KEY = "sk-very-secret-value";
 
@@ -28,6 +34,8 @@ function providerApi(
 	initial: Provider[] = [],
 	chatgpt = new Map<string, ChatGptStatus>(),
 	loginTtlMs = 10 * 60_000,
+	// Holds the changes of providers.
+	held?: Promise<void>,
 ) {
 	const providers = new Map<string, unknown>(initial.map((p) => [p.id, p]));
 	const secrets = new Set<string>(
@@ -73,7 +81,8 @@ function providerApi(
 		[
 			"PUT",
 			/^\/api\/providers\/([^/]+)$/,
-			({ params, body }) => {
+			async ({ params, body }) => {
+				await held;
 				const id = params[0] ?? "";
 				const saved = view(id, body);
 				providers.set(id, saved);
@@ -83,7 +92,8 @@ function providerApi(
 		[
 			"DELETE",
 			/^\/api\/providers\/([^/]+)$/,
-			({ params }) => {
+			async ({ params }) => {
+				await held;
 				providers.delete(params[0] ?? "");
 				return undefined;
 			},
@@ -433,6 +443,49 @@ describe("providers page", () => {
 				.map((r) => [r.method, r.path]),
 		).toEqual([["DELETE", "/api/providers/a"]]);
 	});
+
+	it.each([
+		{ change: "deleting", open: "Delete", confirm: "Delete", left: null },
+		{ change: "saving", open: "Edit", confirm: "Save", left: "Renamed" },
+	])(
+		"leaves a dialog opened for another provider while $change one",
+		async ({ open, confirm, left }) => {
+			const held = deferred();
+			providerApi(
+				[
+					{ id: "a", name: "First", type: "openai" },
+					{ id: "b", name: "Second", type: "openai" },
+				],
+				undefined,
+				undefined,
+				held.promise,
+			);
+			await renderApp("/settings/providers");
+			const late = await openDialog(open, await item("First"));
+			if (left !== null) {
+				const name = late.getByRole("textbox", { name: "Name" });
+				await userEvent.clear(name);
+				await userEvent.type(name, left);
+			}
+			await userEvent.click(late.getByRole("button", { name: confirm }));
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+
+			await openDialog(open, await item("Second"));
+			const next = screen.getByRole("dialog", { name: /Second/ });
+			held.resolve();
+			await waitFor(() =>
+				expect(
+					screen
+						// Behind the dialog.
+						.getAllByRole("listitem", { hidden: true })
+						.map((element) => element.getAttribute("aria-label"))
+						.filter((label) => label !== null),
+				).toEqual(left === null ? ["Second"] : [left, "Second"]),
+			);
+			expect(next).toBeInTheDocument();
+		},
+	);
 
 	it("adds a ChatGPT provider without a base URL, API key or headers", async () => {
 		const api = providerApi();
