@@ -1,11 +1,11 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronRight, Ellipsis, FolderClosed, Plus } from "lucide-react";
 import { useState } from "react";
 import { updateProject } from "../../api/mutations.ts";
-import { conversationQuery, projectListQuery } from "../../api/queries.ts";
+import { projectListQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { RenameDialog } from "../../components/common/rename-dialog.tsx";
@@ -18,29 +18,12 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
 import { NewProjectDialog } from "./new-project-dialog.tsx";
+import { useOpenProjectId } from "./open-project.ts";
 import {
 	PROJECTS_SECTION,
 	readCollapsed,
 	writeCollapsed,
 } from "./sidebar-state.ts";
-
-// The project shown: the open project page's, or the open conversation's.
-function useOpenProjectId(): string | null {
-	const matchRoute = useMatchRoute();
-	const projectMatch = matchRoute({ to: "/p/$projectId", fuzzy: true });
-	const conversationMatch = matchRoute({ to: "/c/$conversationId" });
-	const conversationId =
-		conversationMatch === false ? "" : conversationMatch.conversationId;
-	// Read from the cache only: the conversation page fetches it.
-	const conversationProject = useQuery({
-		...conversationQuery(conversationId),
-		enabled: false,
-		select: (conversation) => conversation.projectId,
-	});
-	if (projectMatch !== false) return projectMatch.projectId;
-	if (conversationId === "") return null;
-	return conversationProject.data ?? null;
-}
 
 function ProjectItem({
 	project,
@@ -155,7 +138,6 @@ function ProjectItems() {
 				<DeleteProjectDialog
 					// As it is now: its conversations may change meanwhile.
 					project={projects.data.find((p) => p.id === deleting.id) ?? deleting}
-					shown={deleting.id === openId}
 					onOpenChange={(open) => {
 						if (!open) setDeleting(null);
 					}}

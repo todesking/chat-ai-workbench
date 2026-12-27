@@ -317,7 +317,11 @@ describe("SidebarProjects", () => {
 				[
 					"GET",
 					/^\/api\/projects\/(pr\d)$/,
-					({ params }) => project(params[0] ?? "", { name: "Open" }),
+					({ params: [id = ""] }) =>
+						project(id, {
+							name: "Open",
+							deletedAt: items.some((item) => item.id === id) ? null : 5,
+						}),
 				],
 				[
 					"GET",
@@ -430,6 +434,69 @@ describe("SidebarProjects", () => {
 			held.resolve();
 			await expectDeleted();
 			expect(router.state.location.pathname).toBe("/c/c1");
+		});
+
+		it("stays on another project opened meanwhile, with what was typed there", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			const { router } = await renderApp("/p/pr1");
+			const user = await confirmDeletion();
+			await user.keyboard("{Escape}");
+			await router.navigate({
+				to: "/p/$projectId",
+				params: { projectId: "pr2" },
+				search: { tab: "system-prompt" },
+			});
+			const input = await screen.findByRole("textbox", {
+				name: "Instructions",
+			});
+			await user.type(input, "Be brief.");
+			held.resolve();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe("/p/pr2");
+			expect(input).toBeInTheDocument();
+			expect(input).toHaveValue("Be brief.");
+		});
+
+		it("goes home from another page of the project opened meanwhile", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			const { router } = await renderApp("/p/pr1");
+			const user = await confirmDeletion();
+			await user.keyboard("{Escape}");
+			await router.navigate({
+				to: "/p/$projectId/documents/$documentId",
+				params: { projectId: "pr1", documentId: "d1" },
+			});
+			expect(
+				await screen.findByRole("textbox", { name: "Text" }),
+			).toBeInTheDocument();
+			held.resolve();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe("/");
+		});
+
+		it("shows that the project is in the trash when it was opened meanwhile", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			const { router } = await renderApp("/");
+			const user = await confirmDeletion();
+			await user.keyboard("{Escape}");
+			await user.click(
+				within(projectsSection()).getByRole("link", { name: "Beta" }),
+			);
+			expect(
+				await screen.findByRole("button", { name: "Project actions" }),
+			).toBeInTheDocument();
+			held.resolve();
+			await expectDeleted();
+			expect(
+				await screen.findByText(/This project is in the trash/),
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: "Project actions" }),
+			).toBeNull();
+			expect(router.state.location.pathname).toBe("/p/pr1");
 		});
 
 		it.each([
