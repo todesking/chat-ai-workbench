@@ -8,6 +8,7 @@ import {
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
 import { addOpenAi, OPENAI_SETTINGS } from "../src/openai-site.ts";
+import { nextFrames } from "../src/selection.ts";
 import {
 	animationsFinished,
 	asideAssistantMessages,
@@ -143,6 +144,41 @@ test("keeps the divider whole at any width, and opens its tooltip in view", asyn
 		await animationsFinished(asidePane(page));
 		await expectWhole(asideAssistantMessages(page));
 	}
+});
+
+test("closes the divider's tooltip when the pointer leaves the page", async ({
+	api,
+	page,
+}) => {
+	const { conversationId } = await importConversation(api, {
+		title: "Ferries",
+		messages: [
+			{ key: "ask", role: "user", content: "When does it leave?" },
+			{
+				key: "reply",
+				role: "assistant",
+				content: [compaction, { type: "text", text: "At seven." }],
+			},
+		],
+	});
+	await page.goto(`/c/${conversationId}`);
+	const divider = assistantMessages(page).getByRole("button", {
+		name: DIVIDER,
+	});
+	const tooltip = page.locator("[data-slot=tooltip-content]");
+	await divider.hover();
+	await expect(tooltip).toBeVisible();
+	await page.mouse.move(-5, 300);
+	await expect(tooltip).toHaveCount(0);
+
+	await divider.hover();
+	await expect(tooltip).toBeVisible();
+	await animationsFinished(tooltip);
+	await tooltip.hover();
+	await nextFrames(page);
+	await expect(tooltip).not.toHaveAttribute("data-state", "closed");
+	await page.mouse.move(-5, 300);
+	await expect(tooltip).toHaveCount(0);
 });
 
 test.describe("on a touch screen", () => {
