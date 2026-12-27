@@ -38,6 +38,21 @@ function scrollMarginTop(element: HTMLElement): number {
 	return Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
 }
 
+function offsetFromTop(scroller: HTMLElement, article: HTMLElement): number {
+	return (
+		article.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+	);
+}
+
+// How far the message is from the top edge of `scroller`, if it is in it.
+export function messageOffset(
+	scroller: HTMLElement,
+	messageId: string,
+): number | undefined {
+	const article = findMessageArticle(scroller, messageId);
+	return article && offsetFromTop(scroller, article);
+}
+
 // Scrolls `scroller` so that the message is `offset` from its top edge, or
 // without one, where scrolling to its start puts it (its scroll margin, below
 // the thread's header); false when the message is not in it.
@@ -49,9 +64,7 @@ export function placeMessage(
 	const article = findMessageArticle(scroller, messageId);
 	if (article === undefined) return false;
 	const delta =
-		article.getBoundingClientRect().top -
-		scroller.getBoundingClientRect().top -
-		(offset ?? scrollMarginTop(article));
+		offsetFromTop(scroller, article) - (offset ?? scrollMarginTop(article));
 	if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
 	return true;
 }
