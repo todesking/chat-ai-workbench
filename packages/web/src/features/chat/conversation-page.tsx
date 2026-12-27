@@ -84,15 +84,13 @@ export function ConversationPage({
 		[headerHeight],
 	);
 	const restore = useThreadScrollRestoration(conversationId, mainColumn);
-	const openAt = useOpeningReply(
-		main.path,
-		hitId,
-		loaded && !conversation.isFetching,
-	);
+	const fresh = loaded && !conversation.isFetching;
+	const openAt = useOpeningReply(main.path, hitId, fresh);
 	const end = useScrollToEnd(
 		main.path.length,
 		main.leafLive?.content,
 		main.generatingId !== null,
+		fresh,
 		restore,
 		openAt,
 	);
@@ -195,6 +193,7 @@ export function ConversationPage({
 							<AsideFrame wide={wide} onClose={chat.closeAside}>
 								<AsidePane
 									pane={pane}
+									fresh={fresh}
 									context={threadContext}
 									onShowSource={showOnMain}
 									onClose={chat.closeAside}

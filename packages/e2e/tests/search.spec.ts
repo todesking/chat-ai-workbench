@@ -16,12 +16,15 @@ import { expect, test } from "../src/fixtures.ts";
 import { recordFrames } from "../src/frames.ts";
 import { pngBytes } from "../src/png.ts";
 import { nextFrames } from "../src/selection.ts";
+import { expectAtEnd, expectBelowHeader } from "../src/thread-scroll.ts";
 import {
+	asideAssistantMessages,
 	asidePane,
 	assistantMessages,
 	chooseConversationAction,
 	chooseProjectAction,
 	mainThread,
+	send,
 	userMessages,
 } from "../src/ui.ts";
 
@@ -434,6 +437,119 @@ test("highlights the terms as a reply opened from the search streams", async ({
 	await expect
 		.poll(() => highlightedTexts(page))
 		.toEqual(["Zanzibar", "Zanzibar", "Zanzibar", "ZANZIBAR"]);
+});
+
+// Opens `hit` from the search page in a conversation the page has shown before
+// and that has got new messages (`add`) since, checking `shown` before and
+// after the page knows of them (`updated`).
+async function openHitInOutdated(
+	page: Page,
+	conversationId: string,
+	steps: {
+		hit: string;
+		add: () => Promise<unknown>;
+		shown: () => Promise<void>;
+		updated: () => Promise<void>;
+	},
+): Promise<void> {
+	const box = page.getByRole("searchbox", { name: "Search conversations" });
+	await box.fill("zanzibar");
+	await box.press("Enter");
+	const link = hitLink(page, steps.hit);
+	await expect(link).toBeVisible();
+	await steps.add();
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(`**/api/conversations/${conversationId}`, async (route) => {
+		await released;
+		await route.continue();
+	});
+	await link.click();
+	await steps.shown();
+	release();
+	await steps.updated();
+	await nextFrames(page);
+	await steps.shown();
+}
+
+test("stays at a hit when the conversation has got new messages", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { conversationId: id, messageIds } = await importConversation(api, {
+		title: "Islands",
+		messages: [
+			{ key: "q1", role: "user", content: "Tell me about islands" },
+			{ key: "a1", role: "assistant", content: LONG_REPLY },
+			{ key: "q2", role: "user", content: "Where is Zanzibar?" },
+			{ key: "a2", role: "assistant", content: LONG_REPLY },
+		],
+	});
+	const main = mainThread(page);
+	const replies = assistantMessages(page);
+	const hit = main.locator(`article[data-message-id="${messageIds.q2}"]`);
+	await page.goto(`/c/${id}`);
+	await expect(replies).toHaveCount(2);
+	await openHitInOutdated(page, id, {
+		hit: "Where is Zanzibar?",
+		add: async () => {
+			llm.reply(LONG_REPLY);
+			await sendMessage(api, id, messageIds.a2 ?? null, "Third question");
+			await waitForConversation(api, id);
+		},
+		shown: () => expectBelowHeader(page, hit),
+		updated: () => expect(replies).toHaveCount(3),
+	});
+
+	llm.reply(LONG_REPLY);
+	await send(page, "Fourth question");
+	await expect(replies).toHaveCount(4);
+	await expect(replies.last()).toContainText("Paragraph 40 ");
+	await expect(replies.last()).toHaveAttribute("aria-busy", "false");
+	await expectAtEnd(main);
+});
+
+test("stays at a hit in an aside that has got new messages", async ({
+	page,
+	api,
+	llm,
+}) => {
+	const { conversationId: id, messageIds } = await importConversation(api, {
+		title: "Spices",
+		activeLeafKey: "a1",
+		messages: [
+			{ key: "q1", role: "user", content: "What do the islands trade?" },
+			{ key: "a1", role: "assistant", content: "Cloves and nutmeg." },
+			{
+				key: "x1",
+				role: "user",
+				content: "Tell me about cloves",
+				aside: { quote: "Cloves" },
+			},
+			{ key: "xa1", role: "assistant", content: LONG_REPLY },
+			{ key: "x2", role: "user", content: "Are they from Zanzibar?" },
+			{ key: "xa2", role: "assistant", content: LONG_REPLY },
+		],
+	});
+	const replies = asideAssistantMessages(page);
+	const hit = asidePane(page).locator(
+		`article[data-message-id="${messageIds.x2}"]`,
+	);
+	await page.goto(`/c/${id}?aside=${messageIds.xa2}`);
+	await expect(replies).toHaveCount(2);
+	await openHitInOutdated(page, id, {
+		hit: "Are they from Zanzibar?",
+		add: async () => {
+			llm.reply(LONG_REPLY);
+			await sendMessage(api, id, messageIds.xa2 ?? null, "And nutmeg?");
+			await waitForConversation(api, id);
+		},
+		shown: () => expect(hit).toBeInViewport({ ratio: 1 }),
+		updated: () => expect(replies).toHaveCount(3),
+	});
 });
 
 // Opens a hit in an aside from the search page and checks that the aside

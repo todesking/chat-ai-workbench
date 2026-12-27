@@ -560,3 +560,65 @@ test("opens at the last reply beside a search hit in an aside", async ({
 	await expect(page.getByText("An animal.")).toBeInViewport();
 	await expectBelowHeader(page, assistantMessages(page).last());
 });
+
+// Opened by a link to a highlight, the browser itself scrolls to the text.
+test.describe("opened by a link to a text in an earlier reply", () => {
+	const FIRST = `${paragraphs(1, 6)}The highest mountain is Kilimanjaro.\n\n${paragraphs(7, 12)}`;
+
+	function linked(page: Page): Locator {
+		return mainThread(page).getByText("The highest mountain is Kilimanjaro.");
+	}
+
+	async function openLink(page: Page, id: string): Promise<void> {
+		await page.goto(`/c/${id}#:~:text=Kilimanjaro`);
+		await expect(linked(page)).toBeInViewport({ ratio: 1 });
+	}
+
+	test("stays at the text as the window changes size", async ({
+		page,
+		api,
+	}) => {
+		const { conversationId: id } = await importConversation(api, {
+			title: "Mountains",
+			messages: rounds(paragraphs(21, 40), FIRST),
+		});
+		await openLink(page, id);
+		for (const size of [
+			{ width: 1280, height: 640 },
+			{ width: 1100, height: 640 },
+			{ width: 1280, height: 720 },
+		]) {
+			await page.setViewportSize(size);
+			await nextFrames(page);
+			await settledScrollTop(mainThread(page));
+			await expect(linked(page)).toBeInViewport({ ratio: 1 });
+		}
+	});
+
+	test("stays at the text while the last reply is generated", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversationId: id, messageIds } = await importConversation(api, {
+			title: "Mountains",
+			messages: rounds(paragraphs(21, 24), FIRST),
+		});
+		const stream = llm.replyStream();
+		await sendMessage(api, id, messageIds.a2 ?? null, "Third question");
+		await stream.send(paragraphs(41, 50));
+		await openLink(page, id);
+		const reply = assistantMessages(page).last();
+		await expect(reply).toContainText("Paragraph 50 ");
+		const top = await settledScrollTop(mainThread(page));
+		for (let n = 51; n <= 54; n++) {
+			await stream.send(paragraphs(n, n));
+			await expect(reply).toContainText(`Paragraph ${n} `);
+			expect(await settledScrollTop(mainThread(page))).toBe(top);
+			await expect(linked(page)).toBeInViewport({ ratio: 1 });
+		}
+		await stream.finish();
+		await expect(reply).toHaveAttribute("aria-busy", "false");
+		await expect(linked(page)).toBeInViewport({ ratio: 1 });
+	});
+});
