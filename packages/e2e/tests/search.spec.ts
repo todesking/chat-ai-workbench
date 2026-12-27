@@ -765,12 +765,19 @@ test.describe("the header of a conversation opened from the search", () => {
 		const tooltip = page.getByRole("tooltip");
 		await page.goto(`/c/${conversationId}`);
 		for (const width of [1280, 390]) {
-			await title.hover();
 			await page.setViewportSize({ width, height: 800 });
 			await expect(tooltip).toHaveCount(0);
 			await generations.hover();
 			await expect(tooltip).toHaveText("Generations");
-			expect((await rect(generations)).width).toBeLessThan(40);
+			const link = await rect(generations);
+			expect(link.width).toBeLessThan(40);
+			// Each of these is a single move, with none after it.
+			await title.hover();
+			await expect(tooltip).toHaveCount(0);
+			await generations.hover();
+			await expect(tooltip).toHaveText("Generations");
+			await page.mouse.move(link.x + link.width / 2, -5);
+			await expect(tooltip).toHaveCount(0);
 		}
 	});
 
