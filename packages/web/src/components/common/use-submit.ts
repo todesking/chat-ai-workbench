@@ -5,19 +5,21 @@ import { refreshConfigStatusOn } from "../../api/query-client.ts";
 
 // Runs `action` one at a time. Its state is kept in the component only, not in
 // a mutation cache, since what is submitted may hold an API key.
-export function useSubmit(action: () => Promise<unknown>) {
+export function useSubmit<TArgs extends unknown[]>(
+	action: (...args: TArgs) => Promise<unknown>,
+) {
 	const queryClient = useQueryClient();
 	const running = useRef(false);
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	const submit = async () => {
+	const submit = async (...args: TArgs) => {
 		if (running.current) return;
 		running.current = true;
 		setPending(true);
 		setError(null);
 		try {
-			await action();
+			await action(...args);
 		} catch (caught) {
 			refreshConfigStatusOn(queryClient, caught);
 			setError(errorMessage(caught));

@@ -859,6 +859,89 @@ describe("ConversationList", () => {
 			);
 		});
 
+		describe("a dialog open while its conversation goes away", () => {
+			// One conversation, which `setItems` replaces, as another tab would. It
+			// can no longer be changed.
+			async function openDialog(item: string, dialogName: string) {
+				let items = [conversation.summary("a", { title: "Only" })];
+				mockApi([
+					[
+						"GET",
+						/^\/api\/conversations$/,
+						() => ({ items, nextCursor: null }),
+					],
+					["GET", /^\/api\/projects$/, () => ({ items: projects })],
+					[
+						"PATCH",
+						/^\/api\/conversations\/a$/,
+						() =>
+							new Reply(404, {
+								error: { code: "not_found", message: "No such conversation" },
+							}),
+					],
+				]);
+				await renderApp("/settings/providers");
+				const user = await openMenu("Only");
+				await user.click(screen.getByRole("menuitem", { name: item }));
+				const dialog = await screen.findByRole("dialog", { name: dialogName });
+				const setItems = (next: typeof items) => {
+					items = next;
+					appEvents().onEvent({ type: "conversation", id: "a", detail: true });
+				};
+				setItems([]);
+				expect(
+					await screen.findByText("No conversations yet"),
+				).toBeInTheDocument();
+				expect(dialog).toBeInTheDocument();
+				return { user, dialog, setItems };
+			}
+
+			async function expectError(dialog: HTMLElement) {
+				expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+					"No such conversation",
+				);
+				// Not also in a toast.
+				expect(screen.getAllByText("No such conversation")).toHaveLength(1);
+			}
+
+			it.each([
+				["Rename…", "Rename conversation"],
+				["Move to project…", "Move to project"],
+			])("keeps it until closed, and closed then: %s", async (item, name) => {
+				const { user, setItems } = await openDialog(item, name);
+				await user.keyboard("{Escape}");
+				expect(screen.queryByRole("dialog")).toBeNull();
+				setItems([conversation.summary("b", { title: "Next" })]);
+				expect(
+					await screen.findByRole("link", { name: "Next" }),
+				).toBeInTheDocument();
+				expect(screen.queryByRole("dialog")).toBeNull();
+			});
+
+			it("shows the server's error when renaming", async () => {
+				const { user, dialog } = await openDialog(
+					"Rename…",
+					"Rename conversation",
+				);
+				await user.type(within(dialog).getByRole("textbox"), "x{Enter}");
+				await expectError(dialog);
+			});
+
+			it("shows the server's error when moving", async () => {
+				const { user, dialog } = await openDialog(
+					"Move to project…",
+					"Move to project",
+				);
+				await user.click(
+					within(dialog).getByRole("option", { name: "Travel" }),
+				);
+				await expectError(dialog);
+				expect(
+					within(dialog).getByRole("option", { name: "Travel" }),
+				).not.toHaveAttribute("aria-disabled", "true");
+			});
+		});
+
 		describe("rename", () => {
 			async function openRename(title: string) {
 				const user = await openMenu(title);

@@ -80,12 +80,15 @@ function ProjectItem({
 	);
 }
 
-function ProjectItems() {
+function ProjectItems({
+	onRename,
+	onDelete,
+}: {
+	onRename: (project: Project) => void;
+	onDelete: (project: Project) => void;
+}) {
 	const projects = useQuery(projectListQuery);
 	const openId = useOpenProjectId();
-	const rename = useMutation(updateProject);
-	const [renaming, setRenaming] = useState<Project | null>(null);
-	const [deleting, setDeleting] = useState<Project | null>(null);
 	if (projects.isPending) {
 		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
 	}
@@ -114,11 +117,29 @@ function ProjectItems() {
 						key={project.id}
 						project={project}
 						open={project.id === openId}
-						onRename={setRenaming}
-						onDelete={setDeleting}
+						onRename={onRename}
+						onDelete={onDelete}
 					/>
 				))}
 			</ul>
+		</>
+	);
+}
+
+// The list with the dialogs its menus open, which stay whatever the list shows.
+// A late response closes only the dialog it is for, not one opened after it.
+function ProjectList() {
+	const projects = useQuery(projectListQuery);
+	const rename = useMutation({
+		...updateProject,
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+	});
+	const [renaming, setRenaming] = useState<Project | null>(null);
+	const [deleting, setDeleting] = useState<Project | null>(null);
+	return (
+		<>
+			<ProjectItems onRename={setRenaming} onDelete={setDeleting} />
 			{renaming !== null && (
 				<RenameDialog
 					title="Rename project"
@@ -130,16 +151,16 @@ function ProjectItems() {
 						rename.mutateAsync({ id: renaming.id, patch: { name } })
 					}
 					onOpenChange={(open) => {
-						if (!open) setRenaming(null);
+						if (!open) setRenaming((now) => (now === renaming ? null : now));
 					}}
 				/>
 			)}
 			{deleting !== null && (
 				<DeleteProjectDialog
 					// As it is now: its conversations may change meanwhile.
-					project={projects.data.find((p) => p.id === deleting.id) ?? deleting}
+					project={projects.data?.find((p) => p.id === deleting.id) ?? deleting}
 					onOpenChange={(open) => {
-						if (!open) setDeleting(null);
+						if (!open) setDeleting((now) => (now === deleting ? null : now));
 					}}
 				/>
 			)}
@@ -182,7 +203,7 @@ export function SidebarProjects() {
 					<Plus />
 				</Button>
 			</div>
-			{!collapsed && <ProjectItems />}
+			{!collapsed && <ProjectList />}
 			{creating && <NewProjectDialog onOpenChange={setCreating} />}
 		</section>
 	);

@@ -176,16 +176,19 @@ function ConversationItem({
 	);
 }
 
-export function ConversationList() {
+function ConversationItems({
+	onRename,
+	onMove,
+}: {
+	onRename: (conversation: ConversationSummary) => void;
+	onMove: (conversation: ConversationSummary) => void;
+}) {
 	const list = usePagedQuery(conversationListQuery);
 	const remove = useDeleteConversation();
 	const titles = useTitleRegeneration();
 	const projects = useQuery(projectListQuery);
 	const projectNames = new Map(projects.data?.map((p) => [p.id, p.name]));
 	const move = useMutation(moveConversation);
-	const rename = useMutation(renameConversation);
-	const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
-	const [moving, setMoving] = useState<ConversationSummary | null>(null);
 	const matchRoute = useMatchRoute();
 	const openMatch = matchRoute({ to: "/c/$conversationId" });
 	const openId = openMatch === false ? undefined : openMatch.conversationId;
@@ -256,8 +259,8 @@ export function ConversationList() {
 								open={conversation.id === openId}
 								regeneratingTitle={titles.running.has(conversation.id)}
 								onRegenerateTitle={titles.start}
-								onRename={setRenaming}
-								onMove={setMoving}
+								onRename={onRename}
+								onMove={onMove}
 								onRemoveFromProject={(id) =>
 									move.mutate({ id, projectId: null })
 								}
@@ -270,6 +273,22 @@ export function ConversationList() {
 			<div ref={sentinel} />
 			{loadError}
 			<LoadMoreButton list={list} variant="ghost" size="sm" />
+		</div>
+	);
+}
+
+// The list with the dialogs its menus open, which stay whatever the list shows.
+// A late response closes only the dialog it is for, not one opened after it.
+export function ConversationList() {
+	// Errors are shown in the dialogs.
+	const meta = { suppressErrorToast: true };
+	const rename = useMutation({ ...renameConversation, meta });
+	const move = useMutation({ ...moveConversation, meta });
+	const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
+	const [moving, setMoving] = useState<ConversationSummary | null>(null);
+	return (
+		<>
+			<ConversationItems onRename={setRenaming} onMove={setMoving} />
 			{renaming !== null && (
 				<RenameDialog
 					title="Rename conversation"
@@ -278,7 +297,7 @@ export function ConversationList() {
 					currentName={renaming.title ?? ""}
 					onSave={(title) => rename.mutateAsync({ id: renaming.id, title })}
 					onOpenChange={(open) => {
-						if (!open) setRenaming(null);
+						if (!open) setRenaming((now) => (now === renaming ? null : now));
 					}}
 				/>
 			)}
@@ -286,15 +305,12 @@ export function ConversationList() {
 				<MoveToProjectDialog
 					title={moving.title ?? UNTITLED}
 					currentProjectId={moving.projectId}
-					onMove={(projectId) => {
-						move.mutate({ id: moving.id, projectId });
-						setMoving(null);
-					}}
+					onMove={(projectId) => move.mutateAsync({ id: moving.id, projectId })}
 					onOpenChange={(open) => {
-						if (!open) setMoving(null);
+						if (!open) setMoving((now) => (now === moving ? null : now));
 					}}
 				/>
 			)}
-		</div>
+		</>
 	);
 }

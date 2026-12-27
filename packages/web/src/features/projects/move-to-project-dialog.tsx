@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FolderClosed } from "lucide-react";
 import { useState } from "react";
 import { projectListQuery } from "../../api/queries.ts";
+import { useSubmit } from "../../components/common/use-submit.ts";
 import {
 	Command,
 	CommandEmpty,
@@ -18,7 +19,8 @@ import {
 } from "../../components/ui/dialog.tsx";
 
 // An open dialog choosing the project to move a conversation to (any but
-// `currentProjectId`); render it only while it should be shown.
+// `currentProjectId`); render it only while it should be shown. It closes once
+// `onMove` resolves, and shows its error.
 export function MoveToProjectDialog({
 	title,
 	currentProjectId,
@@ -28,11 +30,15 @@ export function MoveToProjectDialog({
 	// The conversation's title.
 	title: string;
 	currentProjectId: string | null;
-	onMove: (projectId: string) => void;
+	onMove: (projectId: string) => Promise<unknown>;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const projects = useQuery(projectListQuery);
 	const [search, setSearch] = useState("");
+	const { submit, pending, error } = useSubmit(async (projectId: string) => {
+		await onMove(projectId);
+		onOpenChange(false);
+	});
 	const term = search.trim().toLocaleLowerCase();
 	const choices = (projects.data ?? []).filter(
 		(project) =>
@@ -52,6 +58,11 @@ export function MoveToProjectDialog({
 					<DialogTitle>Move to project</DialogTitle>
 					<DialogDescription className="truncate">{title}</DialogDescription>
 				</DialogHeader>
+				{error !== null && (
+					<p role="alert" className="px-2 text-xs text-destructive">
+						{error}
+					</p>
+				)}
 				<Command
 					label="Search projects"
 					shouldFilter={false}
@@ -69,7 +80,8 @@ export function MoveToProjectDialog({
 							<CommandItem
 								key={project.id}
 								value={project.id}
-								onSelect={() => onMove(project.id)}
+								disabled={pending}
+								onSelect={() => void submit(project.id)}
 							>
 								<FolderClosed className="text-muted-foreground" />
 								<span className="min-w-0 truncate">{project.name}</span>
