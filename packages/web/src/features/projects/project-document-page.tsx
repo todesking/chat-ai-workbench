@@ -15,6 +15,7 @@ import { RefetchNotice } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
+import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
 import {
 	documentTypeLabel,
 	formatChars,
@@ -72,8 +73,12 @@ function DocumentEditor({
 	});
 	const formId = useId();
 	const [draft, setDraft] = useState<Draft>({});
-	const name = draft.name ?? document.name;
-	const text = draft.text ?? document.text;
+	const saved = {
+		name: document.name,
+		text: normalizeLineBreaks(document.text),
+	};
+	const name = draft.name ?? saved.name;
+	const text = draft.text ?? saved.text;
 	const changes: Draft = {};
 	if (draft.name !== undefined && draft.name.trim() !== document.name) {
 		changes.name = draft.name.trim();
@@ -81,7 +86,7 @@ function DocumentEditor({
 	if (
 		document.editable &&
 		draft.text !== undefined &&
-		draft.text !== document.text
+		draft.text !== saved.text
 	) {
 		changes.text = draft.text;
 	}
@@ -125,7 +130,7 @@ function DocumentEditor({
 	const edit = (field: keyof Draft, value: string) => {
 		setDraft((current) => {
 			const next = { ...current, [field]: value };
-			if (value === document[field] && !save.isPending) delete next[field];
+			if (value === saved[field] && !save.isPending) delete next[field];
 			return next;
 		});
 	};
