@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { ApiError } from "../../api/client.ts";
 import { restoreProject } from "../../api/mutations.ts";
@@ -36,7 +36,10 @@ import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
 import { ProjectDocuments } from "./project-documents.tsx";
 import { validateProjectSearch } from "./project-search.ts";
 import { ProjectSettingsDialog } from "./project-settings-dialog.tsx";
-import { ProjectSystemPrompt } from "./project-system-prompt.tsx";
+import {
+	type InstructionsDraft,
+	ProjectSystemPrompt,
+} from "./project-system-prompt.tsx";
 
 const route = getRouteApi("/p/$projectId");
 
@@ -174,12 +177,21 @@ function TrashedProjectView({
 function ProjectView({
 	project,
 	refetchError,
+	instructionsDraft,
+	setInstructionsDraft,
 }: {
 	project: Project;
 	refetchError: ApiError | null;
+	instructionsDraft: InstructionsDraft;
+	setInstructionsDraft: Dispatch<SetStateAction<InstructionsDraft>>;
 }) {
 	const { tab = "chats" } = route.useSearch({ select: validateProjectSearch });
 	const navigate = route.useNavigate();
+	// A draft the same as the saved text is left without a question, but must not
+	// come back once that text has changed.
+	useEffect(() => {
+		if (tab !== "system-prompt") setInstructionsDraft(null);
+	}, [tab, setInstructionsDraft]);
 	return (
 		<Page title={project.name} actions={<ProjectActions project={project} />}>
 			<RefetchNotice name="project" error={refetchError} />
@@ -221,7 +233,11 @@ function ProjectView({
 					<ProjectDocuments projectId={project.id} />
 				</TabsContent>
 				<TabsContent value="system-prompt">
-					<ProjectSystemPrompt project={project} />
+					<ProjectSystemPrompt
+						project={project}
+						draft={instructionsDraft}
+						setDraft={setInstructionsDraft}
+					/>
 				</TabsContent>
 			</Tabs>
 		</Page>
@@ -231,6 +247,9 @@ function ProjectView({
 export function ProjectPage({ projectId }: { projectId: string }) {
 	const project = useQuery(projectQuery(projectId));
 	const error = useKeptError(project.error, projectId);
+	// Kept here while the project is in the trash, for when it is restored.
+	const [instructionsDraft, setInstructionsDraft] =
+		useState<InstructionsDraft>(null);
 	if (project.data === undefined) {
 		if (!project.isFetched || error === null) {
 			return (
@@ -254,5 +273,12 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 			<TrashedProjectView project={project.data} refetchError={project.error} />
 		);
 	}
-	return <ProjectView project={project.data} refetchError={project.error} />;
+	return (
+		<ProjectView
+			project={project.data}
+			refetchError={project.error}
+			instructionsDraft={instructionsDraft}
+			setInstructionsDraft={setInstructionsDraft}
+		/>
+	);
 }

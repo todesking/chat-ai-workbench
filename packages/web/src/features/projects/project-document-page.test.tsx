@@ -6,6 +6,7 @@ import { project, projectDocument } from "../../test-fixtures.ts";
 import {
 	type ApiRoute,
 	appEvents,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -258,6 +259,92 @@ describe("project document page", () => {
 		expect(
 			await screen.findByRole("tab", { name: "Documents", selected: true }),
 		).toBeInTheDocument();
+	});
+
+	describe("left while saving", () => {
+		// Saves "Hello!", edits further with `edit` and goes back to the project,
+		// all before `saving` resolves.
+		async function leaveWhileSaving({
+			fails = false,
+			edit = "",
+		}: {
+			fails?: boolean;
+			edit?: string;
+		} = {}) {
+			const saving = deferred();
+			let current = memo();
+			mockApi([
+				...routes(() => current),
+				[
+					"PATCH",
+					/^\/api\/projects\/pr1\/documents\/d1$/,
+					async ({ body }) => {
+						await saving.promise;
+						if (fails) {
+							return new Reply(500, {
+								error: { code: "internal_error", message: "boom" },
+							});
+						}
+						current = { ...current, text: member(body, "text") ?? "" };
+						const { text: _, ...rest } = current;
+						return rest;
+					},
+				],
+			]);
+			const { router } = await renderApp("/p/pr1/documents/d1");
+			const user = userEvent.setup();
+			const text = await screen.findByRole("textbox", { name: "Text" });
+			await user.type(text, "!");
+			await user.click(screen.getByRole("button", { name: "Save" }));
+			if (edit !== "") await user.type(text, edit);
+			await user.click(
+				await screen.findByRole("link", { name: "Back to Research" }),
+			);
+			const dialog = await screen.findByRole("dialog");
+			expect(dialog).toHaveTextContent(
+				"Your changes to this document are still being saved.",
+			);
+			const discard = within(dialog).getByRole("button", {
+				name: "Discard changes",
+			});
+			expect(discard).toBeDisabled();
+			expect(router.state.location.pathname).toBe("/p/pr1/documents/d1");
+			return { router, user, text, dialog, discard, saving };
+		}
+
+		it("goes on once the changes are saved", async () => {
+			const { router, saving } = await leaveWhileSaving();
+			saving.resolve();
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe("/p/pr1"),
+			);
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
+
+		it.each([
+			{ name: "saving fails", fails: true, edit: "", value: "Hello!" },
+			{ name: "there are later edits", edit: "?", value: "Hello!?" },
+			{
+				name: "the text was put back to the one before",
+				edit: "{Backspace}",
+				value: "Hello",
+			},
+		])("asks about discarding when $name", async ({ value, ...options }) => {
+			const { router, user, text, dialog, discard, saving } =
+				await leaveWhileSaving(options);
+			saving.resolve();
+			await waitFor(() => expect(discard).toBeEnabled());
+			expect(dialog).toHaveTextContent(
+				"Your changes to this document have not been saved.",
+			);
+			await user.click(
+				within(dialog).getByRole("button", { name: "Keep editing" }),
+			);
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			expect(router.state.location.pathname).toBe("/p/pr1/documents/d1");
+			expect(text).toBeInTheDocument();
+			expect(text).toHaveValue(value);
+		});
 	});
 
 	it("leaves without asking when nothing changed", async () => {
