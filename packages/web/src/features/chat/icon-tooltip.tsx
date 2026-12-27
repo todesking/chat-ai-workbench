@@ -20,7 +20,11 @@ export function IconTooltip({
 			    the icon, which does not come when the pointer has left the page. */}
 			<Tooltip open={open} onOpenChange={setOpen} disableHoverableContent>
 				<TooltipTrigger asChild>{children}</TooltipTrigger>
-				<TooltipContent>{label}</TooltipContent>
+				{/* It covers the icon's edge while it animates in, and would take the
+				    pointer from there. A style, as Radix sets one in a sheet. */}
+				<TooltipContent style={{ pointerEvents: "none" }}>
+					{label}
+				</TooltipContent>
 			</Tooltip>
 		</TooltipProvider>
 	);
