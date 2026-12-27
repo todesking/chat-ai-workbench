@@ -1,12 +1,21 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversation, project } from "../../test-fixtures.ts";
-import { appEvents, mockApi, Reply, renderApp } from "../../test-utils.tsx";
+import {
+	appEvents,
+	mockApi,
+	Reply,
+	renderApp,
+	shownToasts,
+} from "../../test-utils.tsx";
 
 describe("trash page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("lists the deleted conversations and restores one", async () => {
@@ -262,9 +271,14 @@ describe("trash page", () => {
 			await userEvent.click(
 				dialog.getByRole("button", { name: "Delete permanently" }),
 			);
-			expect(
-				await screen.findByText("conversation gone is not in the trash"),
-			).toBeInTheDocument();
+			await waitFor(() =>
+				expect(shownToasts()).toEqual([
+					[
+						'Could not permanently delete the conversation "Deleted chat"',
+						"conversation gone is not in the trash",
+					],
+				]),
+			);
 			expect(purges()).toHaveLength(1);
 			await waitFor(() =>
 				expect(item.getByRole("button", { name: "Restore" })).toBeEnabled(),
@@ -272,6 +286,72 @@ describe("trash page", () => {
 			expect(
 				list.getByRole("listitem", { name: "Deleted chat" }),
 			).toBeInTheDocument();
+		});
+	});
+
+	describe("failures", () => {
+		const refuse = () =>
+			new Reply(500, { error: { code: "internal", message: "Disk full" } });
+		const deletedAt = 1_700_000_000_000;
+
+		it.each([
+			{
+				list: "Deleted conversations",
+				item: "New conversation",
+				button: "Restore",
+				told: 'Could not restore the conversation "New conversation"',
+			},
+			{
+				list: "Deleted conversations",
+				item: "New conversation",
+				button: "Delete permanently",
+				told: 'Could not permanently delete the conversation "New conversation"',
+			},
+			{
+				list: "Deleted projects",
+				item: "Garden",
+				button: "Restore",
+				told: 'Could not restore the project "Garden"',
+			},
+			{
+				list: "Deleted projects",
+				item: "Garden",
+				button: "Delete permanently",
+				told: 'Could not permanently delete the project "Garden"',
+			},
+		])("tells: $told", async ({ list, item, button, told }) => {
+			mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					() => ({
+						items: [conversation.summary("c1", { title: null, deletedAt })],
+						nextCursor: null,
+					}),
+				],
+				[
+					"GET",
+					/^\/api\/projects$/,
+					() => ({ items: [project("garden", { name: "Garden", deletedAt })] }),
+				],
+				["POST", /\/(restore|purge)$/, refuse],
+			]);
+			await renderApp("/trash");
+			const items = within(await screen.findByRole("list", { name: list }));
+			await userEvent.click(
+				within(items.getByRole("listitem", { name: item })).getByRole(
+					"button",
+					{ name: button },
+				),
+			);
+			if (button === "Delete permanently") {
+				await userEvent.click(
+					within(await screen.findByRole("dialog")).getByRole("button", {
+						name: button,
+					}),
+				);
+			}
+			await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
 		});
 	});
 

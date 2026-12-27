@@ -10,7 +10,7 @@ describe("titleRegenerationError", () => {
 				content: null,
 				seq: 3,
 			}),
-		).toBe("Failed to regenerate the title: Too many requests");
+		).toBe("Too many requests");
 		expect(
 			titleRegenerationError({ type: "aborted", content: null, seq: 2 }),
 		).toBeNull();

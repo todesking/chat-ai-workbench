@@ -171,6 +171,39 @@ describe("presets page", () => {
 		]);
 	});
 
+	it.each([
+		{
+			field: "Default preset",
+			option: "Smart",
+			told: "Could not change the default preset",
+		},
+		{
+			field: "Default preset",
+			option: "None",
+			told: "Could not change the default preset",
+		},
+		{
+			field: "Title generation preset",
+			option: "Fast",
+			told: "Could not change the title generation preset",
+		},
+	])(
+		"tells when the $field cannot be set to $option",
+		async ({ field, option, told }) => {
+			presetApi(undefined, [], {
+				patchApp: [
+					new Reply(500, { error: { code: "internal", message: "Disk full" } }),
+				],
+			});
+			await renderApp("/settings/presets");
+			await chooseOption(
+				await screen.findByRole("combobox", { name: field }),
+				option,
+			);
+			await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
+		},
+	);
+
 	it("creates a preset with the settings editor", async () => {
 		const api = presetApi();
 		await renderApp("/settings/presets");

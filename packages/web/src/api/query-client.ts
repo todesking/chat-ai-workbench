@@ -1,15 +1,10 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { ApiError, toApiError } from "./client.ts";
 import { queryKeys } from "./queries.ts";
 
 declare module "@tanstack/react-query" {
 	interface Register {
 		defaultError: ApiError;
-		mutationMeta: {
-			// Set when the caller shows the error itself.
-			suppressErrorToast?: boolean;
-		};
 	}
 }
 
@@ -29,11 +24,7 @@ export function refreshConfigStatusOn(
 export function createQueryClient(): QueryClient {
 	const queryClient: QueryClient = new QueryClient({
 		mutationCache: new MutationCache({
-			onError: (error, _variables, _onMutateResult, mutation) => {
-				refreshConfigStatusOn(queryClient, error);
-				if (mutation.meta?.suppressErrorToast) return;
-				toast.error(toApiError(error).message);
-			},
+			onError: (error) => refreshConfigStatusOn(queryClient, error),
 		}),
 		defaultOptions: {
 			queries: {

@@ -1,9 +1,10 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { updateProject } from "../../api/mutations.ts";
 import { presetsQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { TextField } from "../../components/common/field.tsx";
 import { FormDialog } from "../../components/common/form-dialog.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
@@ -17,10 +18,10 @@ export function ProjectSettingsDialog({
 	project: Project;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const update = useMutation({
+	const update = useAppMutation({
 		...updateProject,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 	const presets = useQuery(presetsQuery);
 	const [name, setName] = useState(project.name);

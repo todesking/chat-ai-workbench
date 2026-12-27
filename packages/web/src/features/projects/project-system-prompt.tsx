@@ -1,8 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import { updateProject } from "../../api/mutations.ts";
-import type { Project } from "../../api/types.ts";
+import type { Project, ProjectPatch } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Field } from "../../components/common/field.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
@@ -27,8 +27,15 @@ export function ProjectSystemPrompt({
 	setDraft: Dispatch<SetStateAction<InstructionsDraft>>;
 }) {
 	const saved = normalizeLineBreaks(project.instructions ?? "");
-	const save = useMutation({
+	const save = useAppMutation({
 		...updateProject,
+		failureTitle: ({
+			name,
+		}: {
+			id: string;
+			name: string;
+			patch: ProjectPatch;
+		}) => `Could not save the instructions of the project "${name}"`,
 		// Not a callback of `mutate`, which would not be called once the project's
 		// move to the trash has unmounted this.
 		onSuccess: (_project, { patch }) => {
@@ -49,6 +56,7 @@ export function ProjectSystemPrompt({
 		if (!unsaved || save.isPending) return;
 		save.mutate({
 			id: project.id,
+			name: project.name,
 			patch: { instructions: toInstructions(draft) },
 		});
 	};

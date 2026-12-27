@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Ellipsis, LoaderCircle } from "lucide-react";
@@ -12,6 +12,7 @@ import {
 } from "../../api/mutations.ts";
 import { conversationListQuery, projectListQuery } from "../../api/queries.ts";
 import type { ConversationSummary } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
 import { RenameDialog } from "../../components/common/rename-dialog.tsx";
@@ -35,11 +36,17 @@ import { useTitleRegeneration } from "./use-title-regeneration.ts";
 function useDeleteConversation() {
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
-	const restore = useMutation(restoreConversation);
+	const restore = useAppMutation({
+		...restoreConversation,
+		failureTitle: ({ title }: ConversationSummary) =>
+			`Could not restore the conversation "${title ?? UNTITLED}"`,
+	});
 
-	return useMutation({
+	return useAppMutation({
 		...deleteConversation,
-		onSuccess: (conversation) => {
+		failureTitle: ({ title }: ConversationSummary) =>
+			`Could not delete the conversation "${title ?? UNTITLED}"`,
+		onSuccess: (_deleted, conversation) => {
 			if (
 				matchRoute({
 					to: "/c/$conversationId",
@@ -51,7 +58,7 @@ function useDeleteConversation() {
 			toast("Conversation deleted", {
 				action: {
 					label: "Undo",
-					onClick: () => restore.mutate(conversation.id),
+					onClick: () => restore.mutate(conversation),
 				},
 			});
 		},
@@ -102,11 +109,11 @@ function ConversationItem({
 	projectName: string | undefined;
 	open: boolean;
 	regeneratingTitle: boolean;
-	onRegenerateTitle: (id: string) => void;
+	onRegenerateTitle: (conversation: ConversationSummary) => void;
 	onRename: (conversation: ConversationSummary) => void;
 	onMove: (conversation: ConversationSummary) => void;
-	onRemoveFromProject: (id: string) => void;
-	onDelete: (id: string) => void;
+	onRemoveFromProject: (conversation: ConversationSummary) => void;
+	onDelete: (conversation: ConversationSummary) => void;
 }) {
 	const title = conversation.title ?? UNTITLED;
 	const mark = conversationMark(conversation, open);
@@ -153,7 +160,7 @@ function ConversationItem({
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						disabled={regeneratingTitle}
-						onSelect={() => onRegenerateTitle(conversation.id)}
+						onSelect={() => onRegenerateTitle(conversation)}
 					>
 						Regenerate title
 					</DropdownMenuItem>
@@ -162,12 +169,12 @@ function ConversationItem({
 					</DropdownMenuItem>
 					{conversation.projectId !== null && (
 						<DropdownMenuItem
-							onSelect={() => onRemoveFromProject(conversation.id)}
+							onSelect={() => onRemoveFromProject(conversation)}
 						>
 							Remove from project
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuItem onSelect={() => onDelete(conversation.id)}>
+					<DropdownMenuItem onSelect={() => onDelete(conversation)}>
 						Delete
 					</DropdownMenuItem>
 				</DropdownMenuContent>
@@ -188,7 +195,17 @@ function ConversationItems({
 	const titles = useTitleRegeneration();
 	const projects = useQuery(projectListQuery);
 	const projectNames = new Map(projects.data?.map((p) => [p.id, p.name]));
-	const move = useMutation(moveConversation);
+	const removeFromProject = useAppMutation({
+		...moveConversation,
+		failureTitle: ({
+			title,
+		}: {
+			id: string;
+			title: string | null;
+			projectId: null;
+		}) =>
+			`Could not remove the conversation "${title ?? UNTITLED}" from its project`,
+	});
 	const matchRoute = useMatchRoute();
 	const openMatch = matchRoute({ to: "/c/$conversationId" });
 	const openId = openMatch === false ? undefined : openMatch.conversationId;
@@ -261,10 +278,10 @@ function ConversationItems({
 								onRegenerateTitle={titles.start}
 								onRename={onRename}
 								onMove={onMove}
-								onRemoveFromProject={(id) =>
-									move.mutate({ id, projectId: null })
+								onRemoveFromProject={({ id, title }) =>
+									removeFromProject.mutate({ id, title, projectId: null })
 								}
-								onDelete={(id) => remove.mutate(id)}
+								onDelete={(conversation) => remove.mutate(conversation)}
 							/>
 						))}
 					</ul>
@@ -280,9 +297,8 @@ function ConversationItems({
 // The list with the dialogs its menus open, which stay whatever the list shows.
 export function ConversationList() {
 	// The dialogs tell of errors.
-	const meta = { suppressErrorToast: true };
-	const rename = useMutation({ ...renameConversation, meta });
-	const move = useMutation({ ...moveConversation, meta });
+	const rename = useAppMutation({ ...renameConversation, failureTitle: null });
+	const move = useAppMutation({ ...moveConversation, failureTitle: null });
 	const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
 	const [moving, setMoving] = useState<ConversationSummary | null>(null);
 	return (

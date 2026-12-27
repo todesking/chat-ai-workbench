@@ -1,5 +1,5 @@
 import type { JsonObject } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { effectiveSettingsQuery } from "../../api/queries.ts";
@@ -8,6 +8,7 @@ import type {
 	PostMessagesBody,
 	PostMessagesResult,
 } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import {
 	abortGeneration,
 	addPostedMessages,
@@ -33,6 +34,7 @@ type Post = {
 	target: string | null;
 	// Whether the body has the unsent settings changes.
 	withSettings: boolean;
+	failureTitle: string;
 };
 
 // What the threads of a conversation share.
@@ -102,8 +104,9 @@ export function useThread({
 			? (runningGeneration(leaf)?.id ?? null)
 			: null;
 
-	const post = useMutation({
+	const post = useAppMutation({
 		scope: queue.scope,
+		failureTitle: (post: Post) => post.failureTitle,
 		mutationFn: ({ body }: Post) => postMessages(conversationId, body),
 		onSuccess: async (result, post) => {
 			addPostedMessages(queryClient, conversationId, result, {
@@ -123,10 +126,11 @@ export function useThread({
 		onSettled: queue.onSettled,
 	});
 
-	const postOf = (body: PostMessagesBody): Post => ({
-		body,
+	const regeneration = (reply: RegenerateTarget, patch?: JsonObject): Post => ({
+		body: regenerateBody(reply, patch),
 		target,
 		withSettings: false,
+		failureTitle: "Could not regenerate the reply",
 	});
 
 	const selectSibling = (siblings: readonly Message[], index: number) => {
@@ -138,7 +142,8 @@ export function useThread({
 		onSwitch(leafId);
 	};
 
-	const stopMutation = useMutation({
+	const stopMutation = useAppMutation({
+		failureTitle: () => "Could not stop the generation",
 		mutationFn: abortGeneration,
 		onSettled: onRefresh,
 	});
@@ -167,13 +172,18 @@ export function useThread({
 				body: sendBody(input, generateRequest(settingsPatch)),
 				target,
 				withSettings: true,
+				failureTitle: "Could not send the message",
 			}),
 		submitEdit: (message: Message, input: MessageInput) =>
-			post.mutateAsync(postOf(editMessageBody(message, input))),
-		regenerate: (reply: RegenerateTarget) =>
-			post.mutate(postOf(regenerateBody(reply))),
+			post.mutateAsync({
+				body: editMessageBody(message, input),
+				target,
+				withSettings: false,
+				failureTitle: "Could not send the edited message",
+			}),
+		regenerate: (reply: RegenerateTarget) => post.mutate(regeneration(reply)),
 		regenerateWithChanges: (reply: RegenerateTarget, patch: JsonObject) =>
-			post.mutateAsync(postOf(regenerateBody(reply, patch))),
+			post.mutateAsync(regeneration(reply, patch)),
 		stopping: stopMutation.isPending,
 		stop: () => {
 			if (generatingId !== null) stopMutation.mutate(generatingId);

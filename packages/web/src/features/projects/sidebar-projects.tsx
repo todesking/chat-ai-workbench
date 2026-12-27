@@ -1,5 +1,5 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronRight, Ellipsis, FolderClosed, Plus } from "lucide-react";
@@ -7,6 +7,7 @@ import { useState } from "react";
 import { updateProject } from "../../api/mutations.ts";
 import { projectListQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -129,10 +130,10 @@ function ProjectItems({
 // The list with the dialogs its menus open, which stay whatever the list shows.
 function ProjectList() {
 	const projects = useQuery(projectListQuery);
-	const rename = useMutation({
+	const rename = useAppMutation({
 		...updateProject,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 	const [renaming, setRenaming] = useState<Project | null>(null);
 	const [deleting, setDeleting] = useState<Project | null>(null);

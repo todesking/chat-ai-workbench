@@ -1,9 +1,10 @@
 import type { JsonObject } from "@caw/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, toApiError } from "../../api/client.ts";
 import { updateToolOptions } from "../../api/mutations.ts";
 import { toolsQuery } from "../../api/queries.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { providerTypeLabels } from "./provider-form.ts";
@@ -24,9 +25,9 @@ function ToolSettings({ tool }: { tool: ToolInfo }) {
 	const [draft, setDraft] = useState<ToolOptionsDraft | null>(null);
 	const [issues, setIssues] = useState<ToolOptionErrors | null>(null);
 	const [saveError, setSaveError] = useState<string | null>(null);
-	const save = useMutation({
+	const save = useAppMutation({
 		...updateToolOptions,
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 		onMutate: () => {
 			setIssues(null);
 			setSaveError(null);

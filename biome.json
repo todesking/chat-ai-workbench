@@ -30,6 +30,29 @@
 	},
 	"overrides": [
 		{
+			"includes": [
+				"packages/web/src/**",
+				"!packages/web/src/api/use-app-mutation.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"@tanstack/react-query": {
+										"importNames": ["useMutation"],
+										"message": "Use useAppMutation (src/api/use-app-mutation.ts), which tells of failures."
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["packages/shared/src/index.ts"],
 			"linter": {
 				"rules": {

@@ -1,7 +1,7 @@
 import type { GenerationSettings, Preset, PresetSettings } from "@caw/shared";
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { savePreset } from "../../api/mutations.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { TextField } from "../../components/common/field.tsx";
 import { FormDialog } from "../../components/common/form-dialog.tsx";
 import {
@@ -31,10 +31,10 @@ export function PresetDialog({
 	defaultProvider: string;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const save = useMutation({
+	const save = useAppMutation({
 		...savePreset,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 	const [name, setName] = useState(existing?.name ?? "");
 	const { form, setForm, result } = useSettingsDraft(
