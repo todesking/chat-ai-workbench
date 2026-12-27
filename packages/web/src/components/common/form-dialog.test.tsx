@@ -2,39 +2,59 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/query-client.ts";
-import { deferred } from "../../test-utils.tsx";
+import { deferred, shownToasts } from "../../test-utils.tsx";
+import { Toaster } from "../ui/sonner.tsx";
 import { FormDialog } from "./form-dialog.tsx";
 
 type Props = Partial<ComponentProps<typeof FormDialog>>;
 
-function renderDialog(props: Props = {}) {
+const FAILURE_TITLE = 'Could not rename the project "Atlas"';
+
+// `close` takes the dialog away, as the page showing it would.
+function renderDialog({ failureTitle = FAILURE_TITLE, ...props }: Props = {}) {
 	const onSubmit = vi.fn(async (): Promise<unknown> => undefined);
 	const onOpenChange = vi.fn<(open: boolean) => void>();
 	const onOuterSubmit = vi.fn();
-	const { unmount } = render(
-		<QueryClientProvider client={createQueryClient()}>
+	const queryClient = createQueryClient();
+	const page = (open: boolean) => (
+		<QueryClientProvider client={queryClient}>
 			<form onSubmit={onOuterSubmit}>
-				<FormDialog
-					title="Rename"
-					description="Give it a name."
-					submitLabel="Save"
-					onSubmit={onSubmit}
-					onOpenChange={onOpenChange}
-					{...props}
-				>
-					<input aria-label="Name" />
-				</FormDialog>
+				{open && (
+					<FormDialog
+						title="Rename"
+						description="Give it a name."
+						submitLabel="Save"
+						failureTitle={failureTitle}
+						onSubmit={onSubmit}
+						onOpenChange={onOpenChange}
+						{...props}
+					>
+						<input aria-label="Name" />
+					</FormDialog>
+				)}
 			</form>
-		</QueryClientProvider>,
+			<Toaster />
+		</QueryClientProvider>
 	);
-	return { onSubmit, onOpenChange, onOuterSubmit, unmount };
+	const { rerender } = render(page(true));
+	return {
+		onSubmit,
+		onOpenChange,
+		onOuterSubmit,
+		close: () => rerender(page(false)),
+	};
 }
 
 const save = () => screen.getByRole("button", { name: "Save" });
 
 describe("FormDialog", () => {
+	afterEach(() => {
+		toast.dismiss();
+	});
+
 	it("closes once submitted, without submitting the form around it", async () => {
 		const { onSubmit, onOpenChange, onOuterSubmit } = renderDialog();
 		await userEvent.type(screen.getByLabelText("Name"), "a{Enter}");
@@ -52,15 +72,16 @@ describe("FormDialog", () => {
 		await userEvent.click(save());
 		expect(await screen.findByRole("alert")).toHaveTextContent("Disk full");
 		expect(onOpenChange).not.toHaveBeenCalled();
+		expect(shownToasts()).toEqual([]);
 
 		await userEvent.click(save());
 		await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[false]]));
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
-	it("leaves the error to the caller with showError={false}", async () => {
+	it("leaves the error to the caller without a failureTitle", async () => {
 		const onSubmit = vi.fn(() => Promise.reject(new Error("Disk full")));
-		const { onOpenChange } = renderDialog({ onSubmit, showError: false });
+		const { onOpenChange } = renderDialog({ onSubmit, failureTitle: null });
 		await userEvent.click(save());
 		await waitFor(() => expect(save()).toBeEnabled());
 		expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -96,15 +117,48 @@ describe("FormDialog", () => {
 
 	it("does not close again when the response arrives after it is gone", async () => {
 		const response = deferred();
-		const { onOpenChange, unmount } = renderDialog({
+		const { onOpenChange, close } = renderDialog({
 			onSubmit: () => response.promise,
 		});
 		await userEvent.click(save());
-		unmount();
+		close();
 		response.resolve();
 		// Lets what waits for the response run.
 		await new Promise((resolve) => setTimeout(resolve));
 		expect(onOpenChange).not.toHaveBeenCalled();
+	});
+
+	describe("a failure after it is gone", () => {
+		async function failOnceClosed(failureTitle: string | null) {
+			const response = deferred();
+			const { onOpenChange, close } = renderDialog({
+				failureTitle,
+				onSubmit: async () => {
+					await response.promise;
+					throw new Error("Disk full");
+				},
+			});
+			await userEvent.click(save());
+			close();
+			response.resolve();
+			// Lets what waits for the response run.
+			await new Promise((resolve) => setTimeout(resolve));
+			expect(onOpenChange).not.toHaveBeenCalled();
+		}
+
+		it("is told in a toast", async () => {
+			await failOnceClosed(FAILURE_TITLE);
+			await waitFor(() =>
+				expect(shownToasts()).toEqual([[FAILURE_TITLE, "Disk full"]]),
+			);
+		});
+
+		it("is left to the caller without a failureTitle", async () => {
+			const error = vi.spyOn(toast, "error");
+			await failOnceClosed(null);
+			expect(error).not.toHaveBeenCalled();
+			error.mockRestore();
+		});
 	});
 
 	it("does not submit with submitDisabled", () => {

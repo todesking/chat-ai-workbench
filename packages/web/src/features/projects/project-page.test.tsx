@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../../api/types.ts";
 import { conversation, message, project } from "../../test-fixtures.ts";
@@ -10,6 +11,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 vi.mock("../../api/generation-stream.ts", () => ({
@@ -47,6 +49,8 @@ const presetRoutes: ApiRoute[] = [
 describe("ProjectPage", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("starts a conversation in the project from its preset", async () => {
@@ -237,6 +241,41 @@ describe("ProjectPage", () => {
 			name: "Renamed",
 			presetId: "p2",
 		});
+	});
+
+	it("tells of a failure to save the settings after the page was left", async () => {
+		const held = deferred();
+		mockApi([
+			...presetRoutes,
+			["GET", /^\/api\/projects\/pr1$/, () => research()],
+			[
+				"PATCH",
+				/^\/api\/projects\/pr1$/,
+				async () => {
+					await held.promise;
+					return new Reply(500, {
+						error: { code: "internal", message: "Disk full" },
+					});
+				},
+			],
+		]);
+		const { router } = await renderApp("/p/pr1");
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole("button", { name: "Settings" }));
+		await user.type(
+			within(
+				await screen.findByRole("dialog", { name: "Project settings" }),
+			).getByRole("textbox", { name: "Name" }),
+			"x{Enter}",
+		);
+		await router.navigate({ to: "/settings/general" });
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		held.resolve();
+		await waitFor(() =>
+			expect(shownToasts()).toEqual([
+				['Could not save the settings of the project "Research"', "Disk full"],
+			]),
+		);
 	});
 
 	it("puts the preset back to the default", async () => {

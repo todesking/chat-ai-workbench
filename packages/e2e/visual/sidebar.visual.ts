@@ -291,3 +291,63 @@ scene(
 		await shot("", { around: [dialog] });
 	},
 );
+
+scene(
+	"failure-toast",
+	{
+		checks: [
+			"The toast tells first what could not be done and with what, and the error on a line below, set in a lighter weight; both are readable on its background.",
+			"In the image `long`, the conversation's title is given whole, wrapped within the toast, and the toast is within the screen.",
+			"The icon is before the text, not squeezed, with space between them.",
+			"In the image `long`, the dialog opened meanwhile is still there, without an error in it.",
+		],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		await createProject(api, "Garden");
+		await createConversation(api, { title: LONG_TITLE });
+		await createConversation(api, { title: "Ferries" });
+		let release: (() => void) | undefined;
+		await page.route("**/api/conversations/*", async (route) => {
+			if (route.request().method() !== "PATCH") return route.continue();
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			await route.fulfill({
+				status: 500,
+				json: { error: { code: "internal", message: "The disk is full" } },
+			});
+		});
+		await page.goto("/");
+		await showSidebar(context);
+		const toast = page.locator("[data-sonner-toast]");
+
+		// Chooses a project and closes the dialog before the response, which the
+		// function returned lets arrive.
+		const moveAndClose = async (title: string) => {
+			release = undefined;
+			await chooseConversationAction(page, title, "Move to project…");
+			const dialog = page.getByRole("dialog", { name: "Move to project" });
+			await dialog.getByRole("option", { name: "Garden" }).click();
+			await expect.poll(() => release !== undefined).toBe(true);
+			await page.keyboard.press("Escape");
+			await expect(dialog).toHaveCount(0);
+			return () => release?.();
+		};
+
+		const failShort = await moveAndClose("Ferries");
+		failShort();
+		await expect(toast).toBeVisible();
+		await shot("short", { around: [toast], zoom: true });
+		await expect(toast).toHaveCount(0);
+
+		const failLong = await moveAndClose(LONG_TITLE);
+		await chooseConversationAction(page, "Ferries", "Rename…");
+		await expect(
+			page.getByRole("dialog", { name: "Rename conversation" }),
+		).toBeVisible();
+		failLong();
+		await expect(toast).toBeVisible();
+		await shot("long");
+	},
+);

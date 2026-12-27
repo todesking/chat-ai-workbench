@@ -1209,6 +1209,62 @@ for (const [screen, width] of [
 	});
 }
 
+for (const [screen, width] of [
+	["wide", 1280],
+	["narrow", 390],
+] as const) {
+	test(`tells of a rename that failed after its dialog was closed within a toast on a ${screen} screen`, async ({
+		page,
+		api,
+	}) => {
+		const name = "Ferries".repeat(20);
+		const { id } = await createProject(api, name);
+		await createProject(api, "Garden");
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route(`**/api/projects/${id}`, async (route) => {
+			if (route.request().method() === "PATCH") await held;
+			await route.continue();
+		});
+		await page.setViewportSize({ width, height: 844 });
+		await page.goto("/");
+		if (screen === "narrow") {
+			await page.getByRole("button", { name: "Open sidebar" }).click();
+		}
+		await chooseProjectAction(page, name, "Rename…");
+		const dialog = page.getByRole("dialog", { name: "Rename project" });
+		await dialog.getByRole("textbox", { name: "Name" }).fill("Harbour");
+		await dialog.getByRole("button", { name: "Save" }).click();
+		await page.keyboard.press("Escape");
+		await expect(dialog).toHaveCount(0);
+
+		// The server refuses to rename it then.
+		await api.api.projects[":id"].$delete({ param: { id } });
+		await chooseProjectAction(page, "Garden", "Rename…");
+		const input = dialog.getByRole("textbox", { name: "Name" });
+		await input.fill("Kitchen");
+		release();
+		const toast = page.locator("[data-sonner-toast]");
+		await expect(toast).toHaveCount(1);
+		await expect(toast.locator("[data-title]")).toHaveText(
+			`Could not rename the project "${name}"`,
+		);
+		await expect(toast.locator("[data-description]")).toHaveText(/trash/);
+		await expect(toast).toBeInViewport({ ratio: 1 });
+		for (const part of [
+			toast,
+			toast.locator("[data-title]"),
+			toast.locator("[data-description]"),
+		]) {
+			expect(await part.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+		}
+		await expect(input).toHaveValue("Kitchen");
+		await expect(input).toBeFocused();
+	});
+}
+
 // Holds the saves of documents; the function returned lets the held one go on.
 async function holdDocumentSaves(page: Page): Promise<() => void> {
 	let release = () => {};

@@ -13,6 +13,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 vi.mock(
@@ -40,6 +41,8 @@ describe("ConversationList", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("marks running replies and unseen results", async () => {
@@ -1001,6 +1004,81 @@ describe("ConversationList", () => {
 					await screen.findByRole("link", { name: link, hidden: true }),
 				).toBeInTheDocument();
 				expect(next).toBeInTheDocument();
+			},
+		);
+
+		it.each([
+			{
+				operation: "renaming",
+				title: "First",
+				item: "Rename…",
+				change: async (user: UserEvent, dialog: HTMLElement) => {
+					await user.type(within(dialog).getByRole("textbox"), "x{Enter}");
+				},
+				field: "textbox",
+				typed: "Second draft",
+				told: 'Could not rename the conversation "First"',
+			},
+			{
+				operation: "moving",
+				title: null,
+				item: "Move to project…",
+				change: async (user: UserEvent, dialog: HTMLElement) => {
+					await user.click(
+						within(dialog).getByRole("option", { name: "Travel" }),
+					);
+				},
+				field: "combobox",
+				typed: " draft",
+				told: 'Could not move the conversation "New conversation"',
+			},
+		])(
+			"tells of a failure of $operation after the dialog was closed, leaving the next one",
+			async ({ title, item, change, field, typed, told }) => {
+				const held = deferred();
+				mockApi([
+					[
+						"GET",
+						/^\/api\/conversations$/,
+						() => ({
+							items: [
+								conversation.summary("a", { title }),
+								conversation.summary("b", { title: "Second" }),
+							],
+							nextCursor: null,
+						}),
+					],
+					["GET", /^\/api\/projects$/, () => ({ items: projects })],
+					[
+						"PATCH",
+						/^\/api\/conversations\/a$/,
+						async () => {
+							await held.promise;
+							return new Reply(500, {
+								error: { code: "internal", message: "Disk full" },
+							});
+						},
+					],
+				]);
+				await renderApp("/settings/providers");
+				const user = await openMenu(title ?? "New conversation");
+				await user.click(screen.getByRole("menuitem", { name: item }));
+				await change(user, await screen.findByRole("dialog"));
+				await user.keyboard("{Escape}");
+				expect(screen.queryByRole("dialog")).toBeNull();
+
+				await openMenu("Second");
+				await user.click(screen.getByRole("menuitem", { name: item }));
+				const next = await screen.findByRole("dialog");
+				const input = within(next).getByRole(field);
+				await user.type(input, " draft");
+				held.resolve();
+				await waitFor(() =>
+					expect(shownToasts()).toEqual([[told, "Disk full"]]),
+				);
+				expect(next).toBeInTheDocument();
+				expect(within(next).queryByRole("alert")).toBeNull();
+				expect(input).toHaveValue(typed);
 			},
 		);
 

@@ -8,12 +8,15 @@ export function NameDialog({
 	title,
 	description,
 	maxLength,
+	failureTitle,
 	onCreate,
 	onOpenChange,
 }: {
 	title: string;
 	description: string;
 	maxLength: number;
+	// See `useSubmit`; given the name too.
+	failureTitle: (name: string) => string;
 	onCreate: (name: string) => Promise<unknown>;
 	onOpenChange: (open: boolean) => void;
 }) {
@@ -26,6 +29,7 @@ export function NameDialog({
 			title={title}
 			description={description}
 			submitLabel="Create"
+			failureTitle={failureTitle(trimmed)}
 			onSubmit={async () => {
 				setSubmitted(true);
 				if (trimmed === "") return false;

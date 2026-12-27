@@ -22,7 +22,7 @@ export function DeleteProjectDialog({
 	const getOpenProjectId = useGetOpenProjectId();
 	const remove = useMutation({
 		...deleteProject,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 		onMutate: () => ({ shown: getOpenProjectId() === project.id }),
 		onSuccess: async (_data, _id, { shown }) => {
@@ -49,6 +49,7 @@ export function DeleteProjectDialog({
 				</>
 			}
 			confirmLabel="Delete project"
+			failureTitle={`Could not delete the project "${project.name}"`}
 			onConfirm={() => remove.mutateAsync(project.id)}
 			onOpenChange={onOpenChange}
 		/>

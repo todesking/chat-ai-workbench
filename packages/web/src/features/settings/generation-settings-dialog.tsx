@@ -61,7 +61,7 @@ function Body({
 			submitLabel={submitLabel}
 			submitDisabled={patch?.ok !== true}
 			invalid={Object.keys(errors).length > 0}
-			showError={false}
+			failureTitle={null}
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
 		>

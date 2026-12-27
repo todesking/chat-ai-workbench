@@ -174,3 +174,12 @@ export async function chooseModel(field: HTMLElement, name: string) {
 			list.getByRole("option", { name: `Use "${name}"` }),
 	);
 }
+
+// The title and the description of each toast on the page.
+export function shownToasts() {
+	return [...document.querySelectorAll("[data-sonner-toast]")].map((toast) =>
+		["title", "description"].map(
+			(part) => toast.querySelector(`[data-${part}]`)?.textContent,
+		),
+	);
+}

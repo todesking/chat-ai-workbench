@@ -143,6 +143,10 @@ export function ProviderDialog({
 	const errors: ProviderErrors = submitted && !result.ok ? result.errors : {};
 	const stored = hasStoredSecret(form, existing);
 	const connectionFields = hasConnectionFields(form.type);
+	const label =
+		existing === undefined
+			? form.name.trim() || form.id.trim()
+			: providerLabel(existing.id, providers);
 
 	const submit = async () => {
 		setSubmitted(true);
@@ -153,13 +157,10 @@ export function ProviderDialog({
 	return (
 		<FormDialog
 			size="large"
-			title={
-				existing === undefined
-					? "Add provider"
-					: `Edit ${providerLabel(existing.id, providers)}`
-			}
+			title={existing === undefined ? "Add provider" : `Edit ${label}`}
 			description="After saving, the model list is requested to check the connection."
 			submitLabel="Save"
+			failureTitle={`Could not ${existing === undefined ? "add" : "save"} the provider "${label}"`}
 			invalid={Object.keys(errors).length > 0}
 			onSubmit={submit}
 			onOpenChange={onOpenChange}

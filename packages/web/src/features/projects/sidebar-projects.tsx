@@ -131,7 +131,7 @@ function ProjectList() {
 	const projects = useQuery(projectListQuery);
 	const rename = useMutation({
 		...updateProject,
-		// Errors are shown in the dialog.
+		// The dialog tells of errors.
 		meta: { suppressErrorToast: true },
 	});
 	const [renaming, setRenaming] = useState<Project | null>(null);
@@ -146,6 +146,7 @@ function ProjectList() {
 					label="Name"
 					currentName={renaming.name}
 					maxLength={PROJECT_NAME_MAX_LENGTH}
+					failureTitle={`Could not rename the project "${renaming.name}"`}
 					onSave={(name) =>
 						rename.mutateAsync({ id: renaming.id, patch: { name } })
 					}

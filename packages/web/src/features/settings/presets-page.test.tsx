@@ -1,6 +1,7 @@
 import type { Preset } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ApiRoute,
@@ -9,6 +10,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 const PRESETS: Preset[] = [
@@ -128,6 +130,8 @@ async function item(name: string) {
 describe("presets page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("chooses the default and the title generation presets", async () => {
@@ -404,6 +408,73 @@ describe("presets page", () => {
 			expect(name).toHaveValue("Smarter");
 		});
 	});
+
+	it.each([
+		{
+			operation: "adding",
+			open: () => screen.findByRole("button", { name: "Add preset" }),
+			submit: async (dialog: HTMLElement) => {
+				await userEvent.type(
+					within(dialog).getByLabelText("Name"),
+					" Careful ",
+				);
+				await chooseModel(
+					within(dialog).getByRole("combobox", { name: "Model" }),
+					"small",
+				);
+				await userEvent.click(
+					within(dialog).getByRole("button", { name: "Save" }),
+				);
+			},
+			told: 'Could not add the preset "Careful"',
+		},
+		{
+			operation: "saving",
+			open: async () =>
+				(await item("Fast")).getByRole("button", { name: "Edit" }),
+			submit: async (dialog: HTMLElement) => {
+				await userEvent.type(
+					within(dialog).getByLabelText("Name"),
+					"er{Enter}",
+				);
+			},
+			told: 'Could not save the preset "Fast"',
+		},
+		{
+			operation: "deleting",
+			open: async () =>
+				(await item("Smart")).getByRole("button", { name: "Delete" }),
+			submit: async (dialog: HTMLElement) => {
+				await userEvent.click(
+					within(dialog).getByRole("button", { name: "Delete" }),
+				);
+			},
+			told: 'Could not delete the preset "Smart"',
+		},
+	])(
+		"tells of a failure of $operation a preset after the dialog was closed",
+		async ({ open, submit, told }) => {
+			const held = deferred();
+			const refuse = async () => {
+				await held.promise;
+				return new Reply(500, {
+					error: { code: "internal", message: "Disk full" },
+				});
+			};
+			presetApi(undefined, [
+				["POST", /^\/api\/presets$/, refuse],
+				["PATCH", /^\/api\/presets\/a$/, refuse],
+				["DELETE", /^\/api\/presets\/b$/, refuse],
+			]);
+			await renderApp("/settings/presets");
+			await userEvent.click(await open());
+			await submit(await screen.findByRole("dialog"));
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+			held.resolve();
+			await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
+		},
+	);
 
 	it("leaves the settings alone when deleting a preset not in use", async () => {
 		const api = presetApi();

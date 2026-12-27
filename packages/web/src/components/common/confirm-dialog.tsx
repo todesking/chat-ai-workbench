@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { useMounted } from "../../lib/use-mounted.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	Dialog,
@@ -16,20 +15,21 @@ export function ConfirmDialog({
 	title,
 	description,
 	confirmLabel,
+	failureTitle,
 	onConfirm,
 	onOpenChange,
 }: {
 	title: string;
 	description: ReactNode;
 	confirmLabel: string;
+	// See `useSubmit`.
+	failureTitle: string | null;
 	onConfirm: () => Promise<unknown>;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const mounted = useMounted();
-	const { submit, pending, error } = useSubmit(async () => {
-		await onConfirm();
-		// Once closed, it would close the one opened after it.
-		if (mounted.current) onOpenChange(false);
+	const { submit, pending, error } = useSubmit(onConfirm, {
+		failureTitle,
+		onClose: () => onOpenChange(false),
 	});
 
 	return (
