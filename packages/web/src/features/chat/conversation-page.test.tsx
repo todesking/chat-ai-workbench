@@ -673,6 +673,40 @@ describe("ConversationPage", () => {
 		).toHaveAttribute("href", href);
 	});
 
+	it("shows in a reply's last row that it failed or was aborted", async () => {
+		mockApi([
+			detailRoute(() =>
+				conversation.detail("c1", {
+					messages: [
+						message.user("u1"),
+						...(["error", "aborted", "complete", "running"] as const).map(
+							(status, i, all) =>
+								message.reply(status, {
+									parentId: all[i - 1] ?? "u1",
+									text: `Text of ${status}`,
+									createdAt: 2,
+									generation: { model: "model-x", status },
+								}),
+						),
+					],
+				}),
+			),
+		]);
+		await renderApp("/c/c1");
+		const replies = await screen.findAllByRole("article", {
+			name: "Assistant message",
+		});
+		const rest = `model-x · ${formatDateTime(2)}`;
+		expect(
+			replies.map((reply) => dateTime(reply).parentElement?.textContent),
+		).toEqual([`Failed · ${rest}`, `Aborted · ${rest}`, rest, rest]);
+		for (const reply of replies) {
+			expect(dateTime(reply).closest(".sticky-above-composer")).not.toBeNull();
+		}
+		expect(screen.getAllByText("Failed")).toHaveLength(1);
+		expect(screen.getAllByText("Aborted")).toHaveLength(1);
+	});
+
 	it("shows a live error event", async () => {
 		mockApi([
 			detailRoute(() =>
@@ -695,6 +729,7 @@ describe("ConversationPage", () => {
 			content: null,
 		});
 		expect(await screen.findByText("Too many requests")).toBeInTheDocument();
+		expect(screen.getByText("Failed")).toBeInTheDocument();
 	});
 
 	it("sends on Enter when ui.submitKey is enter", async () => {

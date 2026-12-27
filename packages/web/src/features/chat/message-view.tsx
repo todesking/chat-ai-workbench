@@ -1,4 +1,4 @@
-import type { GenerationUsage } from "@caw/shared";
+import type { GenerationStatus, GenerationUsage } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -255,6 +255,24 @@ function ErrorBox({
 	);
 }
 
+// In the last row, which stays in view while the end of a long reply is not.
+function ReplyOutcome({ status }: { status: GenerationStatus }) {
+	if (status !== "error" && status !== "aborted") return null;
+	return (
+		<>
+			<span
+				className={cn(
+					"font-medium whitespace-nowrap",
+					status === "error" ? "text-destructive" : "text-warning",
+				)}
+			>
+				{status === "error" ? "Failed" : "Aborted"}
+			</span>
+			{" · "}
+		</>
+	);
+}
+
 function AssistantMessage({
 	message,
 	live,
@@ -330,9 +348,6 @@ function AssistantMessage({
 						: `Retrying in ${Math.ceil(retrying.delayMs / 1000)}s (attempt ${retrying.attempt}): ${retrying.reason}`}
 				</p>
 			)}
-			{status === "aborted" && (
-				<p className="text-xs font-medium text-warning">Aborted</p>
-			)}
 			{status === "error" && (
 				<ErrorBox error={error} providerId={message.generation?.provider} />
 			)}
@@ -345,6 +360,7 @@ function AssistantMessage({
 			{/* Kept above the composer while the reply is in view. */}
 			<div className="sticky-above-composer z-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-background py-1">
 				<p className="text-xs wrap-anywhere text-muted-foreground">
+					<ReplyOutcome status={status} />
 					{[model, tokens]
 						.filter((value) => value != null)
 						.map((value) => `${value} · `)}
