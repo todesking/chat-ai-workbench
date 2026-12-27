@@ -42,6 +42,7 @@ export function changedQueries(change: Change): QueryFilters[] {
 		case "conversation":
 			return [
 				...CONVERSATION_LISTS,
+				{ queryKey: queryKeys.searches },
 				// Projects are ordered by their conversations' activity. Also the
 				// projects in the trash (under the list's key), which show their
 				// conversation counts.
@@ -68,6 +69,7 @@ export function changedQueries(change: Change): QueryFilters[] {
 			return [
 				{ queryKey: queryKeys.projects },
 				{ queryKey: queryKeys.conversations },
+				{ queryKey: queryKeys.searches },
 			];
 		case "config":
 			return [...CONFIG_QUERIES, EFFECTIVE_SETTINGS];

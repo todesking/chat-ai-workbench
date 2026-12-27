@@ -41,6 +41,7 @@ export const queryKeys = {
 	generationList: (filters: GenerationListSearch) =>
 		["generations", "list", filters] as const,
 	generation: (id: string) => ["generations", id] as const,
+	searches: ["search"] as const,
 	search: (q: string) => ["search", q] as const,
 	generationRaw: (id: string, call: number) =>
 		["generations", id, "raw", call] as const,
