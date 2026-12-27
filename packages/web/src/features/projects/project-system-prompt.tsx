@@ -5,6 +5,7 @@ import { updateProject } from "../../api/mutations.ts";
 import type { Project } from "../../api/types.ts";
 import { Field } from "../../components/common/field.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
+import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
 import { SaveButton } from "./save-button.tsx";
 import { UnsavedChangesDialog } from "./unsaved-changes-dialog.tsx";
 
@@ -25,8 +26,7 @@ export function ProjectSystemPrompt({
 	draft: InstructionsDraft;
 	setDraft: Dispatch<SetStateAction<InstructionsDraft>>;
 }) {
-	// With line breaks as a textarea gives them, for comparing.
-	const saved = (project.instructions ?? "").replace(/\r\n?/g, "\n");
+	const saved = normalizeLineBreaks(project.instructions ?? "");
 	const save = useMutation({
 		...updateProject,
 		// Not a callback of `mutate`, which would not be called once the project's

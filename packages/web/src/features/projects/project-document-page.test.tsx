@@ -142,6 +142,36 @@ describe("project document page", () => {
 		expect(patches(api)[0]?.body).toEqual({ text: "Hello!" });
 	});
 
+	it("compares the text regardless of the kind of line breaks", async () => {
+		const api = mockApi([
+			...routes(() => memo({ text: "a\r\nb" })),
+			[
+				"PATCH",
+				/^\/api\/projects\/pr1\/documents\/d1$/,
+				() => {
+					const { text: _, ...rest } = memo({ name: "Memos" });
+					return rest;
+				},
+			],
+		]);
+		await renderApp("/p/pr1/documents/d1");
+		const user = userEvent.setup();
+		const text = await screen.findByRole("textbox", { name: "Text" });
+		expect(text).toHaveValue("a\nb");
+		const save = screen.getByRole("button", { name: "Save" });
+		await user.type(text, "!");
+		expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+		await user.type(text, "{Backspace}");
+		expect(screen.queryByText(/Unsaved changes/)).toBeNull();
+		expect(save).toBeDisabled();
+
+		// The stored text is not rewritten along with the name.
+		await user.type(screen.getByRole("textbox", { name: "Name" }), "s");
+		await user.click(save);
+		await waitFor(() => expect(patches(api)).toHaveLength(1));
+		expect(patches(api)[0]?.body).toEqual({ name: "Memos" });
+	});
+
 	it.each([
 		{ edited: "Name", other: "Text", key: "name", otherKey: "text" },
 		{ edited: "Text", other: "Name", key: "text", otherKey: "name" },
