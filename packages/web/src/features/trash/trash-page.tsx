@@ -125,7 +125,8 @@ function TrashedProjectItem({
 	);
 }
 
-// The projects in the trash, shown only when there are some.
+// The projects in the trash, shown only when there are some. The dialog stays
+// whatever the list shows.
 function TrashedProjects() {
 	const projects = useQuery(projectTrashQuery);
 	const restore = useMutation({
@@ -159,27 +160,30 @@ function TrashedProjects() {
 			error={projects.error}
 		/>
 	);
-	if (projects.data === undefined || projects.data.length === 0) {
-		return loadError;
-	}
 	return (
-		<div className="flex flex-col gap-2">
-			<h2 className="text-sm font-semibold">Projects</h2>
-			{loadError}
-			<ul aria-label="Deleted projects" className="flex flex-col gap-2">
-				{projects.data.map((project) => (
-					<TrashedProjectItem
-						key={project.id}
-						project={project}
-						busy={
-							(restore.isPending && restore.variables === project.id) ||
-							purging.includes(project.id)
-						}
-						onRestore={() => restore.mutate(project.id)}
-						onPurge={() => setPurgeTarget(project)}
-					/>
-				))}
-			</ul>
+		<>
+			{projects.data === undefined || projects.data.length === 0 ? (
+				loadError
+			) : (
+				<div className="flex flex-col gap-2">
+					<h2 className="text-sm font-semibold">Projects</h2>
+					{loadError}
+					<ul aria-label="Deleted projects" className="flex flex-col gap-2">
+						{projects.data.map((project) => (
+							<TrashedProjectItem
+								key={project.id}
+								project={project}
+								busy={
+									(restore.isPending && restore.variables === project.id) ||
+									purging.includes(project.id)
+								}
+								onRestore={() => restore.mutate(project.id)}
+								onPurge={() => setPurgeTarget(project)}
+							/>
+						))}
+					</ul>
+				</div>
+			)}
 			{purgeTarget !== null && (
 				<ConfirmDialog
 					title="Delete permanently?"
@@ -202,7 +206,7 @@ function TrashedProjects() {
 					}}
 				/>
 			)}
-		</div>
+		</>
 	);
 }
 
