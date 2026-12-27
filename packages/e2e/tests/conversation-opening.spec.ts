@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
 	createConversation,
 	createProject,
@@ -453,6 +453,88 @@ test("opens at a reply that the page did not know of yet", async ({
 	await expect(replies.last()).toContainText("Paragraph 40 ");
 	await expectBelowHeader(page, replies.last());
 });
+
+// In the view, with nothing such as the composer over it.
+async function expectUncovered(target: Locator): Promise<void> {
+	await expect(target).toBeInViewport({ ratio: 1 });
+	await expect
+		.poll(() =>
+			target.evaluate((e) => {
+				const { x, y, width, height } = e.getBoundingClientRect();
+				const top = document.elementFromPoint(x + width / 2, y + height / 2);
+				return e.contains(top);
+			}),
+		)
+		.toBe(true);
+}
+
+for (const outcome of ["Failed", "Aborted"] as const) {
+	test(`shows "${outcome}" above the composer when opening at a long reply that ended so`, async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await importConversation(api, {
+			title: "Other",
+			messages: rounds("Other answer."),
+		});
+		const { conversationId: id, messageIds } = await importConversation(api, {
+			title: "Long",
+			messages: rounds(paragraphs(1, 8)),
+		});
+		const stream = llm.replyStream();
+		const { generation } = await sendMessage(
+			api,
+			id,
+			messageIds.a2 ?? null,
+			"Third question",
+		);
+		await stream.send(paragraphs(21, 40));
+		await page.goto(`/c/${id}`);
+		const reply = assistantMessages(page).last();
+		const lastParagraph = reply.getByText(/^Paragraph 40 /);
+		const outcomeText = reply.getByText(outcome, { exact: true });
+		const expectShown = async () => {
+			await expectBelowHeader(page, reply);
+			await expect(lastParagraph).not.toBeInViewport();
+			await expectUncovered(outcomeText);
+		};
+		await expect(lastParagraph).toBeAttached();
+		await openFromSidebar(page, "Other");
+		await expect(reply).toContainText("Other answer.");
+
+		if (outcome === "Failed") await stream.abort();
+		else {
+			await api.api.generations[":id"].abort.$post({
+				param: { id: generation?.id ?? "" },
+			});
+		}
+		await waitForConversation(api, id);
+
+		await test.step("from what the page had while it was generated", async () => {
+			let release = () => {};
+			const released = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			await page.route(`**/api/conversations/${id}`, async (route) => {
+				await released;
+				await route.continue();
+			});
+			await openFromSidebar(page, "Long");
+			await expect(lastParagraph).toBeAttached();
+			await expectBelowHeader(page, reply);
+			release();
+			await expectShown();
+		});
+
+		await test.step("not known to the page before", async () => {
+			await page.goto("/");
+			await openFromSidebar(page, "Long");
+			await expect(lastParagraph).toBeAttached();
+			await expectShown();
+		});
+	});
+}
 
 test("opens at the last reply beside a search hit in an aside", async ({
 	page,
