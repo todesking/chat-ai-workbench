@@ -278,7 +278,6 @@ function ConversationItems({
 }
 
 // The list with the dialogs its menus open, which stay whatever the list shows.
-// A late response closes only the dialog it is for, not one opened after it.
 export function ConversationList() {
 	// Errors are shown in the dialogs.
 	const meta = { suppressErrorToast: true };
@@ -297,7 +296,7 @@ export function ConversationList() {
 					currentName={renaming.title ?? ""}
 					onSave={(title) => rename.mutateAsync({ id: renaming.id, title })}
 					onOpenChange={(open) => {
-						if (!open) setRenaming((now) => (now === renaming ? null : now));
+						if (!open) setRenaming(null);
 					}}
 				/>
 			)}
@@ -307,7 +306,7 @@ export function ConversationList() {
 					currentProjectId={moving.projectId}
 					onMove={(projectId) => move.mutateAsync({ id: moving.id, projectId })}
 					onOpenChange={(open) => {
-						if (!open) setMoving((now) => (now === moving ? null : now));
+						if (!open) setMoving(null);
 					}}
 				/>
 			)}
