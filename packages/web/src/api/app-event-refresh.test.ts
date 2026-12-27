@@ -18,6 +18,7 @@ const SHOWN = {
 	health: queryKeys.health,
 	list: queryKeys.conversationList,
 	trash: queryKeys.trash,
+	search: queryKeys.search("q"),
 	c1: queryKeys.conversation("c1"),
 	"c1 settings": queryKeys.effectiveSettings("c1", null),
 	c2: queryKeys.conversation("c2"),
@@ -48,6 +49,7 @@ const EVERYTHING = [
 	"health",
 	"list",
 	"trash",
+	"search",
 	"c1",
 	"c1 settings",
 	"c2",
@@ -108,6 +110,7 @@ describe("createAppEventRefresher", () => {
 			[
 				"list",
 				"trash",
+				"search",
 				"pr1 chats",
 				"projects",
 				"project trash",
@@ -120,7 +123,16 @@ describe("createAppEventRefresher", () => {
 		[
 			"only the lists when the conversation was seen",
 			{ type: "conversation", id: "c1", detail: false },
-			["list", "trash", "pr1 chats", "projects", "project trash", "pr1", "pr2"],
+			[
+				"list",
+				"trash",
+				"search",
+				"pr1 chats",
+				"projects",
+				"project trash",
+				"pr1",
+				"pr2",
+			],
 		],
 		[
 			"the project list and the project with its documents",
@@ -166,6 +178,7 @@ describe("createAppEventRefresher", () => {
 		const expected = [
 			"list",
 			"trash",
+			"search",
 			"pr1 chats",
 			"projects",
 			"project trash",
@@ -218,6 +231,7 @@ describe("createAppEventRefresher", () => {
 			"pr2",
 			"project trash",
 			"projects",
+			"search",
 			"trash",
 		]);
 		refresher.refreshAll();

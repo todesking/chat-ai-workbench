@@ -68,12 +68,12 @@ const CASES: Record<
 		[
 			"a conversation with its content",
 			{ type: "conversation", id: "c1", detail: true },
-			[...LISTS, "pr1", "pr2", "c1", "c1 settings"],
+			[...LISTS, "search", "pr1", "pr2", "c1", "c1 settings"],
 		],
 		[
 			"a conversation in the lists only",
 			{ type: "conversation", id: "c1", detail: false },
-			[...LISTS, "pr1", "pr2"],
+			[...LISTS, "search", "pr1", "pr2"],
 		],
 	],
 	generation: [
@@ -104,6 +104,7 @@ const CASES: Record<
 			{ type: "project-with-conversations", projectId: "pr1" },
 			[
 				...LISTS,
+				"search",
 				"c1",
 				"c1 settings",
 				"c2",

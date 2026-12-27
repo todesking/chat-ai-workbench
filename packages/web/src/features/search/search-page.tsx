@@ -5,6 +5,7 @@ import { LoadError } from "../../components/common/load-error.tsx";
 import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { Input } from "../../components/ui/input.tsx";
+import { useKeptError } from "../../lib/use-kept-error.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import {
 	SEARCH_DEBOUNCE_MS,
@@ -46,6 +47,12 @@ function useQueryInput(q: string) {
 function Results({ q }: { q: string }) {
 	const results = usePagedQuery(searchQuery(q));
 	const { items } = results;
+	const error = useKeptError(results.error, q);
+	// A failed query fetched again has no results of its own: it is pending, or
+	// shows those of the query before it.
+	if (error !== null && (items === undefined || results.isPlaceholderData)) {
+		return <LoadError message="Could not search" error={error} />;
+	}
 
 	let body: ReactNode;
 	if (results.isPending) body = <Placeholder>Searching...</Placeholder>;

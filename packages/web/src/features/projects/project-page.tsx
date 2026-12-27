@@ -28,6 +28,7 @@ import {
 } from "../../components/ui/tabs.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { countLabel, formatDateTime } from "../../lib/format.ts";
+import { useKeptError } from "../../lib/use-kept-error.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import { projectDraftKey } from "../chat/composer/composer-draft.ts";
 import { NewChatComposer } from "../chat/composer/new-chat-composer.tsx";
@@ -233,20 +234,21 @@ function ProjectView({
 
 export function ProjectPage({ projectId }: { projectId: string }) {
 	const project = useQuery(projectQuery(projectId));
-	if (project.isPending) {
-		return (
-			<Page title="Loading...">
-				<Placeholder>Loading the project...</Placeholder>
-			</Page>
-		);
-	}
+	const error = useKeptError(project.error, projectId);
 	if (project.data === undefined) {
+		if (!project.isFetched || error === null) {
+			return (
+				<Page title="Loading...">
+					<Placeholder>Loading the project...</Placeholder>
+				</Page>
+			);
+		}
 		return (
 			<Page title="Project">
 				<Placeholder>
-					{project.error.status === 404
+					{error.status === 404
 						? "This project does not exist."
-						: `Failed to load the project: ${project.error.message}`}
+						: `Failed to load the project: ${error.message}`}
 				</Placeholder>
 			</Page>
 		);

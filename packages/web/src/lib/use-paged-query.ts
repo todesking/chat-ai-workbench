@@ -72,6 +72,7 @@ export function usePagedQuery<
 		isPending: list.isPending,
 		isError: list.isError,
 		isLoadingError: list.isLoadingError,
+		isPlaceholderData: list.isPlaceholderData,
 		hasNextPage: list.hasNextPage,
 		items,
 		loadMore,

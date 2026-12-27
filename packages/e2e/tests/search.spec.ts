@@ -19,6 +19,8 @@ import { nextFrames } from "../src/selection.ts";
 import {
 	asidePane,
 	assistantMessages,
+	chooseConversationAction,
+	chooseProjectAction,
 	mainThread,
 	userMessages,
 } from "../src/ui.ts";
@@ -236,6 +238,39 @@ test("keeps the previous results while the next ones load", async ({
 		expect(text).toContain("Kyoto food");
 		expect(text).not.toContain("Searching...");
 	}
+});
+
+test("drops deleted conversations from the shown results", async ({
+	page,
+	api,
+}) => {
+	const project = await createProject(api, "Travel");
+	await createConversation(api, {
+		title: "Kyoto in a project",
+		projectId: project.id,
+	});
+	await createConversation(api, { title: "Kyoto walks" });
+	await createConversation(api, { title: "Kyoto food" });
+	await page.goto("/search?q=kyoto");
+	const titles = page
+		.getByRole("list", { name: "Search results" })
+		.getByRole("heading");
+	await expect(titles).toHaveText([
+		"Kyoto food",
+		"Kyoto walks",
+		"Kyoto in a project",
+	]);
+
+	await chooseProjectAction(page, "Travel", "Delete");
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Delete project" })
+		.click();
+	await expect(titles).toHaveText(["Kyoto food", "Kyoto walks"]);
+
+	await chooseConversationAction(page, "Kyoto walks", "Delete");
+	await expect(titles).toHaveText(["Kyoto food"]);
+	await expect(page).toHaveURL(/\/search\?q=kyoto$/);
 });
 
 test("keeps a hit in view while the content above it grows", async ({

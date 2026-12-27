@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SearchHit, SearchItem, SearchPage } from "../../api/types.ts";
@@ -6,6 +6,7 @@ import { conversation } from "../../test-fixtures.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
+	appEvents,
 	deferred,
 	mockApi,
 	Reply,
@@ -454,6 +455,73 @@ describe("SearchPage", () => {
 		expect(
 			await screen.findByText("Could not search: Too many terms"),
 		).toBeInTheDocument();
+	});
+
+	// Fails the query "bad", holding its answers after the first, and any query
+	// "slow".
+	function mockFailingSearch() {
+		const response = deferred();
+		const requests: string[] = [];
+		mockApi([
+			searchRoute(async (request) => {
+				const q = request.url.searchParams.get("q") ?? "";
+				requests.push(q);
+				if (q === "slow") await response.promise;
+				if (q !== "bad") return page([item("c1", {}, `About ${q}`)]);
+				if (requests.filter((r) => r === q).length > 1) {
+					await response.promise;
+				}
+				return new Reply(400, {
+					error: { code: "invalid_query", message: "Too many terms" },
+				});
+			}),
+		]);
+		return {
+			resolve: response.resolve,
+			// Sends a conversation's event and waits for the search again.
+			refetch: async () => {
+				appEvents().onEvent({ type: "conversation", id: "c1", detail: false });
+				await waitFor(() =>
+					expect(requests.filter((q) => q === "bad")).toHaveLength(2),
+				);
+				// The screen follows the query's state a moment later.
+				await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+			},
+		};
+	}
+
+	const ERROR = "Could not search: Too many terms";
+
+	it("keeps the error while the failed query is fetched again", async () => {
+		const { refetch, resolve } = mockFailingSearch();
+		const { queryClient } = await renderApp("/search?q=bad");
+		expect(await screen.findByText(ERROR)).toBeInTheDocument();
+		await refetch();
+		expect(screen.getByText(ERROR)).toBeInTheDocument();
+		expect(screen.queryByText("Searching...")).toBeNull();
+		resolve();
+		await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+		expect(screen.getByText(ERROR)).toBeInTheDocument();
+	});
+
+	it("does not show an earlier query's results while fetching again", async () => {
+		const { refetch } = mockFailingSearch();
+		const { router } = await renderApp("/search?q=good");
+		await results();
+		await router.navigate({ to: "/search", search: { q: "bad" } });
+		expect(await screen.findByText(ERROR)).toBeInTheDocument();
+		await refetch();
+		expect(screen.getByText(ERROR)).toBeInTheDocument();
+		expect(screen.queryByRole("list", { name: "Search results" })).toBeNull();
+	});
+
+	it("drops the error once the query changes", async () => {
+		mockFailingSearch();
+		const { router } = await renderApp("/search?q=bad");
+		expect(await screen.findByText(ERROR)).toBeInTheDocument();
+		await router.navigate({ to: "/search", search: { q: "slow" } });
+		expect(await screen.findByText("Searching...")).toBeInTheDocument();
+		expect(screen.queryByText(ERROR)).toBeNull();
 	});
 
 	it("does not search without a term", async () => {
