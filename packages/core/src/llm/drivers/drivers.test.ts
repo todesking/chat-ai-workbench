@@ -524,6 +524,58 @@ describe("prepareCall of anthropic", () => {
 			},
 		);
 
+		const summarize = { type: "summarize" };
+
+		it.each(calls)(
+			"asks %s with %j and reasoning %s for no summary",
+			(model, thinking, reasoning) => {
+				const options = { ...others, ...thinking };
+				const settings = {
+					model,
+					...(reasoning === undefined ? {} : { reasoning }),
+				};
+				const disabled = { ...settings, disableCompaction: true };
+				const summarizing = { ...options, compaction: summarize };
+				expect(prepare(summarizing, disabled)).toEqual(
+					prepare(options, settings),
+				);
+				for (const enabled of [
+					settings,
+					{ ...settings, disableCompaction: false },
+				]) {
+					expect(prepare(summarizing, enabled)).toMatchObject({
+						...others,
+						compaction: summarize,
+					});
+				}
+			},
+		);
+
+		it.each<JsonObject>([
+			{},
+			{ contextManagement: null },
+			{ contextManagement: "compact_20260112" },
+			{ contextManagement: { edits: null } },
+			{ contextManagement: { edits: [] } },
+			{ contextManagement: { edits: [clearToolUses] } },
+		])("removes `compaction` beside %j", (options) => {
+			expect(
+				prepare(
+					{ ...options, compaction: summarize },
+					{ model: "other-model", disableCompaction: true },
+				),
+			).toEqual(options);
+		});
+
+		it("removes `compaction` and the compaction edit together", () => {
+			expect(
+				prepare(
+					{ compaction: summarize, contextManagement: { edits: [compact] } },
+					{ model: "other-model", disableCompaction: true },
+				),
+			).toEqual({});
+		});
+
 		it.each<JsonValue>([
 			null,
 			"compact_20260112",

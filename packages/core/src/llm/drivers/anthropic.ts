@@ -41,29 +41,39 @@ function turnsThinkingOff(thinking: JsonValue | undefined): boolean {
 	);
 }
 
-// Takes the threshold compaction out of the options and keeps the other edits.
-// Invalid values are left for the SDK to report.
-function withoutCompaction(call: ProviderCall): ProviderCall {
-	const { contextManagement, ...rest } = call.providerOptions?.anthropic ?? {};
+// Takes the threshold compaction out of the edits and keeps the others. Returns
+// an invalid value as it is, for the SDK to report, and undefined when no edit
+// is left.
+function withoutCompactionEdit(
+	contextManagement: JsonValue | undefined,
+): JsonValue | undefined {
 	if (
 		contextManagement === undefined ||
 		!isJsonObject(contextManagement) ||
 		!Array.isArray(contextManagement.edits)
 	) {
-		return call;
+		return contextManagement;
 	}
 	const edits = contextManagement.edits.filter(
 		(edit) => !isJsonObject(edit) || edit.type !== "compact_20260112",
 	);
-	if (edits.length === contextManagement.edits.length) return call;
+	if (edits.length === contextManagement.edits.length) return contextManagement;
+	return edits.length === 0 ? undefined : { ...contextManagement, edits };
+}
+
+// Takes out both kinds of compaction: `compaction`, which asks for a summary
+// right away, and the threshold one among the context management edits.
+function withoutCompaction(call: ProviderCall): ProviderCall {
+	const { compaction, contextManagement, ...rest } =
+		call.providerOptions?.anthropic ?? {};
+	const kept = withoutCompactionEdit(contextManagement);
+	if (compaction === undefined && kept === contextManagement) return call;
 	return {
 		...call,
 		providerOptions: {
 			...call.providerOptions,
 			anthropic:
-				edits.length === 0
-					? rest
-					: { ...rest, contextManagement: { ...contextManagement, edits } },
+				kept === undefined ? rest : { ...rest, contextManagement: kept },
 		},
 	};
 }
