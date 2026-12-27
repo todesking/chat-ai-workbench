@@ -500,4 +500,38 @@ describe("table of contents", () => {
 			);
 		});
 	});
+
+	it.each([
+		[["a1"], ["Question"]],
+		[["a1", "a1b"], ["Question 2 versions of the reply"]],
+	])(
+		"does not count a user message beside the replies %j",
+		async (replies, names) => {
+			window.localStorage.setItem("caw:conversation-toc", "true");
+			mockApi([
+				[
+					"GET",
+					/^\/api\/conversations\/c1$/,
+					() =>
+						conversation.detail("c1", {
+							activeLeafId: "a1",
+							messages: [
+								message.user("u1", { text: "Question", createdAt: 1 }),
+								...replies.map((id, i) =>
+									message.reply(id, { parentId: "u1", createdAt: 2 + i }),
+								),
+								message.user("u2", { parentId: "u1", createdAt: 9 }),
+							],
+						}),
+				],
+			]);
+			await renderApp("/c/c1");
+			await screen.findByText("Text of a1");
+			const nav = toc();
+			if (nav === null) throw new Error("no table of contents");
+			const entries = within(nav).getAllByRole("button");
+			expect(entries).toHaveLength(names.length);
+			expect(entries[0]).toHaveAccessibleName(names[0]);
+		},
+	);
 });
