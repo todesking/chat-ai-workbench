@@ -5,6 +5,7 @@ import { project, projectDocument } from "../../test-fixtures.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
+	appEvents,
 	deferred,
 	mockApi,
 	Reply,
@@ -217,6 +218,32 @@ describe("project documents", () => {
 		expect(
 			api.requests.filter((r) => r.method === "DELETE").map((r) => r.path),
 		).toEqual(["/api/projects/pr1/documents/d1"]);
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("keeps the confirmation while no document is left, until closed", async () => {
+		let documents = [markdown];
+		mockApi(routes(() => documents));
+		const tab = await documentsTab();
+		// As another tab would change the documents.
+		const setDocuments = (next: typeof documents) => {
+			documents = next;
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+		};
+		await userEvent.click(
+			await tab.findByRole("button", { name: 'Delete "Memo"' }),
+		);
+		const dialog = screen.getByRole("dialog", { name: 'Delete "Memo"?' });
+		setDocuments([]);
+		expect(await tab.findByText(/No documents yet/)).toBeInTheDocument();
+		expect(dialog).toBeInTheDocument();
+
+		await userEvent.keyboard("{Escape}");
+		expect(screen.queryByRole("dialog")).toBeNull();
+		setDocuments([scan]);
+		expect(
+			await tab.findByRole("link", { name: "scan.pdf" }),
+		).toBeInTheDocument();
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 

@@ -156,72 +156,67 @@ function DeleteDocumentDialog({
 	);
 }
 
-function DocumentTable({ documents }: { documents: ProjectDocument[] }) {
-	const [deleting, setDeleting] = useState<ProjectDocument | null>(null);
+function DocumentTable({
+	documents,
+	onDelete,
+}: {
+	documents: ProjectDocument[];
+	onDelete: (document: ProjectDocument) => void;
+}) {
 	return (
-		<>
-			<Table aria-label="Documents">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Name</TableHead>
-						<TableHead>Type</TableHead>
-						<TableHead>Length</TableHead>
-						<TableHead>Updated</TableHead>
-						<TableHead>
-							<span className="sr-only">Actions</span>
-						</TableHead>
+		<Table aria-label="Documents">
+			<TableHeader>
+				<TableRow>
+					<TableHead>Name</TableHead>
+					<TableHead>Type</TableHead>
+					<TableHead>Length</TableHead>
+					<TableHead>Updated</TableHead>
+					<TableHead>
+						<span className="sr-only">Actions</span>
+					</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{documents.map((document) => (
+					<TableRow key={document.id}>
+						<TableCell className="max-w-64 truncate">
+							<Link
+								to="/p/$projectId/documents/$documentId"
+								params={{
+									projectId: document.projectId,
+									documentId: document.id,
+								}}
+								className="font-medium text-primary underline-offset-4 hover:underline"
+							>
+								{document.name}
+							</Link>
+						</TableCell>
+						<TableCell>{documentTypeLabel(document.mediaType)}</TableCell>
+						<TableCell>
+							{hasNoText(document) ? (
+								<span className="text-warning">No text extracted</span>
+							) : (
+								formatChars(document.chars)
+							)}
+						</TableCell>
+						<TableCell className="text-muted-foreground">
+							{formatDateTime(document.updatedAt)}
+						</TableCell>
+						<TableCell className="text-right">
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								aria-label={`Delete "${document.name}"`}
+								onClick={() => onDelete(document)}
+							>
+								<Trash2 />
+							</Button>
+						</TableCell>
 					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{documents.map((document) => (
-						<TableRow key={document.id}>
-							<TableCell className="max-w-64 truncate">
-								<Link
-									to="/p/$projectId/documents/$documentId"
-									params={{
-										projectId: document.projectId,
-										documentId: document.id,
-									}}
-									className="font-medium text-primary underline-offset-4 hover:underline"
-								>
-									{document.name}
-								</Link>
-							</TableCell>
-							<TableCell>{documentTypeLabel(document.mediaType)}</TableCell>
-							<TableCell>
-								{hasNoText(document) ? (
-									<span className="text-warning">No text extracted</span>
-								) : (
-									formatChars(document.chars)
-								)}
-							</TableCell>
-							<TableCell className="text-muted-foreground">
-								{formatDateTime(document.updatedAt)}
-							</TableCell>
-							<TableCell className="text-right">
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-sm"
-									aria-label={`Delete "${document.name}"`}
-									onClick={() => setDeleting(document)}
-								>
-									<Trash2 />
-								</Button>
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
-			{deleting !== null && (
-				<DeleteDocumentDialog
-					document={deleting}
-					onOpenChange={(open) => {
-						if (!open) setDeleting(null);
-					}}
-				/>
-			)}
-		</>
+				))}
+			</TableBody>
+		</Table>
 	);
 }
 
@@ -229,6 +224,8 @@ function DocumentTable({ documents }: { documents: ProjectDocument[] }) {
 export function ProjectDocuments({ projectId }: { projectId: string }) {
 	const documents = useQuery(projectDocumentsQuery(projectId));
 	const [creating, setCreating] = useState(false);
+	// Kept here so that its dialog stays whatever the list shows.
+	const [deleting, setDeleting] = useState<ProjectDocument | null>(null);
 	let content: ReactNode;
 	if (documents.isPending) {
 		content = <Placeholder>Loading...</Placeholder>;
@@ -244,7 +241,7 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
 	} else {
 		content = (
 			<>
-				<DocumentTable documents={documents.data} />
+				<DocumentTable documents={documents.data} onDelete={setDeleting} />
 				{documents.data.some(hasNoText) && (
 					<p className="text-xs text-muted-foreground">
 						No text could be extracted from the PDFs marked "No text extracted"
@@ -275,6 +272,14 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
 			{content}
 			{creating && (
 				<NewDocumentDialog projectId={projectId} onOpenChange={setCreating} />
+			)}
+			{deleting !== null && (
+				<DeleteDocumentDialog
+					document={deleting}
+					onOpenChange={(open) => {
+						if (!open) setDeleting(null);
+					}}
+				/>
 			)}
 		</div>
 	);
