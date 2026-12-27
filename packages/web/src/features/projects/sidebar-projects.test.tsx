@@ -106,6 +106,57 @@ describe("SidebarProjects", () => {
 		expect(
 			api.requests.filter((r) => r.method === "POST").map((r) => r.body),
 		).toEqual([{ name: "Taken" }, { name: "New one" }]);
+		expect(screen.queryByText('Project "New one" created')).toBeNull();
+	});
+
+	it("only tells of a project created after its dialog was closed", async () => {
+		const beta = project("pr1", { name: "Beta" });
+		const created = project("pr9", { name: "New one" });
+		const held = deferred();
+		mockApi([
+			["GET", /^\/api\/projects$/, () => ({ items: [beta] })],
+			[
+				"POST",
+				/^\/api\/projects$/,
+				async () => {
+					await held.promise;
+					return created;
+				},
+			],
+			["GET", /^\/api\/projects\/pr9$/, () => created],
+		]);
+		const { router } = await renderApp("/settings/general");
+		const user = userEvent.setup();
+		await user.click(
+			within(projectsSection()).getByRole("button", { name: "New project" }),
+		);
+		await user.type(
+			await screen.findByRole("textbox", { name: "Name" }),
+			"New one{Enter}",
+		);
+		await user.keyboard("{Escape}");
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		await user.click(
+			await within(projectsSection()).findByRole("button", {
+				name: "Actions for Beta",
+			}),
+		);
+		await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+		const next = await screen.findByRole("dialog", { name: "Rename project" });
+		const input = within(next).getByRole("textbox", { name: "Name" });
+		await user.type(input, " draft");
+		held.resolve();
+		expect(
+			await screen.findByText('Project "New one" created'),
+		).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/settings/general");
+		expect(next).toBeInTheDocument();
+		expect(input).toHaveValue("Beta draft");
+
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("link", { name: "Open" }));
+		await waitFor(() => expect(router.state.location.pathname).toBe("/p/pr9"));
 	});
 
 	it("keeps the section folded across reloads", async () => {

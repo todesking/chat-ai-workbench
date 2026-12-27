@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { project, projectDocument } from "../../test-fixtures.ts";
 import {
@@ -63,6 +64,8 @@ function uploads(requests: ApiRequest[]) {
 describe("project documents", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("lists the documents and marks a PDF without text", async () => {
@@ -179,6 +182,59 @@ describe("project documents", () => {
 		);
 		expect(create?.body).toEqual({ name: "Notes", text: "" });
 		expect(screen.getByRole("textbox", { name: "Text" })).toHaveValue("");
+		expect(screen.queryByText('Document "Notes" created')).toBeNull();
+	});
+
+	it("only tells of a document created after its dialog was closed", async () => {
+		const created = projectDocument.summary("new1", {
+			name: "Notes",
+			chars: 0,
+		});
+		const held = deferred();
+		mockApi([
+			...routes(() => [markdown]),
+			[
+				"POST",
+				/^\/api\/projects\/pr1\/documents$/,
+				async () => {
+					await held.promise;
+					return created;
+				},
+			],
+			[
+				"GET",
+				/^\/api\/projects\/pr1\/documents\/new1$/,
+				() => ({ ...created, text: "" }),
+			],
+		]);
+		const tab = await documentsTab();
+		const user = userEvent.setup();
+		await user.click(tab.getByRole("button", { name: "New text document" }));
+		await user.type(
+			screen.getByRole("textbox", { name: "Name" }),
+			"Notes{Enter}",
+		);
+		await user.keyboard("{Escape}");
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		await user.click(screen.getByRole("button", { name: "Settings" }));
+		const next = screen.getByRole("dialog", { name: "Project settings" });
+		const input = within(next).getByRole("textbox", { name: "Name" });
+		await user.clear(input);
+		await user.type(input, "Draft");
+		held.resolve();
+		expect(
+			await screen.findByText('Document "Notes" created'),
+		).toBeInTheDocument();
+		expect(tab.router.state.location.pathname).toBe("/p/pr1");
+		expect(next).toBeInTheDocument();
+		expect(input).toHaveValue("Draft");
+
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("link", { name: "Open" }));
+		await waitFor(() =>
+			expect(tab.router.state.location.pathname).toBe("/p/pr1/documents/new1"),
+		);
 	});
 
 	it("deletes a document after confirming", async () => {
