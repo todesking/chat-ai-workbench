@@ -90,6 +90,7 @@ export function createAppEventRefresher(
 			void refetchMatching(queryClient, [
 				{ queryKey: queryKeys.health },
 				...CONVERSATION_LISTS,
+				{ queryKey: queryKeys.searches },
 				{ queryKey: queryKeys.generationLists },
 				{ queryKey: queryKeys.projects },
 				...CONFIG_QUERIES,
