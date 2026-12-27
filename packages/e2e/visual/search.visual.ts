@@ -6,7 +6,12 @@ import {
 import { expect } from "../src/fixtures.ts";
 import { scene } from "../src/scene.ts";
 import { dragSelect } from "../src/selection.ts";
-import { asidePane, assistantMessages, mainThread } from "../src/ui.ts";
+import {
+	asidePane,
+	assistantMessages,
+	mainThread,
+	userMessages,
+} from "../src/ui.ts";
 
 const LONG_TITLE =
 	"How do the ferries between Dar es Salaam and Zanzibar run in the rainy season, and which of them takes cars?";
@@ -121,10 +126,7 @@ scene(
 			.toBe(4);
 		await dragSelect(page, message, "rainy season", "wait for");
 		await shot("", {
-			around: [
-				mainThread(page).getByRole("article", { name: "User message" }),
-				message,
-			],
+			around: [userMessages(page), message],
 			zoom: true,
 		});
 	},
