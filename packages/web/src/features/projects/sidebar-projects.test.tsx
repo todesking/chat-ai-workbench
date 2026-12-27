@@ -1,3 +1,4 @@
+import { CreateProjectBodySchema, UpdateProjectBodySchema } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -71,7 +72,7 @@ describe("SidebarProjects", () => {
 				"POST",
 				/^\/api\/projects$/,
 				({ body }) =>
-					(body as { name: string }).name === "Taken"
+					CreateProjectBodySchema.parse(body).name === "Taken"
 						? new Reply(400, {
 								error: { code: "bad_request", message: "Not this one" },
 							})
@@ -244,7 +245,7 @@ describe("SidebarProjects", () => {
 					"PATCH",
 					/^\/api\/projects\/pr1$/,
 					({ body }) => {
-						current = { ...current, ...(body as { name: string }) };
+						current = { ...current, ...UpdateProjectBodySchema.parse(body) };
 						return current;
 					},
 				],
