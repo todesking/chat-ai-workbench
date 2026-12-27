@@ -57,12 +57,19 @@ function BackLink({ projectId }: { projectId: string }) {
 type Draft = { name?: string; text?: string };
 
 function DocumentEditor({
-	document,
+	document: loaded,
 	refetchError,
 }: {
 	document: ProjectDocumentDetail;
 	refetchError: ApiError | null;
 }) {
+	// Read from the cache here too: at the end of a save, this may be rendered
+	// before the page is, and comparing the draft with the document before the
+	// save could take later edits for saved ones.
+	const { data: document = loaded } = useQuery({
+		...projectDocumentQuery(loaded.projectId, loaded.id),
+		enabled: false,
+	});
 	const formId = useId();
 	const [draft, setDraft] = useState<Draft>({});
 	const name = draft.name ?? document.name;
@@ -87,6 +94,10 @@ function DocumentEditor({
 			toast.success("Saved");
 		},
 	});
+
+	// While saving, an edit back to the document's value is one too, as that value
+	// is about to change.
+	const unsaved = dirty || (save.isPending && Object.keys(draft).length > 0);
 
 	const submit = () => {
 		if (!dirty || nameError !== undefined || save.isPending) return;
@@ -170,7 +181,7 @@ function DocumentEditor({
 				<p className="text-xs text-muted-foreground">
 					{documentTypeLabel(document.mediaType)} ·{" "}
 					{formatChars(document.chars)}
-					{dirty && " · Unsaved changes"}
+					{unsaved && " · Unsaved changes"}
 				</p>
 				{document.editable ? (
 					<Field label="Text">
@@ -206,7 +217,11 @@ function DocumentEditor({
 					</Field>
 				)}
 			</form>
-			<UnsavedChangesDialog unsaved={dirty} target="this document" />
+			<UnsavedChangesDialog
+				unsaved={unsaved}
+				saving={save.isPending}
+				target="this document"
+			/>
 		</Page>
 	);
 }

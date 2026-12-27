@@ -86,6 +86,7 @@ export function ProjectSystemPrompt({
 			</div>
 			<UnsavedChangesDialog
 				unsaved={unsaved}
+				saving={save.isPending}
 				target="the instructions"
 				onDiscard={() => setDraft(null)}
 			/>
