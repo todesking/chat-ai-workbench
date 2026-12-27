@@ -31,6 +31,7 @@ import {
 	formatChars,
 	hasNoText,
 } from "../../lib/project-documents.ts";
+import { useMounted } from "../../lib/use-mounted.ts";
 import { NameDialog } from "./name-dialog.tsx";
 
 // Sends the files one at a time; each failure is told with the file's name.
@@ -92,7 +93,8 @@ function UploadButton({ projectId }: { projectId: string }) {
 }
 
 // An open dialog creating an empty text document, which is opened once
-// created; render it only while it should be shown.
+// created, or only told about when the dialog has been closed meanwhile; render
+// it only while it should be shown.
 function NewDocumentDialog({
 	projectId,
 	onOpenChange,
@@ -101,15 +103,30 @@ function NewDocumentDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const navigate = useNavigate();
+	const mounted = useMounted();
 
 	const create = useMutation({
 		...createProjectDocument,
 		// Errors are shown in the dialog.
 		meta: { suppressErrorToast: true },
 		onSuccess: (document) => {
-			void navigate({
-				to: "/p/$projectId/documents/$documentId",
-				params: { projectId, documentId: document.id },
+			if (mounted.current) {
+				void navigate({
+					to: "/p/$projectId/documents/$documentId",
+					params: { projectId, documentId: document.id },
+				});
+				return;
+			}
+			toast(`Document "${document.name}" created`, {
+				action: (
+					<Link
+						to="/p/$projectId/documents/$documentId"
+						params={{ projectId, documentId: document.id }}
+						className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+					>
+						Open
+					</Link>
+				),
 			});
 		},
 	});
