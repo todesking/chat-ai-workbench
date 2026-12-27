@@ -1,6 +1,6 @@
 import { CreateProjectBodySchema, UpdateProjectBodySchema } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversation, project, projectDocument } from "../../test-fixtures.ts";
@@ -10,6 +10,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 vi.mock("../../api/generation-stream.ts", () => ({
@@ -354,6 +355,90 @@ describe("SidebarProjects", () => {
 			await waitFor(() => expect(save).toBeEnabled());
 			expect(input).toBeInTheDocument();
 			expect(input).toHaveValue("Kept");
+		});
+	});
+
+	describe("a failure after the dialog was closed", () => {
+		it.each([
+			{
+				operation: "creating",
+				open: async (user: UserEvent) => {
+					await user.click(
+						within(projectsSection()).getByRole("button", {
+							name: "New project",
+						}),
+					);
+				},
+				submit: async (user: UserEvent, dialog: HTMLElement) => {
+					const name = within(dialog).getByRole("textbox", { name: "Name" });
+					await user.type(name, " Atlas {Enter}");
+					// Typed too late to be what was submitted.
+					await user.type(name, "!");
+				},
+				told: 'Could not create the project "Atlas"',
+			},
+			{
+				operation: "renaming",
+				open: () => chooseAction("Beta", "Rename…"),
+				submit: async (user: UserEvent, dialog: HTMLElement) => {
+					await user.type(
+						within(dialog).getByRole("textbox", { name: "Name" }),
+						"x{Enter}",
+					);
+				},
+				told: 'Could not rename the project "Beta"',
+			},
+			{
+				operation: "deleting",
+				open: () => chooseAction("Beta", "Delete"),
+				submit: async (user: UserEvent, dialog: HTMLElement) => {
+					await user.click(
+						within(dialog).getByRole("button", { name: "Delete project" }),
+					);
+				},
+				told: 'Could not delete the project "Beta"',
+			},
+		])("is told in a toast: $operation", async ({ open, submit, told }) => {
+			const held = deferred();
+			const refuse = async () => {
+				await held.promise;
+				return new Reply(500, {
+					error: { code: "internal", message: "Disk full" },
+				});
+			};
+			mockApi([
+				[
+					"GET",
+					/^\/api\/projects$/,
+					() => ({
+						items: [
+							project("pr1", { name: "Beta" }),
+							project("pr2", { name: "Alpha" }),
+						],
+					}),
+				],
+				["POST", /^\/api\/projects$/, refuse],
+				["PATCH", /^\/api\/projects\/pr1$/, refuse],
+				["DELETE", /^\/api\/projects\/pr1$/, refuse],
+			]);
+			await renderApp("/settings/general");
+			const user = userEvent.setup();
+			await open(user);
+			await submit(user, await screen.findByRole("dialog"));
+			await user.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+
+			await chooseAction("Alpha", "Rename…");
+			const next = await screen.findByRole("dialog", {
+				name: "Rename project",
+			});
+			const input = within(next).getByRole("textbox", { name: "Name" });
+			await user.type(input, " draft");
+			held.resolve();
+			await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
+			expect(next).toBeInTheDocument();
+			expect(within(next).queryByRole("alert")).toBeNull();
+			expect(input).toHaveValue("Alpha draft");
 		});
 	});
 

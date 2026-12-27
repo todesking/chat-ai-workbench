@@ -11,6 +11,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 vi.mock("../../api/generation-stream.ts", () => ({
@@ -236,6 +237,53 @@ describe("project documents", () => {
 			expect(tab.router.state.location.pathname).toBe("/p/pr1/documents/new1"),
 		);
 	});
+
+	it.each([
+		{
+			operation: "creating",
+			open: "New text document",
+			submit: async (dialog: HTMLElement) => {
+				await userEvent.type(
+					within(dialog).getByRole("textbox", { name: "Name" }),
+					" Notes {Enter}",
+				);
+			},
+			told: 'Could not create the document "Notes"',
+		},
+		{
+			operation: "deleting",
+			open: 'Delete "Memo"',
+			submit: async (dialog: HTMLElement) => {
+				await userEvent.click(
+					within(dialog).getByRole("button", { name: "Delete document" }),
+				);
+			},
+			told: 'Could not delete the document "Memo"',
+		},
+	])(
+		"tells of a failure of $operation one after the dialog was closed",
+		async ({ open, submit, told }) => {
+			const held = deferred();
+			const refuse = async () => {
+				await held.promise;
+				return new Reply(500, {
+					error: { code: "internal", message: "Disk full" },
+				});
+			};
+			mockApi([
+				...routes(() => [markdown]),
+				["POST", /^\/api\/projects\/pr1\/documents$/, refuse],
+				["DELETE", /^\/api\/projects\/pr1\/documents\/d1$/, refuse],
+			]);
+			const tab = await documentsTab();
+			await userEvent.click(await tab.findByRole("button", { name: open }));
+			await submit(screen.getByRole("dialog"));
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+			held.resolve();
+			await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
+		},
+	);
 
 	it("deletes a document after confirming", async () => {
 		let documents = [markdown, scan];

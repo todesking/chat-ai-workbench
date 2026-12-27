@@ -1,13 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatGptStatus, Provider } from "../../api/types.ts";
 import {
+	type ApiRoute,
 	appEvents,
 	deferred,
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 const KEY = "sk-very-secret-value";
@@ -36,6 +39,7 @@ function providerApi(
 	loginTtlMs = 10 * 60_000,
 	// Holds the changes of providers.
 	held?: Promise<void>,
+	extra: ApiRoute[] = [],
 ) {
 	const providers = new Map<string, unknown>(initial.map((p) => [p.id, p]));
 	const secrets = new Set<string>(
@@ -130,6 +134,7 @@ function providerApi(
 				],
 			}),
 		],
+		...extra,
 	]);
 }
 
@@ -153,6 +158,8 @@ async function openDialog(
 	return within(await screen.findByRole("dialog"));
 }
 
+type Dialog = Awaited<ReturnType<typeof openDialog>>;
+
 async function item(name: string) {
 	return within(await screen.findByRole("listitem", { name }));
 }
@@ -162,6 +169,8 @@ describe("providers page", () => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 		vi.useRealTimers();
+		// Else the next test's page shows them.
+		toast.dismiss();
 	});
 
 	it("stores a directly entered key as a secret and never shows it again", async () => {
@@ -484,6 +493,82 @@ describe("providers page", () => {
 				).toEqual(left === null ? ["Second"] : [left, "Second"]),
 			);
 			expect(next).toBeInTheDocument();
+		},
+	);
+
+	it.each([
+		{
+			operation: "adding",
+			open: () => openDialog("Add provider"),
+			fill: async (dialog: Dialog) => {
+				await userEvent.type(dialog.getByLabelText("Name"), "OpenAI");
+				await userEvent.type(dialog.getByLabelText("API key"), KEY);
+			},
+			confirm: "Save",
+			told: 'Could not add the provider "OpenAI"',
+		},
+		{
+			operation: "saving",
+			open: async () => openDialog("Edit", await item("First")),
+			fill: async (dialog: Dialog) => {
+				await userEvent.type(dialog.getByLabelText("Name"), "x");
+				await userEvent.type(dialog.getByLabelText("API key"), KEY);
+			},
+			confirm: "Save",
+			told: 'Could not save the provider "First"',
+		},
+		{
+			operation: "deleting",
+			open: async () => openDialog("Delete", await item("First")),
+			fill: async () => {},
+			confirm: "Delete",
+			told: 'Could not delete the provider "First"',
+		},
+		{
+			operation: "signing out of",
+			open: async () => openDialog("Sign out", await item("Plan")),
+			fill: async () => {},
+			confirm: "Sign out",
+			told: 'Could not sign out of ChatGPT for "Plan"',
+		},
+	])(
+		"tells of a failure of $operation a provider after the dialog was closed",
+		async ({ open, fill, confirm, told }) => {
+			const held = deferred();
+			const refuse = async () => {
+				await held.promise;
+				return new Reply(500, {
+					error: { code: "internal", message: "Disk full" },
+				});
+			};
+			providerApi(
+				[
+					{
+						id: "a",
+						name: "First",
+						type: "openai",
+						apiKey: { secret: "a", hasSecret: true },
+					},
+					{ id: "chat", name: "Plan", type: "chatgpt" },
+				],
+				new Map([["chat", SIGNED_IN]]),
+				undefined,
+				undefined,
+				[
+					["PUT", /^\/api\/secrets\//, refuse],
+					["DELETE", /^\/api\/providers\/a$/, refuse],
+					["POST", /^\/api\/providers\/chat\/chatgpt\/logout$/, refuse],
+				],
+			);
+			await renderApp("/settings/providers");
+			const dialog = await open();
+			await fill(dialog);
+			await userEvent.click(dialog.getByRole("button", { name: confirm }));
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+			held.resolve();
+			await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
+			expect(document.body.innerHTML).not.toContain(KEY);
 		},
 	);
 
