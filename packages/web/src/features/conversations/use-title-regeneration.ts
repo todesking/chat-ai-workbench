@@ -1,10 +1,16 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { subscribeGeneration } from "../../api/generation-stream.ts";
 import { regenerateTitle } from "../../api/mutations.ts";
+import type { ConversationSummary } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
+import { UNTITLED } from "../../lib/conversation-title.ts";
 import { titleRegenerationError } from "./title-regeneration.ts";
+
+const failureTitle = ({ title }: ConversationSummary) =>
+	`Could not regenerate the title of "${title ?? UNTITLED}"`;
 
 // Starts title regenerations and follows them until they end, refreshing the
 // conversation list and the conversation afterwards. `running` holds the
@@ -31,16 +37,19 @@ export function useTitleRegeneration() {
 		});
 	}, []);
 
-	const mutation = useMutation({
+	const mutation = useAppMutation({
 		...regenerateTitle,
-		onMutate: (conversationId) => setRunningFor(conversationId, true),
-		onError: (_error, conversationId) => setRunningFor(conversationId, false),
-		onSuccess: (generation, conversationId) => {
+		failureTitle,
+		onMutate: ({ id }) => setRunningFor(id, true),
+		onError: (_error, { id }) => setRunningFor(id, false),
+		onSuccess: (generation, conversation) => {
+			const conversationId = conversation.id;
 			let ended = false;
 			const close = subscribeGeneration(generation.id, {
 				onEvent: (event) => {
 					const message = titleRegenerationError(event);
-					if (message !== null) toast.error(message);
+					if (message === null) return;
+					toast.error(failureTitle(conversation), { description: message });
 				},
 				onEnd: () => {
 					ended = true;
@@ -58,6 +67,9 @@ export function useTitleRegeneration() {
 	});
 
 	const { mutate } = mutation;
-	const start = useCallback((id: string) => mutate(id), [mutate]);
+	const start = useCallback(
+		(conversation: ConversationSummary) => mutate(conversation),
+		[mutate],
+	);
 	return { running, start };
 }

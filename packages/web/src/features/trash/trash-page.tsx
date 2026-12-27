@@ -1,6 +1,5 @@
 import {
 	type MutationKey,
-	useMutation,
 	useMutationState,
 	useQuery,
 } from "@tanstack/react-query";
@@ -15,6 +14,7 @@ import {
 } from "../../api/mutations.ts";
 import { projectTrashQuery, trashQuery } from "../../api/queries.ts";
 import type { ConversationSummary, Project } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
@@ -24,11 +24,14 @@ import { UNTITLED } from "../../lib/conversation-title.ts";
 import { countLabel, formatDateTime } from "../../lib/format.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 
-// The ids that running mutations were given: several can run at once.
+// The ids of what running mutations were given: several can run at once.
 function usePendingIds(mutationKey: MutationKey) {
 	return useMutationState({
 		filters: { mutationKey, status: "pending" },
-		select: ({ state }) => state.variables,
+		select: ({ state: { variables } }) =>
+			typeof variables === "object" && variables !== null && "id" in variables
+				? variables.id
+				: undefined,
 	});
 }
 
@@ -129,8 +132,10 @@ function TrashedProjectItem({
 // whatever the list shows.
 function TrashedProjects() {
 	const projects = useQuery(projectTrashQuery);
-	const restore = useMutation({
+	const restore = useAppMutation({
 		...restoreProject,
+		failureTitle: ({ name }: Project) =>
+			`Could not restore the project "${name}"`,
 		onSuccess: (project) => {
 			toast(`Project "${project.name}" restored`, {
 				action: (
@@ -146,8 +151,10 @@ function TrashedProjects() {
 		},
 	});
 	const [purgeTarget, setPurgeTarget] = useState<Project | null>(null);
-	const purge = useMutation({
+	const purge = useAppMutation({
 		...purgeProject,
+		failureTitle: ({ name }: Project) =>
+			`Could not permanently delete the project "${name}"`,
 		onSuccess: () => {
 			toast("Project deleted permanently");
 		},
@@ -174,10 +181,10 @@ function TrashedProjects() {
 								key={project.id}
 								project={project}
 								busy={
-									(restore.isPending && restore.variables === project.id) ||
+									(restore.isPending && restore.variables.id === project.id) ||
 									purging.includes(project.id)
 								}
-								onRestore={() => restore.mutate(project.id)}
+								onRestore={() => restore.mutate(project)}
 								onPurge={() => setPurgeTarget(project)}
 							/>
 						))}
@@ -202,7 +209,7 @@ function TrashedProjects() {
 					confirmLabel="Delete permanently"
 					// Closes at once; the mutation tells of its failure.
 					failureTitle={null}
-					onConfirm={async () => purge.mutate(purgeTarget.id)}
+					onConfirm={async () => purge.mutate(purgeTarget)}
 					onOpenChange={(open) => {
 						if (!open) setPurgeTarget(null);
 					}}
@@ -214,8 +221,10 @@ function TrashedProjects() {
 
 export function TrashPage() {
 	const trash = usePagedQuery(trashQuery);
-	const restore = useMutation({
+	const restore = useAppMutation({
 		...restoreConversation,
+		failureTitle: ({ title }: ConversationSummary) =>
+			`Could not restore the conversation "${title ?? UNTITLED}"`,
 		onSuccess: (conversation) => {
 			toast("Conversation restored", {
 				action: (
@@ -233,8 +242,10 @@ export function TrashPage() {
 	const [purgeTarget, setPurgeTarget] = useState<ConversationSummary | null>(
 		null,
 	);
-	const purge = useMutation({
+	const purge = useAppMutation({
 		...purgeConversation,
+		failureTitle: ({ title }: ConversationSummary) =>
+			`Could not permanently delete the conversation "${title ?? UNTITLED}"`,
 		onSuccess: () => {
 			toast("Conversation deleted permanently");
 		},
@@ -263,10 +274,10 @@ export function TrashPage() {
 						key={conversation.id}
 						conversation={conversation}
 						busy={
-							(restore.isPending && restore.variables === conversation.id) ||
+							(restore.isPending && restore.variables.id === conversation.id) ||
 							purging.includes(conversation.id)
 						}
-						onRestore={() => restore.mutate(conversation.id)}
+						onRestore={() => restore.mutate(conversation)}
 						onPurge={() => setPurgeTarget(conversation)}
 					/>
 				))}
@@ -299,7 +310,7 @@ export function TrashPage() {
 					confirmLabel="Delete permanently"
 					// Closes at once; the mutation tells of its failure.
 					failureTitle={null}
-					onConfirm={async () => purge.mutate(purgeTarget.id)}
+					onConfirm={async () => purge.mutate(purgeTarget)}
 					onOpenChange={(open) => {
 						if (!open) setPurgeTarget(null);
 					}}

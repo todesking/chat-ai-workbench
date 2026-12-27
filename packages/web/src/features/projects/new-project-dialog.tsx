@@ -1,8 +1,8 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { createProject } from "../../api/mutations.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { useMounted } from "../../lib/use-mounted.ts";
 import { NameDialog } from "./name-dialog.tsx";
 
@@ -17,10 +17,10 @@ export function NewProjectDialog({
 	const navigate = useNavigate();
 	const mounted = useMounted();
 
-	const create = useMutation({
+	const create = useAppMutation({
 		...createProject,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 		onSuccess: (project) => {
 			if (mounted.current) {
 				void navigate({

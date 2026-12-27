@@ -408,7 +408,7 @@ test("regenerates a title from the conversation menu", async ({
 	await list.getByRole("button", { name: "Actions for Better title" }).click();
 	await page.getByRole("menuitem", { name: "Regenerate title" }).click();
 	await expect(
-		page.getByText(/^Failed to regenerate the title: /),
+		page.getByText('Could not regenerate the title of "Better title"'),
 	).toBeVisible();
 	await expect(heading(page, "Better title")).toBeVisible();
 	expect(llm.requestsOf("title")).toHaveLength(3);

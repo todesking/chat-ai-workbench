@@ -563,6 +563,105 @@ describe("ConversationList", () => {
 		]);
 	});
 
+	describe("an operation that fails after its conversation has left the list", () => {
+		// The conversation "a", titled "Doomed", until it is `gone`. The requests
+		// matching `refused` fail once `held` resolves.
+		function setup(refused: RegExp) {
+			const held = deferred();
+			let gone = false;
+			const removed = () => {
+				gone = true;
+				return conversation.summary("a", { title: "Doomed", deletedAt: 1 });
+			};
+			const refuse = async () => {
+				await held.promise;
+				return new Reply(500, {
+					error: { code: "internal", message: "Disk full" },
+				});
+			};
+			mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					() => ({
+						items: gone
+							? []
+							: [
+									conversation.summary("a", {
+										title: "Doomed",
+										projectId: "pr1",
+									}),
+								],
+						nextCursor: null,
+					}),
+				],
+				["DELETE", /^\/api\/conversations\/a$/, removed],
+				["DELETE", refused, refuse],
+				["PATCH", refused, refuse],
+				["POST", refused, refuse],
+			]);
+			return { held, removed };
+		}
+
+		async function choose(item: string) {
+			await renderApp("/settings/providers");
+			await userEvent.click(
+				await screen.findByRole("button", { name: "Actions for Doomed" }),
+			);
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: item }),
+			);
+		}
+
+		const leftList = () =>
+			waitFor(() =>
+				expect(screen.queryByRole("link", { name: /Doomed/ })).toBeNull(),
+			);
+
+		it.each([
+			{
+				item: "Delete",
+				told: 'Could not delete the conversation "Doomed"',
+			},
+			{
+				item: "Remove from project",
+				told: 'Could not remove the conversation "Doomed" from its project',
+			},
+			{
+				item: "Regenerate title",
+				told: 'Could not regenerate the title of "Doomed"',
+			},
+		])("is told by its title: $item", async ({ item, told }) => {
+			const { held, removed } = setup(
+				/^\/api\/conversations\/a(\/title-generations)?$/,
+			);
+			await choose(item);
+			// Deleted elsewhere.
+			removed();
+			appEvents().onEvent({ type: "conversation", id: "a", detail: true });
+			await leftList();
+			expect(shownToasts()).toEqual([]);
+			held.resolve();
+			await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
+		});
+
+		it("is told by its title: Undo", async () => {
+			const { held } = setup(/^\/api\/conversations\/a\/restore$/);
+			await choose("Delete");
+			const undo = await screen.findByRole("button", { name: "Undo" });
+			await leftList();
+			await userEvent.click(undo);
+			held.resolve();
+			await waitFor(() =>
+				expect(
+					shownToasts().filter(([title]) => title !== "Conversation deleted"),
+				).toEqual([
+					['Could not restore the conversation "Doomed"', "Disk full"],
+				]),
+			);
+		});
+	});
+
 	it("leaves the conversation when it is deleted", async () => {
 		const now = Date.now();
 		mockApi([
@@ -663,14 +762,13 @@ describe("ConversationList", () => {
 
 		it("shows a toast when the title generation fails", async () => {
 			const now = Date.now();
+			let title = "Old title";
 			mockApi([
 				[
 					"GET",
 					/^\/api\/conversations$/,
 					() => ({
-						items: [
-							conversation.summary("a", { title: "Old title", updatedAt: now }),
-						],
+						items: [conversation.summary("a", { title, updatedAt: now })],
 						nextCursor: null,
 					}),
 				],
@@ -684,6 +782,10 @@ describe("ConversationList", () => {
 			const { user, item } = await openMenu("Old title");
 			await user.click(item);
 			await waitFor(() => expect(streams.has("g1")).toBe(true));
+			// Renamed elsewhere.
+			title = "Renamed";
+			appEvents().onEvent({ type: "conversation", id: "a", detail: true });
+			await screen.findByRole("link", { name: "Renamed" });
 			act(() =>
 				streams.emit("g1", {
 					type: "error",
@@ -691,11 +793,11 @@ describe("ConversationList", () => {
 					content: null,
 				}),
 			);
-			expect(
-				await screen.findByText(
-					"Failed to regenerate the title: Invalid API key",
-				),
-			).toBeInTheDocument();
+			await waitFor(() =>
+				expect(shownToasts()).toEqual([
+					['Could not regenerate the title of "Old title"', "Invalid API key"],
+				]),
+			);
 		});
 
 		it("disables the item while the title generation runs", async () => {

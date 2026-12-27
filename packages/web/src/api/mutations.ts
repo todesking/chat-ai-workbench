@@ -69,26 +69,26 @@ const projectWithConversations = (projectId: string): Change => ({
 const configChange = (): Change => ({ type: "config" });
 
 export const deleteConversation = mutationOptions({
-	mutationFn: (id: string) =>
+	mutationFn: ({ id }: { id: string }) =>
 		apiCall(client.api.conversations[":id"].$delete({ param: { id } })),
-	onSettled: refresh(conversationChange),
+	onSettled: refresh(({ id }) => conversationChange(id)),
 });
 
 export const restoreConversation = mutationOptions({
-	mutationFn: (id: string) =>
+	mutationFn: ({ id }: { id: string }) =>
 		apiCall(client.api.conversations[":id"].restore.$post({ param: { id } })),
-	onSettled: refresh(conversationChange, { wait: true }),
+	onSettled: refresh(({ id }) => conversationChange(id), { wait: true }),
 });
 
 export const purgeConversation = mutationOptions({
 	mutationKey: ["purge-conversation"],
-	mutationFn: async (id: string, { client: queryClient }) => {
+	mutationFn: async ({ id }: { id: string }, { client: queryClient }) => {
 		await apiCall(
 			client.api.conversations[":id"].purge.$post({ param: { id } }),
 		);
 		queryClient.removeQueries({ queryKey: queryKeys.conversation(id) });
 	},
-	onSettled: refresh(conversationChange, { wait: true }),
+	onSettled: refresh(({ id }) => conversationChange(id), { wait: true }),
 });
 
 // Moves a conversation into a project, or out of any with null.
@@ -130,13 +130,19 @@ export const markConversationSeen = mutationOptions({
 
 // Starts a generation, whose end changes the title.
 export const regenerateTitle = mutationOptions({
-	mutationFn: (conversationId: string) =>
+	mutationFn: ({ id }: { id: string }) =>
 		apiCall(
 			client.api.conversations[":id"]["title-generations"].$post({
-				param: { id: conversationId },
+				param: { id },
 			}),
 		),
-	onSettled: (generation, _error, conversationId, _onMutateResult, context) => {
+	onSettled: (
+		generation,
+		_error,
+		{ id: conversationId },
+		_onMutateResult,
+		context,
+	) => {
 		if (generation === undefined) return;
 		void invalidateChanged(context.client, {
 			type: "generation",
@@ -182,23 +188,23 @@ export const deleteProject = mutationOptions({
 });
 
 export const restoreProject = mutationOptions({
-	mutationFn: async (id: string, { client: queryClient }) => {
+	mutationFn: async ({ id }: { id: string }, { client: queryClient }) => {
 		const project = await apiCall(
 			client.api.projects[":id"].restore.$post({ param: { id } }),
 		);
 		queryClient.setQueryData(queryKeys.project(id), project);
 		return project;
 	},
-	onSettled: refresh(projectWithConversations),
+	onSettled: refresh(({ id }) => projectWithConversations(id)),
 });
 
 export const purgeProject = mutationOptions({
 	mutationKey: ["purge-project"],
-	mutationFn: async (id: string, { client: queryClient }) => {
+	mutationFn: async ({ id }: { id: string }, { client: queryClient }) => {
 		await apiCall(client.api.projects[":id"].purge.$post({ param: { id } }));
 		queryClient.removeQueries({ queryKey: queryKeys.project(id) });
 	},
-	onSettled: refresh(projectWithConversations, { wait: true }),
+	onSettled: refresh(({ id }) => projectWithConversations(id), { wait: true }),
 });
 
 // Creates an empty text document.

@@ -1,5 +1,5 @@
 import { hasConnectionFields } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { invalidateChanged } from "../../api/changed-queries.ts";
@@ -12,6 +12,7 @@ import {
 	queryKeys,
 } from "../../api/queries.ts";
 import type { Provider } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
@@ -224,10 +225,10 @@ export function ProvidersPage() {
 		await checkConnection(saved.id);
 	};
 
-	const remove = useMutation({
+	const remove = useAppMutation({
 		...deleteProvider,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 
 	return (

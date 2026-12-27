@@ -1,5 +1,5 @@
 import type { Preset } from "@caw/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { deletePreset, updateAppSettings } from "../../api/mutations.ts";
@@ -9,6 +9,7 @@ import {
 	providersQuery,
 } from "../../api/queries.ts";
 import type { AppSettings } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
@@ -60,7 +61,13 @@ function Defaults({
 	settings: AppSettings;
 	presets: readonly Preset[];
 }) {
-	const update = useMutation(updateAppSettings);
+	const update = useAppMutation({
+		...updateAppSettings,
+		failureTitle: ({ defaultPresetId }) =>
+			defaultPresetId === undefined
+				? "Could not change the title generation preset"
+				: "Could not change the default preset",
+	});
 	return (
 		<Section title="Defaults">
 			<div className="grid gap-3 sm:grid-cols-2">
@@ -158,10 +165,10 @@ export function PresetsPage() {
 	const defaultPresetId = settings.data?.defaultPresetId ?? null;
 	const titlePresetId = settings.data?.titleGeneration?.presetId ?? null;
 
-	const remove = useMutation({
+	const remove = useAppMutation({
 		...deletePreset,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 
 	const loadError = presets.error ?? settings.error;

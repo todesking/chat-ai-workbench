@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { deleteProject } from "../../api/mutations.ts";
 import { queryKeys } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { countLabel } from "../../lib/format.ts";
 import { useGetOpenProjectId } from "./open-project.ts";
@@ -20,10 +21,10 @@ export function DeleteProjectDialog({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const getOpenProjectId = useGetOpenProjectId();
-	const remove = useMutation({
+	const remove = useAppMutation({
 		...deleteProject,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 		onMutate: () => ({ shown: getOpenProjectId() === project.id }),
 		onSuccess: async (_data, _id, { shown }) => {
 			// The dialog may have been closed and another page opened meanwhile.

@@ -1,7 +1,8 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createBackup, updateAppSettings } from "../../api/mutations.ts";
 import { appSettingsQuery, configStatusQuery } from "../../api/queries.ts";
 import type { SubmitKey } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
@@ -14,7 +15,10 @@ const SUBMIT_KEYS = [
 
 function SubmitKeySetting() {
 	const settings = useQuery(appSettingsQuery);
-	const update = useMutation(updateAppSettings);
+	const update = useAppMutation({
+		...updateAppSettings,
+		failureTitle: () => "Could not change the key to send messages with",
+	});
 	if (settings.isPending) return <Placeholder>Loading...</Placeholder>;
 	const loadError = (
 		<LoadError message="Could not load the settings" error={settings.error} />
@@ -36,9 +40,9 @@ function SubmitKeySetting() {
 }
 
 function Backup() {
-	const backup = useMutation({
+	const backup = useAppMutation({
 		...createBackup,
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 	return (
 		<div className="flex flex-col items-start gap-2">

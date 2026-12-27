@@ -1,5 +1,5 @@
 import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -9,7 +9,11 @@ import { blobUrl } from "../../api/blob-url.ts";
 import type { ApiError } from "../../api/client.ts";
 import { updateProjectDocument } from "../../api/mutations.ts";
 import { projectDocumentQuery, projectQuery } from "../../api/queries.ts";
-import type { ProjectDocumentDetail } from "../../api/types.ts";
+import type {
+	ProjectDocumentDetail,
+	ProjectDocumentPatch,
+} from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Field, TextField } from "../../components/common/field.tsx";
 import { RefetchNotice } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
@@ -93,8 +97,16 @@ function DocumentEditor({
 	const dirty = Object.keys(changes).length > 0;
 	const nameError = name.trim() === "" ? "Required" : undefined;
 
-	const save = useMutation({
+	const save = useAppMutation({
 		...updateProjectDocument,
+		failureTitle: ({
+			savedName,
+		}: {
+			projectId: string;
+			documentId: string;
+			savedName: string;
+			patch: ProjectDocumentPatch;
+		}) => `Could not save the document "${savedName}"`,
 		onSuccess: () => {
 			toast.success("Saved");
 		},
@@ -110,6 +122,7 @@ function DocumentEditor({
 			{
 				projectId: document.projectId,
 				documentId: document.id,
+				savedName: document.name,
 				patch: changes,
 			},
 			{

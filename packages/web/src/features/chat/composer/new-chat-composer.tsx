@@ -3,12 +3,13 @@ import {
 	type JsonObject,
 	presetToSettings,
 } from "@caw/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { invalidateChanged } from "../../../api/changed-queries.ts";
 import { errorMessage, toApiError } from "../../../api/client.ts";
 import { appSettingsQuery, presetsQuery } from "../../../api/queries.ts";
+import { useAppMutation } from "../../../api/use-app-mutation.ts";
 import { useMounted } from "../../../lib/use-mounted.ts";
 import {
 	createConversation,
@@ -73,7 +74,8 @@ export function NewChatComposer({
 				: "The project's preset does not exist";
 	}
 
-	const start = useMutation({
+	const start = useAppMutation({
+		failureTitle: () => "Could not send the message",
 		mutationFn: async (input: MessageInput) => {
 			let conversation = created.current;
 			if (conversation === null || !(await isUsable(conversation.id))) {

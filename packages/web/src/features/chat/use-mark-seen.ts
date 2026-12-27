@@ -1,6 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { markConversationSeen } from "../../api/mutations.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 
 // Records that the user saw the conversation (POST /seen), so that the list
 // shows no unseen result for it: when the page opens, and when the fetched
@@ -11,9 +11,9 @@ export function useMarkSeen(
 	conversationId: string,
 	{ streaming, unseen }: { streaming: boolean; unseen: boolean | undefined },
 ) {
-	const { mutate } = useMutation({
+	const { mutate } = useAppMutation({
 		...markConversationSeen,
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 
 	useEffect(() => {

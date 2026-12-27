@@ -68,15 +68,15 @@ function run<TData, TVariables>(
 
 const OPERATIONS: Record<string, [run: () => Promise<unknown>, Name[]]> = {
 	deleteConversation: [
-		() => run(mutations.deleteConversation, "c1"),
+		() => run(mutations.deleteConversation, { id: "c1" }),
 		CONVERSATION,
 	],
 	restoreConversation: [
-		() => run(mutations.restoreConversation, "c1"),
+		() => run(mutations.restoreConversation, { id: "c1" }),
 		CONVERSATION,
 	],
 	purgeConversation: [
-		() => run(mutations.purgeConversation, "c1"),
+		() => run(mutations.purgeConversation, { id: "c1" }),
 		CONVERSATION,
 	],
 	moveConversation: [
@@ -88,7 +88,7 @@ const OPERATIONS: Record<string, [run: () => Promise<unknown>, Name[]]> = {
 		CONVERSATION,
 	],
 	markConversationSeen: [() => run(mutations.markConversationSeen, "c1"), SEEN],
-	regenerateTitle: [() => run(mutations.regenerateTitle, "c1"), ["g1"]],
+	regenerateTitle: [() => run(mutations.regenerateTitle, { id: "c1" }), ["g1"]],
 	createProject: [() => run(mutations.createProject, "P"), PROJECT],
 	updateProject: [
 		() => run(mutations.updateProject, { id: "p1", patch: { name: "P" } }),
@@ -96,10 +96,13 @@ const OPERATIONS: Record<string, [run: () => Promise<unknown>, Name[]]> = {
 	],
 	deleteProject: [() => run(mutations.deleteProject, "p1"), WITH_CONVERSATIONS],
 	restoreProject: [
-		() => run(mutations.restoreProject, "p1"),
+		() => run(mutations.restoreProject, { id: "p1" }),
 		WITH_CONVERSATIONS,
 	],
-	purgeProject: [() => run(mutations.purgeProject, "p1"), WITH_CONVERSATIONS],
+	purgeProject: [
+		() => run(mutations.purgeProject, { id: "p1" }),
+		WITH_CONVERSATIONS,
+	],
 	createProjectDocument: [
 		() => run(mutations.createProjectDocument, { projectId: "p1", name: "D" }),
 		PROJECT,
@@ -212,7 +215,7 @@ describe("purging", () => {
 				return {};
 			},
 		}).subscribe(() => {});
-		const purge = run(mutations.purgeConversation, "c1");
+		const purge = run(mutations.purgeConversation, { id: "c1" });
 		const { mutationKey } = mutations.purgeConversation;
 		await vi.waitFor(() =>
 			expect(queryClient.isFetching({ queryKey: KEYS.list })).toBe(1),

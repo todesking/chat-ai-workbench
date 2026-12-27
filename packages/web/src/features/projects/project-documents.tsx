@@ -1,5 +1,5 @@
 import { PROJECT_DOCUMENT_NAME_MAX_LENGTH } from "@caw/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { FilePlus, Trash2, Upload } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import {
 } from "../../api/mutations.ts";
 import { projectDocumentsQuery } from "../../api/queries.ts";
 import type { ProjectDocument } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
@@ -36,9 +37,9 @@ import { NameDialog } from "./name-dialog.tsx";
 
 // Sends the files one at a time; each failure is told with the file's name.
 function UploadButton({ projectId }: { projectId: string }) {
-	const { mutateAsync } = useMutation({
+	const { mutateAsync } = useAppMutation({
 		...uploadProjectDocument,
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 	});
 	const input = useRef<HTMLInputElement>(null);
 	const [progress, setProgress] = useState<{
@@ -105,10 +106,10 @@ function NewDocumentDialog({
 	const navigate = useNavigate();
 	const mounted = useMounted();
 
-	const create = useMutation({
+	const create = useAppMutation({
 		...createProjectDocument,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 		onSuccess: (document) => {
 			if (mounted.current) {
 				void navigate({
@@ -150,10 +151,10 @@ function DeleteDocumentDialog({
 	document: ProjectDocument;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const remove = useMutation({
+	const remove = useAppMutation({
 		...deleteProjectDocument,
 		// The dialog tells of errors.
-		meta: { suppressErrorToast: true },
+		failureTitle: null,
 		onSuccess: () => {
 			toast(`Document "${document.name}" deleted`);
 		},

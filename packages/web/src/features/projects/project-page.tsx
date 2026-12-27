@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
@@ -7,6 +7,7 @@ import type { ApiError } from "../../api/client.ts";
 import { restoreProject } from "../../api/mutations.ts";
 import { projectConversationsQuery, projectQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import {
 	LoadError,
 	RefetchNotice,
@@ -138,8 +139,10 @@ function TrashedProjectView({
 	project: Project;
 	refetchError: ApiError | null;
 }) {
-	const restore = useMutation({
+	const restore = useAppMutation({
 		...restoreProject,
+		failureTitle: ({ name }: Project) =>
+			`Could not restore the project "${name}"`,
 		onSuccess: (restored) => {
 			toast(`Project "${restored.name}" restored`);
 		},
@@ -164,7 +167,7 @@ function TrashedProjectView({
 				<Button
 					size="sm"
 					disabled={restore.isPending}
-					onClick={() => restore.mutate(project.id)}
+					onClick={() => restore.mutate(project)}
 				>
 					<ArchiveRestore />
 					{restore.isPending ? "Restoring..." : "Restore"}

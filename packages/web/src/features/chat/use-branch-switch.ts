@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import {
 	conversationScope,
@@ -6,6 +6,7 @@ import {
 } from "../../api/app-event-refresh.ts";
 import { queryKeys } from "../../api/queries.ts";
 import type { ConversationDetail } from "../../api/types.ts";
+import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { setActiveLeaf } from "./chat-api.ts";
 
 // How posts take their place in the queue of a conversation's changes.
@@ -53,9 +54,10 @@ export function useBranchSwitch(
 		},
 	};
 
-	const { mutate } = useMutation({
+	const { mutate } = useAppMutation({
 		mutationKey,
 		scope: queue.scope,
+		failureTitle: () => "Could not switch to the other version",
 		mutationFn: (leafId: string) => setActiveLeaf(conversationId, leafId),
 		onMutate: async (leafId) => {
 			switched.current = true;
