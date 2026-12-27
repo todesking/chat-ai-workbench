@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { conversationQuery } from "../../api/queries.ts";
 import type { Message } from "../../api/types.ts";
+import { useMounted } from "../../lib/use-mounted.ts";
 import { useAside, useShownAside } from "./aside/use-aside.ts";
 import { userMessageBody } from "./chat-api.ts";
 import { withoutFocus } from "./conversation-search.ts";
@@ -17,7 +18,6 @@ import {
 import { useBranchSwitch } from "./use-branch-switch.ts";
 import { useGenerationStreams } from "./use-generation-streams.ts";
 import { useMarkSeen } from "./use-mark-seen.ts";
-import { useMounted } from "./use-mounted.ts";
 import { type ThreadConversation, useThread } from "./use-thread.ts";
 
 const NO_MESSAGES: readonly Message[] = [];
