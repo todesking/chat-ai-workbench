@@ -121,11 +121,7 @@ function ProjectActions({ project }: { project: Project }) {
 				<ProjectSettingsDialog project={project} onOpenChange={setEditing} />
 			)}
 			{deleting && (
-				<DeleteProjectDialog
-					project={project}
-					shown
-					onOpenChange={setDeleting}
-				/>
+				<DeleteProjectDialog project={project} onOpenChange={setDeleting} />
 			)}
 		</div>
 	);

@@ -6,33 +6,35 @@ import { queryKeys } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { countLabel } from "../../lib/format.ts";
+import { useGetOpenProjectId } from "./open-project.ts";
 
 // An open dialog moving a project to the trash once confirmed; render it only
 // while it should be shown.
 export function DeleteProjectDialog({
 	project,
-	shown,
 	onOpenChange,
 }: {
 	project: Project;
-	// Whether the page shows the project or something in it, and so is left for
-	// the home page. Counts as of the confirmation.
-	shown: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const getOpenProjectId = useGetOpenProjectId();
 	const remove = useMutation({
 		...deleteProject,
 		// Errors are shown in the dialog.
 		meta: { suppressErrorToast: true },
-		onMutate: () => ({ leave: shown }),
-		onSuccess: async (_data, _id, { leave }) => {
-			// First, as the page would fetch the project again. Unsaved changes to
-			// its instructions or a document are not asked about: they can no
-			// longer be saved.
-			if (leave) await navigate({ to: "/", ignoreBlocker: true });
-			queryClient.removeQueries({ queryKey: queryKeys.project(project.id) });
+		onMutate: () => ({ shown: getOpenProjectId() === project.id }),
+		onSuccess: async (_data, _id, { shown }) => {
+			// The dialog may have been closed and another page opened meanwhile.
+			if (shown && getOpenProjectId() === project.id) {
+				// Unsaved changes to its instructions or a document are not asked
+				// about: they can no longer be saved.
+				await navigate({ to: "/", ignoreBlocker: true });
+				// Only now, as the page would fetch the project again. A page that
+				// stays needs the query, to show that the project is in the trash.
+				queryClient.removeQueries({ queryKey: queryKeys.project(project.id) });
+			}
 			toast(`Project "${project.name}" moved to the trash`);
 		},
 	});

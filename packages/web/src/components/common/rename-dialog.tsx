@@ -3,7 +3,8 @@ import { TextField } from "./field.tsx";
 import { FormDialog } from "./form-dialog.tsx";
 
 // An open dialog editing the name of something; render it only while it
-// should be shown. `onSave` gets the trimmed name, and shows its own errors.
+// should be shown. `onSave` gets the trimmed name; its error is shown
+// in the dialog.
 export function RenameDialog({
 	title,
 	description,
@@ -32,7 +33,6 @@ export function RenameDialog({
 			description={description}
 			submitLabel="Save"
 			submitDisabled={trimmed === "" || trimmed === currentName}
-			showError={false}
 			onSubmit={async () => {
 				await onSave(trimmed);
 			}}

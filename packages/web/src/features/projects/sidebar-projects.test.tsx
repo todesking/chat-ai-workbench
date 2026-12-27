@@ -305,6 +305,71 @@ describe("SidebarProjects", () => {
 		});
 	});
 
+	describe("a dialog open while its project goes away", () => {
+		// One project, which `setItems` replaces, as another tab would. It can
+		// no longer be changed.
+		async function openDialog(item: string, dialogName: string) {
+			let items = [project("pr1", { name: "Beta" })];
+			const refused = () =>
+				new Reply(409, {
+					error: { code: "project_deleted", message: "In the trash" },
+				});
+			mockApi([
+				["GET", /^\/api\/projects$/, () => ({ items })],
+				["PATCH", /^\/api\/projects\/pr1$/, refused],
+				["DELETE", /^\/api\/projects\/pr1$/, refused],
+			]);
+			await renderApp("/settings/general");
+			const user = await chooseAction("Beta", item);
+			const dialog = await screen.findByRole("dialog", { name: dialogName });
+			const setItems = (next: typeof items) => {
+				items = next;
+				appEvents().onEvent({ type: "project", projectId: "pr1" });
+			};
+			setItems([]);
+			expect(await screen.findByText("No projects yet")).toBeInTheDocument();
+			expect(dialog).toBeInTheDocument();
+			return { user, dialog, setItems };
+		}
+
+		it.each([
+			["Rename…", "Rename project"],
+			["Delete", 'Delete "Beta"?'],
+		])("keeps it until closed, and closed then: %s", async (item, name) => {
+			const { user, setItems } = await openDialog(item, name);
+			await user.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+			setItems([project("pr2", { name: "Alpha" })]);
+			expect(
+				await within(projectsSection()).findByRole("link", { name: "Alpha" }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
+
+		it("shows the server's error when renaming", async () => {
+			const { user, dialog } = await openDialog("Rename…", "Rename project");
+			await user.type(
+				within(dialog).getByRole("textbox", { name: "Name" }),
+				"x{Enter}",
+			);
+			expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+				"In the trash",
+			);
+			// Not also in a toast.
+			expect(screen.getAllByText("In the trash")).toHaveLength(1);
+		});
+
+		it("shows the server's error when deleting", async () => {
+			const { user, dialog } = await openDialog("Delete", 'Delete "Beta"?');
+			await user.click(
+				within(dialog).getByRole("button", { name: "Delete project" }),
+			);
+			expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+				"In the trash",
+			);
+		});
+	});
+
 	describe("delete", () => {
 		// Two projects, of which "Beta" can be deleted, once `held` if given.
 		function mockProjects(held?: Promise<void>) {
@@ -317,7 +382,11 @@ describe("SidebarProjects", () => {
 				[
 					"GET",
 					/^\/api\/projects\/(pr\d)$/,
-					({ params }) => project(params[0] ?? "", { name: "Open" }),
+					({ params: [id = ""] }) =>
+						project(id, {
+							name: "Open",
+							deletedAt: items.some((item) => item.id === id) ? null : 5,
+						}),
 				],
 				[
 					"GET",
@@ -430,6 +499,91 @@ describe("SidebarProjects", () => {
 			held.resolve();
 			await expectDeleted();
 			expect(router.state.location.pathname).toBe("/c/c1");
+		});
+
+		it("stays on another project opened meanwhile, with what was typed there", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			const { router } = await renderApp("/p/pr1");
+			const user = await confirmDeletion();
+			await user.keyboard("{Escape}");
+			await router.navigate({
+				to: "/p/$projectId",
+				params: { projectId: "pr2" },
+				search: { tab: "system-prompt" },
+			});
+			const input = await screen.findByRole("textbox", {
+				name: "Instructions",
+			});
+			await user.type(input, "Be brief.");
+			held.resolve();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe("/p/pr2");
+			expect(input).toBeInTheDocument();
+			expect(input).toHaveValue("Be brief.");
+		});
+
+		it("goes home from another page of the project opened meanwhile", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			const { router } = await renderApp("/p/pr1");
+			const user = await confirmDeletion();
+			await user.keyboard("{Escape}");
+			await router.navigate({
+				to: "/p/$projectId/documents/$documentId",
+				params: { projectId: "pr1", documentId: "d1" },
+			});
+			expect(
+				await screen.findByRole("textbox", { name: "Text" }),
+			).toBeInTheDocument();
+			held.resolve();
+			await expectDeleted();
+			expect(router.state.location.pathname).toBe("/");
+		});
+
+		it("shows that the project is in the trash when it was opened meanwhile", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			const { router } = await renderApp("/");
+			const user = await confirmDeletion();
+			await user.keyboard("{Escape}");
+			await user.click(
+				within(projectsSection()).getByRole("link", { name: "Beta" }),
+			);
+			expect(
+				await screen.findByRole("button", { name: "Project actions" }),
+			).toBeInTheDocument();
+			held.resolve();
+			await expectDeleted();
+			expect(
+				await screen.findByText(/This project is in the trash/),
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: "Project actions" }),
+			).toBeNull();
+			expect(router.state.location.pathname).toBe("/p/pr1");
+		});
+
+		it("leaves a dialog opened meanwhile for another project", async () => {
+			const held = deferred();
+			mockProjects(held.promise);
+			await renderApp("/settings/general");
+			const user = await confirmDeletion();
+			await user.keyboard("{Escape}");
+			await chooseAction("Alpha", "Delete");
+			const next = await screen.findByRole("dialog", {
+				name: 'Delete "Alpha"?',
+			});
+			held.resolve();
+			expect(
+				await screen.findByText('Project "Beta" moved to the trash'),
+			).toBeInTheDocument();
+			await waitFor(() =>
+				expect(
+					screen.queryByRole("link", { name: "Beta", hidden: true }),
+				).toBeNull(),
+			);
+			expect(next).toBeInTheDocument();
 		});
 
 		it.each([

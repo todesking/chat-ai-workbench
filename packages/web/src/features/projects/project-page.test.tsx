@@ -308,6 +308,50 @@ describe("ProjectPage", () => {
 		).toBeInTheDocument();
 	});
 
+	it("stays on another project opened before the deletion is done", async () => {
+		const held = deferred();
+		mockApi([
+			["GET", /^\/api\/projects\/pr1$/, () => research()],
+			[
+				"GET",
+				/^\/api\/projects\/pr2$/,
+				() => project("pr2", { name: "Garden" }),
+			],
+			["DELETE", /^\/api\/projects\/pr1$/, () => held.promise],
+		]);
+		const { router } = await renderApp("/p/pr1");
+		const user = userEvent.setup();
+		await user.click(
+			await screen.findByRole("button", { name: "Project actions" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Delete project" }),
+		);
+		await user.click(
+			within(await screen.findByRole("dialog")).getByRole("button", {
+				name: "Delete project",
+			}),
+		);
+		await user.keyboard("{Escape}");
+		await router.navigate({
+			to: "/p/$projectId",
+			params: { projectId: "pr2" },
+			search: { tab: "system-prompt" },
+		});
+		expect(
+			await screen.findByRole("heading", { name: "Garden" }),
+		).toBeInTheDocument();
+		const input = screen.getByRole("textbox", { name: "Instructions" });
+		await user.type(input, "Be brief.");
+		held.resolve();
+		expect(
+			await screen.findByText('Project "Research" moved to the trash'),
+		).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/p/pr2");
+		expect(input).toBeInTheDocument();
+		expect(input).toHaveValue("Be brief.");
+	});
+
 	describe("System Prompt tab", () => {
 		// The project, which a PATCH changes once `saving` resolves.
 		function mockProject(

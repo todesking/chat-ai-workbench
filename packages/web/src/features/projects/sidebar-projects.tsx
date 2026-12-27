@@ -1,11 +1,11 @@
 import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronRight, Ellipsis, FolderClosed, Plus } from "lucide-react";
 import { useState } from "react";
 import { updateProject } from "../../api/mutations.ts";
-import { conversationQuery, projectListQuery } from "../../api/queries.ts";
+import { projectListQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { RenameDialog } from "../../components/common/rename-dialog.tsx";
@@ -18,29 +18,12 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
 import { NewProjectDialog } from "./new-project-dialog.tsx";
+import { useOpenProjectId } from "./open-project.ts";
 import {
 	PROJECTS_SECTION,
 	readCollapsed,
 	writeCollapsed,
 } from "./sidebar-state.ts";
-
-// The project shown: the open project page's, or the open conversation's.
-function useOpenProjectId(): string | null {
-	const matchRoute = useMatchRoute();
-	const projectMatch = matchRoute({ to: "/p/$projectId", fuzzy: true });
-	const conversationMatch = matchRoute({ to: "/c/$conversationId" });
-	const conversationId =
-		conversationMatch === false ? "" : conversationMatch.conversationId;
-	// Read from the cache only: the conversation page fetches it.
-	const conversationProject = useQuery({
-		...conversationQuery(conversationId),
-		enabled: false,
-		select: (conversation) => conversation.projectId,
-	});
-	if (projectMatch !== false) return projectMatch.projectId;
-	if (conversationId === "") return null;
-	return conversationProject.data ?? null;
-}
 
 function ProjectItem({
 	project,
@@ -97,12 +80,15 @@ function ProjectItem({
 	);
 }
 
-function ProjectItems() {
+function ProjectItems({
+	onRename,
+	onDelete,
+}: {
+	onRename: (project: Project) => void;
+	onDelete: (project: Project) => void;
+}) {
 	const projects = useQuery(projectListQuery);
 	const openId = useOpenProjectId();
-	const rename = useMutation(updateProject);
-	const [renaming, setRenaming] = useState<Project | null>(null);
-	const [deleting, setDeleting] = useState<Project | null>(null);
 	if (projects.isPending) {
 		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
 	}
@@ -131,11 +117,29 @@ function ProjectItems() {
 						key={project.id}
 						project={project}
 						open={project.id === openId}
-						onRename={setRenaming}
-						onDelete={setDeleting}
+						onRename={onRename}
+						onDelete={onDelete}
 					/>
 				))}
 			</ul>
+		</>
+	);
+}
+
+// The list with the dialogs its menus open, which stay whatever the list shows.
+// A late response closes only the dialog it is for, not one opened after it.
+function ProjectList() {
+	const projects = useQuery(projectListQuery);
+	const rename = useMutation({
+		...updateProject,
+		// Errors are shown in the dialog.
+		meta: { suppressErrorToast: true },
+	});
+	const [renaming, setRenaming] = useState<Project | null>(null);
+	const [deleting, setDeleting] = useState<Project | null>(null);
+	return (
+		<>
+			<ProjectItems onRename={setRenaming} onDelete={setDeleting} />
 			{renaming !== null && (
 				<RenameDialog
 					title="Rename project"
@@ -147,17 +151,16 @@ function ProjectItems() {
 						rename.mutateAsync({ id: renaming.id, patch: { name } })
 					}
 					onOpenChange={(open) => {
-						if (!open) setRenaming(null);
+						if (!open) setRenaming((now) => (now === renaming ? null : now));
 					}}
 				/>
 			)}
 			{deleting !== null && (
 				<DeleteProjectDialog
 					// As it is now: its conversations may change meanwhile.
-					project={projects.data.find((p) => p.id === deleting.id) ?? deleting}
-					shown={deleting.id === openId}
+					project={projects.data?.find((p) => p.id === deleting.id) ?? deleting}
 					onOpenChange={(open) => {
-						if (!open) setDeleting(null);
+						if (!open) setDeleting((now) => (now === deleting ? null : now));
 					}}
 				/>
 			)}
@@ -200,7 +203,7 @@ export function SidebarProjects() {
 					<Plus />
 				</Button>
 			</div>
-			{!collapsed && <ProjectItems />}
+			{!collapsed && <ProjectList />}
 			{creating && <NewProjectDialog onOpenChange={setCreating} />}
 		</section>
 	);

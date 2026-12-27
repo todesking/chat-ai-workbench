@@ -265,3 +265,29 @@ scene(
 		await shot("scrolled", { around: [dialog] });
 	},
 );
+
+scene(
+	"move-dialog-error",
+	{
+		checks: [
+			"The error is in red between the conversation's title and the search field, aligned with the title and clear of both.",
+			"The projects can still be chosen: their names are not faded.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		await createProject(api, "Garden");
+		await createProject(api, "Kitchen");
+		const { id } = await createConversation(api, { title: "Loose chat" });
+		await page.goto("/");
+		await showSidebar(context);
+		await chooseConversationAction(page, "Loose chat", "Move to project…");
+		const dialog = page.getByRole("dialog", { name: "Move to project" });
+		await api.api.conversations[":id"].$delete({ param: { id } });
+		await api.api.conversations[":id"].purge.$post({ param: { id } });
+		await dialog.getByRole("option", { name: "Garden" }).click();
+		await expect(dialog.getByRole("alert")).toBeVisible();
+		await shot("", { around: [dialog] });
+	},
+);
