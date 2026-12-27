@@ -5,6 +5,7 @@ import { project, projectDocument } from "../../test-fixtures.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -218,4 +219,50 @@ describe("project documents", () => {
 		).toEqual(["/api/projects/pr1/documents/d1"]);
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
+
+	it.each([
+		{ name: "Memo", deleted: markdown },
+		// The note about such PDFs goes away with it.
+		{ name: "scan.pdf", deleted: scan },
+	])(
+		"leaves a dialog opened for another document while deleting $name",
+		async ({ name, deleted }) => {
+			const other = projectDocument.summary("d3", { name: "Other" });
+			const held = deferred();
+			let documents = [markdown, scan, other];
+			mockApi([
+				...routes(() => documents),
+				[
+					"DELETE",
+					/^\/api\/projects\/pr1\/documents\/d\d$/,
+					async () => {
+						await held.promise;
+						documents = documents.filter((d) => d !== deleted);
+						return undefined;
+					},
+				],
+			]);
+			const tab = await documentsTab();
+			await userEvent.click(
+				await tab.findByRole("button", { name: `Delete "${name}"` }),
+			);
+			await userEvent.click(
+				within(screen.getByRole("dialog")).getByRole("button", {
+					name: "Delete document",
+				}),
+			);
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+
+			await userEvent.click(
+				tab.getByRole("button", { name: 'Delete "Other"' }),
+			);
+			const next = screen.getByRole("dialog", { name: 'Delete "Other"?' });
+			held.resolve();
+			await waitFor(() =>
+				expect(tab.queryByRole("link", { name, hidden: true })).toBeNull(),
+			);
+			expect(next).toBeInTheDocument();
+		},
+	);
 });

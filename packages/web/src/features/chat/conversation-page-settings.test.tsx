@@ -603,6 +603,59 @@ describe("generation settings in a conversation", () => {
 		});
 	});
 
+	it("keeps the editor when the settings cannot be fetched again, and closes it once regenerated", async () => {
+		const held = deferred();
+		let failing = false;
+		const api = mockApi([
+			...routes(),
+			[
+				"GET",
+				/^\/api\/generations\/g-a2$/,
+				() =>
+					failing
+						? new Reply(404, {
+								error: { code: "not_found", message: "Generation not found" },
+							})
+						: generation.snapshot("g-a2", { settings: a2Settings }),
+			],
+			[
+				"POST",
+				/^\/api\/conversations\/c1\/messages$/,
+				async () => {
+					await held.promise;
+					return {
+						messages: [message.reply("a3", { parentId: "u2" })],
+						generation: { id: "g-a3", messageId: "a3" },
+					};
+				},
+			],
+		]);
+		const { queryClient } = await renderApp("/c/c1");
+		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		const dialog = within(await screen.findByRole("dialog"));
+		const prompt = await dialog.findByLabelText("System prompt");
+		await userEvent.type(prompt, "New");
+		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
+		await waitFor(() => expect(posts(api)).toHaveLength(1));
+
+		failing = true;
+		appEvents().onEvent({
+			type: "generation",
+			id: "g-a2",
+			conversationId: "c1",
+		});
+		await waitFor(() =>
+			expect(
+				queryClient.getQueryState(queryKeys.generation("g-a2"))?.status,
+			).toBe("error"),
+		);
+		expect(prompt).toBeInTheDocument();
+		expect(prompt).toHaveValue("New");
+
+		held.resolve();
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	});
+
 	it("shows why the reply's settings cannot be loaded", async () => {
 		const api = mockApi([
 			...routes(),

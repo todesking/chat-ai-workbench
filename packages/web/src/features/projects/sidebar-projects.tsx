@@ -127,7 +127,6 @@ function ProjectItems({
 }
 
 // The list with the dialogs its menus open, which stay whatever the list shows.
-// A late response closes only the dialog it is for, not one opened after it.
 function ProjectList() {
 	const projects = useQuery(projectListQuery);
 	const rename = useMutation({
@@ -151,7 +150,7 @@ function ProjectList() {
 						rename.mutateAsync({ id: renaming.id, patch: { name } })
 					}
 					onOpenChange={(open) => {
-						if (!open) setRenaming((now) => (now === renaming ? null : now));
+						if (!open) setRenaming(null);
 					}}
 				/>
 			)}
@@ -160,7 +159,7 @@ function ProjectList() {
 					// As it is now: its conversations may change meanwhile.
 					project={projects.data?.find((p) => p.id === deleting.id) ?? deleting}
 					onOpenChange={(open) => {
-						if (!open) setDeleting((now) => (now === deleting ? null : now));
+						if (!open) setDeleting(null);
 					}}
 				/>
 			)}

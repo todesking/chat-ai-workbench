@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 import { invalidateChanged } from "../../../api/changed-queries.ts";
 import { errorMessage, toApiError } from "../../../api/client.ts";
 import { appSettingsQuery, presetsQuery } from "../../../api/queries.ts";
+import { useMounted } from "../../../lib/use-mounted.ts";
 import {
 	createConversation,
 	fetchConversation,
@@ -17,7 +18,6 @@ import {
 	seedConversation,
 	sendUserMessage,
 } from "../chat-api.ts";
-import { useMounted } from "../use-mounted.ts";
 import { navigateAsSent } from "../use-opening-reply.ts";
 import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";

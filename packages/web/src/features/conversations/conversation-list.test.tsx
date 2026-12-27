@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REFRESH_DELAY_MS } from "../../api/app-event-refresh.ts";
@@ -9,6 +9,7 @@ import { streams } from "../../test-generation-streams.ts";
 import {
 	type ApiRequest,
 	appEvents,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -941,6 +942,67 @@ describe("ConversationList", () => {
 				).not.toHaveAttribute("aria-disabled", "true");
 			});
 		});
+
+		it.each([
+			{
+				item: "Rename…",
+				change: async (user: UserEvent, dialog: HTMLElement) => {
+					await user.type(within(dialog).getByRole("textbox"), "x{Enter}");
+				},
+				changed: { title: "Firstx" },
+				link: "Firstx",
+			},
+			{
+				item: "Move to project…",
+				change: async (user: UserEvent, dialog: HTMLElement) => {
+					await user.click(
+						within(dialog).getByRole("option", { name: "Travel" }),
+					);
+				},
+				changed: { projectId: "pr3" },
+				link: "First in project Travel",
+			},
+		])(
+			"leaves a dialog opened for another conversation meanwhile: $item",
+			async ({ item, change, changed, link }) => {
+				const held = deferred();
+				let first = conversation.summary("a", { title: "First" });
+				const second = conversation.summary("b", { title: "Second" });
+				mockApi([
+					[
+						"GET",
+						/^\/api\/conversations$/,
+						() => ({ items: [first, second], nextCursor: null }),
+					],
+					["GET", /^\/api\/projects$/, () => ({ items: projects })],
+					[
+						"PATCH",
+						/^\/api\/conversations\/a$/,
+						async () => {
+							await held.promise;
+							first = { ...first, ...changed };
+							return conversation.withoutMessages("a", changed);
+						},
+					],
+				]);
+				await renderApp("/settings/providers");
+				const user = await openMenu("First");
+				await user.click(screen.getByRole("menuitem", { name: item }));
+				await change(user, await screen.findByRole("dialog"));
+				await user.keyboard("{Escape}");
+				expect(screen.queryByRole("dialog")).toBeNull();
+
+				await openMenu("Second");
+				await user.click(screen.getByRole("menuitem", { name: item }));
+				const next = await screen.findByRole("dialog");
+				held.resolve();
+				expect(
+					// Behind the dialog.
+					await screen.findByRole("link", { name: link, hidden: true }),
+				).toBeInTheDocument();
+				expect(next).toBeInTheDocument();
+			},
+		);
 
 		describe("rename", () => {
 			async function openRename(title: string) {
