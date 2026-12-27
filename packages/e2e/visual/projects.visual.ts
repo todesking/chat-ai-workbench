@@ -1,5 +1,6 @@
 import { pdfBytes } from "@caw/core/testing";
 import type { Config } from "@caw/shared";
+import type { Page } from "@playwright/test";
 import { parseResponse } from "hono/client";
 import {
 	type ApiClient,
@@ -42,6 +43,18 @@ async function upload(api: ApiClient, projectId: string, file: File) {
 			form: { file },
 		}),
 	);
+}
+
+// Makes saving never end; held as a request, it would keep the page from
+// settling.
+async function neverSave(page: Page) {
+	await page.addInitScript(() => {
+		const { fetch } = window;
+		window.fetch = (input, init) =>
+			init?.method === "PATCH"
+				? new Promise<Response>(() => {})
+				: fetch(input, init);
+	});
 }
 
 function pdf(name: string, pages: string[][]): File {
@@ -121,6 +134,28 @@ scene(
 );
 
 scene(
+	"leaving-while-saving",
+	{
+		checks: [
+			"The question tells that the changes to the instructions are still being saved.",
+			"Discard changes is dimmed, while Keep editing is not.",
+			"The texts and the buttons are within the dialog, and neither button's label is cut off.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		await neverSave(page);
+		const { id } = await createProject(api, "Survey");
+		await page.goto(`/p/${id}?tab=system-prompt`);
+		await page.getByLabel("Instructions").fill("Answer in short sentences.");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await page.getByRole("tab", { name: "Chats" }).click();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog).toContainText("are still being saved");
+		await shot("", { around: [dialog] });
+	},
+);
+
+scene(
 	"documents",
 	{
 		checks: [
@@ -192,15 +227,7 @@ scene(
 		views: ["light-wide", "dark-narrow"],
 	},
 	async ({ api, page, shot }) => {
-		// A save that never ends; held as a request, it would keep the page from
-		// settling.
-		await page.addInitScript(() => {
-			const { fetch } = window;
-			window.fetch = (input, init) =>
-				init?.method === "PATCH"
-					? new Promise<Response>(() => {})
-					: fetch(input, init);
-		});
+		await neverSave(page);
 		const { id } = await createProject(api, LONG_PROJECT);
 		const name =
 			"Interviews with the harbour master about the ferries of the coast";
