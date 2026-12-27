@@ -123,7 +123,16 @@ describe("createAppEventRefresher", () => {
 		[
 			"only the lists when the conversation was seen",
 			{ type: "conversation", id: "c1", detail: false },
-			["list", "trash", "search", "pr1 chats", "projects", "project trash", "pr1", "pr2"],
+			[
+				"list",
+				"trash",
+				"search",
+				"pr1 chats",
+				"projects",
+				"project trash",
+				"pr1",
+				"pr2",
+			],
 		],
 		[
 			"the project list and the project with its documents",

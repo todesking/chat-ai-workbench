@@ -28,6 +28,7 @@ import {
 } from "../../components/ui/tabs.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { countLabel, formatDateTime } from "../../lib/format.ts";
+import { useKeptError } from "../../lib/use-kept-error.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import { projectDraftKey } from "../chat/composer/composer-draft.ts";
 import { NewChatComposer } from "../chat/composer/new-chat-composer.tsx";
@@ -233,13 +234,7 @@ function ProjectView({
 
 export function ProjectPage({ projectId }: { projectId: string }) {
 	const project = useQuery(projectQuery(projectId));
-	// Fetching a failed query without data again makes it pending and drops
-	// its error, which must stay shown.
-	const [lastError, setLastError] = useState(project.error);
-	if (project.error !== null && project.error !== lastError) {
-		setLastError(project.error);
-	}
-	const error = project.error ?? lastError;
+	const error = useKeptError(project.error, projectId);
 	if (project.data === undefined) {
 		if (!project.isFetched || error === null) {
 			return (
