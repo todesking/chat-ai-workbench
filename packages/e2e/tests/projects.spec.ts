@@ -737,6 +737,69 @@ test("asks before a project's unsaved instructions are lost", async ({
 	expect(dialogs).toEqual(["beforeunload"]);
 });
 
+test("goes on with a navigation once the changes being saved are saved", async ({
+	page,
+	api,
+}) => {
+	const { id } = await createProject(api, "Garden");
+	const document = await parseResponse(
+		api.api.projects[":id"].documents.$post({
+			param: { id },
+			json: { name: "Notes", text: "Water in the morning." },
+		}),
+	);
+	let release = () => {};
+	await page.route(/\/api\/projects\//, async (route) => {
+		if (route.request().method() === "PATCH") {
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		}
+		await route.continue();
+	});
+	const question = page.getByRole("dialog", {
+		name: "Discard unsaved changes?",
+	});
+	const save = async () => {
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByRole("button", { name: "Saving..." })).toBeVisible();
+	};
+	const finishSaving = async () => {
+		await expect(question).toContainText("are still being saved");
+		await expect(
+			question.getByRole("button", { name: "Keep editing" }),
+		).toBeFocused();
+		await expect(
+			question.getByRole("button", { name: "Discard changes" }),
+		).toBeDisabled();
+		release();
+		await expect(question).toHaveCount(0);
+	};
+
+	await test.step("to another tab, which has the focus", async () => {
+		await page.goto(`/p/${id}?tab=system-prompt`);
+		await page.getByRole("textbox", { name: "Instructions" }).fill("Be brief.");
+		await save();
+		const documents = page.getByRole("tab", { name: "Documents" });
+		await documents.click();
+		await finishSaving();
+		await expect(page).toHaveURL(`/p/${id}?tab=documents`);
+		await expect(documents).toBeFocused();
+		await nextFrames(page);
+		await expect(question).toHaveCount(0);
+	});
+
+	await test.step("back in the history", async () => {
+		await page.getByRole("link", { name: "Notes" }).click();
+		await expect(page).toHaveURL(`/p/${id}/documents/${document.id}`);
+		await page.getByRole("textbox", { name: "Text" }).fill("Water at night.");
+		await save();
+		await page.evaluate(() => history.back());
+		await finishSaving();
+		await expect(page).toHaveURL(`/p/${id}?tab=documents`);
+	});
+});
+
 for (const place of ["page", "sidebar"] as const) {
 	test(`deletes a project with unsaved instructions from its ${place}`, async ({
 		page,
