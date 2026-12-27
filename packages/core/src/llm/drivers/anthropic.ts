@@ -41,6 +41,33 @@ function turnsThinkingOff(thinking: JsonValue | undefined): boolean {
 	);
 }
 
+// Takes the threshold compaction out of the options and keeps the other edits.
+// Invalid values are left for the SDK to report.
+function withoutCompaction(call: ProviderCall): ProviderCall {
+	const { contextManagement, ...rest } = call.providerOptions?.anthropic ?? {};
+	if (
+		contextManagement === undefined ||
+		!isJsonObject(contextManagement) ||
+		!Array.isArray(contextManagement.edits)
+	) {
+		return call;
+	}
+	const edits = contextManagement.edits.filter(
+		(edit) => !isJsonObject(edit) || edit.type !== "compact_20260112",
+	);
+	if (edits.length === contextManagement.edits.length) return call;
+	return {
+		...call,
+		providerOptions: {
+			...call.providerOptions,
+			anthropic:
+				edits.length === 0
+					? rest
+					: { ...rest, contextManagement: { ...contextManagement, edits } },
+		},
+	};
+}
+
 // Asks for as little thinking as possible instead of none. With `effort` set,
 // the SDK does not turn reasoning "none" into `disabled`.
 function withLeastThinking(call: ProviderCall): ProviderCall {
@@ -68,7 +95,7 @@ function withLeastThinking(call: ProviderCall): ProviderCall {
 // The conversation's settings may change between replies, so the API is told
 // to drop the thinking blocks this invalidates instead of failing. That takes
 // thinking to be on; otherwise no thinking is sent back.
-function prepareAnthropicCall(
+function withThinking(
 	given: ProviderCall,
 	{ model, extraBody }: ProviderCallSettings,
 ): ProviderCall {
@@ -123,6 +150,16 @@ function prepareAnthropicCall(
 			},
 		},
 	};
+}
+
+function prepareAnthropicCall(
+	call: ProviderCall,
+	settings: ProviderCallSettings,
+): ProviderCall {
+	return withThinking(
+		settings.disableCompaction ? withoutCompaction(call) : call,
+		settings,
+	);
 }
 
 export const anthropicDriver: ProviderDriver = {

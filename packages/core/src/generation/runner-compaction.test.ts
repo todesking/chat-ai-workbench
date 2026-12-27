@@ -44,6 +44,18 @@ import {
 
 const contextManagement = [{ type: "compaction", compactThreshold: 10 }];
 
+const anthropicCompact = { type: "compact_20260112" };
+const anthropicClear = { type: "clear_tool_uses_20250919" };
+const anthropicSettings = {
+	provider: "anthropic",
+	model: "claude-opus-5-6",
+	providerOptions: {
+		anthropic: {
+			contextManagement: { edits: [anthropicCompact, anthropicClear] },
+		},
+	},
+};
+
 const config: Config = {
 	providers: {
 		main: { type: "chatgpt" },
@@ -73,9 +85,13 @@ const config: Config = {
 				},
 			},
 		},
+		{
+			id: "anthropic-titles",
+			name: "Anthropic titles",
+			settings: anthropicSettings,
+		},
 	],
 	defaultPresetId: "preset-1",
-	titleGeneration: { presetId: "titles" },
 };
 
 const echoTool = defineTool({
@@ -91,6 +107,7 @@ let responses: MockResponse[];
 let mock: ReturnType<typeof mockFetch>;
 // Used instead of the real adapter while set.
 let hand: MockLlm | undefined;
+let titlePresetId: string;
 let runner: GenerationRunner;
 let conversations: Conversations;
 let conversationId: string;
@@ -100,9 +117,15 @@ beforeEach(() => {
 	responses = [];
 	mock = mockFetch(responses);
 	hand = undefined;
+	titlePresetId = "titles";
 	({ runner, conversations } = runnerWithOperations({
 		db,
-		config: { getConfig: () => structuredClone(config) },
+		config: {
+			getConfig: () => ({
+				...structuredClone(config),
+				titleGeneration: { presetId: titlePresetId },
+			}),
+		},
 		providers: testProviders(() => config, { apiKey: async () => "key" }),
 		streamLlm: (request) =>
 			hand === undefined
@@ -538,5 +561,20 @@ describe("a title", () => {
 			answer("Second answer"),
 			expect.objectContaining({ role: "user" }),
 		]);
+	});
+
+	it("is made without the compaction of an Anthropic preset", async () => {
+		titlePresetId = "anthropic-titles";
+		conversationId = createConversation(db, { now: 2 }).id;
+		respond(anthropicTextStream, anthropicTextStream);
+		await ask({ text: "One", settings: anthropicSettings });
+		await runner.idle();
+		expect(getConversation(db, conversationId)?.title).toBe("Hello world");
+		expect(mock.calls).toHaveLength(2);
+		expect(body(0).context_management).toEqual({
+			edits: [anthropicCompact, anthropicClear],
+		});
+		expect(body().context_management).toEqual({ edits: [anthropicClear] });
+		expect(mock.calls.at(-1)?.body).not.toContain("compact_20260112");
 	});
 });

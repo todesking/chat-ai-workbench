@@ -51,7 +51,8 @@ export type LlmRequest = {
 	tools?: ContextTool[];
 	// Defaults to "auto".
 	toolChoice?: ContextToolChoice;
-	// Keeps the provider from compacting the history, whatever the settings say.
+	// Keeps the provider from compacting a long history, whatever the settings
+	// say, except for `extraBody`, which is always sent as it is.
 	disableCompaction?: boolean;
 };
 

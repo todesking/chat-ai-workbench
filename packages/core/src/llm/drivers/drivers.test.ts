@@ -1,5 +1,6 @@
 import {
 	type JsonObject,
+	type JsonValue,
 	ProviderTypeSchema,
 	type ReasoningLevel,
 } from "@caw/shared";
@@ -196,7 +197,7 @@ describe("compactThreshold", () => {
 	);
 
 	it.each(["anthropic", "google", "openai-compatible"] as const)(
-		"is ignored for %s, as is disabling compaction",
+		"is ignored for %s, and disabling compaction changes no other setting",
 		(type) => {
 			expect(
 				providerDriver(type).prepareCall(structuredClone(call), {
@@ -218,10 +219,12 @@ describe("prepareCall of anthropic", () => {
 			reasoning,
 			model = "claude-opus-5-6",
 			extraBody,
+			disableCompaction,
 		}: {
 			reasoning?: ReasoningLevel;
 			model?: string;
 			extraBody?: JsonObject;
+			disableCompaction?: boolean;
 		} = {},
 	) {
 		const params = reasoning === undefined ? {} : { reasoning };
@@ -230,7 +233,11 @@ describe("prepareCall of anthropic", () => {
 				params,
 				providerOptions: anthropic === undefined ? undefined : { anthropic },
 			},
-			{ model, ...(extraBody === undefined ? {} : { extraBody }) },
+			{
+				model,
+				...(extraBody === undefined ? {} : { extraBody }),
+				...(disableCompaction === undefined ? {} : { disableCompaction }),
+			},
 		);
 		expect(prepared.params).toEqual(params);
 		return prepared.providerOptions?.anthropic;
@@ -456,4 +463,83 @@ describe("prepareCall of anthropic", () => {
 			expect(prepare({ thinking })).toEqual({ thinking });
 		},
 	);
+
+	describe("with compaction disabled", () => {
+		const compact = {
+			type: "compact_20260112",
+			trigger: { type: "input_tokens", value: 50_000 },
+		};
+		const clearToolUses = { type: "clear_tool_uses_20250919" };
+		const clearThinking = { type: "clear_thinking_20251015", keep: "all" };
+		const others = { effort: "medium", sendReasoning: true };
+
+		// One for each way the call is prepared.
+		const calls: [string, JsonObject, ReasoningLevel | undefined][] = [
+			["claude-sonnet-5-5", {}, undefined],
+			["claude-sonnet-5-5", {}, "none"],
+			["claude-sonnet-5-5", { thinking: { type: "disabled" } }, undefined],
+			["claude-sonnet-5-5", { thinking: "invalid" }, undefined],
+			["claude-opus-5-6", {}, "high"],
+			["claude-opus-5-6", {}, "none"],
+			["claude-mythos-5", {}, undefined],
+			["claude-mythos-5", { thinking: { type: "disabled" } }, undefined],
+			["claude-haiku-4-5", {}, undefined],
+			["other-model", {}, "high"],
+		];
+
+		it.each(calls)(
+			"asks %s with %j and reasoning %s for the other edits only",
+			(model, thinking, reasoning) => {
+				const options = { ...others, ...thinking };
+				const settings = {
+					model,
+					...(reasoning === undefined ? {} : { reasoning }),
+				};
+				const disabled = { ...settings, disableCompaction: true };
+				const managed = (...edits: JsonObject[]) => ({
+					...options,
+					contextManagement: { edits },
+				});
+				const mixed = managed(clearThinking, compact, clearToolUses);
+				const kept = managed(clearThinking, clearToolUses);
+				expect(prepare(mixed, disabled)).toEqual(prepare(kept, settings));
+				expect(prepare(mixed, disabled)).toMatchObject({
+					...others,
+					contextManagement: { edits: [clearThinking, clearToolUses] },
+				});
+
+				const compactOnly = prepare(managed(compact), disabled);
+				expect(compactOnly).toEqual(prepare(options, settings));
+				expect(compactOnly).not.toHaveProperty("contextManagement");
+
+				for (const enabled of [
+					settings,
+					{ ...settings, disableCompaction: false },
+				]) {
+					expect(prepare(mixed, enabled)).toMatchObject({
+						...others,
+						contextManagement: mixed.contextManagement,
+					});
+				}
+			},
+		);
+
+		it.each<JsonValue>([
+			null,
+			"compact_20260112",
+			[compact],
+			{},
+			{ edits: null },
+			{ edits: compact },
+			{ edits: [] },
+			{ edits: [null, "compact_20260112"] },
+		])("leaves %j for the SDK to report", (contextManagement) => {
+			expect(
+				prepare(
+					{ contextManagement },
+					{ model: "other-model", disableCompaction: true },
+				),
+			).toEqual({ contextManagement });
+		});
+	});
 });
