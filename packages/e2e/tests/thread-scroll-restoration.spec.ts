@@ -215,6 +215,19 @@ test.describe("restoring the main thread's position", () => {
 		await expectHighlighted(page, COUNT + 1);
 	}
 
+	async function expectSendingGoesToEnd(
+		page: Page,
+		llm: FakeLlm,
+	): Promise<void> {
+		llm.reply(longReply(COUNT + 2));
+		await send(page, "One more question");
+		await expect(assistantMessages(page)).toHaveCount(COUNT + 2);
+		const reply = assistantMessages(page).last();
+		await expect(reply).toContainText(`Answer ${COUNT + 2}, paragraph 6`);
+		await expect(reply).toHaveAttribute("aria-busy", "false");
+		await expectAtEnd(mainThread(page));
+	}
+
 	test("keeps a message in the middle in place when coming back brings new messages", async ({
 		page,
 		api,
@@ -236,14 +249,7 @@ test.describe("restoring the main thread's position", () => {
 		await settledScrollTop(main);
 		await expectInPlace();
 
-		llm.reply(longReply(COUNT + 2));
-		await send(page, "One more question");
-		await expect(assistantMessages(page)).toHaveCount(COUNT + 2);
-		await expect(assistantMessages(page).last()).toHaveAttribute(
-			"aria-busy",
-			"false",
-		);
-		await expectAtEnd(main);
+		await expectSendingGoesToEnd(page, llm);
 	});
 
 	test("goes to the new end when it was left at the end", async ({
@@ -258,6 +264,7 @@ test.describe("restoring the main thread's position", () => {
 		await expectAtEnd(main);
 		await goBackToAdded(page, api, llm, () => expectAtEnd(main));
 		await expectAtEnd(main);
+		await expectSendingGoesToEnd(page, llm);
 	});
 
 	test("opens the conversation at its last reply from the sidebar", async ({
