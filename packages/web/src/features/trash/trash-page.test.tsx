@@ -443,5 +443,43 @@ describe("trash page", () => {
 				list.getByRole("listitem", { name: "Kitchen" }),
 			).toBeInTheDocument();
 		});
+
+		it("keeps the confirmation while no project is left, until closed", async () => {
+			let items = [project("garden", { name: "Garden", deletedAt: 1 })];
+			mockApi([
+				[
+					"GET",
+					/^\/api\/projects$/,
+					({ url }) => ({
+						items: url.searchParams.get("state") === "deleted" ? items : [],
+					}),
+				],
+			]);
+			await renderApp("/trash");
+			// As another tab would change the trash.
+			const setItems = (next: typeof items) => {
+				items = next;
+				appEvents().onEvent({ type: "project", projectId: "garden" });
+			};
+			await userEvent.click(
+				(await projectList()).getByRole("button", {
+					name: "Delete permanently",
+				}),
+			);
+			const dialog = await screen.findByRole("dialog");
+			setItems([]);
+			expect(
+				await screen.findByText("The trash is empty."),
+			).toBeInTheDocument();
+			expect(dialog).toBeInTheDocument();
+
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).toBeNull();
+			setItems([project("kitchen", { name: "Kitchen", deletedAt: 1 })]);
+			expect(
+				await (await projectList()).findByRole("listitem", { name: "Kitchen" }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
 	});
 });
