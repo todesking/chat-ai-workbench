@@ -15,6 +15,7 @@ import {
 	expectAtEnd,
 	expectBelowHeader,
 	offsetInThread,
+	settledScrollTop,
 	wheel,
 } from "../src/thread-scroll.ts";
 import {
@@ -176,6 +177,86 @@ test.describe("restoring the main thread's position", () => {
 		await expect(message(page, a.messageIds[0])).toBeAttached();
 		await expectAtEnd(main);
 		await expectHighlighted(page, COUNT);
+		await expectAtEnd(main);
+	});
+
+	// Adds a question and its reply to conversation A from elsewhere while the
+	// page shows B, then goes back to A. Its refetch is held until `shown` has
+	// checked what the page had.
+	async function goBackToAdded(
+		page: Page,
+		api: ApiClient,
+		llm: FakeLlm,
+		shown: () => Promise<void>,
+	): Promise<void> {
+		await openFromSidebar(page, "Conversation B");
+		await expect(assistantMessages(page)).toHaveCount(1);
+		llm.reply(longReply(COUNT + 1));
+		await sendMessage(
+			api,
+			a.id,
+			a.messageIds.at(-1) ?? null,
+			`Question ${COUNT + 1}`,
+		);
+		await waitForConversation(api, a.id);
+		let release = () => {};
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route(`**/api/conversations/${a.id}`, async (route) => {
+			await released;
+			await route.continue();
+		});
+		await page.goBack();
+		await expect(assistantMessages(page)).toHaveCount(COUNT);
+		await shown();
+		release();
+		await expect(assistantMessages(page)).toHaveCount(COUNT + 1);
+		await expectHighlighted(page, COUNT + 1);
+	}
+
+	test("keeps a message in the middle in place when coming back brings new messages", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await page.goto(`/c/${a.id}`);
+		const main = mainThread(page);
+		await expectHighlighted(page, COUNT);
+		const middle = message(page, a.messageIds[COUNT - 1]);
+		await middle.evaluate((element) => element.scrollIntoView());
+		const before = await offsetInThread(page, middle);
+		const expectInPlace = () =>
+			expect
+				.poll(async () =>
+					Math.abs((await offsetInThread(page, middle)) - before),
+				)
+				.toBeLessThanOrEqual(2);
+		await goBackToAdded(page, api, llm, expectInPlace);
+		await settledScrollTop(main);
+		await expectInPlace();
+
+		llm.reply(longReply(COUNT + 2));
+		await send(page, "One more question");
+		await expect(assistantMessages(page)).toHaveCount(COUNT + 2);
+		await expect(assistantMessages(page).last()).toHaveAttribute(
+			"aria-busy",
+			"false",
+		);
+		await expectAtEnd(main);
+	});
+
+	test("goes to the new end when it was left at the end", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await page.goto(`/c/${a.id}`);
+		const main = mainThread(page);
+		await expectHighlighted(page, COUNT);
+		await wheel(page, main, 5000);
+		await expectAtEnd(main);
+		await goBackToAdded(page, api, llm, () => expectAtEnd(main));
 		await expectAtEnd(main);
 	});
 

@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useScrollToEnd } from "./use-scroll-to-end.ts";
+import type { ThreadPosition } from "./thread-position.ts";
+import { keepMessageInPlace, useScrollToEnd } from "./use-scroll-to-end.ts";
 
 // jsdom has no layout: the messages are laid out one below the other with
 // these heights, in a view of `view` high at the top of the page.
@@ -68,12 +69,14 @@ afterEach(() => {
 
 type Props = {
 	content?: string;
+	fresh?: boolean;
+	restore?: ThreadPosition;
 	openAt?: string;
 };
 
-function Thread({ content, openAt }: Props) {
+function Thread({ content, fresh = true, restore, openAt }: Props) {
 	const ids = Object.keys(heights);
-	const end = useScrollToEnd(ids.length, content, true, undefined, openAt);
+	const end = useScrollToEnd(ids.length, content, true, fresh, restore, openAt);
 	return (
 		<section style={{ overflowY: "auto" }}>
 			{ids.map((id) => (
@@ -121,9 +124,9 @@ describe("a position being kept", () => {
 	});
 
 	it("does not come back with the messages of a refetch after such a scroll", () => {
-		const thread = open({ openAt: "q2" });
+		const thread = open({ openAt: "q2", fresh: false });
 		top = 300;
-		thread.update({ openAt: "a2" });
+		thread.update({ openAt: "a2", fresh: true });
 		expect(top).toBe(300);
 	});
 
@@ -154,5 +157,49 @@ describe("a position being kept", () => {
 		thread.scrollEvent();
 		resized();
 		expect(top).toBe(1200);
+	});
+});
+
+describe("messages added to an opened thread", () => {
+	const add = () => {
+		heights = { ...heights, q3: 100, a3: 1000 };
+	};
+	const restore = { atEnd: false, messageId: "a1", offset: -50 } as const;
+
+	it("leave a restored position until the refetch is done", () => {
+		const thread = open({ restore, fresh: false });
+		expect(top).toBe(150);
+		add();
+		thread.update({ fresh: true });
+		expect(top).toBe(150);
+		heights = { ...heights, q4: 100 };
+		thread.update({ fresh: true });
+		expect(top).toBe(contentHeight() - view);
+	});
+
+	it("leave a message the page has scrolled to", () => {
+		const thread = open({ fresh: false });
+		const hit = thread.scroller.querySelectorAll("article")[1];
+		if (hit === undefined) throw new Error("No message");
+		keepMessageInPlace(hit);
+		expect(top).toBe(100);
+		add();
+		thread.update({ fresh: true });
+		expect(top).toBe(100);
+	});
+
+	it("bring the end when the user has touched the thread", () => {
+		const thread = open({ restore, fresh: false });
+		act(() => thread.scroller.dispatchEvent(new Event("pointerdown")));
+		add();
+		thread.update({ fresh: true });
+		expect(top).toBe(contentHeight() - view);
+	});
+
+	it("bring the new end when the thread was left at its end", () => {
+		const thread = open({ restore: { atEnd: true }, fresh: false });
+		add();
+		thread.update({ fresh: true });
+		expect(top).toBe(contentHeight() - view);
 	});
 });

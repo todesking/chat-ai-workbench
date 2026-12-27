@@ -2,6 +2,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
 import { historyKey } from "../../lib/history-key.ts";
 import { findMessageArticle } from "./message-elements.ts";
+import { keepMessageInPlace } from "./use-scroll-to-end.ts";
 
 // How long a hit not rendered yet (such as one in the narrow screen's aside
 // sheet, which mounts after the page) is waited for.
@@ -14,7 +15,7 @@ const scrolledEntries = new Set<string>();
 // Scrolls to the message `hit` (on the main thread or in the aside pane) once
 // the page is `ready`, when a navigation brings a new `hit`. Later renders
 // with the same `hit` (posts, branch switches, which keep it in the URL) do
-// not scroll again. Declared after `useScrollToEnd` so that its layout
+// not scroll again; the thread keeps the message in place. Declared after `useScrollToEnd` so that its layout
 // effect runs after the scroll to the end of the opened conversation.
 export function useScrollToHit(hit: string | undefined, ready: boolean): void {
 	const entry = useRouterState({
@@ -41,6 +42,7 @@ export function useScrollToHit(hit: string | undefined, ready: boolean): void {
 			const message = findMessageArticle(document, hit);
 			if (message === undefined) return false;
 			message.scrollIntoView({ block: "start" });
+			keepMessageInPlace(message);
 			finish();
 			return true;
 		};

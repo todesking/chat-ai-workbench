@@ -15,19 +15,24 @@ type Anchor = {
 	messageId: string;
 	// Without one, the message's start is kept below the thread's header.
 	offset?: number;
+	// Whether it is kept when the refetch of an opened conversation adds
+	// messages: a place asked for, rather than the latest reply.
+	outlastsRefetch: boolean;
 };
 
 type Follow = {
 	scroller: HTMLElement | null;
 	// Whether to keep the thread at its end as its content grows.
 	pinned: boolean;
-	// A restored or initial position to keep as the content
+	// A restored or initial position or a search hit to keep as the content
 	// changes size, until the user's next input in the thread or something else
 	// scrolls it.
 	anchor: Anchor | null;
 	// Whether the thread may still take its initial position: until the
 	// user's first input in it, or a restored position.
 	opening: boolean;
+	// Whether the messages have been up to date since the thread was opened.
+	fresh: boolean;
 	// The scroll position last seen, to tell a move up from content growing.
 	lastTop: number;
 	// What `scrolledByOthers` compares with: the heights last seen, and how far
@@ -49,6 +54,9 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
 	}
 	return null;
 }
+
+// The threads by their scrolling element.
+const follows = new WeakMap<HTMLElement, Follow>();
 
 function look(follow: Follow, scroller: HTMLElement): void {
 	follow.lastTop = scroller.scrollTop;
@@ -121,6 +129,18 @@ function holdAnchor(follow: Follow, scroller: HTMLElement, anchor: Anchor) {
 	look(follow, scroller);
 }
 
+// Keeps the start of a message that the page has just scrolled to in place, in
+// the thread it is in (if that scrolls), like a restored position.
+export function keepMessageInPlace(article: HTMLElement): void {
+	const scroller = scrollParent(article);
+	const follow = scroller === null ? undefined : follows.get(scroller);
+	const messageId = article.dataset.messageId;
+	if (scroller === null || follow === undefined || messageId === undefined) {
+		return;
+	}
+	holdAnchor(follow, scroller, { messageId, outlastsRefetch: true });
+}
+
 // Scrolls the thread's scrolling ancestor to its very end when messages are
 // added, and keeps it there while it is at its end: as content streams in,
 // and as the content changes size while a reply is being generated or after
@@ -142,10 +162,15 @@ function holdAnchor(follow: Follow, scroller: HTMLElement, anchor: Anchor) {
 // `openAt`, a message, has its start shown and kept in the same way instead
 // of the end when the thread is opened. Another one given before the user's
 // first input in the thread takes its place.
+//
+// Until the messages are `fresh` for the first time, as a cached conversation
+// may miss the latest ones, new messages leave a restored position or a search
+// hit being kept.
 export function useScrollToEnd(
 	messageCount: number,
 	contentVersion: unknown,
 	generating: boolean,
+	fresh: boolean,
 	restore?: ThreadPosition,
 	openAt?: string,
 ) {
@@ -155,6 +180,7 @@ export function useScrollToEnd(
 		pinned: true,
 		anchor: null,
 		opening: true,
+		fresh: false,
 		lastTop: 0,
 		lastViewHeight: 0,
 		lastContentHeight: 0,
@@ -172,6 +198,7 @@ export function useScrollToEnd(
 		if (scroller === null) return;
 		const state = follow.current;
 		state.scroller = scroller;
+		follows.set(scroller, state);
 		look(state, scroller);
 		state.settling = true;
 		const onScroll = () => track(state, scroller);
@@ -206,6 +233,7 @@ export function useScrollToEnd(
 				scroller.removeEventListener(type, onInput, { capture: true });
 			}
 			observer?.disconnect();
+			follows.delete(scroller);
 			if (state.scroller === scroller) state.scroller = null;
 			end.current = null;
 		};
@@ -235,6 +263,7 @@ export function useScrollToEnd(
 				holdAnchor(state, scroller, {
 					messageId: restore.messageId,
 					offset: restore.offset,
+					outlastsRefetch: true,
 				});
 			}
 			return;
@@ -243,16 +272,25 @@ export function useScrollToEnd(
 			openedAt.current = openAt;
 			holdAnchor(state, scroller, {
 				messageId: openAt,
+				outlastsRefetch: false,
 			});
 			return;
 		}
 		const { anchor } = state;
-		if (anchor !== null && !added) {
+		if (
+			anchor !== null &&
+			(!added || (anchor.outlastsRefetch && !state.fresh))
+		) {
 			holdAnchor(state, scroller, anchor);
 		} else if (added || state.pinned) {
 			scrollToEnd(state, scroller);
 		}
 	}, [messageCount, contentVersion, generating, restore, openAt]);
+
+	// After the effect above, as the messages a refetch adds come with its end.
+	useLayoutEffect(() => {
+		if (fresh) follow.current.fresh = true;
+	}, [fresh]);
 
 	const release = useCallback(() => {
 		const state = follow.current;

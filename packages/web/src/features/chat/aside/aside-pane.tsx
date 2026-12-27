@@ -61,11 +61,14 @@ function AsideComposer(props: {
 // main thread, so it is not repeated here.
 export function AsidePane({
 	pane,
+	fresh,
 	context,
 	onShowSource,
 	onClose,
 }: {
 	pane: AsidePaneState;
+	// Whether the conversation is not being fetched.
+	fresh: boolean;
 	context: ThreadContext;
 	onShowSource: (messageId: string) => void;
 	onClose: () => void;
@@ -75,6 +78,7 @@ export function AsidePane({
 		thread.path.length,
 		thread.leafLive?.content,
 		thread.generatingId !== null,
+		fresh,
 	);
 	// Written on this pane's box, so the replies in it stick above its own
 	// composer.
