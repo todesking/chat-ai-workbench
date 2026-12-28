@@ -48,7 +48,7 @@ scene(
 			"The search box has a magnifying glass at its left and, with text in it, a clear button at its right; neither covers the text.",
 			"Each date heading is muted, closer to the conversations under it than to those above it.",
 			"The spinner of a running reply and the blue and red dots of unseen replies are before the titles, told apart and aligned with each other.",
-			"Long titles and project names are cut off with an ellipsis before the project label and the right end of the rows, where no menu button shows.",
+			"Long titles and project names reach the right end of the rows, or the project label there, and are cut off with an ellipsis; no menu button shows.",
 			"The labels of conversations in a project are set off from the titles by their background.",
 			"The open conversation and its project are highlighted; the Projects heading is not.",
 			"The plus of the Projects heading is at its right end, level with its text, and the heading's arrow is in line with the icons of the projects below.",
@@ -138,8 +138,8 @@ scene(
 	"project-menu",
 	{
 		checks: [
-			"In the image `closed` no row has a menu button (three dots); in the image `open` only the Garden project has one, at its right end, with a background.",
-			"The names of the projects are cut off with an ellipsis before the right end of the row, and the open project's background reaches that end.",
+			"In the image `closed` no row has a menu button (three dots); in the image `open` only the Garden project has one, at its right end, with a background of its own on that of the row.",
+			"The long name of the open project reaches the right end of its row, cut off with an ellipsis, and the row's background reaches a little further.",
 			"The menu of the Garden project lists Rename… and, in red, Delete…, whole and readable, and does not cover the project's name; it opens from the left edge of its button to the right.",
 		],
 		views: ["light-wide", "dark-wide", "dark-narrow"],
@@ -174,10 +174,13 @@ scene(
 	"row-hover",
 	{
 		checks: [
-			"Only the row under the pointer has a menu button (three dots), at its right end and in the middle of its height; the other rows have none.",
-			"The row under the pointer has a background, and the button is readable on it.",
-			"The long title is cut off with an ellipsis before the button, at the same place as in the image `idle`.",
-			"In the images `button`, the button under the pointer has a background of its own, about as high as the row.",
+			"In the image `idle` no row has a menu button (three dots), and each long name, or the project label after it, reaches the right end of its row, cut off with an ellipsis.",
+			"In the other images only the row under the pointer (in `focus`, the one with the focus) has a menu button, at its right end and in the middle of its height.",
+			"The row with the button has a background from end to end, also in the images `-button`, where the pointer is on the button.",
+			"No text shows under or between the three dots: long text fades smoothly into the row's background before them, starting at the same place as in the image `idle`.",
+			"The background is even: no edge or change of color shows where the text fades or around the button (but for the button's own background), on the open conversation's row too.",
+			"The short title is whole beside the button.",
+			"In the images `-button`, the button under the pointer has a background of its own, about as high as the row and told apart from the row's.",
 			"In the image `focus`, the button has a ring that is whole, not cut off at the row's edges.",
 		],
 	},
@@ -185,39 +188,55 @@ scene(
 		const { api, page, shot } = context;
 		const { id: projectId } = await createProject(api, LONG_PROJECT);
 		await createProject(api, "Garden");
+		const open = await createConversation(api, {
+			title: `Open: ${LONG_TITLE}`,
+		});
 		await createConversation(api, { title: "Short title" });
-		await createConversation(api, { title: LONG_TITLE, projectId });
-		await page.goto("/");
+		await createConversation(api, { title: LONG_TITLE });
+		await createConversation(api, {
+			title: `Labelled: ${LONG_TITLE}`,
+			projectId,
+		});
+		await page.goto(`/c/${open.id}`);
 		await showSidebar(context);
-		const parts = [
-			{ kind: "project", list: projectsSection(page), name: LONG_PROJECT },
-			{ kind: "conversation", list: sidebar(page), name: LONG_TITLE },
+		const projects = projectsSection(page);
+		const conversations = sidebar(page);
+		const rows = [
+			{ kind: "project", list: projects, name: LONG_PROJECT },
+			{
+				kind: "labelled",
+				list: conversations,
+				name: `Labelled: ${LONG_TITLE}`,
+			},
+			{ kind: "long", list: conversations, name: LONG_TITLE },
+			{ kind: "short", list: conversations, name: "Short title" },
+			{ kind: "open", list: conversations, name: `Open: ${LONG_TITLE}` },
 		];
 		const area = {
-			around: parts.map(({ list }) => list.getByRole("list")),
+			around: [projects, conversations].map((list) => list.getByRole("list")),
 			zoom: true,
 		};
-		await expect(sidebar(page).getByRole("listitem")).toHaveCount(2);
-		await expect(projectsSection(page).getByRole("listitem")).toHaveCount(2);
+		await expect(conversations.getByRole("listitem")).toHaveCount(4);
+		await expect(projects.getByRole("listitem")).toHaveCount(2);
 		await searchBox(page).hover();
 		await shot("idle", area);
-		for (const { kind, list, name } of parts) {
-			const button = list.getByRole("button", { name: `Actions for ${name}` });
-			await list.getByRole("link", { name }).hover();
+		for (const { kind, list, name } of rows) {
+			const row = list
+				.getByRole("listitem")
+				.filter({ has: page.getByTitle(name, { exact: true }) });
+			const button = row.getByRole("button");
+			await row.getByRole("link").hover();
 			await expect(button).toHaveCSS("opacity", "1");
 			await shot(kind, area);
+			if (kind === "short" || kind === "long") continue;
 			await button.hover();
 			await shot(`${kind}-button`, area);
 		}
 		await searchBox(page).hover();
-		await projectsSection(page)
-			.getByRole("link", { name: LONG_PROJECT })
-			.focus();
+		await projects.getByRole("link", { name: LONG_PROJECT }).focus();
 		await page.keyboard.press("Tab");
 		await expect(
-			projectsSection(page).getByRole("button", {
-				name: `Actions for ${LONG_PROJECT}`,
-			}),
+			projects.getByRole("button", { name: `Actions for ${LONG_PROJECT}` }),
 		).toBeFocused();
 		await shot("focus", area);
 	},
@@ -228,7 +247,7 @@ scene(
 	{
 		checks: [
 			"The menu of the conversation lists its five items, each on one line, whole and readable; the last one, Delete, is in red, the others are not.",
-			"The menu is under its button, the only one shown, within the screen; on the wide screen it reaches over the page and leaves the titles of the conversations readable.",
+			"The menu is under its button, the only one shown, on a row with a background, within the screen; on the wide screen it reaches over the page and leaves the titles of the conversations readable.",
 		],
 		views: ["light-wide", "dark-wide", "dark-narrow"],
 	},

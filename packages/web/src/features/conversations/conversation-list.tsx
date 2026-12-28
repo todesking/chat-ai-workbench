@@ -66,7 +66,7 @@ function ConversationItem({
 				to="/c/$conversationId"
 				params={{ conversationId: conversation.id }}
 				activeOptions={{ includeSearch: false }}
-				className="flex items-center gap-1 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent no-hover:pr-2"
+				className="flex items-center gap-1 rounded-md px-2 py-1.5 text-sm"
 				activeProps={{ className: "bg-sidebar-accent font-medium" }}
 				title={title}
 			>

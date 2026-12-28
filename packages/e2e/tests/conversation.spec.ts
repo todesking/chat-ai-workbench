@@ -606,7 +606,7 @@ test("keeps the sidebar up to date when it is scrolled during a refetch", async 
 	await expect(link("Conversation 1")).toBeAttached();
 });
 
-test("cuts long titles in the sidebar short of the menu button", async ({
+test("cuts long titles in the sidebar at the right end of their rows", async ({
 	page,
 	api,
 }) => {
@@ -627,11 +627,10 @@ test("cuts long titles in the sidebar short of the menu button", async ({
 			true,
 		);
 		const box = await text.boundingBox();
-		const menu = await sidebar(page)
-			.getByRole("button", { name: `Actions for ${title}` })
-			.boundingBox();
-		if (box === null || menu === null) throw new Error("Not laid out");
-		expect(box.x + box.width).toBeLessThanOrEqual(menu.x);
+		const row = await link.boundingBox();
+		if (box === null || row === null) throw new Error("Not laid out");
+		// The padding is that of the left side.
+		expect(box.x + box.width).toBe(row.x + row.width - 8);
 	}
 });
 
