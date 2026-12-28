@@ -100,6 +100,7 @@ export function useConversationActions(): {
 						title="Rename conversation"
 						description="Set the title of this conversation."
 						label="Title"
+						target="the conversation title"
 						currentName={renaming.title ?? ""}
 						failureTitle={`Could not rename the conversation "${renaming.title ?? UNTITLED}"`}
 						onSave={(title) => rename.mutateAsync({ id: renaming.id, title })}

@@ -17,7 +17,11 @@ import type { ModelOption } from "./model-filter.ts";
 import { ParamsField } from "./params-field.tsx";
 import { optionsSpec } from "./provider-options.ts";
 import { ProviderOptionsField } from "./provider-options-field.tsx";
-import { type SettingsResult, settingsFromForm } from "./read-settings-form.ts";
+import {
+	type SettingsResult,
+	sameFields,
+	settingsFromForm,
+} from "./read-settings-form.ts";
 import type { FieldErrors } from "./settings-fields.ts";
 import {
 	formFromSettings,
@@ -32,15 +36,19 @@ import {
 import { ToolsField } from "./tools-field.tsx";
 
 // Form state for editing `original`; `result` is the edited settings or the
-// field errors. Choosing a preset makes the form start over from it.
+// field errors, and `changed` tells whether it differs from `original` as it was
+// at first. Choosing a preset makes the form start over from it.
 export function useSettingsDraft(original: GenerationSettings): {
 	form: SettingsForm;
 	setForm: (form: SettingsForm) => void;
 	result: SettingsResult;
+	changed: boolean;
 } {
-	const [form, setForm] = useState(() => formFromSettings(original));
+	const [opened] = useState(() => formFromSettings(original));
+	const [form, setForm] = useState(opened);
 	const result = useMemo(() => settingsFromForm(form), [form]);
-	return { form, setForm, result };
+	const changed = useMemo(() => !sameFields(form, opened), [form, opened]);
+	return { form, setForm, result, changed };
 }
 
 // The provider reports manually configured models even when its list fails.

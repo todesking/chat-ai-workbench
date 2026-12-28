@@ -40,7 +40,7 @@ function Body({
 }: Omit<SettingsDialogProps, "title" | "description" | "error" | "initial"> & {
 	initial: GenerationSettings;
 }) {
-	const { form, setForm, result } = useSettingsDraft(initial);
+	const { form, setForm, result, changed } = useSettingsDraft(initial);
 	// Kept from the same time as `initial`, so that a change of the settings
 	// while the editor is open is not taken as an edit.
 	const [openedBase] = useState(base);
@@ -69,6 +69,8 @@ function Body({
 			submitDisabled={openedBase === undefined}
 			invalid={Object.keys(errors).length > 0}
 			failureTitle={failureTitle}
+			unsaved={changed}
+			target="the generation settings"
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
 		>

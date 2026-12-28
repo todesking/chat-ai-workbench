@@ -80,6 +80,10 @@ for (const { name, open, field, value } of CASES) {
 		await expect(input).toHaveValue(value);
 
 		await page.keyboard.press("Escape");
+		await page
+			.getByRole("dialog", { name: "Discard unsaved changes?" })
+			.getByRole("button", { name: "Discard changes" })
+			.click();
 		await expect(dialog).toHaveCount(0);
 	});
 }

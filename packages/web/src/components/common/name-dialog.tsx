@@ -7,6 +7,7 @@ import { FormDialog } from "./form-dialog.tsx";
 export function NameDialog({
 	title,
 	description,
+	target,
 	maxLength,
 	failureTitle,
 	onCreate,
@@ -14,6 +15,8 @@ export function NameDialog({
 }: {
 	title: string;
 	description: string;
+	// See `FormDialog`.
+	target: string;
 	maxLength: number;
 	// See `useSubmit`; given the name too.
 	failureTitle: (name: string) => string;
@@ -30,6 +33,8 @@ export function NameDialog({
 			description={description}
 			submitLabel="Create"
 			failureTitle={failureTitle(trimmed)}
+			unsaved={trimmed !== ""}
+			target={target}
 			onSubmit={async () => {
 				setSubmitted(true);
 				if (trimmed === "") return false;

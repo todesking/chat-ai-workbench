@@ -34,8 +34,9 @@ export function PresetDialog({
 		// The dialog tells of errors.
 		failureTitle: null,
 	});
-	const [name, setName] = useState(existing?.name ?? "");
-	const { form, setForm, result } = useSettingsDraft(
+	const [openedName] = useState(existing?.name ?? "");
+	const [name, setName] = useState(openedName);
+	const { form, setForm, result, changed } = useSettingsDraft(
 		existing?.settings ?? { provider: defaultProvider, model: "" },
 	);
 	const [submitted, setSubmitted] = useState(false);
@@ -68,6 +69,8 @@ export function PresetDialog({
 					: `Could not save the preset "${existing.name}"`
 			}
 			invalid={hasErrors}
+			unsaved={name !== openedName || changed}
+			target={existing === undefined ? "the new preset" : "this preset"}
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
 		>

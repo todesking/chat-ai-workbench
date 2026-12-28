@@ -137,6 +137,7 @@ function ProjectList() {
 					title="Rename project"
 					description="Set the name of this project."
 					label="Name"
+					target="the project name"
 					currentName={renaming.name}
 					maxLength={PROJECT_NAME_MAX_LENGTH}
 					failureTitle={`Could not rename the project "${renaming.name}"`}

@@ -4,6 +4,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversation, project, projectDocument } from "../../test-fixtures.ts";
 import {
+	answerUnsaved,
 	appEvents,
 	deferred,
 	expectNameInTooltip,
@@ -157,6 +158,7 @@ describe("SidebarProjects", () => {
 		expect(input).toHaveValue("Beta draft");
 
 		await user.keyboard("{Escape}");
+		await answerUnsaved("Discard changes");
 		await user.click(screen.getByRole("link", { name: "Open" }));
 		await waitFor(() => expect(router.state.location.pathname).toBe("/p/pr9"));
 	});

@@ -24,8 +24,10 @@ export function ProjectSettingsDialog({
 		failureTitle: null,
 	});
 	const presets = useQuery(presetsQuery);
-	const [name, setName] = useState(project.name);
-	const [preset, setPreset] = useState(project.presetId);
+	// Kept, as the project may change while the dialog is open.
+	const [opened] = useState(project);
+	const [name, setName] = useState(opened.name);
+	const [preset, setPreset] = useState(opened.presetId);
 	const [submitted, setSubmitted] = useState(false);
 
 	const nameError = submitted && name.trim() === "" ? "Required" : undefined;
@@ -52,6 +54,8 @@ export function ProjectSettingsDialog({
 			description="The name of the project, and the preset of new chats in it."
 			submitLabel="Save"
 			failureTitle={`Could not save the settings of the project "${project.name}"`}
+			unsaved={name !== opened.name || preset !== opened.presetId}
+			target="the project settings"
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
 		>
