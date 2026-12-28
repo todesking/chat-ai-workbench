@@ -7,7 +7,7 @@ import {
 	ListTree,
 	Search,
 } from "lucide-react";
-import type { Ref } from "react";
+import type { ComponentType, Ref } from "react";
 import { projectQuery } from "../../api/queries.ts";
 import type { ConversationDetail } from "../../api/types.ts";
 import { FilterChip } from "../../components/common/filter-chip.tsx";
@@ -79,6 +79,11 @@ function GenerationsLink({ conversationId }: { conversationId: string }) {
 	);
 }
 
+// Shows the operations on the conversation, given from outside the feature.
+export type ConversationMenuType = ComponentType<{
+	conversation: ConversationDetail;
+}>;
+
 // The sticky header of the main thread. Where the thread is narrow, the
 // search goes to a line of its own, to leave the first one to the title.
 export function ConversationHeader({
@@ -87,16 +92,15 @@ export function ConversationHeader({
 	searchQuery,
 	tocPressed,
 	onToggleToc,
+	menu: Menu,
 }: {
 	ref: Ref<HTMLElement>;
-	conversation: Pick<
-		ConversationDetail,
-		"id" | "title" | "projectId" | "source"
-	>;
+	conversation: ConversationDetail;
 	// The search the conversation was opened from.
 	searchQuery: string | undefined;
 	tocPressed: boolean;
 	onToggleToc: () => void;
+	menu: ConversationMenuType;
 }) {
 	const navigate = useNavigate();
 	// Drops the search (`hit` and `q`) from the URL.
@@ -150,6 +154,7 @@ export function ConversationHeader({
 						</Button>
 					</IconTooltip>
 					<GenerationsLink conversationId={conversation.id} />
+					<Menu conversation={conversation} />
 				</div>
 			</div>
 		</header>

@@ -11,10 +11,12 @@ import { recordFrames } from "../src/frames.ts";
 import { nextFrames } from "../src/selection.ts";
 import { settledScrollTop, wheel } from "../src/thread-scroll.ts";
 import {
+	animationsFinished,
 	assistantMessages,
 	chooseConversationAction,
 	closeMenusSlowly,
 	composer,
+	conversationActions,
 	mainThread,
 	messageBox,
 	send,
@@ -120,7 +122,7 @@ for (const [screen, width] of [
 	["narrow", 390],
 	["very narrow", 320],
 ] as const) {
-	test(`keeps the header's icons whole beside long names on a ${screen} screen`, async ({
+	test(`keeps the header's icons and menu whole beside long names on a ${screen} screen`, async ({
 		page,
 		api,
 	}) => {
@@ -153,7 +155,8 @@ for (const [screen, width] of [
 		expect([folder.width, folder.height]).toEqual([16, 16]);
 		const tocBox = await rect(toc);
 		const generationsBox = await rect(generations);
-		for (const box of [tocBox, generationsBox]) {
+		const actionsBox = await rect(conversationActions(page));
+		for (const box of [tocBox, generationsBox, actionsBox]) {
 			expect([box.width, box.height]).toEqual([28, 28]);
 		}
 		const nameBox = await rect(name);
@@ -162,7 +165,17 @@ for (const [screen, width] of [
 		expect(nameBox.right).toBeLessThan(titleBox.x);
 		expect(titleBox.right).toBeLessThan(tocBox.x);
 		expect(generationsBox.x - tocBox.right).toBeCloseTo(4, 1);
-		expect(generationsBox.right).toBeLessThanOrEqual(width);
+		expect(actionsBox.x - generationsBox.right).toBeCloseTo(4, 1);
+		expect(actionsBox.right).toBeLessThanOrEqual(width);
+
+		await conversationActions(page).click();
+		const menu = page.getByRole("menu");
+		await expect(menu).toBeVisible();
+		await animationsFinished(menu);
+		const menuBox = await rect(menu);
+		expect(menuBox.x).toBeGreaterThanOrEqual(0);
+		expect(menuBox.right).toBeCloseTo(actionsBox.right, 0);
+		expect(menuBox.y).toBeGreaterThanOrEqual(actionsBox.y + actionsBox.height);
 	});
 }
 
@@ -784,4 +797,42 @@ test("shows the title when the refetch beats the reply's stream", async ({
 	await expect(
 		sidebar(page).getByRole("link", { name: "Quick title" }),
 	).toBeVisible();
+});
+
+test.describe("on a narrow touch screen", () => {
+	test.use({
+		viewport: { width: 390, height: 844 },
+		hasTouch: true,
+		isMobile: true,
+	});
+
+	test("renames and deletes the conversation from its header", async ({
+		page,
+		api,
+	}) => {
+		const { id } = await createConversation(api, { title: "Roses" });
+		await page.goto(`/c/${id}`);
+		await expect(heading(page, "Roses")).toBeVisible();
+		await conversationActions(page).tap();
+		await page.getByRole("menuitem", { name: "Rename…" }).tap();
+		const dialog = page.getByRole("dialog", { name: "Rename conversation" });
+		const title = dialog.getByRole("textbox", { name: "Title" });
+		await expect(title).toBeFocused();
+		await title.fill("Pruning roses");
+		await dialog.getByRole("button", { name: "Save" }).tap();
+		await expect(dialog).toHaveCount(0);
+		await expect(heading(page, "Pruning roses")).toBeVisible();
+		expect((await getConversation(api, id)).title).toBe("Pruning roses");
+
+		await conversationActions(page).tap();
+		await page.getByRole("menuitem", { name: "Delete" }).tap();
+		await expect(page).toHaveURL(/\/$/);
+		await expect(page.getByText("Conversation deleted")).toBeVisible();
+		expect((await getConversation(api, id)).deletedAt).not.toBeNull();
+
+		await page.getByRole("button", { name: "Undo" }).tap();
+		await expect
+			.poll(async () => (await getConversation(api, id)).deletedAt)
+			.toBeNull();
+	});
 });

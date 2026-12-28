@@ -142,7 +142,7 @@ scene(
 	"narrow-header",
 	{
 		checks: [
-			"The title, the table of contents button and the Generations icon are on one line, without overlaps.",
+			"The title and the icons of the table of contents, the generations and the menu are on one line, without overlaps.",
 			"The search chip with its clear button is whole on the line below, starting where the first line does.",
 			"Enough of the title is left to recognize the conversation, also after a project's name.",
 			"The chip shows the search, or as much of a long one as fits, cut off with an ellipsis.",

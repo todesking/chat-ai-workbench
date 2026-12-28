@@ -17,7 +17,10 @@ import { AsideInputProvider, AsidePane } from "./aside/aside-pane.tsx";
 import { SelectionAsk } from "./aside/selection-ask.tsx";
 import { conversationDraftKey } from "./composer/composer-draft.ts";
 import { ThreadComposer } from "./composer/thread-composer.tsx";
-import { ConversationHeader } from "./conversation-header.tsx";
+import {
+	ConversationHeader,
+	type ConversationMenuType,
+} from "./conversation-header.tsx";
 import { validateConversationSearch } from "./conversation-search.ts";
 import { ConversationTocPanel } from "./conversation-toc-panel.tsx";
 import { LazyGenerationDetailsSheet } from "./lazy.ts";
@@ -35,7 +38,7 @@ import { useTocPanel } from "./use-toc-panel.ts";
 
 const route = getRouteApi("/c/$conversationId");
 
-export function ConversationRoute() {
+export function ConversationRoute({ menu }: { menu: ConversationMenuType }) {
 	const { conversationId } = route.useParams();
 	// The router keeps unvalidated keys from the URL alongside the validated
 	// ones, so the search is validated again here.
@@ -50,6 +53,7 @@ export function ConversationRoute() {
 			asideId={aside}
 			hitId={hit}
 			searchQuery={q}
+			menu={menu}
 		/>
 	);
 }
@@ -60,6 +64,7 @@ export function ConversationPage({
 	asideId,
 	hitId,
 	searchQuery,
+	menu,
 }: {
 	conversationId: string;
 	messageId: string | undefined;
@@ -68,6 +73,7 @@ export function ConversationPage({
 	// highlight.
 	hitId?: string;
 	searchQuery?: string;
+	menu: ConversationMenuType;
 }) {
 	const [detailsId, setDetailsId] = useState<string | null>(null);
 
@@ -175,6 +181,7 @@ export function ConversationPage({
 								searchQuery={searchQuery}
 								tocPressed={tocPanel.pressed}
 								onToggleToc={tocPanel.toggle}
+								menu={menu}
 							/>
 							<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
 								<ThreadMessages thread={main} context={threadContext} />

@@ -625,6 +625,7 @@ test.describe("the header of a conversation opened from the search", () => {
 			query: box.getByText(/^Search: /),
 			toc: box.getByRole("button", { name: "Table of contents" }),
 			generations: box.getByRole("link", { name: "Generations" }),
+			actions: box.getByRole("button", { name: "Conversation actions" }),
 		};
 	}
 
@@ -680,7 +681,12 @@ test.describe("the header of a conversation opened from the search", () => {
 		return mainThread(page).locator(`article[data-message-id="${id}"]`);
 	}
 
-	for (const width of [390, 360, 320]) {
+	// The least width of the title, outside a project and in one.
+	for (const [width, alone, inProject] of [
+		[390, 190, 110],
+		[360, 190, 110],
+		[320, 170, 90],
+	] as const) {
 		test(`leaves room for the title and the search at ${width}px`, async ({
 			page,
 			api,
@@ -704,14 +710,17 @@ test.describe("the header of a conversation opened from the search", () => {
 						const heading = await rect(parts.title);
 						const toc = await rect(parts.toc);
 						const generations = await rect(parts.generations);
+						const actions = await rect(parts.actions);
 						expect(heading.width).toBeGreaterThanOrEqual(
-							projectId === undefined ? 190 : 110,
+							projectId === undefined ? alone : inProject,
 						);
 						expect(heading.right).toBeLessThanOrEqual(toc.x);
 						expect(generations.x - toc.right).toBeCloseTo(4, 1);
-						expect(generations.right).toBeLessThanOrEqual(box.right);
+						expect(actions.x - generations.right).toBeCloseTo(4, 1);
+						expect(actions.right).toBeLessThanOrEqual(box.right);
 						expect(toc.y).toBeLessThan(heading.bottom);
 						expect(generations.y).toBeLessThan(heading.bottom);
+						expect(actions.y).toBeLessThan(heading.bottom);
 						if (projectId !== undefined) {
 							expect((await rect(crumb)).width).toBeGreaterThanOrEqual(40);
 							expect((await rect(crumb)).right).toBeLessThan(heading.x);

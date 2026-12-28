@@ -11,6 +11,7 @@ import {
 	assistantMessages,
 	chooseConversationAction,
 	composer,
+	conversationActions,
 	sidebar,
 } from "../src/ui.ts";
 
@@ -25,6 +26,8 @@ type Case = {
 	opener: (page: Page) => Locator;
 	// The menu item of the button that opens it, if not the button itself.
 	item?: string;
+	// The key that goes to the item in the open menu; End by default.
+	itemKey?: string;
 	// It has input, so a click outside leaves it open.
 	form?: boolean;
 };
@@ -56,6 +59,20 @@ const CASES: Case[] = [
 		form: true,
 	},
 	{
+		name: "Rename conversation",
+		opener: conversationActions,
+		item: "Rename…",
+		itemKey: "Home",
+		form: true,
+	},
+	{
+		name: "Move to project",
+		size: NARROW,
+		opener: conversationActions,
+		item: "Move to project…",
+		itemKey: "m",
+	},
+	{
 		name: "Table of contents",
 		size: NARROW,
 		opener: (page) => page.getByRole("button", { name: "Table of contents" }),
@@ -75,7 +92,14 @@ test.describe("closing a dialog", () => {
 		await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
 	});
 
-	for (const { name, size = WIDE, opener, item, form } of CASES) {
+	for (const {
+		name,
+		size = WIDE,
+		opener,
+		item,
+		itemKey = "End",
+		form,
+	} of CASES) {
 		test(`gives the focus back to the button of "${name}"`, async ({
 			page,
 		}) => {
@@ -118,7 +142,7 @@ test.describe("closing a dialog", () => {
 			if (item !== undefined) {
 				const entry = page.getByRole("menuitem", { name: item, exact: true });
 				await expect(entry).toBeVisible();
-				await page.keyboard.press("End");
+				await page.keyboard.press(itemKey);
 				await expect(entry).toBeFocused();
 				await page.keyboard.press("Enter");
 			}

@@ -1,5 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { subscribeGeneration } from "../../api/generation-stream.ts";
 import { regenerateTitle } from "../../api/mutations.ts";
@@ -12,10 +21,28 @@ import { titleRegenerationError } from "./title-regeneration.ts";
 const failureTitle = ({ title }: ConversationSummary) =>
 	`Could not regenerate the title of "${title ?? UNTITLED}"`;
 
+type TitleRegeneration = {
+	// The conversations whose title is being regenerated.
+	running: ReadonlySet<string>;
+	start: (conversation: ConversationSummary) => void;
+};
+
+const TitleRegenerationContext = createContext<TitleRegeneration | null>(null);
+
+export function useTitleRegeneration(): TitleRegeneration {
+	const titles = useContext(TitleRegenerationContext);
+	if (titles === null) throw new Error("No TitleRegenerationProvider");
+	return titles;
+}
+
 // Starts title regenerations and follows them until they end, refreshing the
-// conversation list and the conversation afterwards. `running` holds the
-// conversations whose title is being regenerated.
-export function useTitleRegeneration() {
+// conversation list and the conversation afterwards. In the layout, so that all
+// menus share them and they go on when a menu or the page goes away.
+export function TitleRegenerationProvider({
+	children,
+}: {
+	children: ReactNode;
+}) {
 	const queryClient = useQueryClient();
 	const [running, setRunning] = useState<ReadonlySet<string>>(() => new Set());
 	const subscriptions = useRef(new Map<string, () => void>());
@@ -71,5 +98,10 @@ export function useTitleRegeneration() {
 		(conversation: ConversationSummary) => mutate(conversation),
 		[mutate],
 	);
-	return { running, start };
+	const titles = useMemo(() => ({ running, start }), [running, start]);
+	return (
+		<TitleRegenerationContext value={titles}>
+			{children}
+		</TitleRegenerationContext>
+	);
 }
