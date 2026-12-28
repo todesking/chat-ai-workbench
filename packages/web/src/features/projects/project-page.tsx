@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArchiveRestore, Ellipsis, Settings } from "lucide-react";
+import { ArchiveRestore, Ellipsis, FolderClosed, Settings } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { ApiError } from "../../api/client.ts";
@@ -8,6 +8,7 @@ import { restoreProject } from "../../api/mutations.ts";
 import { projectConversationsQuery, projectQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
+import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import {
 	LoadError,
 	RefetchNotice,
@@ -103,16 +104,24 @@ function ProjectActions({ project }: { project: Project }) {
 	const [deleting, setDeleting] = useState(false);
 	return (
 		<div className="flex shrink-0 items-center gap-1">
-			<Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-				<Settings />
-				Settings
-			</Button>
+			<IconTooltip label="Settings">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Settings"
+					onClick={() => setEditing(true)}
+				>
+					<Settings />
+				</Button>
+			</IconTooltip>
 			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon-sm" aria-label="Project actions">
-						<Ellipsis />
-					</Button>
-				</DropdownMenuTrigger>
+				<IconTooltip label="Project actions">
+					<DropdownMenuTrigger asChild>
+						<Button variant="ghost" size="icon-sm" aria-label="Project actions">
+							<Ellipsis />
+						</Button>
+					</DropdownMenuTrigger>
+				</IconTooltip>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem
 						variant="destructive"
@@ -132,6 +141,10 @@ function ProjectActions({ project }: { project: Project }) {
 	);
 }
 
+const PROJECT_ICON = (
+	<FolderClosed aria-hidden className="size-4 text-muted-foreground" />
+);
+
 // A project in the trash can only be restored.
 function TrashedProjectView({
 	project,
@@ -149,7 +162,7 @@ function TrashedProjectView({
 		},
 	});
 	return (
-		<Page title={project.name}>
+		<Page title={project.name} icon={PROJECT_ICON}>
 			<RefetchNotice name="project" error={refetchError} />
 			<div className="flex flex-col items-start gap-3 rounded-lg border border-border p-4">
 				<p className="text-sm text-muted-foreground">
@@ -194,7 +207,11 @@ function ProjectView({
 		if (tab !== "system-prompt") setInstructionsDraft(null);
 	}, [tab, setInstructionsDraft]);
 	return (
-		<Page title={project.name} actions={<ProjectActions project={project} />}>
+		<Page
+			title={project.name}
+			icon={PROJECT_ICON}
+			actions={<ProjectActions project={project} />}
+		>
 			<RefetchNotice name="project" error={refetchError} />
 			<NewChatComposer
 				project={{ id: project.id, presetId: project.presetId }}

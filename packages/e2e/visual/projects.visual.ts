@@ -104,6 +104,43 @@ scene(
 );
 
 scene(
+	"heading",
+	{
+		checks: [
+			"A muted folder icon is before the project's name, level with its first line, also where the name wraps; the further lines start where the first one does.",
+			"Settings (a gear) and the menu (three dots) are icons without a border, as those of a conversation's header, close together at the right on the name's first line.",
+			"The tooltip Settings is beside its button and does not cover it.",
+			"The project in the trash has the same icon and name, without the buttons.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const heading = page.getByRole("main").getByRole("heading", { level: 1 });
+		const settings = page
+			.getByRole("main")
+			.getByRole("button", { name: "Settings", exact: true });
+		const preset = page.getByRole("button", { name: "Preset" });
+		const { id: shortId } = await createProject(api, "Survey");
+		await page.goto(`/p/${shortId}`);
+		await expect(preset).toBeVisible();
+		await shot("short");
+		const { id } = await createProject(
+			api,
+			`${LONG_PROJECT}, with the interviews of the harbour masters`,
+		);
+		await page.goto(`/p/${id}`);
+		await expect(preset).toBeVisible();
+		await shot("long");
+		await settings.hover();
+		await expect(page.locator("[data-slot=tooltip-content]")).toBeVisible();
+		await shot("tooltip", { around: [heading, settings], margin: 48 });
+		await api.api.projects[":id"].$delete({ param: { id } });
+		await page.reload();
+		await expect(page.getByRole("button", { name: "Restore" })).toBeVisible();
+		await shot("trashed");
+	},
+);
+
+scene(
 	"system-prompt",
 	{
 		checks: [
