@@ -160,3 +160,33 @@ scene(
 		await shot("kept", { around, margin: 40 });
 	},
 );
+
+scene(
+	"list",
+	{
+		checks: [
+			"Default and Titles are small gray badges with rounded corners beside the presets' names, readable on their background and level with the names.",
+			"The preset that is both has the two badges side by side, apart from each other; the last one has none.",
+			"On the narrow screen the badges are whole, clear of the buttons.",
+		],
+		config: (llmURL) => {
+			const config = presetsConfig(llmURL);
+			const [first, ...others] = config.presets ?? [];
+			if (first === undefined) throw new Error("No preset");
+			return {
+				...config,
+				presets: [
+					{ ...first, name: "Careful answers with sources" },
+					...others,
+				],
+				titleGeneration: { presetId: DEFAULT_PRESET_ID },
+			};
+		},
+	},
+	async ({ page, shot }) => {
+		await page.goto("/settings/presets");
+		const list = page.getByRole("list", { name: "Presets" });
+		await expect(list.getByText("Titles", { exact: true })).toBeVisible();
+		await shot("", { around: [list] });
+	},
+);

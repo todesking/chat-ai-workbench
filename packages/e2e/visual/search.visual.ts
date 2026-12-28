@@ -24,6 +24,7 @@ scene(
 		checks: [
 			"The found words have an orange background in the titles and in the texts, and are readable on it.",
 			"Each result is a card with its title, a muted line with the date and the number of hits, and the hits with their role; the hits on another branch and in an aside have a badge telling so.",
+			"The badges are small, gray and without a border, readable, and still told from the row in the image `pointed`, where the pointer is on their hit.",
 			"Long titles, texts and URLs wrap within the card, and nothing is cut off.",
 			"The number of hits not shown (+N more) is at the end of its card.",
 		],
@@ -77,6 +78,11 @@ scene(
 				.getByRole("heading", { level: 2 }),
 		).toHaveCount(2);
 		await shot();
+		const hit = page
+			.getByRole("list", { name: "Hits" })
+			.getByRole("link", { name: /Other branch/ });
+		await hit.hover();
+		await shot("pointed", { around: [hit], zoom: true });
 	},
 );
 
@@ -175,6 +181,38 @@ scene(
 			"ダルエスサラームとザンジバルのあいだの連絡船の運航時刻と車の料金",
 			project.id,
 		);
+	},
+);
+
+scene(
+	"wide-header",
+	{
+		checks: [
+			"The search chip is on the line of the title, before the buttons, fully rounded and with a thin border, and has the icon of a magnifying glass, Search: with the words, and a round clear button.",
+			"In `long`, the search is cut off with an ellipsis before the clear button, and most of the line is left to the title.",
+			"In `tooltip`, Clear search is shown beside the button and does not cover it.",
+		],
+		views: ["light-wide", "dark-wide"],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createConversation(api, { title: LONG_TITLE });
+		const header = mainThread(page).locator("header");
+		const clear = header.getByRole("button", { name: "Clear search" });
+		for (const [name, query] of [
+			["", "ferries"],
+			[
+				"long",
+				"ferries between Dar es Salaam and Zanzibar in the rainy season",
+			],
+		] as const) {
+			await page.goto(`/c/${id}?q=${encodeURIComponent(query)}`);
+			await expect(clear).toBeVisible();
+			await shot(name, { around: [header], margin: 0 });
+		}
+		await clear.hover();
+		const tooltip = page.locator("[data-slot=tooltip-content]");
+		await expect(tooltip).toBeVisible();
+		await shot("tooltip", { around: [clear, tooltip], margin: 60, zoom: true });
 	},
 );
 
