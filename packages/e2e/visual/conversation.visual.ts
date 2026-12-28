@@ -18,6 +18,7 @@ import {
 	asideMessageBox,
 	asidePane,
 	assistantMessages,
+	chooseRegenerate,
 	mainThread,
 	messageBox,
 } from "../src/ui.ts";
@@ -518,5 +519,38 @@ scene(
 			await settledScrollTop(mainThread(page));
 			await shot(`${outcome.toLowerCase()}-end`);
 		}
+	},
+);
+
+scene(
+	"regenerate-failed",
+	{
+		checks: [
+			"The error is in red beside the dialog's buttons, or under them on the narrow screen, readable, clear of them and within the dialog.",
+			"Nothing is over the dialog.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { page, shot } = context;
+		const { message } = await openReply(context, "The first ferry is at 7.");
+		await page.route("**/api/conversations/*/messages", (route) =>
+			route.fulfill({
+				status: 500,
+				json: {
+					error: {
+						code: "internal",
+						message: "The database could not be written: disk I/O error",
+					},
+				},
+			}),
+		);
+		await chooseRegenerate(page, message, "Regenerate with changes");
+		const dialog = page.getByRole("dialog", {
+			name: "Regenerate with changes",
+		});
+		await dialog.getByRole("button", { name: "Regenerate" }).click();
+		await expect(dialog.getByRole("alert")).toBeVisible();
+		await shot();
 	},
 );
