@@ -55,6 +55,31 @@ scene(
 );
 
 scene(
+	"page-headings",
+	{
+		checks: [
+			"Add provider and Add preset are at the right of their page's title, of the same small size, whole and on one line.",
+			"The title and the description under it are clear of the button.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		for (const [name, button] of [
+			["providers", "Add provider"],
+			["presets", "Add preset"],
+		] as const) {
+			await page.goto(`/settings/${name}`);
+			const add = page.getByRole("button", { name: button });
+			await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
+			await shot(name, {
+				around: [page.getByRole("heading", { level: 1 }), add],
+				margin: 60,
+			});
+		}
+	},
+);
+
+scene(
 	"dialog",
 	{
 		checks: [
