@@ -44,13 +44,14 @@ scene(
 	"list",
 	{
 		checks: [
-			"The sidebar's parts (New chat, the search box, projects, conversations, the links at the bottom) are told apart by space, and the links' icons and labels are aligned.",
+			"A thin line parts the projects from the conversations, and another one the conversations from the links at the bottom, with even space above and below each; the links' icons and labels are aligned.",
 			"The search box has a magnifying glass at its left and, with text in it, a clear button at its right; neither covers the text.",
 			"Each date heading is muted, closer to the conversations under it than to those above it.",
 			"The spinner of a running reply and the blue and red dots of unseen replies are before the titles, told apart and aligned with each other.",
-			"Long titles and project names are cut off with an ellipsis before the project label and the menu button, and the menu buttons are in one column.",
+			"Long titles and project names are cut off with an ellipsis before the project label and the right end of the rows, where no menu button shows.",
 			"The labels of conversations in a project are set off from the titles by their background.",
 			"The open conversation and its project are highlighted; the Projects heading is not.",
+			"The plus of the Projects heading is at its right end, level with its text, and the heading's arrow is in line with the icons of the projects below.",
 		],
 	},
 	async (context) => {
@@ -119,7 +120,7 @@ scene(
 	"projects-heading",
 	{
 		checks: [
-			"The Projects heading has a background while the pointer is on it, its text is readable on it, and its arrow points down while the list is open.",
+			"The Projects heading has a background while the pointer is on it, reaching from the left end of the rows below to the plus; its text is readable on it at the left, and its arrow points down while the list is open.",
 		],
 		views: ["light-wide", "dark-wide"],
 	},
@@ -137,9 +138,9 @@ scene(
 	"project-menu",
 	{
 		checks: [
-			"Each project has a menu button (three dots) at its right, and these are in one column with those of the conversations below.",
-			"The names of the projects are cut off with an ellipsis before the menu button, and the open project's background is around both its name and its button.",
-			"The menu of the Garden project lists Rename… and, in red, Delete…, whole and readable, and does not cover the project's name.",
+			"In the image `closed` no row has a menu button (three dots); in the image `open` only the Garden project has one, at its right end, with a background.",
+			"The names of the projects are cut off with an ellipsis before the right end of the row, and the open project's background reaches that end.",
+			"The menu of the Garden project lists Rename… and, in red, Delete…, whole and readable, and does not cover the project's name; it opens from the left edge of its button to the right.",
 		],
 		views: ["light-wide", "dark-wide", "dark-narrow"],
 	},
@@ -170,11 +171,64 @@ scene(
 );
 
 scene(
+	"row-hover",
+	{
+		checks: [
+			"Only the row under the pointer has a menu button (three dots), at its right end and in the middle of its height; the other rows have none.",
+			"The row under the pointer has a background, and the button is readable on it.",
+			"The long title is cut off with an ellipsis before the button, at the same place as in the image `idle`.",
+			"In the images `button`, the button under the pointer has a background of its own, about as high as the row.",
+			"In the image `focus`, the button has a ring that is whole, not cut off at the row's edges.",
+		],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		const { id: projectId } = await createProject(api, LONG_PROJECT);
+		await createProject(api, "Garden");
+		await createConversation(api, { title: "Short title" });
+		await createConversation(api, { title: LONG_TITLE, projectId });
+		await page.goto("/");
+		await showSidebar(context);
+		const parts = [
+			{ kind: "project", list: projectsSection(page), name: LONG_PROJECT },
+			{ kind: "conversation", list: sidebar(page), name: LONG_TITLE },
+		];
+		const area = {
+			around: parts.map(({ list }) => list.getByRole("list")),
+			zoom: true,
+		};
+		await expect(sidebar(page).getByRole("listitem")).toHaveCount(2);
+		await expect(projectsSection(page).getByRole("listitem")).toHaveCount(2);
+		await searchBox(page).hover();
+		await shot("idle", area);
+		for (const { kind, list, name } of parts) {
+			const button = list.getByRole("button", { name: `Actions for ${name}` });
+			await list.getByRole("link", { name }).hover();
+			await expect(button).toHaveCSS("opacity", "1");
+			await shot(kind, area);
+			await button.hover();
+			await shot(`${kind}-button`, area);
+		}
+		await searchBox(page).hover();
+		await projectsSection(page)
+			.getByRole("link", { name: LONG_PROJECT })
+			.focus();
+		await page.keyboard.press("Tab");
+		await expect(
+			projectsSection(page).getByRole("button", {
+				name: `Actions for ${LONG_PROJECT}`,
+			}),
+		).toBeFocused();
+		await shot("focus", area);
+	},
+);
+
+scene(
 	"conversation-menu",
 	{
 		checks: [
 			"The menu of the conversation lists its five items, each on one line, whole and readable; the last one, Delete, is in red, the others are not.",
-			"The menu is under its button, within the screen; on the wide screen it reaches over the page and leaves the titles of the conversations readable.",
+			"The menu is under its button, the only one shown, within the screen; on the wide screen it reaches over the page and leaves the titles of the conversations readable.",
 		],
 		views: ["light-wide", "dark-wide", "dark-narrow"],
 	},

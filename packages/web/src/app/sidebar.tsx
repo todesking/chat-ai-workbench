@@ -110,12 +110,14 @@ export function Sidebar({ className }: { className?: string }) {
 			</Button>
 			<SidebarSearch />
 			<SidebarProjects />
+			<hr className="border-sidebar-border" />
 			<section
 				aria-label="Conversations"
 				className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
 			>
 				<ConversationList />
 			</section>
+			<hr className="border-sidebar-border" />
 			<nav aria-label="Pages" className="flex flex-col gap-1">
 				<NavLink to="/generations">
 					<Activity className="size-4" />

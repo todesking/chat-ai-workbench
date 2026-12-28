@@ -23,6 +23,9 @@
 	}
 }
 
+/* Touch screens, where what `hover:` shows cannot be reached. */
+@custom-variant no-hover (@media (hover: none));
+
 :root {
 	color-scheme: light dark;
 
