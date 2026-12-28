@@ -157,6 +157,32 @@ scene(
 );
 
 scene(
+	"details-over-conversation",
+	{
+		checks: [
+			"Beside the open details, the text of the conversation behind it is sharp and can be read, only dimmed.",
+			"The details stand out from the dimmed conversation.",
+		],
+		views: ["light-wide", "dark-wide"],
+	},
+	async ({ api, llm, page, shot }) => {
+		llm.reply(
+			"The first ferry leaves at seven in the morning, and the last one comes back before the wind rises in the afternoon.",
+		);
+		const { id } = await createConversation(api, { title: "Ferries" });
+		await sendMessage(api, id, null, "When do the ferries leave?");
+		await waitForConversation(api, id);
+		await page.goto(`/c/${id}`);
+		const details = await openGenerationDetails(
+			page,
+			assistantMessages(page).first(),
+		);
+		await expect(details.getByRole("tab", { name: "Steps" })).toBeVisible();
+		await shot("");
+	},
+);
+
+scene(
 	"list",
 	{
 		checks: [
