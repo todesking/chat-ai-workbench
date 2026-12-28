@@ -5,9 +5,9 @@ import type { Project, ProjectPatch } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Field } from "../../components/common/field.tsx";
 import { SaveButton } from "../../components/common/save-button.tsx";
+import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
-import { UnsavedChangesDialog } from "./unsaved-changes-dialog.tsx";
 
 // Blank instructions are saved as none.
 function toInstructions(text: string): string | null {
@@ -51,6 +51,12 @@ export function ProjectSystemPrompt({
 	const unsaved =
 		draft !== null &&
 		(save.isPending || toInstructions(draft) !== toInstructions(saved));
+	useUnsavedChanges({
+		unsaved,
+		saving: save.isPending,
+		target: "the instructions",
+		onDiscard: () => setDraft(null),
+	});
 
 	const submit = () => {
 		if (!unsaved || save.isPending) return;
@@ -92,12 +98,6 @@ export function ProjectSystemPrompt({
 					<p className="text-xs text-muted-foreground">Unsaved changes</p>
 				)}
 			</div>
-			<UnsavedChangesDialog
-				unsaved={unsaved}
-				saving={save.isPending}
-				target="the instructions"
-				onDiscard={() => setDraft(null)}
-			/>
 		</form>
 	);
 }

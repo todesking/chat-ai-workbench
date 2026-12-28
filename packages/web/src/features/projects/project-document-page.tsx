@@ -18,6 +18,7 @@ import { Field, TextField } from "../../components/common/field.tsx";
 import { RefetchNotice } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { SaveButton } from "../../components/common/save-button.tsx";
+import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
@@ -26,7 +27,6 @@ import {
 	formatChars,
 	hasNoText,
 } from "../../lib/project-documents.ts";
-import { UnsavedChangesDialog } from "./unsaved-changes-dialog.tsx";
 
 const route = getRouteApi("/p/$projectId/documents/$documentId");
 
@@ -115,6 +115,11 @@ function DocumentEditor({
 	// While saving, an edit back to the document's value is one too, as that value
 	// is about to change.
 	const unsaved = dirty || (save.isPending && Object.keys(draft).length > 0);
+	useUnsavedChanges({
+		unsaved,
+		saving: save.isPending,
+		target: "this document",
+	});
 
 	const submit = () => {
 		if (!dirty || nameError !== undefined || save.isPending) return;
@@ -235,11 +240,6 @@ function DocumentEditor({
 					</Field>
 				)}
 			</form>
-			<UnsavedChangesDialog
-				unsaved={unsaved}
-				saving={save.isPending}
-				target="this document"
-			/>
 		</Page>
 	);
 }
