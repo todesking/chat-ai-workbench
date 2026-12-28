@@ -2,8 +2,14 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SIDEBAR_INLINE_QUERY } from "../lib/use-media-query.ts";
-import { conversation } from "../test-fixtures.ts";
-import { mockApi, renderApp } from "../test-utils.tsx";
+import { conversation, generation } from "../test-fixtures.ts";
+import { streams } from "../test-generation-streams.ts";
+import { mockApi, Reply, renderApp, shownToasts } from "../test-utils.tsx";
+
+vi.mock(
+	"../api/generation-stream.ts",
+	() => import("../test-generation-streams.ts"),
+);
 
 // Answers the sidebar's query as `inline` says; `resize` changes it and tells
 // the lists subscribed to it.
@@ -169,5 +175,64 @@ describe("AppLayout", () => {
 			await screen.findByRole("button", { name: "Open sidebar" }),
 		).toBeInTheDocument();
 		expect(sidebarSheet()).not.toBeInTheDocument();
+	});
+
+	it("tells of a title's failed regeneration after the sheet it was started from is closed", async () => {
+		streams.reset();
+		stubWidth(false);
+		mockApi([
+			[
+				"GET",
+				/^\/api\/conversations$/,
+				() => ({
+					items: [conversation.summary("a", { title: "First chat" })],
+					nextCursor: null,
+				}),
+			],
+			[
+				"POST",
+				/^\/api\/conversations\/a\/title-generations$/,
+				() =>
+					new Reply(
+						202,
+						generation.snapshot("g1", {
+							conversationId: "a",
+							purpose: "title",
+							status: "running",
+						}),
+					),
+			],
+		]);
+		await renderApp("/settings/general");
+		const user = userEvent.setup();
+		const openMenu = async () => {
+			await user.click(
+				await screen.findByRole("button", { name: "Open sidebar" }),
+			);
+			await user.click(
+				await screen.findByRole("button", { name: "Actions for First chat" }),
+			);
+			return screen.findByRole("menuitem", { name: "Regenerate title" });
+		};
+		await user.click(await openMenu());
+		await waitFor(() => expect(streams.has("g1")).toBe(true));
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(sidebarSheet()).not.toBeInTheDocument());
+
+		expect(await openMenu()).toHaveAttribute("aria-disabled", "true");
+		await user.keyboard("{Escape}{Escape}");
+		await waitFor(() => expect(sidebarSheet()).not.toBeInTheDocument());
+		act(() =>
+			streams.emit("g1", {
+				type: "error",
+				error: { code: "authentication_failed", message: "Invalid API key" },
+				content: null,
+			}),
+		);
+		await waitFor(() =>
+			expect(shownToasts()).toEqual([
+				['Could not regenerate the title of "First chat"', "Invalid API key"],
+			]),
+		);
 	});
 });

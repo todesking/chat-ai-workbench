@@ -13,7 +13,7 @@ import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { MoveToProjectDialog } from "../projects/move-to-project-dialog.tsx";
-import { useTitleRegeneration } from "./use-title-regeneration.ts";
+import { useTitleRegeneration } from "./title-regeneration-provider.tsx";
 
 function useDeleteConversation() {
 	const navigate = useNavigate();
