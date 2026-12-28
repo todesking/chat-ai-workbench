@@ -106,7 +106,9 @@ function ToolSettings({ tool: listed }: { tool: ToolInfo }) {
 				</p>
 			)}
 			<form
-				className="flex flex-col gap-3"
+				// Relative: the hidden elements of the selects in a form would
+				// otherwise be placed outside `main` and make the document scroll.
+				className="relative flex flex-col gap-3"
 				onSubmit={(event) => {
 					event.preventDefault();
 					submit();
