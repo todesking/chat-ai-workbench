@@ -1,14 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi, Reply, renderApp, shownToasts } from "../../test-utils.tsx";
 
 describe("general settings page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("switches the submit key", async () => {

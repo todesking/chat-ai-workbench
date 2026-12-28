@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatGptStatus, Provider } from "../../api/types.ts";
 import {
@@ -169,8 +168,6 @@ describe("providers page", () => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 		vi.useRealTimers();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("stores a directly entered key as a secret and never shows it again", async () => {

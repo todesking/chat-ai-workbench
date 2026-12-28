@@ -1,8 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/query-client.ts";
 import { deferred, expectSubmitError, shownToasts } from "../../test-utils.tsx";
 import { Toaster } from "../ui/sonner.tsx";
@@ -35,10 +34,6 @@ const confirm = () =>
 	userEvent.click(screen.getByRole("button", { name: "Delete" }));
 
 describe("ConfirmDialog", () => {
-	afterEach(() => {
-		toast.dismiss();
-	});
-
 	it("closes once confirmed", async () => {
 		const { onOpenChange } = renderDialog(async () => undefined);
 		await confirm();

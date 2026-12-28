@@ -1,7 +1,6 @@
 import { CreateProjectBodySchema, UpdateProjectBodySchema } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversation, project, projectDocument } from "../../test-fixtures.ts";
 import {
@@ -27,8 +26,6 @@ describe("SidebarProjects", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		localStorage.clear();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("lists the projects in the order of the API", async () => {

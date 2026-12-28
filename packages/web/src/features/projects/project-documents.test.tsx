@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { project, projectDocument } from "../../test-fixtures.ts";
 import {
@@ -65,8 +64,6 @@ function uploads(requests: ApiRequest[]) {
 describe("project documents", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("lists the documents and marks a PDF without text", async () => {

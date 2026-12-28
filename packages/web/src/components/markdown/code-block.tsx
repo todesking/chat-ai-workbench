@@ -12,8 +12,8 @@ import {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { HighlighterCore } from "shiki/core";
-import { toast } from "sonner";
 import { writeClipboardText } from "../../lib/clipboard.ts";
+import { errorToast } from "../../lib/error-toast.ts";
 import { Button } from "../ui/button.tsx";
 import {
 	highlightToHast,
@@ -109,9 +109,10 @@ function CopyButton({ text }: { text: string }) {
 			await writeClipboardText(text);
 			setCopied(true);
 		} catch (error) {
-			toast.error("Could not copy the code", {
-				description: error instanceof Error ? error.message : undefined,
-			});
+			errorToast(
+				"Could not copy the code",
+				error instanceof Error ? error.message : undefined,
+			);
 		}
 	};
 

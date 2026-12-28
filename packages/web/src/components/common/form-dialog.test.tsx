@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { toast } from "sonner";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/query-client.ts";
 import { deferred, expectSubmitError, shownToasts } from "../../test-utils.tsx";
 import { Toaster } from "../ui/sonner.tsx";
@@ -51,10 +51,6 @@ function renderDialog({ failureTitle = FAILURE_TITLE, ...props }: Props = {}) {
 const save = () => screen.getByRole("button", { name: "Save" });
 
 describe("FormDialog", () => {
-	afterEach(() => {
-		toast.dismiss();
-	});
-
 	it("closes once submitted, without submitting the form around it", async () => {
 		const { onSubmit, onOpenChange, onOuterSubmit } = renderDialog();
 		await userEvent.type(screen.getByLabelText("Name"), "a{Enter}");

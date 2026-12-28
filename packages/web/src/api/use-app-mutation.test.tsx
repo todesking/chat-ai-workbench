@@ -1,8 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Toaster } from "../components/ui/sonner.tsx";
 import { deferred, shownToasts } from "../test-utils.tsx";
 import { ApiError } from "./client.ts";
@@ -48,11 +47,6 @@ function renderFailing({
 const failureTitle = ({ name }: Item) => `Could not save "${name}"`;
 
 describe("useAppMutation", () => {
-	afterEach(() => {
-		// Else the next test's page shows them.
-		toast.dismiss();
-	});
-
 	it("tells of a failure, named by the variables, once", async () => {
 		const onError = vi.fn();
 		const { result } = renderFailing({ failureTitle, onError });

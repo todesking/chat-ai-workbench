@@ -332,6 +332,10 @@ scene(
 			"In the image `long`, the conversation's title is given whole, wrapped within the toast, and the toast is within the screen.",
 			"The icon is before the text, not squeezed, with space between them.",
 			"In the image `long`, the dialog opened meanwhile is still there, without an error in it.",
+			"The close button (a cross) is at the toast's right end, level with the first line, within the toast and clear of the text.",
+			"In the image `stacked`, the newest toast is in front, its text and close button readable, with the edges of the older ones behind it and no text of theirs showing through.",
+			"In the image `expanded`, the three toasts are one above the other without overlapping, each with its own close button clear of its text.",
+			"In the image `hovered`, the close button under the pointer has a background of its own, and the cross stays readable.",
 		],
 	},
 	async (context) => {
@@ -371,6 +375,7 @@ scene(
 		failShort();
 		await expect(toast).toBeVisible();
 		await shot("short", { around: [toast], zoom: true });
+		await toast.getByRole("button", { name: "Close" }).click();
 		await expect(toast).toHaveCount(0);
 
 		const failLong = await moveAndClose(LONG_TITLE);
@@ -381,5 +386,20 @@ scene(
 		failLong();
 		await expect(toast).toBeVisible();
 		await shot("long");
+		await page.keyboard.press("Escape");
+
+		for (const [index, title] of ["Ferries", "Ferries"].entries()) {
+			const fail = await moveAndClose(title);
+			fail();
+			await expect(toast).toHaveCount(index + 2);
+		}
+		await page.mouse.move(1, 1);
+		await shot("stacked", { around: [toast.first()], margin: 48, zoom: true });
+		await toast.first().hover();
+		await expect(toast.last()).toHaveAttribute("data-expanded", "true");
+		await shot("expanded");
+		const close = toast.first().getByRole("button", { name: "Close" });
+		await close.hover();
+		await shot("hovered", { around: [close], margin: 32, zoom: true });
 	},
 );

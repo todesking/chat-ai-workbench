@@ -1,7 +1,6 @@
 import type { JsonObject } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ApiRequest,
@@ -89,7 +88,6 @@ const expectSavedToasts = (count: number) =>
 
 describe("tools settings page", () => {
 	afterEach(() => {
-		toast.dismiss();
 		vi.unstubAllGlobals();
 	});
 

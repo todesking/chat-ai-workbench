@@ -1,5 +1,5 @@
 import { type UseMutationOptions, useMutation } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { errorToast } from "../lib/error-toast.ts";
 import { type ApiError, errorMessage } from "./client.ts";
 
 // `useMutation`, telling of a failure in a toast, also once the component is
@@ -25,9 +25,7 @@ export function useAppMutation<
 		...options,
 		onError: (error, variables, ...rest) => {
 			const title = failureTitle?.(variables) ?? null;
-			if (title !== null) {
-				toast.error(title, { description: errorMessage(error) });
-			}
+			if (title !== null) errorToast(title, errorMessage(error));
 			return onError?.(error, variables, ...rest);
 		},
 	});
