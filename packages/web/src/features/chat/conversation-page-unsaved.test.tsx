@@ -69,11 +69,12 @@ type Options = {
 	// What posts add, or their failure.
 	created?: Message[] | Reply;
 	posts?: Promise<void>;
+	deletion?: Reply;
 };
 
 async function setup(
 	path: string,
-	{ uploads, created = [], posts }: Options = {},
+	{ uploads, created = [], posts, deletion }: Options = {},
 ) {
 	let detail = conversation.detail("c1", {
 		title: "Asides",
@@ -81,7 +82,24 @@ async function setup(
 		messages: MESSAGES,
 	});
 	const { requests } = mockApi([
+		[
+			"GET",
+			/^\/api\/conversations$/,
+			() => ({
+				items: detail.deletedAt === null ? [detail] : [],
+				nextCursor: null,
+			}),
+		],
 		["GET", /^\/api\/conversations\/c1$/, () => detail],
+		[
+			"DELETE",
+			/^\/api\/conversations\/c1$/,
+			() => {
+				if (deletion !== undefined) return deletion;
+				detail = { ...detail, deletedAt: Date.now() };
+				return detail;
+			},
+		],
 		[
 			"PATCH",
 			/^\/api\/conversations\/c1$/,
@@ -678,5 +696,71 @@ describe("a new aside", () => {
 		await click(asidePane(), "Close aside");
 		expect(question()).toBeNull();
 		closePane.done();
+	});
+});
+
+describe("deleting the open conversation", () => {
+	const deleteFrom = async (menu: string) => {
+		await userEvent.click(await screen.findByRole("button", { name: menu }));
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Delete" }),
+		);
+	};
+
+	const CHANGES: { change: string; make: () => Promise<unknown> }[] = [
+		{ change: "an edited message", make: () => edit("u2", " changed") },
+		{
+			change: "a new aside",
+			make: async () => {
+				await ask("a1");
+				await waitFor(newAside("a1"));
+				await userEvent.type(composerOf(asidePane()), " more");
+			},
+		},
+		{
+			change: "a file being uploaded",
+			make: async () => {
+				await userEvent.upload(
+					within(mainThread()).getByLabelText("Files to attach"),
+					notes,
+				);
+				expect(await screen.findByLabelText("Uploading")).toBeInTheDocument();
+			},
+		},
+	];
+	const MENUS = [
+		["header", "Conversation actions"],
+		["sidebar", "Actions for Asides"],
+	] as const;
+
+	describe.each(MENUS)("from the %s", (_, menu) => {
+		it.each(CHANGES)("does not ask about $change", async ({ make }) => {
+			const gate = deferred();
+			await setup("/c/c1", { uploads: gate.promise });
+			await make();
+			await deleteFrom(menu);
+			await waitFor(homePage.done);
+			expect(await screen.findByText("Conversation deleted")).toBeVisible();
+			expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+			expect(question()).toBeNull();
+			gate.resolve();
+		});
+	});
+
+	it("keeps the page and the edit when it fails", async () => {
+		const { router } = await setup("/c/c1", {
+			deletion: new Reply(500, {
+				error: { code: "internal", message: "Broken" },
+			}),
+		});
+		const editor = await edit("u2", " changed");
+		await deleteFrom("Conversation actions");
+		expect(
+			await screen.findByText('Could not delete the conversation "Asides"'),
+		).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/c/c1");
+		expect(question()).toBeNull();
+		expect(editor).toBeInTheDocument();
+		expect(editor).toHaveValue("Text of u2 changed");
 	});
 });
