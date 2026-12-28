@@ -25,6 +25,8 @@ type Case = {
 	opener: (page: Page) => Locator;
 	// The menu item of the button that opens it, if not the button itself.
 	item?: string;
+	// It has input, so a click outside leaves it open.
+	form?: boolean;
 };
 
 const CASES: Case[] = [
@@ -39,6 +41,7 @@ const CASES: Case[] = [
 		name: "Generation settings",
 		opener: (page) =>
 			composer(page).getByRole("button", { name: "Generation settings" }),
+		form: true,
 	},
 	{
 		name: "Changes from",
@@ -50,6 +53,7 @@ const CASES: Case[] = [
 		opener: (page) =>
 			assistantMessages(page).getByRole("button", { name: "Regenerate" }),
 		item: "Regenerate with changes…",
+		form: true,
 	},
 	{
 		name: "Table of contents",
@@ -71,7 +75,7 @@ test.describe("closing a dialog", () => {
 		await expect(assistantMessages(page)).toHaveAttribute("aria-busy", "false");
 	});
 
-	for (const { name, size = WIDE, opener, item } of CASES) {
+	for (const { name, size = WIDE, opener, item, form } of CASES) {
 		test(`gives the focus back to the button of "${name}"`, async ({
 			page,
 		}) => {
@@ -96,12 +100,14 @@ test.describe("closing a dialog", () => {
 			await nextFrames(page);
 			await expect(tooltips).toHaveCount(0);
 
-			await openWithMouse();
-			await page.mouse.click(1, 1);
-			await expect(dialog).toHaveCount(0);
-			await expect(button).toBeFocused();
-			await nextFrames(page);
-			await expect(tooltips).toHaveCount(0);
+			if (!form) {
+				await openWithMouse();
+				await page.mouse.click(1, 1);
+				await expect(dialog).toHaveCount(0);
+				await expect(button).toBeFocused();
+				await nextFrames(page);
+				await expect(tooltips).toHaveCount(0);
+			}
 
 			await openWithMouse();
 			await page.keyboard.press("Escape");

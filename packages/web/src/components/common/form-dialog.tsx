@@ -49,6 +49,8 @@ export function DialogFrame({
 				className={cn(
 					size === "large" && "flex max-h-11/12 flex-col pb-0 sm:max-w-2xl",
 				)}
+				// A stray click would lose the input.
+				onInteractOutside={(event) => event.preventDefault()}
 			>
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
