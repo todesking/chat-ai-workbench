@@ -80,6 +80,18 @@ for (const { kind, list } of [
 	}
 }
 
+// The color of highlighted rows, as computed styles give it.
+async function rowHighlight(locator: Locator): Promise<string> {
+	return locator.evaluate((element) => {
+		const probe = document.createElement("div");
+		probe.style.backgroundColor = "var(--sidebar-accent)";
+		element.ownerDocument.body.append(probe);
+		const color = getComputedStyle(probe).backgroundColor;
+		probe.remove();
+		return color;
+	});
+}
+
 const LONG_NAME =
 	"Field notes and source documents of the East African coast survey";
 
@@ -107,35 +119,64 @@ for (const { kind, section, list } of [
 				item,
 				link,
 				text: link.locator("> span").first(),
+				// The label of a conversation's project, or else the text.
+				end: link.locator("> span").last(),
 				button: item.locator("button"),
+				// What hides the text under the button.
+				cover: item.locator("> span"),
 			};
+		}
+
+		// The button shows only with its cover and the background of its row.
+		async function expectButton(
+			{ item, button, cover }: ReturnType<typeof row>,
+			{ shown }: { shown: boolean },
+		) {
+			await expect(button).toHaveCSS("opacity", shown ? "1" : "0");
+			await expect(cover).toHaveCSS("opacity", shown ? "1" : "0");
+			await expect(item).toHaveCSS(
+				"background-color",
+				shown ? await rowHighlight(item) : "rgba(0, 0, 0, 0)",
+			);
 		}
 
 		test("shows while the pointer is on the row, without moving anything", async ({
 			page,
 		}) => {
-			const { item, link, text, button } = row(page, LONG_NAME);
-			const other = row(page, "Garden").button;
+			const long = row(page, LONG_NAME);
+			const { item, link, text, end, button, cover } = long;
+			const other = row(page, "Garden");
 			await page.mouse.move(640, 5);
-			await expect(button).toHaveCSS("opacity", "0");
-			const boxes = async () => [
-				await boxOf(item),
-				await boxOf(link),
-				await boxOf(text),
-			];
+			await expectButton(long, { shown: false });
+			const boxes = async () => ({
+				row: await boxOf(item),
+				link: await boxOf(link),
+				text: await boxOf(text),
+				end: await boxOf(end),
+			});
 			const before = await boxes();
-			const [rowBox, , textBox] = before;
 			const buttonBox = await boxOf(button);
-			expect(rowBox?.height).toBe(32);
+			expect(before.row.height).toBe(32);
 			expect(buttonBox).toMatchObject({ width: 32, height: 32 });
-			expect(buttonBox.y).toBe(rowBox?.y);
-			expect((textBox?.x ?? 0) + (textBox?.width ?? 0)).toBeLessThanOrEqual(
-				buttonBox.x,
+			expect(buttonBox.y).toBe(before.row.y);
+			// Up to the padding, which is that of the left side.
+			expect(before.link).toEqual(before.row);
+			expect(await end.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(
+				true,
 			);
+			expect(before.end.x + before.end.width).toBe(
+				before.row.x + before.row.width - 8,
+			);
+			expect(await boxOf(cover)).toEqual({
+				x: buttonBox.x - 16,
+				y: before.row.y,
+				width: 48,
+				height: 32,
+			});
 
 			await text.hover();
-			await expect(button).toHaveCSS("opacity", "1");
-			await expect(other).toHaveCSS("opacity", "0");
+			await expectButton(long, { shown: true });
+			await expectButton(other, { shown: false });
 			expect(await boxes()).toEqual(before);
 
 			// The very corner of the row still belongs to the button.
@@ -143,37 +184,54 @@ for (const { kind, section, list } of [
 				buttonBox.x + buttonBox.width - 4,
 				buttonBox.y + buttonBox.height - 4,
 			);
-			await expect(button).toHaveCSS("opacity", "1");
+			await expectButton(long, { shown: true });
+			expect(await boxes()).toEqual(before);
 			await page.mouse.down();
 			await page.mouse.up();
 			await expect(page.getByRole("menu")).toBeVisible();
+			await expect(page).toHaveURL(/\/$/);
+		});
+
+		test("leaves the text fading out beside it to the link", async ({
+			page,
+		}) => {
+			const long = row(page, LONG_NAME);
+			const buttonBox = await boxOf(long.button);
+			await page.mouse.move(buttonBox.x - 2, buttonBox.y + 16);
+			await expectButton(long, { shown: true });
+			await page.mouse.down();
+			await page.mouse.up();
+			await expect(page).toHaveURL(/\/[cp]\/[^/]+$/);
+			await expect(page.getByRole("menu")).toHaveCount(0);
 		});
 
 		test("shows while it has the keyboard's focus", async ({ page }) => {
-			const { link, button } = row(page, "Garden");
+			const garden = row(page, "Garden");
+			const { link, button } = garden;
 			await page.mouse.move(640, 5);
 			await link.focus();
-			await expect(button).toHaveCSS("opacity", "0");
+			await expectButton(garden, { shown: false });
 			await page.keyboard.press("Tab");
 			await expect(button).toBeFocused();
-			await expect(button).toHaveCSS("opacity", "1");
+			await expectButton(garden, { shown: true });
 
 			await page.keyboard.press("Enter");
 			await expect(page.getByRole("menu")).toBeVisible();
 			await page.keyboard.press("Escape");
 			await expect(page.getByRole("menu")).toHaveCount(0);
 			await expect(button).toBeFocused();
-			await expect(button).toHaveCSS("opacity", "1");
+			await expectButton(garden, { shown: true });
 
 			await page.keyboard.press("Tab");
 			await expect(button).not.toBeFocused();
-			await expect(button).toHaveCSS("opacity", "0");
+			await expectButton(garden, { shown: false });
 		});
 
 		test("shows while its menu is open, and not once a press has closed it", async ({
 			page,
 		}) => {
-			const { button } = row(page, "Garden");
+			const garden = row(page, "Garden");
+			const { button } = garden;
 			await button.click();
 			const menu = page.getByRole("menu");
 			await expect(menu).toBeVisible();
@@ -182,15 +240,31 @@ for (const { kind, section, list } of [
 			await expect(button).not.toBeFocused();
 			await nextFrames(page);
 			await animationsFinished(button);
-			await expect(button).toHaveCSS("opacity", "1");
+			await expectButton(garden, { shown: true });
 
 			await page.mouse.click(640, 5);
 			await expect(menu).toHaveCount(0);
 			await expect(button).toBeFocused();
-			await expect(button).toHaveCSS("opacity", "0");
+			await expectButton(garden, { shown: false });
 		});
 	});
 }
+
+test("a long title without a project's label reaches the row's right end", async ({
+	page,
+	api,
+}) => {
+	await createConversation(api, { title: LONG_NAME });
+	await page.goto("/");
+	const link = sidebar(page).getByRole("link", { name: LONG_NAME });
+	const title = link.locator("span");
+	const before = await boxOf(title);
+	const linkBox = await boxOf(link);
+	expect(before.x + before.width).toBe(linkBox.x + linkBox.width - 8);
+	await link.hover();
+	await expect(sidebar(page).locator("li button")).toHaveCSS("opacity", "1");
+	expect(await boxOf(title)).toEqual(before);
+});
 
 test("the Projects heading fills the row beside New project", async ({
 	page,
