@@ -3,10 +3,10 @@ import { cn } from "cn";
 import { ChevronRight, ExternalLink, LoaderCircle, Wrench } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 import { blobUrl } from "../../api/blob-url.ts";
-import { errorMessage } from "../../api/client.ts";
 import { blobTextQuery } from "../../api/queries.ts";
 import type { TokenEstimate } from "../../api/types.ts";
 import { JsonView } from "../../components/common/json-view.tsx";
+import { LoadError } from "../../components/common/load-error.tsx";
 import { LazyMarkdown } from "../../components/markdown/lazy.ts";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -88,9 +88,11 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 	}
 	if (text.isError) {
 		return (
-			<p className="text-xs text-destructive">
-				Could not load the body: {errorMessage(text.error)}
-			</p>
+			<LoadError
+				message="Could not load the body"
+				error={text.error}
+				className="text-xs"
+			/>
 		);
 	}
 	return (

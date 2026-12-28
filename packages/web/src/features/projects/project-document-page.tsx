@@ -15,7 +15,10 @@ import type {
 } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Field, TextField } from "../../components/common/field.tsx";
-import { RefetchNotice } from "../../components/common/load-error.tsx";
+import {
+	LoadError,
+	RefetchNotice,
+} from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { SaveButton } from "../../components/common/save-button.tsx";
 import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
@@ -283,11 +286,14 @@ export function ProjectDocumentPage({
 	if (document.data === undefined) {
 		return (
 			<Page title="Document" description={<BackLink projectId={projectId} />}>
-				<Placeholder>
-					{document.error.status === 404
-						? "This document does not exist."
-						: `Failed to load the document: ${document.error.message}`}
-				</Placeholder>
+				{document.error.status === 404 ? (
+					<Placeholder>This document does not exist.</Placeholder>
+				) : (
+					<LoadError
+						message="Could not load the document"
+						error={document.error}
+					/>
+				)}
 			</Page>
 		);
 	}

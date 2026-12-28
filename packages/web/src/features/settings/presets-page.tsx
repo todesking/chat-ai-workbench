@@ -171,8 +171,6 @@ export function PresetsPage() {
 		failureTitle: null,
 	});
 
-	const loadError = presets.error ?? settings.error;
-
 	return (
 		<Page
 			title="Presets"
@@ -184,9 +182,11 @@ export function PresetsPage() {
 				</Button>
 			}
 		>
-			<LoadError message="Could not load the presets" error={loadError} />
+			<LoadError message="Could not load the presets" error={presets.error} />
+			<LoadError message="Could not load the settings" error={settings.error} />
 			{presets.data === undefined || settings.data === undefined ? (
-				loadError === null && <Placeholder>Loading...</Placeholder>
+				presets.error === null &&
+				settings.error === null && <Placeholder>Loading...</Placeholder>
 			) : (
 				<>
 					<Defaults settings={settings.data} presets={list} />

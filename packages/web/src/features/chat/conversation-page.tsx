@@ -3,7 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Suspense, useCallback, useRef, useState } from "react";
 import { appSettingsQuery } from "../../api/queries.ts";
-import { RefetchNotice } from "../../components/common/load-error.tsx";
+import {
+	LoadError,
+	RefetchNotice,
+} from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { useDocumentTitle } from "../../components/common/use-document-title.ts";
 import { UNTITLED } from "../../lib/conversation-title.ts";
@@ -120,11 +123,14 @@ export function ConversationPage({
 	if (conversation.data === undefined) {
 		return (
 			<Page title="Conversation">
-				<Placeholder>
-					{conversation.error.status === 404
-						? "This conversation does not exist."
-						: `Failed to load the conversation: ${conversation.error.message}`}
-				</Placeholder>
+				{conversation.error.status === 404 ? (
+					<Placeholder>This conversation does not exist.</Placeholder>
+				) : (
+					<LoadError
+						message="Could not load the conversation"
+						error={conversation.error}
+					/>
+				)}
 			</Page>
 		);
 	}

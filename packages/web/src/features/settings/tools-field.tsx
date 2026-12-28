@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
-import { errorMessage } from "../../api/client.ts";
 import { toolsQuery } from "../../api/queries.ts";
 import type { ProviderType } from "../../api/types.ts";
 import { TextField } from "../../components/common/field.tsx";
+import { LoadError } from "../../components/common/load-error.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { providerTypeLabels } from "./provider-form.ts";
 import {
@@ -153,11 +153,11 @@ export function ToolsField({
 			{tools.isPending && (
 				<p className="text-xs text-muted-foreground">Loading tools...</p>
 			)}
-			{tools.isError && (
-				<p className="text-xs text-destructive">
-					Could not list the tools: {errorMessage(tools.error)}
-				</p>
-			)}
+			<LoadError
+				message="Could not load the tools"
+				error={tools.error}
+				className="text-xs"
+			/>
 			{tools.isSuccess && rows.length === 0 && (
 				<p className="text-xs text-muted-foreground">No tools are available.</p>
 			)}

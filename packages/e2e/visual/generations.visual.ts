@@ -306,12 +306,12 @@ scene(
 			}),
 		);
 		await openTab("Step");
-		await expect(details.getByText(/^Failed to load the input/)).toBeVisible();
+		await expect(details.getByText(/^Could not load the input/)).toBeVisible();
 		await expect(input).toBeVisible();
 		await shot("input", { of: generationTab(details) });
 		await openTab("Raw data");
 		await expect(
-			details.getByText(/^Failed to load the raw data/),
+			details.getByText(/^Could not load the raw data/),
 		).toBeVisible();
 		await expect(requestBody).toBeVisible();
 		await shot("raw-data", { of: generationTab(details) });
@@ -321,10 +321,10 @@ scene(
 			json: { ui: { submitKey: "enter" } },
 		});
 		await expect(
-			details.getByText(/^Failed to load the presets/),
+			details.getByText(/^Could not load the presets/),
 		).toBeVisible();
 		await expect(
-			details.getByText(/^Failed to load the previous reply/),
+			details.getByText(/^Could not load the previous reply/),
 		).toBeVisible();
 		await expect(table).toBeVisible();
 		await shot("diff", { of: generationTab(details) });

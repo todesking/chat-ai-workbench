@@ -7,6 +7,7 @@ import {
 	conversation,
 	generation,
 	llmCall,
+	message,
 	project,
 	projectDocument,
 } from "../../test-fixtures.ts";
@@ -85,12 +86,25 @@ type Case = {
 
 const cases: Case[] = [
 	{
+		name: "conversation",
+		path: "/c/c1",
+		failing: "/api/conversations/c1",
+		reply: conversation.detail("c1", {
+			messages: [message.user("m1", { text: "Where to?" })],
+		}),
+		content: () => screen.getByText("Where to?"),
+		error: "Could not load the conversation: Broken",
+		refetchError:
+			"Could not get the latest version of this conversation: Broken",
+		event: conversationEvent,
+	},
+	{
 		name: "project",
 		path: "/p/pr1",
 		failing: "/api/projects/pr1",
 		reply: research,
 		content: () => screen.getByRole("heading", { name: "Research" }),
-		error: "Failed to load the project: Broken",
+		error: "Could not load the project: Broken",
 		refetchError: "Could not get the latest version of this project: Broken",
 		event: projectEvent,
 	},
@@ -116,12 +130,23 @@ const cases: Case[] = [
 		event: projectEvent,
 	},
 	{
+		name: "project's document",
+		path: "/p/pr1/documents/d1",
+		failing: "/api/projects/pr1/documents/d1",
+		reply: projectDocument.detail("d1", { name: "Memo" }),
+		others: [projectRoute],
+		content: () => screen.getByRole("heading", { name: "Memo" }),
+		error: "Could not load the document: Broken",
+		refetchError: "Could not get the latest version of this document: Broken",
+		event: projectEvent,
+	},
+	{
 		name: "sidebar's projects",
 		path: "/settings/general",
 		failing: "/api/projects",
 		reply: { items: [research] },
 		content: () => screen.getByRole("link", { name: "Research" }),
-		error: "Failed to load projects: Broken",
+		error: "Could not load projects: Broken",
 		event: projectEvent,
 	},
 	{
@@ -159,7 +184,7 @@ const cases: Case[] = [
 		failing: "/api/generations/g1",
 		reply: snapshot,
 		content: () => screen.getByRole("tab", { name: "Overview" }),
-		error: "Failed to load the generation: Broken",
+		error: "Could not load the generation: Broken",
 		refetchError: "Could not get the latest version of this generation: Broken",
 		event: generationEvent,
 	},
@@ -175,7 +200,7 @@ const cases: Case[] = [
 		others: [generationRoute(callSnapshot)],
 		open: () => openTab("Steps"),
 		content: () => screen.getByRole("list", { name: "Input" }),
-		error: "Failed to load the input: Broken",
+		error: "Could not load the input: Broken",
 		event: generationEvent,
 	},
 	{
@@ -189,7 +214,7 @@ const cases: Case[] = [
 			await openTab("Raw data");
 		},
 		content: () => screen.getByRole("region", { name: "Request body" }),
-		error: "Failed to load the raw data: Broken",
+		error: "Could not load the raw data: Broken",
 		event: generationEvent,
 	},
 	{
@@ -208,7 +233,7 @@ const cases: Case[] = [
 		],
 		open: () => openTab("Diff"),
 		content: () => screen.getByRole("table", { name: "Settings differences" }),
-		error: "Failed to load the presets: Broken",
+		error: "Could not load the presets: Broken",
 		event: configEvent,
 	},
 	{
@@ -226,7 +251,7 @@ const cases: Case[] = [
 		],
 		open: () => openTab("Diff"),
 		content: () => screen.getByRole("table", { name: "Settings differences" }),
-		error: "Failed to load the previous reply: Broken",
+		error: "Could not load the previous reply: Broken",
 		event: generationEvent,
 	},
 	{
@@ -256,7 +281,23 @@ const cases: Case[] = [
 		reply: appSettings,
 		others: [["GET", /^\/api\/presets$/, () => []]],
 		content: () => screen.getByText("No presets yet."),
-		error: "Could not load the presets: Broken",
+		error: "Could not load the settings: Broken",
+		event: configEvent,
+	},
+	{
+		name: "tools",
+		path: "/settings/tools",
+		failing: "/api/tools",
+		reply: [
+			{
+				name: "web_fetch",
+				description: "Fetch a web page",
+				optionsSchema: { type: "object", properties: {} },
+				defaults: {},
+			},
+		],
+		content: () => screen.getByRole("region", { name: "web_fetch" }),
+		error: "Could not load the tools: Broken",
 		event: configEvent,
 	},
 	{
@@ -303,8 +344,30 @@ describe("failed loads", () => {
 		mockCase(c, { failing: true });
 		await renderApp(c.path);
 		await c.open?.();
-		expect(await screen.findByText(c.error)).toBeInTheDocument();
+		expect(await screen.findByText(c.error)).toHaveClass("text-destructive");
 		expect(c.content).toThrow();
+	});
+
+	it.each([
+		{ path: "/c/gone", text: "This conversation does not exist." },
+		{ path: "/p/gone", text: "This project does not exist." },
+		{ path: "/p/pr1/documents/gone", text: "This document does not exist." },
+		{ path: "/generations/gone", text: "This generation does not exist." },
+	])("tells of what is missing without an error: $path", async (c) => {
+		mockApi([
+			projectRoute,
+			[
+				"GET",
+				/\/gone$/,
+				() =>
+					new Reply(404, { error: { code: "not_found", message: "Missing" } }),
+			],
+		]);
+		await renderApp(c.path);
+		const text = await screen.findByText(c.text);
+		expect(text).toHaveClass("text-muted-foreground");
+		expect(text).not.toHaveClass("text-destructive");
+		expect(screen.queryByText(/Missing/)).toBeNull();
 	});
 
 	it.each(cases)("keeps what was loaded: $name", async (c) => {

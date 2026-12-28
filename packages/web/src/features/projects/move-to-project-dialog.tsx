@@ -48,7 +48,7 @@ export function MoveToProjectDialog({
 	let empty = "No projects found.";
 	if (projects.isPending) empty = "Loading...";
 	else if (projects.isError) {
-		empty = `Failed to load projects: ${projects.error.message}`;
+		empty = `Could not load projects: ${projects.error.message}`;
 	}
 
 	return (

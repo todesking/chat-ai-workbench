@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { errorMessage } from "../../api/client.ts";
 import { generationRawQuery } from "../../api/queries.ts";
 import type { GenerationRaw } from "../../api/types.ts";
 import { JsonView } from "../../components/common/json-view.tsx";
@@ -40,13 +39,13 @@ function CallRawData({
 	if (raw.isPending) return <Placeholder>Loading...</Placeholder>;
 	if (raw.data === undefined) {
 		return (
-			<Placeholder>{`Failed to load the raw data: ${errorMessage(raw.error)}`}</Placeholder>
+			<LoadError message="Could not load the raw data" error={raw.error} />
 		);
 	}
 	const { requestBody, attempts } = raw.data;
 	return (
 		<div className="flex flex-col gap-4">
-			<LoadError message="Failed to load the raw data" error={raw.error} />
+			<LoadError message="Could not load the raw data" error={raw.error} />
 			<section className="flex flex-col gap-2">
 				<h3 className="text-xs font-medium">Request body</h3>
 				{requestBody === null ? (

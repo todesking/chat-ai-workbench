@@ -485,7 +485,7 @@ describe("generation page", () => {
 		await overview();
 		await openSteps();
 		expect(
-			await screen.findByText(/Failed to load the input: Broken/),
+			await screen.findByText(/Could not load the input: Broken/),
 		).toBeInTheDocument();
 	});
 
