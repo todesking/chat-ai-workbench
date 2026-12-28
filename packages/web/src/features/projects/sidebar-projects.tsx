@@ -41,7 +41,7 @@ function ProjectItem({ project, open }: { project: Project; open: boolean }) {
 				to="/p/$projectId"
 				params={{ projectId: project.id }}
 				className={cn(
-					"flex items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent no-hover:pr-2",
+					"flex items-center gap-2 rounded-md px-2 py-1.5 text-sm",
 					open && "bg-sidebar-accent font-medium",
 				)}
 				// The project page's link is current on its own; a
