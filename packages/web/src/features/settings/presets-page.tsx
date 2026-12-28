@@ -169,7 +169,11 @@ export function PresetsPage() {
 			title="Presets"
 			description="Named generation settings, and which ones are used by default."
 			actions={
-				<Button type="button" onClick={() => setEditing({ kind: "add" })}>
+				<Button
+					type="button"
+					size="sm"
+					onClick={() => setEditing({ kind: "add" })}
+				>
 					<Plus />
 					Add preset
 				</Button>

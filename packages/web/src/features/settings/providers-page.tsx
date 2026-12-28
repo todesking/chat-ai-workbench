@@ -236,7 +236,11 @@ export function ProvidersPage() {
 			title="Providers"
 			description="LLM providers and how their API keys are obtained."
 			actions={
-				<Button type="button" onClick={() => setEditing({ kind: "add" })}>
+				<Button
+					type="button"
+					size="sm"
+					onClick={() => setEditing({ kind: "add" })}
+				>
 					<Plus />
 					Add provider
 				</Button>
