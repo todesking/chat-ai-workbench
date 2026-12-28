@@ -666,7 +666,11 @@ test.describe("the model field", () => {
 
 		await cdp.send("Input.insertText", { text: "Japanese" });
 		await page.keyboard.press("Escape");
-		await expect(dialog).toBeHidden();
+		await page
+			.getByRole("dialog", { name: "Discard unsaved changes?" })
+			.getByRole("button", { name: "Discard changes" })
+			.click();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
 	});
 
 	// The model list opened from the field in `scope` lies within the
