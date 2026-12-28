@@ -8,6 +8,7 @@ import {
 	type ApiRoute,
 	appEvents,
 	deferred,
+	menuItemVariants,
 	mockApi,
 	Reply,
 	renderApp,
@@ -305,6 +306,15 @@ describe("ProjectPage", () => {
 		);
 	});
 
+	it("has a destructive item in its menu that deletes it", async () => {
+		mockApi([["GET", /^\/api\/projects\/pr1$/, () => research()]]);
+		await renderApp("/p/pr1");
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Project actions" }),
+		);
+		expect(await menuItemVariants()).toEqual([["Delete…", "destructive"]]);
+	});
+
 	it("moves the project to the trash after confirming and goes home", async () => {
 		const api = mockApi([
 			[
@@ -319,9 +329,7 @@ describe("ProjectPage", () => {
 		await user.click(
 			await screen.findByRole("button", { name: "Project actions" }),
 		);
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Delete project" }),
-		);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
 		const dialog = within(
 			await screen.findByRole("dialog", { name: 'Delete "Research"?' }),
 		);
@@ -332,9 +340,7 @@ describe("ProjectPage", () => {
 		expect(api.requests.some((r) => r.method === "DELETE")).toBe(false);
 
 		await user.click(screen.getByRole("button", { name: "Project actions" }));
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Delete project" }),
-		);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
 		await user.click(
 			within(await screen.findByRole("dialog")).getByRole("button", {
 				name: "Delete project",
@@ -363,9 +369,7 @@ describe("ProjectPage", () => {
 		await user.click(
 			await screen.findByRole("button", { name: "Project actions" }),
 		);
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Delete project" }),
-		);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
 		await user.click(
 			within(await screen.findByRole("dialog")).getByRole("button", {
 				name: "Delete project",
@@ -524,7 +528,7 @@ describe("ProjectPage", () => {
 			await user.type(input, "!");
 			await user.click(saveButton());
 			expect(
-				await screen.findByRole("button", { name: "Saving..." }),
+				await screen.findByRole("button", { name: "Saving…" }),
 			).toBeDisabled();
 			// Back to the text before this save.
 			await user.type(input, "{Backspace}");
@@ -796,7 +800,7 @@ describe("ProjectPage", () => {
 			await user.type(input, "!");
 			await user.click(screen.getByRole("button", { name: "Project actions" }));
 			await user.click(
-				await screen.findByRole("menuitem", { name: "Delete project" }),
+				await screen.findByRole("menuitem", { name: "Delete…" }),
 			);
 			await user.click(
 				within(await screen.findByRole("dialog")).getByRole("button", {
@@ -825,9 +829,7 @@ describe("ProjectPage", () => {
 		await user.click(
 			await screen.findByRole("button", { name: "Project actions" }),
 		);
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Delete project" }),
-		);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
 		const dialog = within(await screen.findByRole("dialog"));
 		await user.click(dialog.getByRole("button", { name: "Delete project" }));
 		expect(await dialog.findByRole("alert")).toHaveTextContent("Oops");
@@ -858,9 +860,7 @@ describe("ProjectPage", () => {
 		await user.click(
 			await screen.findByRole("button", { name: "Project actions" }),
 		);
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Delete project" }),
-		);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
 		const dialog = within(
 			await screen.findByRole("dialog", { name: 'Delete "Research"?' }),
 		);

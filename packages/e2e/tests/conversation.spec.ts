@@ -533,7 +533,7 @@ test("keeps the sidebar up to date when it is scrolled during a refetch", async 
 	// The next page waits for the refetch (or, as it must not, cancels it).
 	await expect(
 		sidebar(page)
-			.getByRole("button", { name: "Loading..." })
+			.getByRole("button", { name: "Loading…" })
 			.or(link("Conversation 1")),
 	).toBeAttached();
 	release();

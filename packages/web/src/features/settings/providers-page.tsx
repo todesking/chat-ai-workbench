@@ -53,7 +53,7 @@ function ConnectionStatus({ id, label }: { id: string; label: string }) {
 	);
 	if (models.isFetching) {
 		status = (
-			<span className="text-muted-foreground">Checking the connection...</span>
+			<span className="text-muted-foreground">Checking the connection…</span>
 		);
 	} else if (models.isError) {
 		const { message, response } = connectionError(models.error);
@@ -236,7 +236,11 @@ export function ProvidersPage() {
 			title="Providers"
 			description="LLM providers and how their API keys are obtained."
 			actions={
-				<Button type="button" onClick={() => setEditing({ kind: "add" })}>
+				<Button
+					type="button"
+					size="sm"
+					onClick={() => setEditing({ kind: "add" })}
+				>
 					<Plus />
 					Add provider
 				</Button>
@@ -247,7 +251,7 @@ export function ProvidersPage() {
 				error={providers.error}
 			/>
 			{providers.isPending ? (
-				<Placeholder>Loading...</Placeholder>
+				<Placeholder>Loading…</Placeholder>
 			) : providers.data === undefined ? null : list.length === 0 ? (
 				<Placeholder>No providers yet. Add one to start chatting.</Placeholder>
 			) : (

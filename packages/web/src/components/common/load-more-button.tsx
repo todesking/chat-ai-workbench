@@ -25,7 +25,7 @@ export function LoadMoreButton({
 			disabled={list.loadingMore}
 			onClick={() => void list.loadMore()}
 		>
-			{list.loadingMore ? "Loading..." : "Load more"}
+			{list.loadingMore ? "Loading…" : "Load more"}
 		</Button>
 	);
 }

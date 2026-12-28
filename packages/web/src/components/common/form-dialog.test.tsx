@@ -5,7 +5,7 @@ import type { ComponentProps } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/query-client.ts";
-import { deferred, shownToasts } from "../../test-utils.tsx";
+import { deferred, expectSubmitError, shownToasts } from "../../test-utils.tsx";
 import { Toaster } from "../ui/sonner.tsx";
 import { FormDialog } from "./form-dialog.tsx";
 
@@ -70,7 +70,9 @@ describe("FormDialog", () => {
 			.mockResolvedValueOnce(undefined);
 		const { onOpenChange } = renderDialog({ onSubmit, invalid: true });
 		await userEvent.click(save());
-		expect(await screen.findByRole("alert")).toHaveTextContent("Disk full");
+		await expectSubmitError(screen, "Disk full");
+		// In place of the note on the fields.
+		expect(screen.queryByText("Fix the highlighted fields first.")).toBeNull();
 		expect(onOpenChange).not.toHaveBeenCalled();
 		expect(shownToasts()).toEqual([]);
 
@@ -96,9 +98,11 @@ describe("FormDialog", () => {
 		await waitFor(() => expect(save()).toBeEnabled());
 		expect(onSubmit).toHaveBeenCalledTimes(1);
 		expect(onOpenChange).not.toHaveBeenCalled();
-		expect(
-			screen.getByText("Fix the highlighted fields first."),
-		).toBeInTheDocument();
+		expect(screen.getByText("Fix the highlighted fields first.")).toHaveClass(
+			"text-sm",
+			"text-destructive",
+		);
+		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
 	it("submits once while the submission is pending", async () => {

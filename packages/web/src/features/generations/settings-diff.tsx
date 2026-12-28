@@ -43,7 +43,7 @@ export function SettingsDiff({
 	onBaseChange: (base: DiffBase) => void;
 }) {
 	const presets = useQuery(presetsQuery);
-	if (presets.isPending) return <Placeholder>Loading...</Placeholder>;
+	if (presets.isPending) return <Placeholder>Loading…</Placeholder>;
 	if (presets.data === undefined) {
 		return (
 			<LoadError message="Could not load the presets" error={presets.error} />
@@ -141,7 +141,7 @@ function GenerationDiff({
 }) {
 	const base = useQuery(generationQuery(baseGenerationId));
 	const failure = `Could not load the ${texts.name}`;
-	if (base.isPending) return <Placeholder>Loading...</Placeholder>;
+	if (base.isPending) return <Placeholder>Loading…</Placeholder>;
 	if (base.data === undefined) {
 		return base.error.status === 404 ? (
 			<Placeholder>

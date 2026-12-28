@@ -36,7 +36,7 @@ function CallRawData({
 		...generationRawQuery(generationId, call),
 		staleTime: 0,
 	});
-	if (raw.isPending) return <Placeholder>Loading...</Placeholder>;
+	if (raw.isPending) return <Placeholder>Loading…</Placeholder>;
 	if (raw.data === undefined) {
 		return (
 			<LoadError message="Could not load the raw data" error={raw.error} />

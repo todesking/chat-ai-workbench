@@ -19,7 +19,7 @@ function SubmitKeySetting() {
 		...updateAppSettings,
 		failureTitle: () => "Could not change the key to send messages with",
 	});
-	if (settings.isPending) return <Placeholder>Loading...</Placeholder>;
+	if (settings.isPending) return <Placeholder>Loading…</Placeholder>;
 	const loadError = (
 		<LoadError message="Could not load the settings" error={settings.error} />
 	);
@@ -52,7 +52,7 @@ function Backup() {
 				disabled={backup.isPending}
 				onClick={() => backup.mutate()}
 			>
-				{backup.isPending ? "Backing up..." : "Back up now"}
+				{backup.isPending ? "Backing up…" : "Back up now"}
 			</Button>
 			{backup.isSuccess && (
 				<p role="status" className="text-sm">

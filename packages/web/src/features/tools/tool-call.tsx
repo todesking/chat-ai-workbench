@@ -85,7 +85,7 @@ function Section({
 function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 	const text = useQuery(blobTextQuery(hash));
 	if (text.isPending) {
-		return <p className="text-xs text-muted-foreground">Loading...</p>;
+		return <p className="text-xs text-muted-foreground">Loading…</p>;
 	}
 	if (text.isError) {
 		return (
@@ -101,9 +101,7 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 			{isMarkdownMediaType(mediaType) ? (
 				<div className="max-h-96 overflow-y-auto rounded-md border border-border p-3">
 					<Suspense
-						fallback={
-							<p className="text-xs text-muted-foreground">Loading...</p>
-						}
+						fallback={<p className="text-xs text-muted-foreground">Loading…</p>}
 					>
 						<LazyMarkdown
 							source={text.data}

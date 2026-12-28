@@ -488,7 +488,7 @@ test.describe("on a narrow screen", () => {
 		});
 
 		await test.step("Regenerate with changes", async () => {
-			await chooseRegenerate(page, reply, "Regenerate with changes");
+			await chooseRegenerate(page, reply, "Regenerate with changes…");
 			const dialog = page.getByRole("dialog", {
 				name: "Regenerate with changes",
 			});

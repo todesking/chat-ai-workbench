@@ -10,6 +10,8 @@ import {
 	type ApiRequest,
 	appEvents,
 	deferred,
+	expectSubmitError,
+	menuItemVariants,
 	mockApi,
 	Reply,
 	renderApp,
@@ -900,6 +902,19 @@ describe("ConversationList", () => {
 			).toBeInTheDocument();
 		});
 
+		it("marks only the item that deletes as destructive", async () => {
+			mockApi(routes(Date.now()));
+			await renderApp("/settings/providers");
+			await openMenu("Inside");
+			expect(await menuItemVariants()).toEqual([
+				["Rename…", "default"],
+				["Regenerate title", "default"],
+				["Move to project…", "default"],
+				["Remove from project", "default"],
+				["Delete", "destructive"],
+			]);
+		});
+
 		it("moves a conversation to a project chosen in the dialog", async () => {
 			const api = mockApi(routes(Date.now()));
 			await renderApp("/settings/providers");
@@ -1003,9 +1018,7 @@ describe("ConversationList", () => {
 			}
 
 			async function expectError(dialog: HTMLElement) {
-				expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-					"No such conversation",
-				);
+				await expectSubmitError(within(dialog), "No such conversation");
 				// Not also in a toast.
 				expect(screen.getAllByText("No such conversation")).toHaveLength(1);
 			}

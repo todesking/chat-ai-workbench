@@ -70,7 +70,7 @@ scene(
 			"The project's name, Settings and the menu, the composer, the tabs and the list are in this order without overlaps, and the tab shown is highlighted.",
 			"The long name is cut off or wraps clear of the buttons.",
 			"The conversations' titles are at the left, cut off with an ellipsis before the muted dates at the right.",
-			"The menu with Delete project is under its button, whole, on one line and within the screen.",
+			"The menu with Delete… in red is under its button, whole, on one line and within the screen.",
 			"The confirmation of deleting the project tells that it goes to the trash with its documents and conversations and can be restored; the long name does not run under the close button.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -96,7 +96,7 @@ scene(
 		const menu = page.getByRole("menu");
 		await expect(menu).toBeVisible();
 		await shot("menu", { around: [menu], margin: 120 });
-		await page.getByRole("menuitem", { name: "Delete project" }).click();
+		await page.getByRole("menuitem", { name: "Delete…" }).click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toContainText("moved to the trash");
 		await shot("delete", { around: [dialog] });
@@ -225,7 +225,7 @@ scene(
 	{
 		checks: [
 			"Save is centered in its button, whose padding does not look out of place next to the title and Open original file.",
-			"While saving, the button is dimmed and reads Saving..., on one line without other letters showing through.",
+			"While saving, the button is dimmed and reads Saving…, on one line without other letters showing through.",
 			"The title, the link back, the buttons and the name field are at the same places before and while saving.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -252,7 +252,7 @@ scene(
 			await shot(kind, { around });
 			await page.getByRole("button", { name: "Save", exact: true }).click();
 			await expect(
-				page.getByRole("button", { name: "Saving...", exact: true }),
+				page.getByRole("button", { name: "Saving…", exact: true }),
 			).toBeVisible();
 			await shot(`${kind}-saving`, { around });
 		}
@@ -322,6 +322,32 @@ scene(
 			.click();
 		const dialog = page.getByRole("dialog", { name: "Project settings" });
 		await dialog.getByRole("button", { name: "Save" }).click();
+		await expect(dialog.getByRole("alert")).toBeVisible();
+		await shot("", { around: [dialog] });
+	},
+);
+
+scene(
+	"delete-failed",
+	{
+		checks: [
+			"The error is in red between the text and the buttons, in the size of the text, not cut off and not touching either.",
+			"Cancel and Delete project, which is red, are whole and within the dialog.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createProject(api, LONG_PROJECT);
+		await page.route("**/api/projects/*", (route) =>
+			route.request().method() === "DELETE"
+				? route.fulfill(SAVE_ERROR)
+				: route.fallback(),
+		);
+		await page.goto(`/p/${id}`);
+		await page.getByRole("button", { name: "Project actions" }).click();
+		await page.getByRole("menuitem", { name: "Delete…" }).click();
+		const dialog = page.getByRole("dialog");
+		await dialog.getByRole("button", { name: "Delete project" }).click();
 		await expect(dialog.getByRole("alert")).toBeVisible();
 		await shot("", { around: [dialog] });
 	},

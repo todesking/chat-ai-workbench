@@ -158,7 +158,7 @@ test("creates a project, chats in it, moves conversations and deletes it", async
 
 	// Deleting the project moves it to the trash with its conversation.
 	await page.getByRole("button", { name: "Project actions" }).click();
-	await page.getByRole("menuitem", { name: "Delete project" }).click();
+	await page.getByRole("menuitem", { name: "Delete…" }).click();
 	const confirm = page.getByRole("dialog", { name: 'Delete "Garden"?' });
 	await expect(confirm).toContainText(
 		"moved to the trash with its documents and 1 conversation",
@@ -221,7 +221,7 @@ test("renames and deletes projects from the sidebar", async ({ page, api }) => {
 	await expect(button("Orchard")).toBeFocused();
 
 	// Another project than the one shown.
-	await chooseProjectAction(page, "Kitchen", "Delete");
+	await chooseProjectAction(page, "Kitchen", "Delete…");
 	const confirmKitchen = page.getByRole("dialog", {
 		name: 'Delete "Kitchen"?',
 	});
@@ -229,7 +229,7 @@ test("renames and deletes projects from the sidebar", async ({ page, api }) => {
 	await confirmKitchen.getByRole("button", { name: "Cancel" }).click();
 	await expect(confirmKitchen).toHaveCount(0);
 	await expect(button("Kitchen")).toBeFocused();
-	await chooseProjectAction(page, "Kitchen", "Delete");
+	await chooseProjectAction(page, "Kitchen", "Delete…");
 	await confirmKitchen.getByRole("button", { name: "Delete project" }).click();
 	await expect(confirmKitchen).toHaveCount(0);
 	await expect(section.getByRole("link")).toHaveText(["Orchard"]);
@@ -244,7 +244,7 @@ test("renames and deletes projects from the sidebar", async ({ page, api }) => {
 	await expect(
 		mainThread(page).getByRole("link", { name: "Orchard" }),
 	).toBeVisible();
-	await chooseProjectAction(page, "Orchard", "Delete");
+	await chooseProjectAction(page, "Orchard", "Delete…");
 	const confirm = page.getByRole("dialog", { name: 'Delete "Orchard"?' });
 	await expect(confirm).toContainText("with its documents and 1 conversation");
 	await confirm.getByRole("button", { name: "Delete project" }).click();
@@ -762,7 +762,7 @@ test("goes on with a navigation once the changes being saved are saved", async (
 	});
 	const save = async () => {
 		await page.getByRole("button", { name: "Save", exact: true }).click();
-		await expect(page.getByRole("button", { name: "Saving..." })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
 	};
 	const finishSaving = async () => {
 		await expect(question).toContainText("are still being saved");
@@ -812,7 +812,7 @@ for (const place of ["page", "sidebar"] as const) {
 		if (place === "page") {
 			await deleteOpenProject(page);
 		} else {
-			await chooseProjectAction(page, "Garden", "Delete");
+			await chooseProjectAction(page, "Garden", "Delete…");
 			await page
 				.getByRole("dialog", { name: 'Delete "Garden"?' })
 				.getByRole("button", { name: "Delete project" })
@@ -902,7 +902,7 @@ test("restores a project on its page, with its document and the unsent message",
 	expect(restoredAt).toBeGreaterThan(0);
 	for (const [index, { text, count }] of frames.entries()) {
 		expect(text).toContain("Garden");
-		expect(text).not.toContain("Loading the project...");
+		expect(text).not.toContain("Loading the project…");
 		expect(text.includes("This project is in the trash")).toBe(
 			index < restoredAt,
 		);
@@ -970,7 +970,7 @@ test("wraps a project's long unspaced name within the dialog deleting it", async
 	);
 	await page.goto(`/p/${project.id}`);
 	await page.getByRole("button", { name: "Project actions" }).click();
-	await page.getByRole("menuitem", { name: "Delete project" }).click();
+	await page.getByRole("menuitem", { name: "Delete…" }).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("moved to the trash");
 	expect(await dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
@@ -1092,9 +1092,7 @@ test("keeps a PDF's page in place while its name is being saved", async ({
 			await nextFrames(page);
 			const stop = await recordFrames(page, "main form");
 			await page.getByRole("button", { name: "Save", exact: true }).click();
-			await expect(
-				page.getByRole("button", { name: "Saving..." }),
-			).toBeVisible();
+			await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
 			await nextFrames(page);
 			release();
 			await expect(
@@ -1152,7 +1150,7 @@ for (const { kind, field, widths } of [
 				const stop = await recordFrames(page, "main form");
 				await save.click();
 				await expect(
-					page.getByRole("button", { name: "Saving...", exact: true }),
+					page.getByRole("button", { name: "Saving…", exact: true }),
 				).toBeVisible();
 				await nextFrames(page);
 				const frames = await stop();

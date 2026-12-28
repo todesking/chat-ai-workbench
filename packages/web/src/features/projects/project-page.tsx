@@ -53,7 +53,7 @@ export function ProjectRoute() {
 function ProjectConversations({ projectId }: { projectId: string }) {
 	const list = usePagedQuery(projectConversationsQuery(projectId));
 	const { items } = list;
-	if (list.isPending) return <Placeholder>Loading...</Placeholder>;
+	if (list.isPending) return <Placeholder>Loading…</Placeholder>;
 	const loadError = (
 		<LoadError message="Could not load the conversations" error={list.error} />
 	);
@@ -118,7 +118,7 @@ function ProjectActions({ project }: { project: Project }) {
 						variant="destructive"
 						onSelect={() => setDeleting(true)}
 					>
-						Delete project
+						Delete…
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -168,7 +168,7 @@ function TrashedProjectView({
 					onClick={() => restore.mutate(project)}
 				>
 					<ArchiveRestore />
-					{restore.isPending ? "Restoring..." : "Restore"}
+					{restore.isPending ? "Restoring…" : "Restore"}
 				</Button>
 			</div>
 		</Page>
@@ -254,8 +254,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 	if (project.data === undefined) {
 		if (!project.isFetched || error === null) {
 			return (
-				<Page title="Loading...">
-					<Placeholder>Loading the project...</Placeholder>
+				<Page title="Loading…">
+					<Placeholder>Loading the project…</Placeholder>
 				</Page>
 			);
 		}

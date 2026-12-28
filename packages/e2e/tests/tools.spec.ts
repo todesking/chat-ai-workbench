@@ -263,7 +263,7 @@ test("renders a Markdown body opened in the generation details once it is loaded
 		.getByRole("list", { name: "Output" })
 		.getByRole("button", { name: /^web_fetch / })
 		.click();
-	const loading = details.getByText("Loading...");
+	const loading = details.getByText("Loading…");
 	const body = details.getByRole("region", { name: "Body" });
 	await expect(loading).toBeVisible();
 	await expect(body).toHaveCount(0);
@@ -366,7 +366,7 @@ test("fetches the page again when regenerating with cacheMaxAge 0", async ({
 }) => {
 	const { reply } = await openFetchedReply(page, api, llm, site);
 	const regenerateWith = async (cacheMaxAge: string, summary: string) => {
-		await chooseRegenerate(page, reply, "Regenerate with changes");
+		await chooseRegenerate(page, reply, "Regenerate with changes…");
 		const dialog = page.getByRole("dialog", {
 			name: "Regenerate with changes",
 		});

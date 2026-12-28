@@ -73,8 +73,11 @@ function ProjectItem({
 					<DropdownMenuItem onSelect={() => onRename(project)}>
 						Rename…
 					</DropdownMenuItem>
-					<DropdownMenuItem onSelect={() => onDelete(project)}>
-						Delete
+					<DropdownMenuItem
+						variant="destructive"
+						onSelect={() => onDelete(project)}
+					>
+						Delete…
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -92,7 +95,7 @@ function ProjectItems({
 	const projects = useQuery(projectListQuery);
 	const openId = useOpenProjectId();
 	if (projects.isPending) {
-		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
+		return <p className="px-2 text-xs text-muted-foreground">Loading…</p>;
 	}
 	const loadError = (
 		<LoadError

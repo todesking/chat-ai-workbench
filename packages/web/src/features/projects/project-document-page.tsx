@@ -261,8 +261,8 @@ export function ProjectDocumentPage({
 	// must not unmount the editor.
 	if (document.isPending || !project.isFetched) {
 		return (
-			<Page title="Loading...">
-				<Placeholder>Loading the document...</Placeholder>
+			<Page title="Loading…">
+				<Placeholder>Loading the document…</Placeholder>
 			</Page>
 		);
 	}

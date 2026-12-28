@@ -154,7 +154,7 @@ export function ToolsPage() {
 			title="Tools"
 			description="Default options of the tools. Presets and generation settings override them, and options left empty use the tool's own defaults."
 		>
-			{tools.isPending && <Placeholder>Loading...</Placeholder>}
+			{tools.isPending && <Placeholder>Loading…</Placeholder>}
 			<LoadError message="Could not load the tools" error={tools.error} />
 			{tools.data?.length === 0 && (
 				<Placeholder>No tools are available.</Placeholder>

@@ -174,7 +174,10 @@ function ConversationItem({
 							Remove from project
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuItem onSelect={() => onDelete(conversation)}>
+					<DropdownMenuItem
+						variant="destructive"
+						onSelect={() => onDelete(conversation)}
+					>
 						Delete
 					</DropdownMenuItem>
 				</DropdownMenuContent>
@@ -233,7 +236,7 @@ function ConversationItems({
 	}, [hasNextPage, loadingMore, isError, loadMore]);
 
 	if (list.isPending) {
-		return <p className="px-2 text-xs text-muted-foreground">Loading...</p>;
+		return <p className="px-2 text-xs text-muted-foreground">Loading…</p>;
 	}
 	const loadError = (
 		<LoadError

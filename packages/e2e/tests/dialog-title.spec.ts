@@ -56,7 +56,7 @@ for (const [screen, size] of [
 		const { id } = await createProject(api, "Survey");
 		await page.goto(`/p/${id}`);
 		await page.getByRole("button", { name: "Project actions" }).click();
-		await page.getByRole("menuitem", { name: "Delete project" }).click();
+		await page.getByRole("menuitem", { name: "Delete…" }).click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toContainText("moved to the trash");
 		await animationsFinished(dialog);

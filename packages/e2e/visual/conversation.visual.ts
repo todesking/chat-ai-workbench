@@ -575,7 +575,7 @@ scene(
 				},
 			}),
 		);
-		await chooseRegenerate(page, message, "Regenerate with changes");
+		await chooseRegenerate(page, message, "Regenerate with changes…");
 		const dialog = page.getByRole("dialog", {
 			name: "Regenerate with changes",
 		});

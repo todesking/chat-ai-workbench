@@ -103,7 +103,7 @@ test("regenerates with a changed system prompt and keeps it on the branch", asyn
 	const reply = assistantMessages(page).first();
 	expect(systemPrompt(lastReplyRequest(llm))).toBeUndefined();
 
-	await chooseRegenerate(page, reply, "Regenerate with changes");
+	await chooseRegenerate(page, reply, "Regenerate with changes…");
 	const dialog = page.getByRole("dialog", { name: "Regenerate with changes" });
 	await dialog.getByLabel("System prompt").fill("Answer like a pirate.");
 	llm.reply("Arr, answer two");
@@ -136,7 +136,7 @@ test("shows the model of the branch shown in the composer", async ({
 	});
 	await expect(composerModel).toBeVisible();
 
-	await chooseRegenerate(page, reply, "Regenerate with changes");
+	await chooseRegenerate(page, reply, "Regenerate with changes…");
 	const dialog = page.getByRole("dialog", { name: "Regenerate with changes" });
 	await chooseModel(page, dialog, "other-model");
 	await dialog.getByRole("button", { name: "Regenerate" }).click();
@@ -737,7 +737,7 @@ test.describe("the model field", () => {
 				await openConversation(page, api, llm);
 				const reply = assistantMessages(page).first();
 				return async () => {
-					await chooseRegenerate(page, reply, "Regenerate with changes");
+					await chooseRegenerate(page, reply, "Regenerate with changes…");
 					return page.getByRole("dialog", {
 						name: "Regenerate with changes",
 					});

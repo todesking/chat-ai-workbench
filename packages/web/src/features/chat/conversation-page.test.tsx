@@ -303,9 +303,9 @@ describe("ConversationPage", () => {
 		]);
 		await renderApp("/c/c1");
 		expect(
-			await screen.findByRole("heading", { name: "Loading..." }),
+			await screen.findByRole("heading", { name: "Loading…" }),
 		).toBeInTheDocument();
-		expect(document.title).toBe("Loading... - Chat AI Workbench");
+		expect(document.title).toBe("Loading… - Chat AI Workbench");
 
 		release();
 		expect(
@@ -484,7 +484,7 @@ describe("ConversationPage", () => {
 			text: "Part",
 		});
 		expect(await screen.findByText("Part")).toBeInTheDocument();
-		expect(screen.getByText("Generating...")).toBeInTheDocument();
+		expect(screen.getByText("Generating…")).toBeInTheDocument();
 
 		await user_.click(screen.getByRole("button", { name: "Stop" }));
 		expect(await screen.findByText("Aborted")).toBeInTheDocument();
@@ -1439,7 +1439,7 @@ describe("ConversationPage", () => {
 				),
 			).toBe(false);
 			expect(screen.queryByText("Reply a2")).toBeNull();
-			expect(screen.getByText("Generating...")).toBeInTheDocument();
+			expect(screen.getByText("Generating…")).toBeInTheDocument();
 			expect(screen.getByText("2/2")).toBeInTheDocument();
 		});
 
@@ -1479,7 +1479,7 @@ describe("ConversationPage", () => {
 			const items = await screen.findAllByRole("menuitem");
 			expect(items.map((item) => item.textContent)).toEqual([
 				"Regenerate",
-				"Regenerate with changes",
+				"Regenerate with changes…",
 			]);
 			for (const item of items) {
 				expect(item).not.toHaveAttribute("aria-disabled");

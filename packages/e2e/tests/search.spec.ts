@@ -239,7 +239,7 @@ test("keeps the previous results while the next ones load", async ({
 	expect(frames.length).toBeGreaterThan(1);
 	for (const { text } of frames) {
 		expect(text).toContain("Kyoto food");
-		expect(text).not.toContain("Searching...");
+		expect(text).not.toContain("Searching…");
 	}
 });
 
@@ -264,7 +264,7 @@ test("drops deleted conversations from the shown results", async ({
 		"Kyoto in a project",
 	]);
 
-	await chooseProjectAction(page, "Travel", "Delete");
+	await chooseProjectAction(page, "Travel", "Delete…");
 	await page
 		.getByRole("dialog")
 		.getByRole("button", { name: "Delete project" })

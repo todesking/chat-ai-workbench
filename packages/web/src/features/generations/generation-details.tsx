@@ -39,7 +39,7 @@ export function GenerationDetails({
 	if (generation.isPending) {
 		return (
 			<div className={className}>
-				<Placeholder>Loading...</Placeholder>
+				<Placeholder>Loading…</Placeholder>
 			</div>
 		);
 	}

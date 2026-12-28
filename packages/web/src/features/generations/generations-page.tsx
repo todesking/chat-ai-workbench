@@ -66,7 +66,7 @@ export function GenerationsPage() {
 		});
 
 	let body: ReactNode;
-	if (list.isPending) body = <Placeholder>Loading...</Placeholder>;
+	if (list.isPending) body = <Placeholder>Loading…</Placeholder>;
 	else if (generations === undefined) body = null;
 	else if (generations.length === 0) {
 		body = <Placeholder>No generations.</Placeholder>;

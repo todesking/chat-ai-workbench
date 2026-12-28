@@ -232,7 +232,7 @@ describe("tools settings page", () => {
 		expect(webFetch.getByText("Unsaved changes")).toBeInTheDocument();
 		await userEvent.click(save);
 		await waitFor(() => expect(puts(api.requests)).toHaveLength(1));
-		expect(save).toHaveAccessibleName("Saving...");
+		expect(save).toHaveAccessibleName("Saving…");
 		await userEvent.clear(webFetch.getByLabelText("cacheMaxAge"));
 		await userEvent.type(webFetch.getByLabelText("cacheMaxAge"), "30");
 		expect(save).toBeDisabled();
@@ -260,7 +260,7 @@ describe("tools settings page", () => {
 		await userEvent.click(reset);
 		await waitFor(() => expect(puts(api.requests)).toHaveLength(1));
 		await userEvent.type(webFetch.getByLabelText("maxChars"), "500");
-		expect(webFetch.getByRole("button", { name: "Saving..." })).toBeDisabled();
+		expect(webFetch.getByRole("button", { name: "Saving…" })).toBeDisabled();
 		expect(reset).toBeDisabled();
 
 		release();

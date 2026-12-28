@@ -120,7 +120,7 @@ export function ModelCombobox({
 					defaultValue={current === undefined ? undefined : itemValue(value)}
 				>
 					<CommandInput
-						placeholder="Search models..."
+						placeholder="Search models"
 						value={query}
 						onValueChange={setQuery}
 						onKeyDown={(event) => {

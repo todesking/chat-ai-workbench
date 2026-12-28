@@ -169,7 +169,11 @@ export function PresetsPage() {
 			title="Presets"
 			description="Named generation settings, and which ones are used by default."
 			actions={
-				<Button type="button" onClick={() => setEditing({ kind: "add" })}>
+				<Button
+					type="button"
+					size="sm"
+					onClick={() => setEditing({ kind: "add" })}
+				>
 					<Plus />
 					Add preset
 				</Button>
@@ -179,7 +183,7 @@ export function PresetsPage() {
 			<LoadError message="Could not load the settings" error={settings.error} />
 			{presets.data === undefined || settings.data === undefined ? (
 				presets.error === null &&
-				settings.error === null && <Placeholder>Loading...</Placeholder>
+				settings.error === null && <Placeholder>Loading…</Placeholder>
 			) : (
 				<>
 					<Defaults settings={settings.data} presets={list} />

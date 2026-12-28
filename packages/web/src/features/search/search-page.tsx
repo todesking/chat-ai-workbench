@@ -55,7 +55,7 @@ function Results({ q }: { q: string }) {
 	}
 
 	let body: ReactNode;
-	if (results.isPending) body = <Placeholder>Searching...</Placeholder>;
+	if (results.isPending) body = <Placeholder>Searching…</Placeholder>;
 	else if (items === undefined) body = null;
 	else if (items.length === 0) {
 		body = <Placeholder>No conversations match.</Placeholder>;

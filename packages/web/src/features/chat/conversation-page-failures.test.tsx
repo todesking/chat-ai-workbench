@@ -71,7 +71,7 @@ async function clickActionOf(text: string, name: string) {
 async function openRegenerateDialog() {
 	await clickActionOf("Reply a1b", "Regenerate");
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Regenerate with changes" }),
+		await screen.findByRole("menuitem", { name: "Regenerate with changes…" }),
 	);
 	const dialog = within(await screen.findByRole("dialog"));
 	const systemPrompt = await dialog.findByLabelText("System prompt");

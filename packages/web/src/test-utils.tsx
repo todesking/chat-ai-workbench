@@ -186,6 +186,24 @@ export async function expectNameInTooltip(button: HTMLElement, name: string) {
 	await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
 }
 
+// The label and the variant of each item of the open menu.
+export async function menuItemVariants() {
+	return (await screen.findAllByRole("menuitem")).map((item) => [
+		item.textContent,
+		item.getAttribute("data-variant"),
+	]);
+}
+
+// Waits for `message` in the look that every dialog gives to its failure.
+export async function expectSubmitError(
+	dialog: Pick<typeof screen, "findByRole">,
+	message: string,
+) {
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent(message);
+	expect(alert).toHaveClass("text-sm", "text-destructive");
+}
+
 // The title and the description of each toast on the page.
 export function shownToasts() {
 	return [...document.querySelectorAll("[data-sonner-toast]")].map((toast) =>

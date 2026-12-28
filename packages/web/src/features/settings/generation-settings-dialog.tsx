@@ -95,7 +95,7 @@ export function GenerationSettingsDialog(props: SettingsDialogProps) {
 				<p className="pb-4 text-sm text-destructive">{error}</p>
 			) : (
 				<p className="pb-4 text-sm text-muted-foreground">
-					Loading the settings...
+					Loading the settings…
 				</p>
 			)}
 		</DialogFrame>
