@@ -254,7 +254,7 @@ test("renames and deletes projects from the sidebar", async ({ page, api }) => {
 	await expect(sidebar(page).getByRole("link")).toHaveCount(0);
 });
 
-test("cuts a project's long name off before its menu button in the sidebar", async ({
+test("cuts a project's long name off at the right end of its row in the sidebar", async ({
 	page,
 	api,
 }) => {
@@ -277,7 +277,8 @@ test("cuts a project's long name off before its menu button in the sidebar", asy
 			[name, item.getByRole("button"), item].map((l) => l.boundingBox()),
 		);
 		if (!text || !button || !row) throw new Error("Not visible");
-		expect(text.x + text.width).toBeLessThanOrEqual(button.x);
+		// The padding is that of the left side.
+		expect(text.x + text.width).toBe(row.x + row.width - 8);
 		expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width);
 		expect(button.y).toBeGreaterThanOrEqual(row.y);
 		expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height);
