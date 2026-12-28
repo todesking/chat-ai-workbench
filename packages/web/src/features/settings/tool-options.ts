@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "@caw/shared";
+import { type JsonObject, type JsonValue, jsonEquals } from "@caw/shared";
 
 // Editing a tool's options with a form made from their JSON Schema (the
 // `optionsSchema` of `GET /api/tools`), or as JSON text when the form cannot
@@ -284,6 +284,22 @@ export function readToolOptions(draft: ToolOptionsDraft): ToolOptionsResult {
 				: { ok: false, errors: { fields } };
 		}
 	}
+}
+
+// How an edited draft compares with the form of the saved options: the same
+// text, another text that gives the same options, or other options.
+export function compareWithSaved(
+	draft: ToolOptionsDraft,
+	saved: JsonObject,
+	schema: JsonValue | undefined,
+): "same" | "equal" | "changed" {
+	const before = toolOptionsView(optionsDraft(saved), schema);
+	if (JSON.stringify(draft) === JSON.stringify(before)) return "same";
+	const from = readToolOptions(before);
+	const to = readToolOptions(draft);
+	return from.ok && to.ok && jsonEquals(from.value, to.value)
+		? "equal"
+		: "changed";
 }
 
 // The value shown when a field is not set: `defaults` (such as those of the
