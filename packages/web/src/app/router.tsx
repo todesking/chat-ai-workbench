@@ -38,7 +38,7 @@ const conversationRoute = createRoute({
 	validateSearch: validateConversationSearch,
 	// Split out with the Markdown renderer.
 	component: lazyRouteComponent(
-		() => import("../features/chat/conversation-page.tsx"),
+		() => import("./conversation-route.tsx"),
 		"ConversationRoute",
 	),
 });
