@@ -25,6 +25,7 @@ import { validateConversationSearch } from "./conversation-search.ts";
 import { ConversationTocPanel } from "./conversation-toc-panel.tsx";
 import { LazyGenerationDetailsSheet } from "./lazy.ts";
 import { findMessageArticle } from "./message-elements.ts";
+import { ThreadInputs } from "./thread-inputs.tsx";
 import { type ThreadContext, ThreadMessages } from "./thread-messages.tsx";
 import { useConversationChat } from "./use-conversation-chat.ts";
 import { useConversationToc } from "./use-conversation-toc.ts";
@@ -169,49 +170,53 @@ export function ConversationPage({
 					className="mx-6 mt-3"
 				/>
 				<div className="flex min-h-0 flex-1">
-					<section
-						ref={mainColumn}
-						aria-label="Main thread"
-						className="min-w-0 flex-1 overflow-y-auto"
-					>
-						<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
-							<ConversationHeader
-								ref={headerRef}
-								conversation={conversation.data}
-								searchQuery={searchQuery}
-								tocPressed={tocPanel.pressed}
-								onToggleToc={tocPanel.toggle}
-								menu={menu}
-							/>
-							<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
-								<ThreadMessages thread={main} context={threadContext} />
-								<div ref={end.ref} />
-							</div>
-							<div
-								ref={composer}
-								className="sticky bottom-0 z-10 bg-background px-6 pb-6"
-							>
-								<ThreadComposer
-									thread={main}
-									submitKey={submitKey}
-									autoFocus
-									draftKey={conversationDraftKey(conversationId)}
+					<ThreadInputs thread={main}>
+						<section
+							ref={mainColumn}
+							aria-label="Main thread"
+							className="min-w-0 flex-1 overflow-y-auto"
+						>
+							<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
+								<ConversationHeader
+									ref={headerRef}
+									conversation={conversation.data}
+									searchQuery={searchQuery}
+									tocPressed={tocPanel.pressed}
+									onToggleToc={tocPanel.toggle}
+									menu={menu}
 								/>
+								<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
+									<ThreadMessages thread={main} context={threadContext} />
+									<div ref={end.ref} />
+								</div>
+								<div
+									ref={composer}
+									className="sticky bottom-0 z-10 bg-background px-6 pb-6"
+								>
+									<ThreadComposer
+										thread={main}
+										submitKey={submitKey}
+										autoFocus
+										draftKey={conversationDraftKey(conversationId)}
+									/>
+								</div>
 							</div>
-						</div>
-					</section>
+						</section>
+					</ThreadInputs>
 					<ConversationTocPanel panel={tocPanel} toc={toc} />
 					{pane !== null && (
 						<AsideInputProvider conversationId={conversationId} pane={pane}>
-							<AsideFrame wide={wide} onClose={chat.closeAside}>
-								<AsidePane
-									pane={pane}
-									fresh={fresh}
-									context={threadContext}
-									onShowSource={showOnMain}
-									onClose={chat.closeAside}
-								/>
-							</AsideFrame>
+							<ThreadInputs thread={pane.thread}>
+								<AsideFrame wide={wide} onClose={chat.closeAside}>
+									<AsidePane
+										pane={pane}
+										fresh={fresh}
+										context={threadContext}
+										onShowSource={showOnMain}
+										onClose={chat.closeAside}
+									/>
+								</AsideFrame>
+							</ThreadInputs>
 						</AsideInputProvider>
 					)}
 					<SelectionAsk />

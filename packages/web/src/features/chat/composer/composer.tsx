@@ -8,6 +8,7 @@ import { Textarea } from "../../../components/ui/textarea.tsx";
 import type { MessageInput } from "../chat-api.ts";
 import { AttachButton, PendingAttachmentList } from "./attachments.tsx";
 import { submitKeyDescription, submitKeyHint } from "./submit-key.ts";
+import { takeFocus } from "./take-focus.ts";
 import {
 	type ComposerInput,
 	type ComposerInputOptions,
@@ -69,7 +70,7 @@ function ComposerForm({
 	useEffect(() => {
 		const element = textarea.current;
 		if (!autoFocus || element === null) return;
-		element.focus();
+		if (!takeFocus(element)) return;
 		element.setSelectionRange(element.value.length, element.value.length);
 	}, [autoFocus]);
 	const form = useMessageForm({

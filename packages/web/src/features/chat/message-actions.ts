@@ -1,7 +1,7 @@
 import { Copy, Info, Pencil, RefreshCw, SlidersHorizontal } from "lucide-react";
 import type { Message } from "../../api/types.ts";
 import { copyText } from "../../components/common/copy-text.ts";
-import type { RegenerateTarget } from "./chat-api.ts";
+import type { RegenerateChangesTarget, RegenerateTarget } from "./chat-api.ts";
 import type { LiveGeneration } from "./generation-events.ts";
 import type { MessageAction, MessageCommand } from "./message-action-bar.tsx";
 import { messageCopyText } from "./message-text.ts";
@@ -14,10 +14,7 @@ export type ActionContext = {
 	busy: boolean;
 	edit: (message: Message) => void;
 	regenerate: (target: RegenerateTarget) => void;
-	regenerateWithChanges: (target: {
-		parentId: string;
-		generationId: string;
-	}) => void;
+	regenerateWithChanges: (target: RegenerateChangesTarget) => void;
 	showDetails: (generationId: string) => void;
 };
 

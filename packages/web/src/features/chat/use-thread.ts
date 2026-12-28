@@ -40,6 +40,9 @@ type Post = {
 	failureTitle: string | null;
 };
 
+// An edit of a message, a new object each time one is started.
+export type MessageEdit = { readonly message: Message };
+
 // What the threads of a conversation share.
 export type ThreadConversation = {
 	id: string;
@@ -87,7 +90,7 @@ export function useThread({
 	// Unsent changes to the generation settings, kept as a merge patch so
 	// that they follow branch switches.
 	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
-	const [editingId, setEditingId] = useState<string | null>(null);
+	const [editing, setEditing] = useState<MessageEdit | null>(null);
 	const shownTarget = useRef(target);
 	useLayoutEffect(() => {
 		shownTarget.current = target;
@@ -122,7 +125,7 @@ export function useThread({
 				detail: false,
 			});
 			if (shownTarget.current !== post.target) return;
-			setEditingId(null);
+			setEditing(null);
 			await onPosted(result);
 			if (post.withSettings) setSettingsPatch({});
 		},
@@ -140,7 +143,7 @@ export function useThread({
 		if (target === undefined) return;
 		const leafId = leafAfterSwitch(messages, target.id);
 		if (leafId === undefined) return;
-		setEditingId(null);
+		setEditing(null);
 		onSwitch(leafId);
 	};
 
@@ -158,8 +161,9 @@ export function useThread({
 		effective,
 		settingsPatch,
 		setSettingsPatch,
-		editingId,
-		setEditingId,
+		editing,
+		startEdit: (message: Message) => setEditing({ message }),
+		stopEdit: () => setEditing(null),
 		siblingNavigation: (message: Message): SiblingNavigation => {
 			const siblings = siblingsOf(children, message);
 			const index = siblings.findIndex((s) => s.id === message.id);
@@ -176,13 +180,17 @@ export function useThread({
 				withSettings: true,
 				failureTitle: "Could not send the message",
 			}),
-		submitEdit: (message: Message, input: MessageInput) =>
-			post.mutateAsync({
+		submitEdit: async (message: Message, input: MessageInput) => {
+			await post.mutateAsync({
 				body: editMessageBody(message, input),
 				target,
 				withSettings: false,
 				failureTitle: "Could not send the edited message",
-			}),
+			});
+			// Also when the thread shows something else by now, as the input is
+			// emptied.
+			setEditing((current) => (current === editing ? null : current));
+		},
 		regenerate: (reply: RegenerateTarget) =>
 			post.mutate({
 				...regeneration(reply),

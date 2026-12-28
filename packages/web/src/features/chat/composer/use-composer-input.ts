@@ -13,11 +13,11 @@ export type ComposerInputOptions = {
 	// it to another key shows that key's draft instead; setting it where
 	// there was none keeps the text, which is saved from the next change.
 	draftKey?: string;
-	// Changing it starts over as on mount, but without files: what was typed
-	// and attached is dropped, and a message still being sent no longer
-	// affects the input. It does what a `key` does where that would also
+	// Changing it (to another number or object) starts over as on mount: what
+	// was typed and attached is dropped, and a message still being sent no
+	// longer affects the input. It does what a `key` does where that would also
 	// remount what must stay.
-	session?: number;
+	session?: number | object | null;
 };
 
 // The unsent message of a composer or a message editor: its text and files,
@@ -38,13 +38,13 @@ export function useComposerInput({
 	if (session !== loaded.session) {
 		setLoaded({ draftKey, session });
 		setText(startText());
-		attachments.clear();
+		attachments.reset(initialFiles);
 		setSubmitting(false);
 	} else if (draftKey !== loaded.draftKey) {
 		setLoaded({ draftKey, session });
 		if (draftKey !== undefined && loaded.draftKey !== undefined) {
 			setText(readDraft(draftKey) ?? "");
-			attachments.clear();
+			attachments.reset();
 		}
 	}
 	const shown = useRef({ draftKey, session });
@@ -73,7 +73,7 @@ export function useComposerInput({
 				if (draftKey !== undefined && shown.current.draftKey !== draftKey)
 					return;
 				setText("");
-				attachments.clear();
+				attachments.reset();
 			} catch {
 				// The mutation shows the error.
 			} finally {

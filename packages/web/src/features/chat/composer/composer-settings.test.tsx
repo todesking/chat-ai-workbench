@@ -11,6 +11,7 @@ import {
 	UnsavedChangesHarness,
 } from "../../../test-utils.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
+import { ComposerSettingsDialogs } from "./composer-settings-dialogs.tsx";
 
 const preset = {
 	id: "p1",
@@ -28,13 +29,15 @@ const base: GenerationSettings = {
 function Harness() {
 	const [patch, setPatch] = useState<JsonObject>({});
 	return (
-		<ComposerSettings
-			base={base}
-			loading={false}
-			error={null}
-			patch={patch}
-			onPatchChange={setPatch}
-		/>
+		<ComposerSettingsDialogs base={base} patch={patch} onPatchChange={setPatch}>
+			<ComposerSettings
+				base={base}
+				loading={false}
+				error={null}
+				patch={patch}
+				onPatchChange={setPatch}
+			/>
+		</ComposerSettingsDialogs>
 	);
 }
 

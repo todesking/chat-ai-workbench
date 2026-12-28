@@ -1,5 +1,5 @@
-import type { FilePart } from "@caw/shared";
 import { cn } from "cn";
+import { useLayoutEffect, useRef } from "react";
 import type { SubmitKey } from "../../api/types.ts";
 import { Button } from "../../components/ui/button.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
@@ -8,20 +8,19 @@ import {
 	AttachButton,
 	PendingAttachmentList,
 } from "./composer/attachments.tsx";
-import { useComposerInput } from "./composer/use-composer-input.ts";
+import { takeFocus } from "./composer/take-focus.ts";
+import type { ComposerInput } from "./composer/use-composer-input.ts";
 import { useMessageForm } from "./composer/use-message-form.ts";
 
 export function MessageEditor({
-	initialText,
-	initialFiles,
+	input,
 	submitKey,
 	onSubmit,
 	onCancel,
 	disabled = false,
 }: {
-	initialText: string;
-	// The original message's attachments, which can be removed or added to.
-	initialFiles?: readonly FilePart[];
+	// Starts with the original message's text and attachments.
+	input: ComposerInput;
 	submitKey: SubmitKey;
 	// Must have closed the editor when it resolves, as the input is emptied
 	// then. Rejecting keeps the editor open with the text.
@@ -30,8 +29,11 @@ export function MessageEditor({
 	// Whether sending is disabled. The message can still be edited.
 	disabled?: boolean;
 }) {
-	const input = useComposerInput({ initialText, initialFiles });
 	const { attachments, submitting } = input;
+	const textarea = useRef<HTMLTextAreaElement>(null);
+	useLayoutEffect(() => {
+		if (textarea.current !== null) takeFocus(textarea.current);
+	}, []);
 	const form = useMessageForm({
 		input,
 		submitKey,
@@ -53,7 +55,7 @@ export function MessageEditor({
 				aria-label="Edit message"
 				className="max-h-96 resize-none border-0 shadow-none focus-visible:ring-0"
 				{...form.textareaProps}
-				autoFocus
+				ref={textarea}
 			/>
 			<div className="flex items-center gap-2">
 				<AttachButton onAdd={attachments.add} disabled={submitting} />
