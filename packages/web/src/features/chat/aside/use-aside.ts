@@ -7,6 +7,7 @@ import {
 	useConfirmDiscard,
 } from "../../../components/common/unsaved-changes.tsx";
 import { asideRootBody, leafAfterPost, userMessageBody } from "../chat-api.ts";
+import { asideDraftKey } from "../composer/composer-draft.ts";
 import {
 	validateConversationSearch,
 	withAside,
@@ -29,13 +30,16 @@ export type AsidePane = {
 	quote: string;
 	// Changes whenever another aside or a new draft is opened in the pane.
 	session: number;
-	// The root of the shown aside; undefined for a draft.
-	rootId: string | undefined;
 	// Set when the aside was opened from inside another aside.
 	outerId: string | undefined;
 	thread: Thread;
-	// For the component that has the input of a draft.
-	draftChanges: RefObject<UnsavedChanges | null>;
+	// For the component that has the unsent message: what of it is lost, and by
+	// which navigations.
+	inputLoss: {
+		target: string;
+		isLostBy: (navigation: Navigation) => boolean;
+		changes: RefObject<UnsavedChanges | null>;
+	};
 };
 
 // What the aside pane shows: a new aside's draft, or else the branch through
@@ -95,19 +99,26 @@ export function useAside(
 	const showLeaf = (leafId: string | undefined, replace = false) =>
 		setSearch((search) => withAside(search, leafId), replace);
 
-	const draftChanges = useRef<UnsavedChanges | null>(null);
+	const inputChanges = useRef<UnsavedChanges | null>(null);
 	const confirmDiscard = useConfirmDiscard();
+
+	// The root of the aside that the URL is about after a navigation.
+	const nextRootId = ({ next }: Navigation) => {
+		const { aside } = validateConversationSearch(next.search);
+		return aside === undefined
+			? undefined
+			: asideBranch(conversation.messages, aside)?.root.id;
+	};
 
 	// An edit is kept while the pane shows another aside, and shown again with
 	// its message.
-	const isEditLostBy = (navigation: Navigation) => {
-		if (toAnotherPage(navigation)) return true;
-		const { aside } = validateConversationSearch(navigation.next.search);
-		return (
-			aside === undefined ||
-			asideBranch(conversation.messages, aside) === undefined
-		);
-	};
+	const isEditLostBy = (navigation: Navigation) =>
+		toAnotherPage(navigation) || nextRootId(navigation) === undefined;
+
+	// A new aside stays in the pane whatever aside the URL is about.
+	const isInputLostBy = (navigation: Navigation) =>
+		toAnotherPage(navigation) ||
+		(draft === null && nextRootId(navigation) !== branch?.root.id);
 
 	const leaf = path.at(-1);
 	const position = draft?.sourceId ?? leaf?.id;
@@ -122,10 +133,16 @@ export function useAside(
 		queue,
 		path,
 		target,
+		// A new aside is not saved.
+		draftKey:
+			draft !== null || branch === undefined
+				? undefined
+				: asideDraftKey(conversation.id, branch.root.id),
 		position: position ?? null,
 		enabled: loaded && position !== undefined,
 		editTarget: "the edited message in the aside",
 		isEditLostBy,
+		rootInput: inputChanges,
 		sendBody: (input, generate) =>
 			draft !== null
 				? asideRootBody(draft.sourceId, draft.quote, input, generate)
@@ -143,12 +160,11 @@ export function useAside(
 	});
 
 	const confirmReset = () =>
-		confirmDiscard([thread.editLoss.changes.current, draftChanges.current]);
-	// To be called together with the change of what is shown: the input starts
-	// over from what the pane shows then.
+		confirmDiscard([thread.editLoss.changes.current, inputChanges.current]);
+	// To be called together with the change of what is shown: the input and the
+	// settings start over from what the pane shows then.
 	const reset = () => {
 		nextSession();
-		thread.setSettingsPatch({});
 		thread.stopEdit();
 	};
 
@@ -167,12 +183,18 @@ export function useAside(
 					kind: draft === null ? "branch" : "draft",
 					...source,
 					session,
-					rootId: draft === null ? branch?.root.id : undefined,
 					outerId: isInAside(byId, source.sourceId)
 						? source.sourceId
 						: undefined,
 					thread,
-					draftChanges,
+					inputLoss: {
+						target:
+							draft === null
+								? "the attachments being uploaded in the aside"
+								: "the new aside",
+						isLostBy: isInputLostBy,
+						changes: inputChanges,
+					},
 				};
 
 	return {

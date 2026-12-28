@@ -15,7 +15,6 @@ import { AsideFrame } from "./aside/aside-frame.tsx";
 import { AsideOpenerContext } from "./aside/aside-opener.ts";
 import { AsideInputProvider, AsidePane } from "./aside/aside-pane.tsx";
 import { SelectionAsk } from "./aside/selection-ask.tsx";
-import { conversationDraftKey } from "./composer/composer-draft.ts";
 import { ThreadComposer } from "./composer/thread-composer.tsx";
 import {
 	ConversationHeader,
@@ -197,7 +196,7 @@ export function ConversationPage({
 										thread={main}
 										submitKey={submitKey}
 										autoFocus
-										draftKey={conversationDraftKey(conversationId)}
+										draftKey={main.draftKey}
 									/>
 								</div>
 							</div>
@@ -205,7 +204,7 @@ export function ConversationPage({
 					</ThreadInputs>
 					<ConversationTocPanel panel={tocPanel} toc={toc} />
 					{pane !== null && (
-						<AsideInputProvider conversationId={conversationId} pane={pane}>
+						<AsideInputProvider pane={pane}>
 							<ThreadInputs thread={pane.thread}>
 								<AsideFrame wide={wide} onClose={chat.closeAside}>
 									<AsidePane

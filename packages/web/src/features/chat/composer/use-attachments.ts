@@ -4,29 +4,44 @@ import {
 	type ClipboardEvent,
 	type DragEvent,
 	useCallback,
+	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import { errorMessage } from "../../../api/client.ts";
 import { errorToast } from "../../../lib/error-toast.ts";
-import { uploadBlob } from "../chat-api.ts";
+import { blobExists, uploadBlob } from "../chat-api.ts";
 
 export type PendingAttachment = {
 	key: string;
 	name: string;
 	mediaType: string;
-} & ({ status: "uploading" } | { status: "ready"; part: FilePart });
+} & (
+	| { status: "uploading" }
+	// `restored`: from a draft, and the server may have deleted it meanwhile.
+	| { status: "ready"; part: FilePart; restored: boolean }
+);
 
 const PASTED_NAME = "pasted";
 
-function readyItem(key: string, part: FilePart): PendingAttachment {
+function readyItem(
+	key: string,
+	part: FilePart,
+	restored = false,
+): PendingAttachment {
 	return {
 		key,
 		name: part.filename ?? part.mediaType,
 		mediaType: part.mediaType,
 		status: "ready",
 		part,
+		restored,
 	};
+}
+
+export function readyParts(items: readonly PendingAttachment[]): FilePart[] {
+	return items.flatMap((item) => (item.status === "ready" ? [item.part] : []));
 }
 
 // Whether the files are still `parts`, all of them uploaded.
@@ -55,13 +70,17 @@ function named(file: File): File {
 
 // The files of a message being written: uploaded as soon as they are added,
 // and given as `file` parts once uploaded. A failed upload is dropped with a
-// toast naming the file.
-export function useAttachments(initial: readonly FilePart[] = []) {
+// toast naming the file, and so is a file `restored` from a draft that the
+// server no longer has.
+export function useAttachments(
+	initial: readonly FilePart[] = [],
+	restored = false,
+) {
 	const counter = useRef(0);
 	const nextKey = () => `attachment-${counter.current++}`;
-	const readyItems = (parts: readonly FilePart[]) =>
-		parts.map((part) => readyItem(nextKey(), part));
-	const [items, setItems] = useState(() => readyItems(initial));
+	const readyItems = (parts: readonly FilePart[], restored: boolean) =>
+		parts.map((part) => readyItem(nextKey(), part, restored));
+	const [items, setItems] = useState(() => readyItems(initial, restored));
 
 	const add = useCallback((files: readonly File[]) => {
 		for (const original of files) {
@@ -100,16 +119,43 @@ export function useAttachments(initial: readonly FilePart[] = []) {
 		setItems((current) => current.filter((item) => item.key !== key));
 	}, []);
 
-	// Starts over with `parts`, dropping what is still being uploaded.
-	const reset = (parts: readonly FilePart[] = []) =>
-		setItems(readyItems(parts));
+	const shown = useRef(items);
+	useLayoutEffect(() => {
+		shown.current = items;
+		return () => {
+			shown.current = [];
+		};
+	}, [items]);
+	const checked = useRef(new Set<string>());
+	useEffect(() => {
+		for (const item of items) {
+			const { key, name } = item;
+			if (item.status === "uploading" || !item.restored) continue;
+			if (checked.current.has(key)) continue;
+			checked.current.add(key);
+			blobExists(item.part.blobHash).then(
+				(exists) => {
+					if (exists || !shown.current.some((item) => item.key === key)) return;
+					remove(key);
+					errorToast(
+						`Could not restore the attachment "${name}"`,
+						"The server no longer has the file.",
+					);
+				},
+				() => {
+					// Kept: sending it tells whether the server has it.
+				},
+			);
+		}
+	}, [items, remove]);
 
-	const parts = items.flatMap((item) =>
-		item.status === "ready" ? [item.part] : [],
-	);
+	// Starts over with `parts`, dropping what is still being uploaded.
+	const reset = (parts: readonly FilePart[] = [], restored = false) =>
+		setItems(readyItems(parts, restored));
+
 	return {
 		items,
-		parts,
+		parts: readyParts(items),
 		uploading: items.some((item) => item.status === "uploading"),
 		add,
 		remove,

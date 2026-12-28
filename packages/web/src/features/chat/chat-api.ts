@@ -136,6 +136,17 @@ export function uploadBlob(file: File) {
 	return apiCall(client.api.blobs.$post({ form: { file } }));
 }
 
+// Whether the server still has a blob. Anything but a clear no is a yes, and
+// failing to ask rejects.
+export async function blobExists(hash: string): Promise<boolean> {
+	const response = await client.api.blobs[":hash"].$get(
+		{ param: { hash } },
+		// The browser may still have the blob in its cache.
+		{ init: { method: "HEAD", cache: "no-store" } },
+	);
+	return response.status !== 404;
+}
+
 export function setActiveLeaf(conversationId: string, activeLeafId: string) {
 	return apiCall(
 		client.api.conversations[":id"].$patch({

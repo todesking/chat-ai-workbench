@@ -3,6 +3,10 @@ import { ArrowUp, Square } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { SubmitKey } from "../../../api/types.ts";
 import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
+import {
+	toAnotherPage,
+	useUnsavedChanges,
+} from "../../../components/common/unsaved-changes.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { Textarea } from "../../../components/ui/textarea.tsx";
 import type { MessageInput } from "../chat-api.ts";
@@ -50,6 +54,12 @@ function ComposerWithInput({
 	...props
 }: ComposerFormProps & Omit<ComposerInputOptions, "session">) {
 	const input = useComposerInput({ initialText, initialFiles, draftKey });
+	useUnsavedChanges({
+		// The rest is kept in the draft.
+		unsaved: input.attachments.uploading && !input.submitting,
+		target: "the attachments being uploaded",
+		isLostBy: toAnotherPage,
+	});
 	return <ComposerForm {...props} input={input} />;
 }
 
