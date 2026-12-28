@@ -1,7 +1,8 @@
 import type { SearchSegment } from "@caw/shared";
 import { Link } from "@tanstack/react-router";
-import { Fragment, type ReactNode } from "react";
+import { Fragment } from "react";
 import type { SearchHit, SearchItem } from "../../api/types.ts";
+import { Badge } from "../../components/common/badge.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { formatDateTime } from "../../lib/format.ts";
 import { searchHitLink, searchTitleLink } from "./search-links.ts";
@@ -28,14 +29,6 @@ export function Highlighted({ segments }: { segments: SearchSegment[] }) {
 			// biome-ignore lint/suspicious/noArrayIndexKey: segments never move
 			<Fragment key={index}>{segment.text}</Fragment>
 		),
-	);
-}
-
-function Badge({ children }: { children: ReactNode }) {
-	return (
-		<span className="rounded-full border border-border bg-muted px-2 text-xs text-muted-foreground">
-			{children}
-		</span>
 	);
 }
 
