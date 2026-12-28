@@ -29,6 +29,7 @@ import {
 	setToolOptions,
 	settingsFromForm,
 	settingsPatch,
+	shownErrors,
 	type ToolInfo,
 	toolOptionErrors,
 	toolRows,
@@ -192,6 +193,14 @@ describe("settingsFromForm and settingsPatch", () => {
 			stopSequences: "Enter a JSON array of strings",
 			extraBody: expect.any(String),
 		});
+	});
+
+	it("tells of an empty required field only after a try to submit", () => {
+		const errors = { model: "Required", temperature: "Enter a number" };
+		expect(shownErrors(errors, false)).toEqual({
+			temperature: "Enter a number",
+		});
+		expect(shownErrors(errors, true)).toEqual(errors);
 	});
 
 	it.each([

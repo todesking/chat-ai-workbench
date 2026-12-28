@@ -216,6 +216,28 @@ scene(
 );
 
 scene(
+	"settings-without-model",
+	{
+		checks: [
+			"With the model just cleared, no field is red, there is no error text, and Apply is not dimmed.",
+			"After Apply, the model field has a red border with Required in red under it, and Fix the highlighted fields first. is in red beside the buttons, or under them on the narrow screen.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		await modelField(dialog).click();
+		await page.getByRole("option", { name: "Clear the model" }).click();
+		await expect(modelField(dialog)).not.toHaveText("fake-model");
+		await shot("cleared", { around: [dialog] });
+		await dialog.getByRole("button", { name: "Apply" }).click();
+		await expect(dialog.getByText("Required")).toBeVisible();
+		await shot("applied", { around: [dialog] });
+	},
+);
+
+scene(
 	"preset-diff",
 	{
 		checks: [

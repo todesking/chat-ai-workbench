@@ -158,6 +158,8 @@ function routes(): ApiRoute[] {
 	];
 }
 
+const FIX_FIELDS = "Fix the highlighted fields first.";
+
 async function composer() {
 	const textbox = await screen.findByRole("textbox", { name: "Message" });
 	const form = textbox.closest("form");
@@ -529,15 +531,87 @@ describe("generation settings in a conversation", () => {
 		const dialog = await openComposerSettings();
 		await userEvent.click(await dialog.findByLabelText("Extra body"));
 		await userEvent.paste('{"stream": ');
-		expect(dialog.getByRole("button", { name: "Apply" })).toBeDisabled();
-		expect(dialog.getByText(/^Invalid JSON/)).toBeInTheDocument();
-		expect(dialog.getByLabelText("Extra body")).toHaveAttribute(
-			"aria-invalid",
-			"true",
-		);
+		const expectErrors = () => {
+			expect(dialog.getByText(/^Invalid JSON/)).toBeInTheDocument();
+			expect(dialog.getByLabelText("Extra body")).toBeInvalid();
+			expect(dialog.getByText(FIX_FIELDS)).toBeInTheDocument();
+		};
+		expectErrors();
+		const apply = dialog.getByRole("button", { name: "Apply" });
+		await userEvent.click(apply);
+		expectErrors();
+		expect(apply).toBeEnabled();
 
+		await userEvent.click(dialog.getByLabelText("Extra body"));
 		await userEvent.paste("false}");
-		expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
+		expect(dialog.queryByText(FIX_FIELDS)).toBeNull();
+		await userEvent.click(apply);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	});
+
+	describe("without a model", () => {
+		const twoProviders: ApiRoute[] = [
+			...routes(),
+			[
+				"GET",
+				/^\/api\/providers$/,
+				() => [
+					{ id: "p", name: null, type: "openai" },
+					{ id: "q", name: null, type: "openai" },
+				],
+			],
+			["GET", /^\/api\/providers\/q\/models$/, () => ({ models: [] })],
+		];
+
+		it.each([
+			{
+				where: "the composer",
+				open: openComposerSettings,
+				submit: "Apply",
+			},
+			{
+				where: "Regenerate with changes",
+				open: async () => {
+					await chooseRegenerate("Reply a2", "Regenerate with changes…");
+					return within(await screen.findByRole("dialog"));
+				},
+				submit: "Regenerate",
+			},
+		])(
+			"asks for one in $where only once submitting is tried",
+			async ({ open, submit }) => {
+				const api = mockApi(twoProviders);
+				await renderApp("/c/c1");
+				const dialog = await open();
+				const model = await dialog.findByLabelText("Model");
+				await chooseOption(dialog.getByLabelText("Provider"), "q");
+				expect(model).not.toHaveTextContent("model-a2");
+				const expectNoErrors = () => {
+					expect(model).not.toHaveAttribute("aria-invalid");
+					expect(dialog.queryByText("Required")).toBeNull();
+					expect(dialog.queryByText(FIX_FIELDS)).toBeNull();
+				};
+				expectNoErrors();
+				const button = dialog.getByRole("button", { name: submit });
+				expect(button).toBeEnabled();
+
+				await userEvent.click(button);
+				expect(model).toHaveAccessibleDescription("Required");
+				expect(dialog.getByText(FIX_FIELDS)).toBeInTheDocument();
+				expect(button).toBeEnabled();
+				expect(posts(api)).toEqual([]);
+
+				await chooseModel(model, "other");
+				expectNoErrors();
+				await userEvent.click(button);
+				await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+				if (submit === "Apply") await send("Next");
+				await waitFor(() => expect(posts(api)).toHaveLength(1));
+				expect(posts(api)[0]).toMatchObject({
+					generate: { patch: { provider: "q", model: "other" } },
+				});
+			},
+		);
 	});
 
 	it("regenerates from the reply's generation without loading settings", async () => {

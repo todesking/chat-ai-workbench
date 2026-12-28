@@ -8,7 +8,7 @@ import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
 } from "./generation-settings-editor.tsx";
-import type { FieldErrors } from "./settings-form.ts";
+import { REQUIRED, shownErrors } from "./settings-form.ts";
 
 function presetSettings({
 	presetId: _,
@@ -16,8 +16,6 @@ function presetSettings({
 }: GenerationSettings): PresetSettings {
 	return settings;
 }
-
-const REQUIRED = "Required";
 
 // An open dialog creating a preset or editing `existing`; render it only
 // while it should be shown.
@@ -43,13 +41,7 @@ export function PresetDialog({
 	const [submitted, setSubmitted] = useState(false);
 
 	const nameError = name.trim() === "" ? REQUIRED : undefined;
-	const allErrors: FieldErrors = result.ok ? {} : result.errors;
-	// A new preset starts out empty; "Required" waits for the first save.
-	const errors = submitted
-		? allErrors
-		: Object.fromEntries(
-				Object.entries(allErrors).filter(([, error]) => error !== REQUIRED),
-			);
+	const errors = shownErrors(result.ok ? {} : result.errors, submitted);
 	const shownNameError = submitted ? nameError : undefined;
 	const hasErrors =
 		Object.keys(errors).length > 0 || shownNameError !== undefined;

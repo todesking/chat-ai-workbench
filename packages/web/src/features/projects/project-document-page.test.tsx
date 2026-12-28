@@ -99,8 +99,6 @@ describe("project document page", () => {
 
 		const name = screen.getByRole("textbox", { name: "Name" });
 		await user.clear(name);
-		expect(save).toBeDisabled();
-		expect(screen.getByText("Required")).toBeInTheDocument();
 		await user.type(name, "Notes");
 		await user.type(text, ", world");
 		expect(save).toBeEnabled();
@@ -124,6 +122,51 @@ describe("project document page", () => {
 		expect(screen.getByRole("textbox", { name: "Text" })).toHaveValue(
 			"Hello, world",
 		);
+	});
+
+	it("asks for a name only once saving without one is tried", async () => {
+		let current = memo();
+		const api = mockApi([
+			...routes(() => current),
+			[
+				"PATCH",
+				/^\/api\/projects\/pr1\/documents\/d1$/,
+				({ body }) => {
+					current = { ...current, name: member(body, "name") ?? current.name };
+					const { text: _, ...rest } = current;
+					return rest;
+				},
+			],
+		]);
+		await renderApp("/p/pr1/documents/d1");
+		const user = userEvent.setup();
+		const name = await screen.findByRole("textbox", { name: "Name" });
+		const save = screen.getByRole("button", { name: "Save" });
+		await user.clear(name);
+		expect(screen.queryByText("Required")).toBeNull();
+		expect(save).toBeEnabled();
+		await user.type(name, "{Enter}");
+		expect(name).toHaveAccessibleDescription("Required");
+		await user.type(name, "N");
+		expect(screen.queryByText("Required")).toBeNull();
+		await user.clear(name);
+		expect(name).toHaveAccessibleDescription("Required");
+		await user.click(save);
+		expect(save).toBeEnabled();
+		expect(patches(api)).toEqual([]);
+
+		await user.type(name, "Notes");
+		await user.click(save);
+		expect(
+			await screen.findByRole("heading", { name: "Notes" }),
+		).toBeInTheDocument();
+		expect(patches(api).map((p) => p.body)).toEqual([{ name: "Notes" }]);
+		await waitFor(() => expect(save).toBeDisabled());
+
+		// The next edit starts without errors again.
+		await user.clear(name);
+		expect(save).toBeEnabled();
+		expect(screen.queryByText("Required")).toBeNull();
 	});
 
 	it("sends only what changed", async () => {

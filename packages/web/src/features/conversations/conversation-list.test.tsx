@@ -1261,16 +1261,55 @@ describe("ConversationList", () => {
 				expect(input).toHaveValue("Kept");
 			});
 
-			it("disables Save for blank or unchanged titles", async () => {
+			it("asks for a title only once saving without one is tried", async () => {
+				const api = mockApi(routes(Date.now()));
+				await renderApp("/settings/providers");
+				const { user, dialog } = await openRename("Inside");
+				const save = dialog.getByRole("button", { name: "Save" });
+				const input = dialog.getByRole("textbox", { name: "Title" });
+				const patches = () => api.requests.filter((r) => r.method === "PATCH");
+				await user.clear(input);
+				await user.type(input, "   ");
+				expect(dialog.queryByText("Required")).toBeNull();
+				expect(save).toBeEnabled();
+				await user.click(save);
+				expect(input).toHaveAccessibleDescription("Required");
+				expect(save).toBeEnabled();
+				expect(patches()).toEqual([]);
+
+				await user.type(input, "New name");
+				expect(dialog.queryByText("Required")).toBeNull();
+				await user.click(save);
+				await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+				expect(patches().map((r) => r.body)).toEqual([{ title: "New name" }]);
+			});
+
+			it("disables Save for an untitled conversation left without a title", async () => {
+				mockApi([
+					[
+						"GET",
+						/^\/api\/conversations$/,
+						() => ({
+							items: [conversation.summary("a", { title: null })],
+							nextCursor: null,
+						}),
+					],
+				]);
+				await renderApp("/settings/providers");
+				const { user, dialog } = await openRename("New conversation");
+				const save = dialog.getByRole("button", { name: "Save" });
+				expect(save).toBeDisabled();
+				await user.type(dialog.getByRole("textbox", { name: "Title" }), " ");
+				expect(save).toBeDisabled();
+			});
+
+			it("disables Save for an unchanged title", async () => {
 				mockApi(routes(Date.now()));
 				await renderApp("/settings/providers");
 				const { user, dialog } = await openRename("Inside");
 				const save = dialog.getByRole("button", { name: "Save" });
 				expect(save).toBeDisabled();
 				const input = dialog.getByRole("textbox", { name: "Title" });
-				await user.clear(input);
-				await user.type(input, "   ");
-				expect(save).toBeDisabled();
 				await user.clear(input);
 				await user.type(input, " Inside ");
 				expect(save).toBeDisabled();

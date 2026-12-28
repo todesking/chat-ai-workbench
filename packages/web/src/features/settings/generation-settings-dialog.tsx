@@ -8,7 +8,11 @@ import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
 } from "./generation-settings-editor.tsx";
-import { type FieldErrors, settingsPatch } from "./settings-form.ts";
+import {
+	type FieldErrors,
+	settingsPatch,
+	shownErrors,
+} from "./settings-form.ts";
 
 export type SettingsDialogProps = {
 	title: string;
@@ -43,17 +47,20 @@ function Body({
 	// Kept from the same time as `initial`, so that a change of the settings
 	// while the editor is open is not taken as an edit.
 	const [openedBase] = useState(base);
+	const [submitted, setSubmitted] = useState(false);
 	const patch =
 		result.ok && openedBase !== undefined
 			? settingsPatch(openedBase, result.settings)
 			: undefined;
-	const errors: FieldErrors = !result.ok
+	const allErrors: FieldErrors = !result.ok
 		? result.errors
 		: patch !== undefined && !patch.ok
 			? patch.errors
 			: {};
+	const errors = shownErrors(allErrors, submitted);
 
 	const submit = async () => {
+		setSubmitted(true);
 		if (patch === undefined || !patch.ok) return false;
 		await onSubmit(patch.patch);
 	};
@@ -62,7 +69,7 @@ function Body({
 		<DialogForm
 			size="large"
 			submitLabel={submitLabel}
-			submitDisabled={patch?.ok !== true}
+			submitDisabled={openedBase === undefined}
 			invalid={Object.keys(errors).length > 0}
 			failureTitle={failureTitle}
 			onSubmit={submit}

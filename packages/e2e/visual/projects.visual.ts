@@ -259,6 +259,28 @@ scene(
 	},
 );
 
+scene(
+	"document-without-name",
+	{
+		checks: [
+			"With the name just cleared, its field is not red, and Save is not dimmed.",
+			"After Save, Required is in red under the field, whose border is red.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createProject(api, "Survey");
+		const file = new File(["Ferries"], "Interviews", { type: "text/plain" });
+		const document = await upload(api, id, file);
+		await page.goto(`/p/${id}/documents/${document.id}`);
+		await page.getByRole("textbox", { name: "Name" }).fill("");
+		await shot("cleared");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByText("Required")).toBeVisible();
+		await shot("saved");
+	},
+);
+
 function twoPresetsConfig(llmURL: string): Config {
 	const config = e2eConfig(llmURL);
 	return {

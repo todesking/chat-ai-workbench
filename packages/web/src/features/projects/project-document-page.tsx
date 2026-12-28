@@ -81,6 +81,7 @@ function DocumentEditor({
 	});
 	const formId = useId();
 	const [draft, setDraft] = useState<Draft>({});
+	const [submitted, setSubmitted] = useState(false);
 	const saved = {
 		name: document.name,
 		text: normalizeLineBreaks(document.text),
@@ -99,7 +100,7 @@ function DocumentEditor({
 		changes.text = draft.text;
 	}
 	const dirty = Object.keys(changes).length > 0;
-	const nameError = name.trim() === "" ? "Required" : undefined;
+	const nameMissing = name.trim() === "";
 
 	const save = useAppMutation({
 		...updateProjectDocument,
@@ -126,7 +127,9 @@ function DocumentEditor({
 	});
 
 	const submit = () => {
-		if (!dirty || nameError !== undefined || save.isPending) return;
+		if (!dirty || save.isPending) return;
+		setSubmitted(true);
+		if (nameMissing) return;
 		save.mutate(
 			{
 				projectId: document.projectId,
@@ -136,13 +139,15 @@ function DocumentEditor({
 			},
 			{
 				// Edits made while saving stay unsaved.
-				onSuccess: () =>
+				onSuccess: () => {
+					setSubmitted(false);
 					setDraft((current) => {
 						const next = { ...current };
 						if (next.name === draft.name) delete next.name;
 						if (next.text === draft.text) delete next.text;
 						return next;
-					}),
+					});
+				},
 			},
 		);
 	};
@@ -181,11 +186,7 @@ function DocumentEditor({
 							</a>
 						</Button>
 					)}
-					<SaveButton
-						form={formId}
-						saving={save.isPending}
-						disabled={!dirty || nameError !== undefined}
-					/>
+					<SaveButton form={formId} saving={save.isPending} disabled={!dirty} />
 				</div>
 			}
 		>
@@ -200,7 +201,7 @@ function DocumentEditor({
 			>
 				<TextField
 					label="Name"
-					error={nameError}
+					error={submitted && nameMissing ? "Required" : undefined}
 					maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
 					value={name}
 					onChange={(value) => edit("name", value)}
