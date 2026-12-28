@@ -11,7 +11,7 @@ import {
 	editProviderOptionsJson,
 	providerOptionsView,
 } from "./provider-options.ts";
-import { settingsFromForm } from "./read-settings-form.ts";
+import { sameFields, settingsFromForm } from "./read-settings-form.ts";
 import {
 	fieldOf,
 	providerOptionErrors,
@@ -853,5 +853,73 @@ describe("clearing every parameter", () => {
 			ok: true,
 			patch: { params: null },
 		});
+	});
+});
+
+describe("sameFields", () => {
+	const settings: GenerationSettings = {
+		...base,
+		tools: { web_fetch: { maxChars: 10 }, web_search: {} },
+	};
+	const opened = formFromSettings(settings);
+	const spec = {
+		namespace: "openai",
+		schema: {
+			type: "object",
+			properties: { reasoningEffort: { type: "string" } },
+		},
+	};
+	const same = (form: SettingsForm) => sameFields(form, opened);
+
+	it("is true for the form as opened", () => {
+		expect(same(formFromSettings(structuredClone(settings)))).toBe(true);
+		// Also while it cannot be submitted.
+		const empty = formFromSettings({ provider: "p", model: "" });
+		expect(sameFields({ ...empty }, empty)).toBe(true);
+	});
+
+	it.each([
+		{ model: "other" },
+		{ provider: "other" },
+		{ presetId: undefined },
+		{ system: "Be brief. " },
+		{ params: { ...opened.params, topP: "0.5" } },
+		{ reasoning: "low" },
+		{ stopSequences: "" },
+		{ extraBody: "{" },
+		{ prefetch: "fail" },
+		{ prefetchMaxUrls: "2" },
+		{ compactThreshold: "x" },
+		{ elideToolResultsThreshold: "30000" },
+	] as const)("is false for %o", (change) => {
+		expect(same({ ...opened, ...change })).toBe(false);
+	});
+
+	it("sees through how tools were put back", () => {
+		const without = disableTool(opened, "web_fetch");
+		expect(same(without)).toBe(false);
+		const again = enableTool(without, "web_fetch");
+		expect(same(again)).toBe(false);
+		const json = (text: string) =>
+			same(setToolOptions(again, "web_fetch", editOptionsJson(text)));
+		expect(json('{"maxChars": 10}')).toBe(true);
+		expect(json('{"maxChars": 11}')).toBe(false);
+		expect(json("{")).toBe(false);
+	});
+
+	it("sees through how provider options were put back", () => {
+		const effort = (text: string) => {
+			const view = providerOptionsView(opened.providerOptions, spec);
+			return same({
+				...opened,
+				providerOptions: editProviderOption(view, "reasoningEffort", text),
+			});
+		};
+		expect(effort("high")).toBe(false);
+		expect(effort("low")).toBe(true);
+		const view = providerOptionsView(opened.providerOptions, spec);
+		expect(
+			same({ ...opened, providerOptions: editProviderOptionsJson(view, "{") }),
+		).toBe(false);
 	});
 });

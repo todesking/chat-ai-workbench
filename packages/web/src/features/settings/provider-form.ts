@@ -1,4 +1,4 @@
-import { hasConnectionFields } from "@caw/shared";
+import { hasConnectionFields, jsonEquals } from "@caw/shared";
 import type { Provider, ProviderBody, ProviderType } from "../../api/types.ts";
 
 export const PROVIDER_TYPES = [
@@ -140,6 +140,20 @@ export function withIdCandidate(
 
 export function newProviderForm(takenIds: readonly string[]): ProviderForm {
 	return withIdCandidate(emptyProviderForm(), takenIds);
+}
+
+// Whether anything was entered since the form was `opened`. An ID that follows
+// the name and the type was not.
+export function isProviderFormChanged(
+	form: ProviderForm,
+	opened: ProviderForm,
+): boolean {
+	const entered = {
+		...form,
+		id: form.idEdited ? form.id : opened.id,
+		idEdited: opened.idEdited,
+	};
+	return !jsonEquals(entered, opened);
 }
 
 export function secretNameOf(form: ProviderForm): string {

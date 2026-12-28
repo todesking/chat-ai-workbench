@@ -4,6 +4,7 @@ import {
 	describeApiKey,
 	emptyProviderForm,
 	formFromProvider,
+	isProviderFormChanged,
 	newProviderForm,
 	type ProviderForm,
 	providerIdCandidate,
@@ -364,6 +365,46 @@ describe("formFromProvider", () => {
 		expect(
 			formFromProvider({ id: "p", name: null, type: "openai" }),
 		).toMatchObject({ name: "", apiKeyMode: "none" });
+	});
+});
+
+describe("isProviderFormChanged", () => {
+	it("is false for an ID that only follows the form", () => {
+		const opened = newProviderForm([]);
+		expect(isProviderFormChanged(opened, opened)).toBe(false);
+		// Another provider took the ID meanwhile.
+		const moved = withIdCandidate(opened, ["openai"]);
+		expect(moved.id).toBe("openai-2");
+		expect(isProviderFormChanged(moved, opened)).toBe(false);
+		const named = withIdCandidate({ ...opened, name: "Work" }, []);
+		expect(isProviderFormChanged(named, opened)).toBe(true);
+		const cleared = withIdCandidate({ ...named, name: "" }, []);
+		expect(isProviderFormChanged(cleared, opened)).toBe(false);
+	});
+
+	it("is true for an ID typed in, until it is put back", () => {
+		const opened = newProviderForm([]);
+		const typed = { ...opened, id: "mine", idEdited: true };
+		expect(isProviderFormChanged(typed, opened)).toBe(true);
+		expect(isProviderFormChanged({ ...typed, id: opened.id }, opened)).toBe(
+			false,
+		);
+	});
+
+	it.each([
+		{ name: "Work" },
+		{ type: "anthropic" },
+		{ baseURL: "http://localhost" },
+		{ headers: "A: 1" },
+		{ models: "m" },
+		{ apiKeyMode: "env" },
+		{ secretName: "shared" },
+		{ secretValue: "sk-1" },
+		{ envName: "KEY" },
+		{ command: "[]" },
+	] as const)("is true for %o", (change) => {
+		const opened = formFromProvider({ id: "p", name: null, type: "openai" });
+		expect(isProviderFormChanged({ ...opened, ...change }, opened)).toBe(true);
 	});
 });
 

@@ -2,6 +2,7 @@ import {
 	type GenerationSettings,
 	GenerationSettingsSchema,
 	type JsonObject,
+	jsonEquals,
 	type PrefetchUrls,
 } from "@caw/shared";
 import { readProviderOptions } from "./provider-options.ts";
@@ -210,4 +211,35 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 		return { ok: false, errors };
 	}
 	return { ok: true, settings: result.data };
+}
+
+// The values of the fields; undefined when options cannot be read.
+function fieldValues({
+	source: _,
+	presetId = "",
+	tools,
+	providerOptions,
+	...texts
+}: SettingsForm): JsonObject | undefined {
+	const provider = readProviderOptions(providerOptions);
+	if (!provider.ok) return undefined;
+	const toolOptions: Record<string, JsonObject> = {};
+	for (const { name, options } of tools) {
+		const result = readToolOptions(options);
+		if (!result.ok) return undefined;
+		toolOptions[name] = result.value;
+	}
+	return {
+		...texts,
+		presetId,
+		providerOptions: provider.value ?? null,
+		tools: toolOptions,
+	};
+}
+
+// Whether an edited form has every field as `opened`, made from settings, has:
+// the order of the tools and how options were typed do not matter.
+export function sameFields(form: SettingsForm, opened: SettingsForm): boolean {
+	const values = fieldValues(form);
+	return values !== undefined && jsonEquals(values, fieldValues(opened));
 }
