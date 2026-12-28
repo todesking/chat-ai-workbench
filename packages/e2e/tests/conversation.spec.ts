@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import {
 	createConversation,
+	createProject,
 	getConversation,
 	sendMessage,
 	waitForConversation,
@@ -113,6 +114,57 @@ test("titles a new conversation in the sidebar and the header", async ({
 		sidebar(page).getByRole("link", { name: "Trip to Kyoto" }),
 	).toBeVisible();
 });
+
+for (const [screen, width] of [
+	["wide", 1280],
+	["narrow", 390],
+	["very narrow", 320],
+] as const) {
+	test(`keeps the header's icons whole beside long names on a ${screen} screen`, async ({
+		page,
+		api,
+	}) => {
+		await page.setViewportSize({ width, height: 800 });
+		const project = await createProject(api, "Field notes ".repeat(12).trim());
+		const { id } = await createConversation(api, {
+			title: "How do the ferries run in the rainy season? ".repeat(4).trim(),
+			projectId: project.id,
+		});
+		await page.goto(`/c/${id}`);
+		const header = mainThread(page).locator("header");
+		const crumb = header.getByRole("link", { name: project.name });
+		await expect(crumb).toBeVisible();
+		const name = crumb.getByText(project.name);
+		const title = header.getByRole("heading", { level: 1 });
+		const toc = header.getByRole("button", { name: "Table of contents" });
+		const generations = header.getByRole("link", { name: "Generations" });
+		for (const cut of [name, title]) {
+			expect(
+				await cut.evaluate((e) => e.scrollWidth - e.clientWidth),
+			).toBeGreaterThan(0);
+		}
+
+		const rect = async (locator: Locator) => {
+			const box = await locator.boundingBox();
+			if (box === null) throw new Error("Not visible");
+			return { ...box, right: box.x + box.width };
+		};
+		const folder = await rect(crumb.locator("svg"));
+		expect([folder.width, folder.height]).toEqual([16, 16]);
+		const tocBox = await rect(toc);
+		const generationsBox = await rect(generations);
+		for (const box of [tocBox, generationsBox]) {
+			expect([box.width, box.height]).toEqual([28, 28]);
+		}
+		const nameBox = await rect(name);
+		const titleBox = await rect(title);
+		expect(folder.right).toBeLessThan(nameBox.x);
+		expect(nameBox.right).toBeLessThan(titleBox.x);
+		expect(titleBox.right).toBeLessThan(tocBox.x);
+		expect(generationsBox.x - tocBox.right).toBeCloseTo(4, 1);
+		expect(generationsBox.right).toBeLessThanOrEqual(width);
+	});
+}
 
 test("titles a new conversation whose reply comes at once", async ({
 	page,

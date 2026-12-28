@@ -2,6 +2,7 @@ import type { Config, ContentPart } from "@caw/shared";
 import type { Locator, Page } from "@playwright/test";
 import {
 	createConversation,
+	createProject,
 	importConversation,
 	postedMessage,
 	regenerate,
@@ -114,6 +115,52 @@ scene(
 		await message.getByRole("button", { name: "Regenerate" }).click();
 		await expect(page.getByRole("menu")).toBeVisible();
 		await shot("menu", { around: [page.getByRole("menu")], margin: 100 });
+	},
+);
+
+scene(
+	"header",
+	{
+		checks: [
+			"A thin line parts the header from the thread, at its top and when scrolled, and nothing of the thread shows above it.",
+			"The first message is clear of the line, not touching it.",
+			"The two icons at the right are close together as a pair, apart from the title, and level with it.",
+			"In a project, a muted folder icon comes before the project's name, level with it, and the icon is whole where the name is cut off.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const project = await createProject(
+			api,
+			"Field notes of the East African coast survey",
+		);
+		const header = mainThread(page).locator("header");
+		for (const [name, projectId] of [
+			["", undefined],
+			["in-project", project.id],
+		] as const) {
+			const { conversationId } = await importConversation(api, {
+				title: "How do the ferries run in the rainy season of the islands?",
+				projectId,
+				source: { service: "chatgpt", id: projectId ?? "outside" },
+				messages: [
+					{ key: "question1", role: "user", content: "When do they leave?" },
+					{ key: "answer1", role: "assistant", content: paragraphs(6) },
+					{ key: "question2", role: "user", content: "And the luggage?" },
+					{ key: "answer2", role: "assistant", content: paragraphs(12) },
+				],
+			});
+			await page.goto(`/c/${conversationId}`);
+			await expect(assistantMessages(page)).toHaveCount(2);
+			await expect(
+				header.getByRole("link", { name: project.name }),
+			).toHaveCount(projectId === undefined ? 0 : 1);
+			await wheel(page, mainThread(page), -10_000);
+			await settledScrollTop(mainThread(page));
+			await shot(name);
+			await wheel(page, mainThread(page), 150);
+			await settledScrollTop(mainThread(page));
+			await shot(`${name === "" ? "" : `${name}-`}scrolled`);
+		}
 	},
 );
 

@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Activity, ChevronRight, ListTree, Search } from "lucide-react";
+import {
+	Activity,
+	ChevronRight,
+	FolderClosed,
+	ListTree,
+	Search,
+} from "lucide-react";
 import type { Ref } from "react";
 import { projectQuery } from "../../api/queries.ts";
 import type { ConversationDetail } from "../../api/types.ts";
@@ -20,10 +26,14 @@ function ProjectCrumb({ projectId }: { projectId: string }) {
 			<Link
 				to="/p/$projectId"
 				params={{ projectId }}
-				className="max-w-1/3 shrink-0 truncate text-sm text-muted-foreground hover:text-foreground hover:underline @max-xs:max-w-1/4"
+				className="flex max-w-1/3 shrink-0 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
 				title={project.data.name}
 			>
-				{project.data.name}
+				<FolderClosed
+					aria-hidden
+					className="size-4 shrink-0 text-muted-foreground"
+				/>
+				<span className="min-w-0 truncate">{project.data.name}</span>
 			</Link>
 			<ChevronRight
 				aria-hidden
@@ -101,7 +111,7 @@ export function ConversationHeader({
 	return (
 		<header
 			ref={ref}
-			className="@container sticky top-0 z-10 bg-background px-6 pt-6 pb-3"
+			className="@container sticky top-0 z-10 border-b bg-background px-6 pt-6 pb-3"
 		>
 			<div className="flex flex-wrap items-center gap-x-4 gap-y-2 @max-md:gap-x-2">
 				<div className="flex min-w-0 flex-1 items-center gap-2 @max-md:gap-1">
@@ -127,18 +137,20 @@ export function ConversationHeader({
 						/>
 					</div>
 				)}
-				<IconTooltip label="Table of contents">
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Table of contents"
-						aria-pressed={tocPressed}
-						onClick={onToggleToc}
-					>
-						<ListTree />
-					</Button>
-				</IconTooltip>
-				<GenerationsLink conversationId={conversation.id} />
+				<div className="flex shrink-0 items-center gap-1">
+					<IconTooltip label="Table of contents">
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Table of contents"
+							aria-pressed={tocPressed}
+							onClick={onToggleToc}
+						>
+							<ListTree />
+						</Button>
+					</IconTooltip>
+					<GenerationsLink conversationId={conversation.id} />
+				</div>
 			</div>
 		</header>
 	);

@@ -176,7 +176,7 @@ export function ConversationPage({
 								tocPressed={tocPanel.pressed}
 								onToggleToc={tocPanel.toggle}
 							/>
-							<div className="flex flex-1 flex-col gap-6 px-6 pb-6">
+							<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
 								<ThreadMessages thread={main} context={threadContext} />
 								<div ref={end.ref} />
 							</div>

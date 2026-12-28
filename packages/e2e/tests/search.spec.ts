@@ -708,7 +708,7 @@ test.describe("the header of a conversation opened from the search", () => {
 							projectId === undefined ? 190 : 110,
 						);
 						expect(heading.right).toBeLessThanOrEqual(toc.x);
-						expect(toc.right).toBeLessThanOrEqual(generations.x);
+						expect(generations.x - toc.right).toBeCloseTo(4, 1);
 						expect(generations.right).toBeLessThanOrEqual(box.right);
 						expect(toc.y).toBeLessThan(heading.bottom);
 						expect(generations.y).toBeLessThan(heading.bottom);
@@ -730,8 +730,8 @@ test.describe("the header of a conversation opened from the search", () => {
 						expect(clear.right).toBeLessThanOrEqual(box.right);
 						expect(clear.bottom).toBeLessThanOrEqual(box.bottom);
 					}
-					// One line without a search.
-					expect(heights).toEqual([64]);
+					// One line without a search, and the border.
+					expect(heights).toEqual([65]);
 				}
 			}
 		});
