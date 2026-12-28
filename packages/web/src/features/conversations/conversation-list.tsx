@@ -1,18 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Ellipsis, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { conversationListQuery, projectListQuery } from "../../api/queries.ts";
 import type { ConversationSummary } from "../../api/types.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
-import { Button } from "../../components/ui/button.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu.tsx";
+import { MenuRow } from "../../components/common/menu-row.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import {
@@ -69,12 +64,17 @@ function ConversationItem({
 	const title = conversation.title ?? UNTITLED;
 	const mark = conversationMark(conversation, open);
 	return (
-		<li className="relative">
+		<MenuRow
+			label={`Actions for ${title}`}
+			menu={
+				<ConversationMenuItems conversation={conversation} actions={actions} />
+			}
+		>
 			<Link
 				to="/c/$conversationId"
 				params={{ conversationId: conversation.id }}
 				activeOptions={{ includeSearch: false }}
-				className="flex items-center gap-1 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent"
+				className="flex items-center gap-1 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent no-hover:pr-2"
 				activeProps={{ className: "bg-sidebar-accent font-medium" }}
 				title={title}
 			>
@@ -94,25 +94,7 @@ function ConversationItem({
 					</>
 				)}
 			</Link>
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						className="absolute top-1/2 right-1 -translate-y-1/2"
-						aria-label={`Actions for ${title}`}
-					>
-						<Ellipsis />
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start">
-					<ConversationMenuItems
-						conversation={conversation}
-						actions={actions}
-					/>
-				</DropdownMenuContent>
-			</DropdownMenu>
-		</li>
+		</MenuRow>
 	);
 }
 

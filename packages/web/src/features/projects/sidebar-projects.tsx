@@ -2,7 +2,7 @@ import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronRight, Ellipsis, FolderClosed, Plus } from "lucide-react";
+import { ChevronRight, FolderClosed, Plus } from "lucide-react";
 import { useState } from "react";
 import { updateProject } from "../../api/mutations.ts";
 import { projectListQuery } from "../../api/queries.ts";
@@ -10,14 +10,10 @@ import type { Project } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
+import { MenuRow } from "../../components/common/menu-row.tsx";
 import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu.tsx";
+import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
 import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
 import { NewProjectDialog } from "./new-project-dialog.tsx";
 import { useOpenProjectId } from "./open-project.ts";
@@ -39,12 +35,27 @@ function ProjectItem({
 	onDelete: (project: Project) => void;
 }) {
 	return (
-		<li className="relative">
+		<MenuRow
+			label={`Actions for ${project.name}`}
+			menu={
+				<>
+					<DropdownMenuItem onSelect={() => onRename(project)}>
+						Rename…
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						variant="destructive"
+						onSelect={() => onDelete(project)}
+					>
+						Delete…
+					</DropdownMenuItem>
+				</>
+			}
+		>
 			<Link
 				to="/p/$projectId"
 				params={{ projectId: project.id }}
 				className={cn(
-					"flex items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent",
+					"flex items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-sm hover:bg-sidebar-accent no-hover:pr-2",
 					open && "bg-sidebar-accent font-medium",
 				)}
 				// The project page's link is current on its own; a
@@ -58,30 +69,7 @@ function ProjectItem({
 				/>
 				<span className="min-w-0 flex-1 truncate">{project.name}</span>
 			</Link>
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						className="absolute top-1/2 right-1 -translate-y-1/2"
-						aria-label={`Actions for ${project.name}`}
-					>
-						<Ellipsis />
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start">
-					<DropdownMenuItem onSelect={() => onRename(project)}>
-						Rename…
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						variant="destructive"
-						onSelect={() => onDelete(project)}
-					>
-						Delete…
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
-		</li>
+		</MenuRow>
 	);
 }
 
