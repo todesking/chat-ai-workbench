@@ -2,14 +2,10 @@ import { ArrowLeft, X } from "lucide-react";
 import { createContext, type ReactNode, useContext } from "react";
 import type { SubmitKey } from "../../../api/types.ts";
 import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
-import {
-	toAnotherPage,
-	useUnsavedChanges,
-} from "../../../components/common/unsaved-changes.tsx";
+import { useUnsavedChanges } from "../../../components/common/unsaved-changes.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { isEmptyPatch } from "../../settings/settings-patch.ts";
 import { asideComposerText } from "../chat-api.ts";
-import { asideDraftKey } from "../composer/composer-draft.ts";
 import { ThreadComposer } from "../composer/thread-composer.tsx";
 import {
 	type ComposerInput,
@@ -28,11 +24,9 @@ const AsideInputContext = createContext<ComposerInput | null>(null);
 // of the pane, which is another element on wide and narrow screens, so that
 // the message stays when the width changes.
 export function AsideInputProvider({
-	conversationId,
 	pane,
 	children,
 }: {
-	conversationId: string;
 	pane: AsidePaneState;
 	children: ReactNode;
 }) {
@@ -40,25 +34,22 @@ export function AsideInputProvider({
 		// Not a `key` on this component, which would slide the narrow screen's
 		// sheet in again whenever another aside is opened in it.
 		session: pane.session,
-		// Drafts of an aside not created yet are not saved.
-		draftKey:
-			pane.rootId === undefined
-				? undefined
-				: asideDraftKey(conversationId, pane.rootId),
+		draftKey: pane.thread.draftKey,
 		initialText:
 			pane.kind === "draft" ? asideComposerText(pane.quote) : undefined,
 	});
 	useUnsavedChanges(
 		{
 			unsaved:
-				pane.kind === "draft" &&
 				!input.submitting &&
-				(input.changed || !isEmptyPatch(pane.thread.settingsPatch)),
-			target: "the new aside",
-			// It stays in the pane whatever aside the URL is about.
-			isLostBy: toAnotherPage,
+				(pane.kind === "draft"
+					? input.changed || !isEmptyPatch(pane.thread.settingsPatch)
+					: // The rest is kept in the draft.
+						input.attachments.uploading),
+			target: pane.inputLoss.target,
+			isLostBy: pane.inputLoss.isLostBy,
 		},
-		pane.draftChanges,
+		pane.inputLoss.changes,
 	);
 	return <AsideInputContext value={input}>{children}</AsideInputContext>;
 }

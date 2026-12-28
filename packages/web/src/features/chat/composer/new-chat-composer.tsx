@@ -1,16 +1,13 @@
-import {
-	DEFAULT_SUBMIT_KEY,
-	type JsonObject,
-	presetToSettings,
-} from "@caw/shared";
+import { DEFAULT_SUBMIT_KEY, presetToSettings } from "@caw/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { invalidateChanged } from "../../../api/changed-queries.ts";
 import { errorMessage, toApiError } from "../../../api/client.ts";
 import { appSettingsQuery, presetsQuery } from "../../../api/queries.ts";
 import { useAppMutation } from "../../../api/use-app-mutation.ts";
 import { useMounted } from "../../../lib/use-mounted.ts";
+import { applicablePatch } from "../../settings/settings-patch.ts";
 import {
 	createConversation,
 	fetchConversation,
@@ -23,6 +20,7 @@ import { navigateAsSent } from "../use-opening-reply.ts";
 import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 import { ComposerSettingsDialogs } from "./composer-settings-dialogs.tsx";
+import { useDraftSettings } from "./use-draft-settings.ts";
 
 type CreatedConversation = Awaited<ReturnType<typeof createConversation>>;
 
@@ -56,7 +54,7 @@ export function NewChatComposer({
 	const submitKey = settings.data?.ui.submitKey ?? DEFAULT_SUBMIT_KEY;
 	// Reused when the conversation was created but sending the message failed.
 	const created = useRef<CreatedConversation | null>(null);
-	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
+	const [settingsPatch, setSettingsPatch] = useDraftSettings(draftKey);
 	const projectId = project?.id;
 
 	const presets = useQuery(presetsQuery);
@@ -87,7 +85,7 @@ export function NewChatComposer({
 				conversation.id,
 				null,
 				input,
-				generateRequest(settingsPatch),
+				generateRequest(applicablePatch(base, settingsPatch)),
 			);
 			return { conversation, result };
 		},

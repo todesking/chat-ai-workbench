@@ -1,17 +1,37 @@
+import type { FilePart } from "@caw/shared";
 import {
+	act,
 	fireEvent,
-	render,
+	render as renderBare,
 	screen,
 	waitFor,
 	within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SubmitKey } from "../../../api/types.ts";
 import { Toaster } from "../../../components/ui/sonner.tsx";
-import { mockApi } from "../../../test-utils.tsx";
+import {
+	deferred,
+	mockApi,
+	UnsavedChangesHarness,
+} from "../../../test-utils.tsx";
 import { Composer } from "./composer.tsx";
+import {
+	type Draft,
+	HOME_DRAFT_KEY,
+	projectDraftKey,
+	readDraft,
+	updateDraft,
+} from "./composer-draft.ts";
+
+const KEY = HOME_DRAFT_KEY;
+const OTHER_KEY = projectDraftKey("p1");
+
+const render = (ui: ReactNode) =>
+	renderBare(ui, { wrapper: UnsavedChangesHarness });
 
 function setup(submitKey: SubmitKey, onSubmit = vi.fn(async () => {})) {
 	render(<Composer submitKey={submitKey} onSubmit={onSubmit} />);
@@ -223,22 +243,22 @@ describe("Composer", () => {
 				<Composer
 					submitKey="enter"
 					onSubmit={vi.fn(async () => {})}
-					draftKey="k1"
+					draftKey={KEY}
 					initialText="initial"
 				/>,
 			);
 			expect(message()).toHaveValue("initial");
 			await userEvent.clear(message());
-			expect(sessionStorage.getItem("k1")).toBeNull();
+			expect(readDraft(KEY)).toBeUndefined();
 			await userEvent.type(message(), "draft");
-			expect(sessionStorage.getItem("k1")).toBe("draft");
+			expect(readDraft(KEY)?.text).toBe("draft");
 			unmount();
 
 			render(
 				<Composer
 					submitKey="enter"
 					onSubmit={vi.fn(async () => {})}
-					draftKey="k1"
+					draftKey={KEY}
 					initialText="initial"
 				/>,
 			);
@@ -250,29 +270,29 @@ describe("Composer", () => {
 			const onSubmit = vi.fn(async () => {
 				if (fail) throw new Error("failed");
 			});
-			render(<Composer submitKey="enter" onSubmit={onSubmit} draftKey="k1" />);
+			render(<Composer submitKey="enter" onSubmit={onSubmit} draftKey={KEY} />);
 			await userEvent.type(message(), "hello{Enter}");
 			await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
 			expect(message()).toHaveValue("hello");
-			expect(sessionStorage.getItem("k1")).toBe("hello");
+			expect(readDraft(KEY)?.text).toBe("hello");
 
 			fail = false;
 			await userEvent.type(message(), "{Enter}");
 			await waitFor(() => expect(message()).toHaveValue(""));
-			expect(sessionStorage.getItem("k1")).toBeNull();
+			expect(readDraft(KEY)).toBeUndefined();
 		});
 
 		it("removes the draft when the send unmounts the composer", async () => {
 			let unmountComposer = () => {};
 			const onSubmit = vi.fn(async () => unmountComposer());
 			const { unmount } = render(
-				<Composer submitKey="enter" onSubmit={onSubmit} draftKey="k1" />,
+				<Composer submitKey="enter" onSubmit={onSubmit} draftKey={KEY} />,
 			);
 			unmountComposer = unmount;
 			await userEvent.type(message(), "hello");
-			expect(sessionStorage.getItem("k1")).toBe("hello");
+			expect(readDraft(KEY)?.text).toBe("hello");
 			await userEvent.keyboard("{Enter}");
-			await waitFor(() => expect(sessionStorage.getItem("k1")).toBeNull());
+			await waitFor(() => expect(readDraft(KEY)).toBeUndefined());
 		});
 
 		it("does not save without draftKey", async () => {
@@ -282,7 +302,7 @@ describe("Composer", () => {
 		});
 
 		it("shows the draft of another key and keeps the text when a key is set", async () => {
-			sessionStorage.setItem("k2", "second");
+			updateDraft(OTHER_KEY, { text: "second" });
 			const composer = (draftKey: string | undefined) => (
 				<Composer
 					submitKey="enter"
@@ -292,15 +312,15 @@ describe("Composer", () => {
 			);
 			const { rerender } = render(composer(undefined));
 			await userEvent.type(message(), "unsaved");
-			rerender(composer("k1"));
+			rerender(composer(KEY));
 			expect(message()).toHaveValue("unsaved");
-			expect(sessionStorage.getItem("k1")).toBeNull();
+			expect(readDraft(KEY)).toBeUndefined();
 			await userEvent.type(message(), "!");
-			expect(sessionStorage.getItem("k1")).toBe("unsaved!");
+			expect(readDraft(KEY)?.text).toBe("unsaved!");
 
-			rerender(composer("k2"));
+			rerender(composer(OTHER_KEY));
 			expect(message()).toHaveValue("second");
-			rerender(composer("k1"));
+			rerender(composer(KEY));
 			expect(message()).toHaveValue("unsaved!");
 		});
 
@@ -318,7 +338,7 @@ describe("Composer", () => {
 			try {
 				const onSubmit = vi.fn(async () => {});
 				render(
-					<Composer submitKey="enter" onSubmit={onSubmit} draftKey="k1" />,
+					<Composer submitKey="enter" onSubmit={onSubmit} draftKey={KEY} />,
 				);
 				await userEvent.type(message(), "hello{Enter}");
 				expect(onSubmit).toHaveBeenCalledWith({ text: "hello", files: [] });
@@ -447,24 +467,136 @@ describe("Composer", () => {
 			expect(onSubmit).toHaveBeenCalledWith({ text: "see", files: [part] });
 		});
 
-		it("clears the attachments when the draft key changes", async () => {
-			mockUploads();
-			const composer = (draftKey: string) => (
-				<Composer
-					submitKey="enter"
-					onSubmit={vi.fn(async () => {})}
-					draftKey={draftKey}
-				/>
+		describe("in drafts", () => {
+			afterEach(() => {
+				sessionStorage.clear();
+			});
+
+			const composer = (draftKey = KEY, onSubmit = vi.fn(async () => {})) => (
+				<>
+					<Composer submitKey="enter" onSubmit={onSubmit} draftKey={draftKey} />
+					<Toaster />
+				</>
 			);
-			const { rerender } = render(composer("k1"));
-			await userEvent.upload(screen.getByLabelText("Files to attach"), png());
-			expect(
-				await screen.findByRole("list", { name: "Attachments to send" }),
-			).toBeInTheDocument();
-			rerender(composer("k2"));
-			expect(
-				screen.queryByRole("list", { name: "Attachments to send" }),
-			).toBeNull();
+			const file = (name: string, hash: string): FilePart => ({
+				type: "file",
+				blobHash: hash.repeat(64),
+				mediaType: "text/plain",
+				filename: name,
+			});
+			const saveFiles = (key: string, ...files: Draft["files"]) =>
+				updateDraft(key, { text: "With files", files });
+			const savedNames = (key = KEY) =>
+				readDraft(key)?.files.map((part) => part.filename);
+			const attached = () =>
+				within(
+					screen.queryByRole("list", { name: "Attachments to send" }) ??
+						document.createElement("ul"),
+				)
+					.queryAllByRole("listitem")
+					.map((item) => item.textContent);
+			const mockHead = (answer: (hash: string) => unknown) =>
+				mockApi([
+					[
+						"HEAD",
+						/^\/api\/blobs\/(.+)$/,
+						({ params }) => answer(params[0] ?? ""),
+					],
+				]);
+			const checks = (api: ReturnType<typeof mockApi>) =>
+				api.requests.filter((r) => r.method === "HEAD").length;
+
+			it("saves the files once uploaded, and shows those of the key", async () => {
+				mockUploads();
+				saveFiles(OTHER_KEY);
+				const { rerender } = render(composer());
+				await userEvent.upload(screen.getByLabelText("Files to attach"), png());
+				await waitFor(() => expect(savedNames()).toEqual(["shot.png"]));
+				rerender(composer(OTHER_KEY));
+				expect(attached()).toEqual([]);
+				expect(savedNames(OTHER_KEY)).toEqual([]);
+				rerender(composer());
+				expect(attached()).toEqual(["shot.png"]);
+				await userEvent.click(
+					screen.getByRole("button", { name: "Remove shot.png" }),
+				);
+				expect(readDraft(KEY)).toBeUndefined();
+			});
+
+			it("restores the files and sends them, but not again", async () => {
+				const api = mockHead(() => undefined);
+				saveFiles(KEY, file("a.txt", "a"), file("b.txt", "b"));
+				const onSubmit = vi.fn(async () => {});
+				render(composer(KEY, onSubmit));
+				expect(attached()).toEqual(["a.txt", "b.txt"]);
+				await waitFor(() => expect(checks(api)).toBe(2));
+				await userEvent.click(screen.getByRole("button", { name: "Send" }));
+				expect(onSubmit).toHaveBeenCalledWith({
+					text: "With files",
+					files: [file("a.txt", "a"), file("b.txt", "b")],
+				});
+				await waitFor(() => expect(attached()).toEqual([]));
+				expect(readDraft(KEY)).toBeUndefined();
+				expect(checks(api)).toBe(2);
+			});
+
+			it("drops the files that the server no longer has and tells of them", async () => {
+				mockHead((hash) =>
+					hash.startsWith("a")
+						? new Response(null, { status: 404 })
+						: undefined,
+				);
+				saveFiles(KEY, file("a.txt", "a"), file("b.txt", "b"));
+				render(composer());
+				expect(
+					await screen.findByText('Could not restore the attachment "a.txt"'),
+				).toBeInTheDocument();
+				expect(attached()).toEqual(["b.txt"]);
+				expect(savedNames()).toEqual(["b.txt"]);
+				expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
+					"With files",
+				);
+			});
+
+			it.each([
+				["the server fails", () => new Response(null, { status: 500 })],
+				[
+					"it cannot be reached",
+					() => {
+						throw new TypeError("Failed to fetch");
+					},
+				],
+			])("keeps the files when %s", async (_, answer) => {
+				const api = mockHead(answer);
+				saveFiles(KEY, file("a.txt", "a"));
+				render(composer());
+				await waitFor(() => expect(checks(api)).toBe(1));
+				await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+				expect(attached()).toEqual(["a.txt"]);
+				expect(savedNames()).toEqual(["a.txt"]);
+				expect(screen.queryByText(/Could not restore/)).toBeNull();
+			});
+
+			it("does not tell of a file of another draft than the one shown", async () => {
+				const gate = deferred();
+				const api = mockHead(async () => {
+					await gate.promise;
+					return new Response(null, { status: 404 });
+				});
+				saveFiles(KEY, file("a.txt", "a"));
+				const { rerender } = render(composer());
+				await waitFor(() => expect(checks(api)).toBe(1));
+				rerender(composer(OTHER_KEY));
+				gate.resolve();
+				await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+				expect(screen.queryByText(/Could not restore/)).toBeNull();
+				// It is told once the draft is shown again.
+				rerender(composer());
+				expect(
+					await screen.findByText('Could not restore the attachment "a.txt"'),
+				).toBeInTheDocument();
+				expect(attached()).toEqual([]);
+			});
 		});
 	});
 });

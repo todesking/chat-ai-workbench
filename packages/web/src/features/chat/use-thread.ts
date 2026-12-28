@@ -1,6 +1,6 @@
 import type { JsonObject } from "@caw/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { effectiveSettingsQuery } from "../../api/queries.ts";
 import type {
@@ -14,6 +14,7 @@ import {
 	type UnsavedChanges,
 	useConfirmDiscard,
 } from "../../components/common/unsaved-changes.tsx";
+import { applicablePatch } from "../settings/settings-patch.ts";
 import {
 	abortGeneration,
 	addPostedMessages,
@@ -25,6 +26,7 @@ import {
 	type RegenerateTarget,
 	regenerateBody,
 } from "./chat-api.ts";
+import { useDraftSettings } from "./composer/use-draft-settings.ts";
 import { runningGeneration } from "./conversation-status.ts";
 import { leafAfterSwitch, siblingsOf } from "./conversation-tree.ts";
 import type { LiveGeneration } from "./generation-events.ts";
@@ -63,6 +65,8 @@ type ThreadOptions = {
 	// What the thread shows, null for nothing. A post answered when it is no
 	// longer what it was made in leaves the thread alone.
 	target: string | null;
+	// Where the unsent message is saved, if it is.
+	draftKey: string | undefined;
 	// Where the next message goes (and whose effective settings it starts
 	// from); null for a new root.
 	position: string | null;
@@ -72,6 +76,9 @@ type ThreadOptions = {
 	// whether a navigation loses it.
 	editTarget: string;
 	isEditLostBy: (navigation: Navigation) => boolean;
+	// The unsent message, if it belongs to the first message of the path and so
+	// goes away with it.
+	rootInput?: RefObject<UnsavedChanges | null>;
 	sendBody: (
 		input: MessageInput,
 		generate: GenerateRequest,
@@ -88,10 +95,12 @@ export function useThread({
 	queue,
 	path,
 	target,
+	draftKey,
 	position,
 	enabled,
 	editTarget,
 	isEditLostBy,
+	rootInput,
 	sendBody,
 	onPosted,
 	onSwitch,
@@ -100,7 +109,7 @@ export function useThread({
 	const queryClient = useQueryClient();
 	// Unsent changes to the generation settings, kept as a merge patch so
 	// that they follow branch switches.
-	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
+	const [settingsPatch, setSettingsPatch] = useDraftSettings(draftKey, target);
 	const [editing, setEditing] = useState<MessageEdit | null>(null);
 	const editChanges = useRef<UnsavedChanges | null>(null);
 	const confirmDiscard = useConfirmDiscard();
@@ -139,7 +148,10 @@ export function useThread({
 			});
 			if (shownTarget.current !== post.target) return;
 			await onPosted(result);
-			if (post.withSettings) setSettingsPatch({});
+			// Of an aside just created, the pane has read the settings anew.
+			if (post.withSettings && shownTarget.current === post.target) {
+				setSettingsPatch({});
+			}
 		},
 		onSettled: queue.onSettled,
 	});
@@ -152,6 +164,9 @@ export function useThread({
 
 	const stopEdit = () => setEditing(null);
 	const confirmDiscardEdit = () => confirmDiscard([editChanges.current]);
+	// What is lost with `message` when the thread shows a sibling of it.
+	const inputOf = (message: Message) =>
+		message.id === path[0]?.id ? (rootInput?.current ?? null) : null;
 
 	// Switches from a message of the path to a sibling of it, which hides the
 	// messages from there on.
@@ -159,10 +174,10 @@ export function useThread({
 		const leafId = leafAfterSwitch(messages, to.id);
 		if (leafId === undefined) return;
 		const hidden = path.slice(path.findIndex((m) => m.id === from.id));
-		if (hidden.some((m) => m.id === editing?.message.id)) {
-			if (!(await confirmDiscardEdit())) return;
-			stopEdit();
-		}
+		const hidesEdit = hidden.some((m) => m.id === editing?.message.id);
+		const lost = [hidesEdit ? editChanges.current : null, inputOf(from)];
+		if (!(await confirmDiscard(lost))) return;
+		if (hidesEdit) stopEdit();
 		onSwitch(leafId);
 	};
 
@@ -174,6 +189,7 @@ export function useThread({
 
 	return {
 		path,
+		draftKey,
 		leafLive,
 		generatingId,
 		posting: post.isPending,
@@ -209,12 +225,21 @@ export function useThread({
 		},
 		send: (input: MessageInput) =>
 			post.mutateAsync({
-				body: sendBody(input, generateRequest(settingsPatch)),
+				body: sendBody(
+					input,
+					generateRequest(
+						applicablePatch(effective.data?.settings, settingsPatch),
+					),
+				),
 				target,
 				withSettings: true,
 				failureTitle: "Could not send the message",
 			}),
 		submitEdit: async (message: Message, input: MessageInput) => {
+			// Rejecting keeps the editor.
+			if (!(await confirmDiscard([inputOf(message)]))) {
+				throw new Error("Not sent");
+			}
 			await post.mutateAsync({
 				body: editMessageBody(message, input),
 				target,

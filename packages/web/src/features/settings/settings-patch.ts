@@ -42,6 +42,13 @@ export function isEmptyPatch(patch: JsonObject): boolean {
 	return Object.keys(patch).length === 0;
 }
 
+function patched(
+	base: GenerationSettings,
+	patch: JsonObject,
+): GenerationSettings | undefined {
+	return GenerationSettingsSchema.safeParse(applyMergePatch(base, patch)).data;
+}
+
 // The base settings with the pending changes applied (the base when they do
 // not give valid settings).
 export function applyPatch(
@@ -49,8 +56,15 @@ export function applyPatch(
 	patch: JsonObject,
 ): GenerationSettings {
 	if (isEmptyPatch(patch)) return base;
-	const result = GenerationSettingsSchema.safeParse(
-		applyMergePatch(base, patch),
-	);
-	return result.success ? result.data : base;
+	return patched(base, patch) ?? base;
+}
+
+// The pending changes to send, which leave the settings as `applyPatch` shows
+// them: none when it ignores them, as the server would refuse them.
+export function applicablePatch(
+	base: GenerationSettings | undefined,
+	patch: JsonObject,
+): JsonObject {
+	if (base === undefined || patched(base, patch) !== undefined) return patch;
+	return {};
 }

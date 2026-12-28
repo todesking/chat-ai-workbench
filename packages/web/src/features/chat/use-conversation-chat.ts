@@ -8,6 +8,7 @@ import { toAnotherPage } from "../../components/common/unsaved-changes.tsx";
 import { useMounted } from "../../lib/use-mounted.ts";
 import { useAside, useShownAside } from "./aside/use-aside.ts";
 import { userMessageBody } from "./chat-api.ts";
+import { conversationDraftKey } from "./composer/composer-draft.ts";
 import { withoutFocus } from "./conversation-search.ts";
 import { hasStreamingReply, runningGeneration } from "./conversation-status.ts";
 import {
@@ -120,6 +121,7 @@ export function useConversationChat(
 		queue,
 		path,
 		target: "main",
+		draftKey: conversationDraftKey(conversationId),
 		position: leaf?.id ?? null,
 		enabled: conversation.data !== undefined,
 		editTarget: "the edited message",
