@@ -198,21 +198,53 @@ scene(
 	},
 );
 
+function chatgptConfig(llmURL: string): Config {
+	const config = e2eConfig(llmURL);
+	return {
+		...config,
+		providers: { ...config.providers, plan: { type: "chatgpt" } },
+	};
+}
+
+scene(
+	"chatgpt-tab-blocked",
+	{
+		checks: [
+			"Under the provider's row a muted line tells that the browser blocked the new tab, and Open the ChatGPT sign-in page after it is in the color of links, so that it can be told that it is one.",
+		],
+		views: ["light-wide", "dark-narrow"],
+		config: chatgptConfig,
+	},
+	async ({ page, shot }) => {
+		await page.addInitScript(() => {
+			window.open = () => null;
+		});
+		await page.route("**/api/providers/plan/chatgpt/login", (route) =>
+			route.fulfill({
+				json: {
+					authorizeUrl: "https://example.com/authorize",
+					expiresAt: Date.now() + 600_000,
+				},
+			}),
+		);
+		await page.goto("/settings/providers");
+		await page.getByRole("button", { name: "Continue with ChatGPT" }).click();
+		await expect(
+			page.getByRole("link", { name: "Open the ChatGPT sign-in page" }),
+		).toBeVisible();
+		await shot("", { around: [page.getByRole("list", { name: "Providers" })] });
+	},
+);
+
 scene(
 	"chatgpt-errors",
 	{
 		checks: [
 			"Each failed reply shows its message in a red box, with the link (Check your ChatGPT usage with an icon of an outside link, Open provider settings) under it.",
-			"The links look like links and are readable on the red box.",
+			"The links look like links and are readable on the red box, told from the message by their color; only the one under the pointer, in `pointed`, is underlined.",
 		],
 		views: ["light-wide", "dark-narrow"],
-		config: (llmURL) => {
-			const config = e2eConfig(llmURL);
-			return {
-				...config,
-				providers: { ...config.providers, plan: { type: "chatgpt" } },
-			};
-		},
+		config: chatgptConfig,
 	},
 	async ({ page, api, llm, shot }) => {
 		const { id } = await createConversation(api, { title: "ChatGPT plan" });
@@ -244,6 +276,8 @@ scene(
 			page.getByRole("link", { name: "Open provider settings" }),
 		).toBeVisible();
 		await shot("", { around: [replies.first(), replies.last()] });
+		await page.getByRole("link", { name: "Open provider settings" }).hover();
+		await shot("pointed", { around: [replies.last()], zoom: true });
 	},
 );
 

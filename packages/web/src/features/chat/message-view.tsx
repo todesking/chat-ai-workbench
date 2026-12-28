@@ -6,6 +6,7 @@ import { ExternalLink, LoaderCircle } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { providersQuery } from "../../api/queries.ts";
 import type { ContentPart, GenerationError, Message } from "../../api/types.ts";
+import { TextLink } from "../../components/common/text-link.tsx";
 import {
 	messageSources,
 	type SourceMap,
@@ -73,7 +74,9 @@ function MessageTime({ createdAt }: { createdAt: number }) {
 	);
 }
 
-export function formatTokens(usage: GenerationUsage | null): string | null {
+export function formatTotalTokens(
+	usage: GenerationUsage | null,
+): string | null {
 	if (usage === null) return null;
 	const total =
 		usage.totalTokens ??
@@ -194,25 +197,20 @@ function ErrorLinks({
 	const providerType = providers.data?.find((p) => p.id === providerId)?.type;
 	const links = generationErrorLinks(error, providerType);
 	if (links.length === 0) return null;
-	const className = "text-primary underline underline-offset-4";
 	return (
 		<p className="flex flex-wrap gap-3 text-xs">
 			{links.map((link) =>
 				link.kind === "external" ? (
-					<a
-						key={link.label}
-						href={link.href}
-						target="_blank"
-						rel="noopener noreferrer"
-						className={cn(className, "inline-flex items-center gap-1")}
-					>
-						{link.label}
-						<ExternalLink className="size-3" />
-					</a>
+					<TextLink key={link.label} className="inline-flex items-center gap-1">
+						<a href={link.href} target="_blank" rel="noopener noreferrer">
+							{link.label}
+							<ExternalLink className="size-3" />
+						</a>
+					</TextLink>
 				) : (
-					<Link key={link.label} to="/settings/providers" className={className}>
-						{link.label}
-					</Link>
+					<TextLink key={link.label}>
+						<Link to="/settings/providers">{link.label}</Link>
+					</TextLink>
 				),
 			)}
 		</p>
@@ -294,7 +292,7 @@ function AssistantMessage({
 		(useLive ? live.elidedToolResults : null) ??
 		generation?.elidedToolResults ??
 		0;
-	const tokens = formatTokens(usage);
+	const tokens = formatTotalTokens(usage);
 	const model =
 		message.generation?.model ??
 		(message.importedModel == null

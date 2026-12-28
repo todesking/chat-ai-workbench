@@ -14,6 +14,7 @@ import {
 } from "../../components/common/load-error.tsx";
 import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
 	DropdownMenu,
@@ -156,12 +157,9 @@ function TrashedProjectView({
 					{countLabel(project.conversationCount, "conversation")}. Restore it to
 					chat in it and edit its documents again, or delete it permanently from
 					the{" "}
-					<Link
-						to="/trash"
-						className="font-medium text-primary underline-offset-4 hover:underline"
-					>
-						trash
-					</Link>
+					<TextLink className="font-medium">
+						<Link to="/trash">trash</Link>
+					</TextLink>
 					.
 				</p>
 				<Button

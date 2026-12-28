@@ -17,6 +17,7 @@ import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { NameDialog } from "../../components/common/name-dialog.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import {
@@ -120,13 +121,14 @@ function NewDocumentDialog({
 			}
 			toast(`Document "${document.name}" created`, {
 				action: (
-					<Link
-						to="/p/$projectId/documents/$documentId"
-						params={{ projectId, documentId: document.id }}
-						className="text-xs font-medium text-primary underline-offset-4 hover:underline"
-					>
-						Open
-					</Link>
+					<TextLink className="text-xs font-medium">
+						<Link
+							to="/p/$projectId/documents/$documentId"
+							params={{ projectId, documentId: document.id }}
+						>
+							Open
+						</Link>
+					</TextLink>
 				),
 			});
 		},
@@ -200,16 +202,17 @@ function DocumentTable({
 				{documents.map((document) => (
 					<TableRow key={document.id}>
 						<TableCell className="max-w-64 truncate">
-							<Link
-								to="/p/$projectId/documents/$documentId"
-								params={{
-									projectId: document.projectId,
-									documentId: document.id,
-								}}
-								className="font-medium text-primary underline-offset-4 hover:underline"
-							>
-								{document.name}
-							</Link>
+							<TextLink className="font-medium">
+								<Link
+									to="/p/$projectId/documents/$documentId"
+									params={{
+										projectId: document.projectId,
+										documentId: document.id,
+									}}
+								>
+									{document.name}
+								</Link>
+							</TextLink>
 						</TableCell>
 						<TableCell>{documentTypeLabel(document.mediaType)}</TableCell>
 						<TableCell>

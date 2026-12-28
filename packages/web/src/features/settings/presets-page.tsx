@@ -10,6 +10,7 @@ import {
 } from "../../api/queries.ts";
 import type { AppSettings } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
+import { Badge } from "../../components/common/badge.tsx";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
@@ -95,14 +96,6 @@ function Defaults({
 				/>
 			</div>
 		</Section>
-	);
-}
-
-function Badge({ children }: { children: string }) {
-	return (
-		<span className="rounded-md bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground">
-			{children}
-		</span>
 	);
 }
 

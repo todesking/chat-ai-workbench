@@ -7,6 +7,7 @@ import { blobTextQuery } from "../../api/queries.ts";
 import type { TokenEstimate } from "../../api/types.ts";
 import { JsonView } from "../../components/common/json-view.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { LazyMarkdown } from "../../components/markdown/lazy.ts";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -130,14 +131,11 @@ function SourceList({ urls }: { urls: readonly string[] }) {
 				// biome-ignore lint/suspicious/noArrayIndexKey: see above
 				<li key={index} className="wrap-anywhere">
 					{isHttpUrl(url) ? (
-						<a
-							href={url}
-							target="_blank"
-							rel="noreferrer"
-							className="text-primary underline-offset-4 hover:underline"
-						>
-							{url}
-						</a>
+						<TextLink>
+							<a href={url} target="_blank" rel="noreferrer">
+								{url}
+							</a>
+						</TextLink>
 					) : (
 						url
 					)}

@@ -226,6 +226,39 @@ scene(
 );
 
 scene(
+	"filters",
+	{
+		checks: [
+			"The filters in effect are fully rounded chips with a thin border, each with its kind in muted text, the value in a stronger one and a round remove button.",
+			"The chips are of one height and apart from each other, and wrap to more lines on the narrow screen.",
+			"The long title is cut off with an ellipsis before its remove button.",
+			"The tooltip names the button under the pointer and does not cover it.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createConversation(api, {
+			title:
+				"How do the ferries run in the rainy season, and what do they cost?",
+		});
+		await sendMessage(api, id, null, "Question");
+		await waitForConversation(api, id);
+		await page.goto(
+			`/generations?conversationId=${id}&provider=${PROVIDER}&model=${MODEL}`,
+		);
+		const filters = page.getByRole("list", { name: "Filters" });
+		await expect(filters.getByRole("listitem")).toHaveCount(3);
+		await expect(filters).toContainText("How do the ferries");
+		await shot("", { around: [filters], margin: 80 });
+		await filters
+			.getByRole("button", { name: "Remove the model filter" })
+			.hover();
+		const tooltip = page.locator("[data-slot=tooltip-content]");
+		await expect(tooltip).toBeVisible();
+		await shot("tooltip", { around: [filters, tooltip], zoom: true });
+	},
+);
+
+scene(
 	"diff",
 	{
 		checks: [

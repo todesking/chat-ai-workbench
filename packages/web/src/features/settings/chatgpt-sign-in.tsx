@@ -6,6 +6,7 @@ import { chatgptStatusQuery, queryKeys } from "../../api/queries.ts";
 import { refreshConfigStatusOn } from "../../api/query-client.ts";
 import type { ChatGptStatus } from "../../api/types.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { describeChatGptStatus } from "./chatgpt.ts";
 
@@ -172,14 +173,15 @@ export function ChatGptSignIn({
 					{signIn.blocked ? (
 						<span>
 							The browser blocked the new tab.{" "}
-							<a
-								href={signIn.authorizeUrl}
-								target="_blank"
-								rel="noopener noreferrer"
-								className="text-primary underline underline-offset-4"
-							>
-								Open the ChatGPT sign-in page
-							</a>
+							<TextLink>
+								<a
+									href={signIn.authorizeUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									Open the ChatGPT sign-in page
+								</a>
+							</TextLink>
 						</span>
 					) : (
 						<span>Waiting for the sign-in in the new tab...</span>

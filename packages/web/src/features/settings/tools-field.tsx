@@ -4,6 +4,7 @@ import { toolsQuery } from "../../api/queries.ts";
 import type { ProviderType } from "../../api/types.ts";
 import { TextField } from "../../components/common/field.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { providerTypeLabels } from "./provider-form.ts";
 import {
@@ -140,14 +141,11 @@ export function ToolsField({
 				Tools the model can call while writing a reply. The app runs them,
 				except those the provider runs, and records the results. Options left
 				empty use the defaults set on the{" "}
-				<a
-					href="/settings/tools"
-					target="_blank"
-					rel="noreferrer"
-					className="text-primary underline-offset-4 hover:underline"
-				>
-					Tools settings page
-				</a>
+				<TextLink>
+					<a href="/settings/tools" target="_blank" rel="noreferrer">
+						Tools settings page
+					</a>
+				</TextLink>
 				.
 			</p>
 			{tools.isPending && (

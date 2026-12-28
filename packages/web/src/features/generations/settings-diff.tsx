@@ -9,6 +9,7 @@ import { generationQuery, presetsQuery } from "../../api/queries.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
 import { InlineSelect } from "../../components/common/select-field.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { DiffView, PresetDiff } from "./diff-view.tsx";
 import { presetLabel } from "./generation-details.ts";
 import type { GenerationData } from "./generation-overview.tsx";
@@ -151,13 +152,14 @@ function GenerationDiff({
 		);
 	}
 	const link = (
-		<Link
-			to="/generations/$generationId"
-			params={{ generationId: baseGenerationId }}
-			className="text-primary underline-offset-4 hover:underline"
-		>
-			{texts.name}
-		</Link>
+		<TextLink>
+			<Link
+				to="/generations/$generationId"
+				params={{ generationId: baseGenerationId }}
+			>
+				{texts.name}
+			</Link>
+		</TextLink>
 	);
 	return (
 		<>

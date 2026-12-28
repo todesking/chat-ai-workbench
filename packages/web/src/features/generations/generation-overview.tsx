@@ -13,6 +13,7 @@ import {
 	JsonView,
 } from "../../components/common/json-view.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
 	Table,
@@ -298,15 +299,15 @@ export function GenerationOverview({
 					["Finish reason", g.finishReason ?? "-"],
 					[
 						"Conversation",
-						<Link
-							key="link"
-							to="/c/$conversationId"
-							params={{ conversationId: link.conversationId }}
-							search={link.search}
-							className="text-primary underline-offset-4 hover:underline"
-						>
-							{g.messageId === null ? "Open conversation" : "Open message"}
-						</Link>,
+						<TextLink key="link">
+							<Link
+								to="/c/$conversationId"
+								params={{ conversationId: link.conversationId }}
+								search={link.search}
+							>
+								{g.messageId === null ? "Open conversation" : "Open message"}
+							</Link>
+						</TextLink>,
 					],
 				]}
 			/>

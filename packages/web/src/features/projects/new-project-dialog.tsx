@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { createProject } from "../../api/mutations.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { NameDialog } from "../../components/common/name-dialog.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { useMounted } from "../../lib/use-mounted.ts";
 
 // An open dialog creating a project, which is opened once created, or only
@@ -31,13 +32,11 @@ export function NewProjectDialog({
 			}
 			toast(`Project "${project.name}" created`, {
 				action: (
-					<Link
-						to="/p/$projectId"
-						params={{ projectId: project.id }}
-						className="text-xs font-medium text-primary underline-offset-4 hover:underline"
-					>
-						Open
-					</Link>
+					<TextLink className="text-xs font-medium">
+						<Link to="/p/$projectId" params={{ projectId: project.id }}>
+							Open
+						</Link>
+					</TextLink>
 				),
 			});
 		},
