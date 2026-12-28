@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner";
 import { errorMessage } from "../../api/client.ts";
 import { refreshConfigStatusOn } from "../../api/query-client.ts";
+import { errorToast } from "../../lib/error-toast.ts";
 import { useMounted } from "../../lib/use-mounted.ts";
 
 // Runs a dialog's `action` one at a time and closes the dialog once it
@@ -41,7 +41,7 @@ export function useSubmit<TArgs extends unknown[]>(
 			if (failureTitle === null) return;
 			const message = errorMessage(caught);
 			if (mounted.current) setError(message);
-			else toast.error(failureTitle, { description: message });
+			else errorToast(failureTitle, message);
 		} finally {
 			running.current = false;
 			setPending(false);

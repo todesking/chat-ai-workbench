@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { subscribeGeneration } from "../../api/generation-stream.ts";
 import { regenerateTitle } from "../../api/mutations.ts";
 import type { ConversationSummary } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { UNTITLED } from "../../lib/conversation-title.ts";
+import { errorToast } from "../../lib/error-toast.ts";
 import { titleRegenerationError } from "./title-regeneration.ts";
 
 const failureTitle = ({ title }: ConversationSummary) =>
@@ -49,7 +49,7 @@ export function useTitleRegeneration() {
 				onEvent: (event) => {
 					const message = titleRegenerationError(event);
 					if (message === null) return;
-					toast.error(failureTitle(conversation), { description: message });
+					errorToast(failureTitle(conversation), message);
 				},
 				onEnd: () => {
 					ended = true;

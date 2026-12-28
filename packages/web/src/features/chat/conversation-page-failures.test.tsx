@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversation, generation, message } from "../../test-fixtures.ts";
 import {
@@ -89,8 +88,6 @@ async function send() {
 describe("a failure on the conversation page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it.each([

@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversation, project } from "../../test-fixtures.ts";
 import {
@@ -15,8 +14,6 @@ import {
 describe("trash page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("lists the deleted conversations and restores one", async () => {

@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, vi } from "vitest";
 import { subscribeAppEvents } from "./api/app-event-stream.ts";
 import { SIDEBAR_INLINE_QUERY } from "./lib/use-media-query.ts";
@@ -15,6 +16,8 @@ configure({ asyncUtilTimeout: 5_000 });
 
 afterEach(() => {
 	cleanup();
+	// Else the next test's page shows them; those of errors stay until closed.
+	toast.dismiss();
 	vi.mocked(subscribeAppEvents).mockClear();
 	// Composers keep their drafts there.
 	if (typeof window !== "undefined") window.sessionStorage.clear();

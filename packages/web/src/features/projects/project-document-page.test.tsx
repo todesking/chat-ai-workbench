@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDocumentDetail } from "../../api/types.ts";
 import { project, projectDocument } from "../../test-fixtures.ts";
@@ -61,8 +60,6 @@ function patches(api: ReturnType<typeof mockApi>) {
 describe("project document page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("edits and saves a text document", async () => {

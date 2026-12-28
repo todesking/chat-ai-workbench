@@ -1,6 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../api/queries.ts";
 import { conversation, message } from "../../test-fixtures.ts";
@@ -44,8 +43,6 @@ describe("HomePage", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("creates a conversation on the first send and opens it", async () => {

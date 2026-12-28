@@ -6,8 +6,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { toast } from "sonner";
 import { errorMessage } from "../../../api/client.ts";
+import { errorToast } from "../../../lib/error-toast.ts";
 import { uploadBlob } from "../chat-api.ts";
 
 export type PendingAttachment = {
@@ -76,9 +76,7 @@ export function useAttachments(initial: readonly FilePart[] = []) {
 				},
 				(error: unknown) => {
 					setItems((current) => current.filter((item) => item.key !== key));
-					toast.error(`Could not attach "${file.name}"`, {
-						description: errorMessage(error),
-					});
+					errorToast(`Could not attach "${file.name}"`, errorMessage(error));
 				},
 			);
 		}

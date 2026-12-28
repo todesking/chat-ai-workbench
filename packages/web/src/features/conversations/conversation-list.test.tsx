@@ -43,8 +43,6 @@ describe("ConversationList", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("marks running replies and unseen results", async () => {

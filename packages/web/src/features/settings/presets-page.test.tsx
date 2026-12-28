@@ -1,7 +1,6 @@
 import type { Preset } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ApiRoute,
@@ -130,8 +129,6 @@ async function item(name: string) {
 describe("presets page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("chooses the default and the title generation presets", async () => {

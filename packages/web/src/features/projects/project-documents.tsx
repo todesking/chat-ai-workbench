@@ -28,6 +28,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../../components/ui/table.tsx";
+import { errorToast } from "../../lib/error-toast.ts";
 import { formatDateTime } from "../../lib/format.ts";
 import {
 	documentTypeLabel,
@@ -54,9 +55,7 @@ function UploadButton({ projectId }: { projectId: string }) {
 			try {
 				await mutateAsync({ projectId, file });
 			} catch (error) {
-				toast.error(`Could not upload "${file.name}"`, {
-					description: errorMessage(error),
-				});
+				errorToast(`Could not upload "${file.name}"`, errorMessage(error));
 			}
 		}
 		setProgress(null);

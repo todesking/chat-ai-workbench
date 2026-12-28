@@ -1,6 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../../api/types.ts";
 import { conversation, message, project } from "../../test-fixtures.ts";
@@ -50,8 +49,6 @@ const presetRoutes: ApiRoute[] = [
 describe("ProjectPage", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		// Else the next test's page shows them.
-		toast.dismiss();
 	});
 
 	it("starts a conversation in the project from its preset", async () => {
