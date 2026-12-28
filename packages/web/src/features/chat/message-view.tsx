@@ -74,7 +74,9 @@ function MessageTime({ createdAt }: { createdAt: number }) {
 	);
 }
 
-export function formatTokens(usage: GenerationUsage | null): string | null {
+export function formatTotalTokens(
+	usage: GenerationUsage | null,
+): string | null {
 	if (usage === null) return null;
 	const total =
 		usage.totalTokens ??
@@ -290,7 +292,7 @@ function AssistantMessage({
 		(useLive ? live.elidedToolResults : null) ??
 		generation?.elidedToolResults ??
 		0;
-	const tokens = formatTokens(usage);
+	const tokens = formatTotalTokens(usage);
 	const model =
 		message.generation?.model ??
 		(message.importedModel == null

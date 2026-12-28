@@ -6,7 +6,7 @@ import {
 	displayedSettings,
 	formatDuration,
 	formatElapsed,
-	formatTokens,
+	formatInOutTokens,
 	prefetchFailures,
 	presetLabel,
 	RUNNING_REFETCH_MS,
@@ -333,13 +333,13 @@ describe("toolOptionsRows", () => {
 	});
 });
 
-describe("formatTokens", () => {
+describe("formatInOutTokens", () => {
 	it("shows input and output tokens", () => {
-		expect(formatTokens(null)).toBe("");
-		expect(formatTokens({ totalTokens: 5 })).toBe("");
-		expect(formatTokens({ inputTokens: 1200, outputTokens: 30 })).toBe(
+		expect(formatInOutTokens(null)).toBe("");
+		expect(formatInOutTokens({ totalTokens: 5 })).toBe("");
+		expect(formatInOutTokens({ inputTokens: 1200, outputTokens: 30 })).toBe(
 			`${(1200).toLocaleString()} / 30`,
 		);
-		expect(formatTokens({ outputTokens: 30 })).toBe("- / 30");
+		expect(formatInOutTokens({ outputTokens: 30 })).toBe("- / 30");
 	});
 });

@@ -29,7 +29,7 @@ import {
 import {
 	conversationLink,
 	formatElapsed,
-	formatTokens,
+	formatInOutTokens,
 } from "./generation-details.ts";
 import { GENERATION_STATUS, PURPOSE_LABELS } from "./generation-status.ts";
 import { rowClick } from "./row-click.ts";
@@ -263,7 +263,7 @@ export function GenerationTable({
 								/>
 							</TableCell>
 							<TableCell className={COLUMN.tokens}>
-								{formatTokens(g.usage)}
+								{formatInOutTokens(g.usage)}
 							</TableCell>
 							<TableCell className={COLUMN.duration}>
 								{formatElapsed(g.startedAt, g.finishedAt)}

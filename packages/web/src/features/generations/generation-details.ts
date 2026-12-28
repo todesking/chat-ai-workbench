@@ -30,7 +30,7 @@ export function formatElapsed(
 }
 
 // "input / output", or empty when the provider reported neither.
-export function formatTokens(usage: GenerationUsage | null): string {
+export function formatInOutTokens(usage: GenerationUsage | null): string {
 	const input = usage?.inputTokens;
 	const output = usage?.outputTokens;
 	if (input === undefined && output === undefined) return "";
