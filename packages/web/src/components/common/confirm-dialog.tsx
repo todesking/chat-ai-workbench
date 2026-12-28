@@ -8,6 +8,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../ui/dialog.tsx";
+import { SubmitError } from "./submit-error.tsx";
 import { useSubmit } from "./use-submit.ts";
 
 // An open confirmation dialog; render it only while it should be shown.
@@ -39,11 +40,7 @@ export function ConfirmDialog({
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
-				{error !== null && (
-					<p role="alert" className="text-sm text-destructive">
-						{error}
-					</p>
-				)}
+				<SubmitError error={error} />
 				<DialogFooter>
 					<Button
 						type="button"

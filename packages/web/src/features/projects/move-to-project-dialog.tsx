@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FolderClosed } from "lucide-react";
 import { useState } from "react";
 import { projectListQuery } from "../../api/queries.ts";
+import { SubmitError } from "../../components/common/submit-error.tsx";
 import { useSubmit } from "../../components/common/use-submit.ts";
 import {
 	Command,
@@ -58,11 +59,7 @@ export function MoveToProjectDialog({
 					<DialogTitle>Move to project</DialogTitle>
 					<DialogDescription className="truncate">{title}</DialogDescription>
 				</DialogHeader>
-				{error !== null && (
-					<p role="alert" className="px-2 text-xs text-destructive">
-						{error}
-					</p>
-				)}
+				<SubmitError error={error} className="px-2" />
 				<Command
 					label="Search projects"
 					shouldFilter={false}

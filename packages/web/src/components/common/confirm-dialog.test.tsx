@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/query-client.ts";
-import { deferred, shownToasts } from "../../test-utils.tsx";
+import { deferred, expectSubmitError, shownToasts } from "../../test-utils.tsx";
 import { Toaster } from "../ui/sonner.tsx";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 
@@ -51,7 +51,7 @@ describe("ConfirmDialog", () => {
 			Promise.reject(new Error("Disk full")),
 		);
 		await confirm();
-		expect(await screen.findByRole("alert")).toHaveTextContent("Disk full");
+		await expectSubmitError(screen, "Disk full");
 		expect(onOpenChange).not.toHaveBeenCalled();
 		expect(shownToasts()).toEqual([]);
 	});

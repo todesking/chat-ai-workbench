@@ -194,6 +194,16 @@ export async function menuItemVariants() {
 	]);
 }
 
+// Waits for `message` in the look that every dialog gives to its failure.
+export async function expectSubmitError(
+	dialog: Pick<typeof screen, "findByRole">,
+	message: string,
+) {
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent(message);
+	expect(alert).toHaveClass("text-sm", "text-destructive");
+}
+
 // The title and the description of each toast on the page.
 export function shownToasts() {
 	return [...document.querySelectorAll("[data-sonner-toast]")].map((toast) =>

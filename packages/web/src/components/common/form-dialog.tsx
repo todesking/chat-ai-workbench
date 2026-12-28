@@ -9,6 +9,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../ui/dialog.tsx";
+import { SubmitError } from "./submit-error.tsx";
 import { useSubmit } from "./use-submit.ts";
 
 type FrameProps = {
@@ -74,16 +75,14 @@ export function DialogForm({
 		onClose: () => onOpenChange(false),
 	});
 	const large = size === "large";
-	const messageClass = cn("text-xs text-destructive", large && "mr-auto");
+	const placement = large ? "mr-auto" : undefined;
 	const message =
-		error !== null ? (
-			<p role="alert" className={messageClass}>
-				{error}
+		error === null && invalid ? (
+			<p className={cn("text-sm text-destructive", placement)}>
+				Fix the highlighted fields first.
 			</p>
 		) : (
-			invalid && (
-				<p className={messageClass}>Fix the highlighted fields first.</p>
-			)
+			<SubmitError error={error} className={placement} />
 		);
 
 	return (

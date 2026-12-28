@@ -10,6 +10,7 @@ import {
 	type ApiRequest,
 	appEvents,
 	deferred,
+	expectSubmitError,
 	menuItemVariants,
 	mockApi,
 	Reply,
@@ -1017,9 +1018,7 @@ describe("ConversationList", () => {
 			}
 
 			async function expectError(dialog: HTMLElement) {
-				expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-					"No such conversation",
-				);
+				await expectSubmitError(within(dialog), "No such conversation");
 				// Not also in a toast.
 				expect(screen.getAllByText("No such conversation")).toHaveLength(1);
 			}
