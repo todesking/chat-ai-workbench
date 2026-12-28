@@ -528,7 +528,7 @@ describe("ProjectPage", () => {
 			await user.type(input, "!");
 			await user.click(saveButton());
 			expect(
-				await screen.findByRole("button", { name: "Saving..." }),
+				await screen.findByRole("button", { name: "Saving…" }),
 			).toBeDisabled();
 			// Back to the text before this save.
 			await user.type(input, "{Backspace}");

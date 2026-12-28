@@ -110,7 +110,7 @@ function ModelFields({
 		models.data?.models ?? modelsFromError(models.error);
 
 	let modelHint = "Pick from the list or type a model name";
-	if (models.isFetching) modelHint = "Loading models...";
+	if (models.isFetching) modelHint = "Loading models…";
 	else if (models.isError) {
 		modelHint = `Could not list the models: ${errorMessage(models.error)}`;
 	}

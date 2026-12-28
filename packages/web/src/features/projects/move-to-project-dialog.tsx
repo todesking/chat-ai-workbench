@@ -46,7 +46,7 @@ export function MoveToProjectDialog({
 			project.name.toLocaleLowerCase().includes(term),
 	);
 	let empty = "No projects found.";
-	if (projects.isPending) empty = "Loading...";
+	if (projects.isPending) empty = "Loading…";
 	else if (projects.isError) {
 		empty = `Could not load projects: ${projects.error.message}`;
 	}

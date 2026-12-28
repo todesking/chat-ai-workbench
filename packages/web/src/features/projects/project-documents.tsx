@@ -88,7 +88,7 @@ function UploadButton({ projectId }: { projectId: string }) {
 				<Upload />
 				{progress === null
 					? "Upload"
-					: `Uploading ${progress.current} of ${progress.total}...`}
+					: `Uploading ${progress.current} of ${progress.total}…`}
 			</Button>
 		</>
 	);
@@ -251,7 +251,7 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
 	const [deleting, setDeleting] = useState<ProjectDocument | null>(null);
 	let content: ReactNode;
 	if (documents.isPending) {
-		content = <Placeholder>Loading...</Placeholder>;
+		content = <Placeholder>Loading…</Placeholder>;
 	} else if (documents.data === undefined) {
 		content = null;
 	} else if (documents.data.length === 0) {

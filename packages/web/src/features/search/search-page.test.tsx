@@ -286,7 +286,7 @@ describe("SearchPage", () => {
 		await userEvent.click(
 			await screen.findByRole("button", { name: "Load more" }),
 		);
-		expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
 		refetch.resolve();
 		expect(await screen.findByText("Second page")).toBeInTheDocument();
 		expect(screen.getByText("New title")).toBeInTheDocument();
@@ -307,7 +307,7 @@ describe("SearchPage", () => {
 		const { router } = await renderApp("/search?q=aaa");
 		await results();
 		await userEvent.click(screen.getByRole("button", { name: "Load more" }));
-		expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
 
 		await router.navigate({ to: "/search", search: { q: "bbb" } });
 		expect(await screen.findByText("About bbb")).toBeInTheDocument();
@@ -350,7 +350,7 @@ describe("SearchPage", () => {
 			refetch = held;
 			await search("aaa");
 			await userEvent.click(screen.getByRole("button", { name: "Load more" }));
-			expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+			expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
 			return {
 				search,
 				leave,
@@ -371,7 +371,7 @@ describe("SearchPage", () => {
 			expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
 
 			await search("aaa");
-			expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
+			expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
 			await resolve();
 			expect(await screen.findByText("More aaa")).toBeInTheDocument();
 			expect(loadedMore()).toEqual(["aaa"]);
@@ -498,7 +498,7 @@ describe("SearchPage", () => {
 		expect(await screen.findByText(ERROR)).toBeInTheDocument();
 		await refetch();
 		expect(screen.getByText(ERROR)).toBeInTheDocument();
-		expect(screen.queryByText("Searching...")).toBeNull();
+		expect(screen.queryByText("Searching…")).toBeNull();
 		resolve();
 		await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 		expect(screen.getByText(ERROR)).toBeInTheDocument();
@@ -520,7 +520,7 @@ describe("SearchPage", () => {
 		const { router } = await renderApp("/search?q=bad");
 		expect(await screen.findByText(ERROR)).toBeInTheDocument();
 		await router.navigate({ to: "/search", search: { q: "slow" } });
-		expect(await screen.findByText("Searching...")).toBeInTheDocument();
+		expect(await screen.findByText("Searching…")).toBeInTheDocument();
 		expect(screen.queryByText(ERROR)).toBeNull();
 	});
 

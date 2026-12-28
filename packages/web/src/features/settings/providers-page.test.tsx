@@ -726,7 +726,7 @@ describe("providers page", () => {
 		);
 
 		expect(
-			await chat.findByText("Waiting for the sign-in in the new tab..."),
+			await chat.findByText("Waiting for the sign-in in the new tab…"),
 		).toBeInTheDocument();
 		expect(open).toHaveBeenCalledWith(AUTHORIZE_URL, "_blank");
 		expect(

@@ -74,7 +74,7 @@ export function CallInput({
 		previousContext.isPending &&
 		!previousContext.isFetchedAfterMount;
 	if (context.isPending || awaitingPrevious) {
-		return <Placeholder>Loading...</Placeholder>;
+		return <Placeholder>Loading…</Placeholder>;
 	}
 	if (context.data === undefined) {
 		return (

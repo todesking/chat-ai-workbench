@@ -762,7 +762,7 @@ test("goes on with a navigation once the changes being saved are saved", async (
 	});
 	const save = async () => {
 		await page.getByRole("button", { name: "Save", exact: true }).click();
-		await expect(page.getByRole("button", { name: "Saving..." })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
 	};
 	const finishSaving = async () => {
 		await expect(question).toContainText("are still being saved");
@@ -902,7 +902,7 @@ test("restores a project on its page, with its document and the unsent message",
 	expect(restoredAt).toBeGreaterThan(0);
 	for (const [index, { text, count }] of frames.entries()) {
 		expect(text).toContain("Garden");
-		expect(text).not.toContain("Loading the project...");
+		expect(text).not.toContain("Loading the project…");
 		expect(text.includes("This project is in the trash")).toBe(
 			index < restoredAt,
 		);
@@ -1092,9 +1092,7 @@ test("keeps a PDF's page in place while its name is being saved", async ({
 			await nextFrames(page);
 			const stop = await recordFrames(page, "main form");
 			await page.getByRole("button", { name: "Save", exact: true }).click();
-			await expect(
-				page.getByRole("button", { name: "Saving..." }),
-			).toBeVisible();
+			await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
 			await nextFrames(page);
 			release();
 			await expect(
@@ -1152,7 +1150,7 @@ for (const { kind, field, widths } of [
 				const stop = await recordFrames(page, "main form");
 				await save.click();
 				await expect(
-					page.getByRole("button", { name: "Saving...", exact: true }),
+					page.getByRole("button", { name: "Saving…", exact: true }),
 				).toBeVisible();
 				await nextFrames(page);
 				const frames = await stop();

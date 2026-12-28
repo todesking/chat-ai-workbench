@@ -89,9 +89,7 @@ export function ComposerSettings({
 	if (base === undefined) {
 		if (loading) {
 			return (
-				<p className="px-1 text-xs text-muted-foreground">
-					Loading settings...
-				</p>
+				<p className="px-1 text-xs text-muted-foreground">Loading settings…</p>
 			);
 		}
 		const message = error ?? "No generation settings";

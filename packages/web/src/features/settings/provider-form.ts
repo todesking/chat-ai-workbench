@@ -198,8 +198,7 @@ function parseHeaders(
 function parseCommand(
 	text: string,
 ): { ok: true; value: string[] } | { ok: false; error: string } {
-	const error =
-		'Enter a JSON array of strings, e.g. ["op", "read", "op://..."]';
+	const error = 'Enter a JSON array of strings, e.g. ["op", "read", "op://…"]';
 	let value: unknown;
 	try {
 		value = JSON.parse(text);

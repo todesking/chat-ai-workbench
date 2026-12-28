@@ -179,7 +179,7 @@ export function PresetsPage() {
 			<LoadError message="Could not load the settings" error={settings.error} />
 			{presets.data === undefined || settings.data === undefined ? (
 				presets.error === null &&
-				settings.error === null && <Placeholder>Loading...</Placeholder>
+				settings.error === null && <Placeholder>Loading…</Placeholder>
 			) : (
 				<>
 					<Defaults settings={settings.data} presets={list} />

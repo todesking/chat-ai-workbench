@@ -263,7 +263,7 @@ test("renders a Markdown body opened in the generation details once it is loaded
 		.getByRole("list", { name: "Output" })
 		.getByRole("button", { name: /^web_fetch / })
 		.click();
-	const loading = details.getByText("Loading...");
+	const loading = details.getByText("Loading…");
 	const body = details.getByRole("region", { name: "Body" });
 	await expect(loading).toBeVisible();
 	await expect(body).toHaveCount(0);

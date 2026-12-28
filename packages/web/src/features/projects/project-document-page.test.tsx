@@ -106,7 +106,7 @@ describe("project document page", () => {
 		expect(save).toBeEnabled();
 		await user.click(save);
 		expect(
-			await screen.findByRole("button", { name: "Saving..." }),
+			await screen.findByRole("button", { name: "Saving…" }),
 		).toBeDisabled();
 		release();
 		await waitFor(() =>
@@ -246,7 +246,7 @@ describe("project document page", () => {
 		const name = screen.getByRole("textbox", { name: "Name" });
 		await user.type(text, "!");
 		await user.click(screen.getByRole("button", { name: "Save" }));
-		await screen.findByRole("button", { name: "Saving..." });
+		await screen.findByRole("button", { name: "Saving…" });
 		// Back to the value before this save, and another field.
 		await user.type(text, "{Backspace}");
 		await user.type(name, "s");

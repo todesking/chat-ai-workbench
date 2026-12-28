@@ -260,7 +260,7 @@ export function TrashPage() {
 	if (trash.isLoadingError) {
 		body = null;
 	} else if (trash.isPending || !projects.isFetched) {
-		body = <Placeholder>Loading...</Placeholder>;
+		body = <Placeholder>Loading…</Placeholder>;
 	} else if (deleted.length === 0 && !trash.hasNextPage) {
 		body = (
 			<Placeholder>

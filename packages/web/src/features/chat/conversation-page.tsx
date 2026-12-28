@@ -115,8 +115,8 @@ export function ConversationPage({
 
 	if (conversation.isPending) {
 		return (
-			<Page title="Loading...">
-				<Placeholder>Loading the conversation...</Placeholder>
+			<Page title="Loading…">
+				<Placeholder>Loading the conversation…</Placeholder>
 			</Page>
 		);
 	}

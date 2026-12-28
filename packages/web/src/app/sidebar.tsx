@@ -42,7 +42,7 @@ function NavLink({
 function ServerStatus() {
 	const health = useQuery(healthQuery);
 	const label = health.isPending
-		? "Connecting..."
+		? "Connecting…"
 		: health.isError
 			? `Server unavailable: ${health.error.message}`
 			: "Server connected";

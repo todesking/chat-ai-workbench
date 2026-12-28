@@ -225,7 +225,7 @@ scene(
 	{
 		checks: [
 			"Save is centered in its button, whose padding does not look out of place next to the title and Open original file.",
-			"While saving, the button is dimmed and reads Saving..., on one line without other letters showing through.",
+			"While saving, the button is dimmed and reads Saving…, on one line without other letters showing through.",
 			"The title, the link back, the buttons and the name field are at the same places before and while saving.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -252,7 +252,7 @@ scene(
 			await shot(kind, { around });
 			await page.getByRole("button", { name: "Save", exact: true }).click();
 			await expect(
-				page.getByRole("button", { name: "Saving...", exact: true }),
+				page.getByRole("button", { name: "Saving…", exact: true }),
 			).toBeVisible();
 			await shot(`${kind}-saving`, { around });
 		}

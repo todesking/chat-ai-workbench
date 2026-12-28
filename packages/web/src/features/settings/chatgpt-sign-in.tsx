@@ -103,7 +103,7 @@ export function ChatGptSignIn({
 	};
 
 	let state = (
-		<span className="text-muted-foreground">Checking the sign-in...</span>
+		<span className="text-muted-foreground">Checking the sign-in…</span>
 	);
 	if (status.isError) {
 		state = (
@@ -184,7 +184,7 @@ export function ChatGptSignIn({
 							</TextLink>
 						</span>
 					) : (
-						<span>Waiting for the sign-in in the new tab...</span>
+						<span>Waiting for the sign-in in the new tab…</span>
 					)}
 				</p>
 			)}

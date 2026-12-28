@@ -83,7 +83,7 @@ describe("HomePage", () => {
 		await user.click(screen.getByRole("button", { name: "Send" }));
 		await waitFor(() => expect(router.state.location.pathname).toBe("/c/new1"));
 		expect(await screen.findByText("Hello")).toBeInTheDocument();
-		expect(screen.getByText("Generating...")).toBeInTheDocument();
+		expect(screen.getByText("Generating…")).toBeInTheDocument();
 
 		const paths = api.requests.map((r) => `${r.method} ${r.path}`);
 		expect(paths.indexOf("GET /api/conversations/new1")).toBeGreaterThan(
@@ -465,7 +465,7 @@ describe("HomePage", () => {
 				params: { conversationId: "new1" },
 			}),
 		);
-		expect(await screen.findByText("Generating...")).toBeInTheDocument();
+		expect(await screen.findByText("Generating…")).toBeInTheDocument();
 		expect(message()).toHaveValue("");
 		await openHome();
 		expect(message()).toHaveValue("Hello");

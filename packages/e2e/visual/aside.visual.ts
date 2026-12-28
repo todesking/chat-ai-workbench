@@ -30,7 +30,7 @@ scene(
 	"both-streaming",
 	{
 		checks: [
-			"At the end, each text ends with Generating... and a spinner above the reply's last row, and Stop is in place of Send in both composers.",
+			"At the end, each text ends with Generating… and a spinner above the reply's last row, and Stop is in place of Send in both composers.",
 			"Scrolled up, the row of each reply is right above the composer of its own thread, with no text showing through or between them.",
 			"The two threads are told apart by a line, and nothing of one is over the other.",
 		],

@@ -149,7 +149,7 @@ export function ToolsField({
 				.
 			</p>
 			{tools.isPending && (
-				<p className="text-xs text-muted-foreground">Loading tools...</p>
+				<p className="text-xs text-muted-foreground">Loading tools…</p>
 			)}
 			<LoadError
 				message="Could not load the tools"
