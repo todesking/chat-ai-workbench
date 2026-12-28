@@ -1,7 +1,16 @@
-import { useMemo, useState } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 import type { Message } from "../../../api/types.ts";
+import {
+	type Navigation,
+	toAnotherPage,
+	type UnsavedChanges,
+	useConfirmDiscard,
+} from "../../../components/common/unsaved-changes.tsx";
 import { asideRootBody, leafAfterPost, userMessageBody } from "../chat-api.ts";
-import { withAside } from "../conversation-search.ts";
+import {
+	validateConversationSearch,
+	withAside,
+} from "../conversation-search.ts";
 import { asideBranch, isInAside } from "../conversation-tree.ts";
 import type { ConversationQueue } from "../use-branch-switch.ts";
 import {
@@ -25,6 +34,8 @@ export type AsidePane = {
 	// Set when the aside was opened from inside another aside.
 	outerId: string | undefined;
 	thread: Thread;
+	// For the component that has the input of a draft.
+	draftChanges: RefObject<UnsavedChanges | null>;
 };
 
 // What the aside pane shows: a new aside's draft, or else the branch through
@@ -84,6 +95,20 @@ export function useAside(
 	const showLeaf = (leafId: string | undefined, replace = false) =>
 		setSearch((search) => withAside(search, leafId), replace);
 
+	const draftChanges = useRef<UnsavedChanges | null>(null);
+	const confirmDiscard = useConfirmDiscard();
+
+	// An edit is kept while the pane shows another aside, and shown again with
+	// its message.
+	const isEditLostBy = (navigation: Navigation) => {
+		if (toAnotherPage(navigation)) return true;
+		const { aside } = validateConversationSearch(navigation.next.search);
+		return (
+			aside === undefined ||
+			asideBranch(conversation.messages, aside) === undefined
+		);
+	};
+
 	const leaf = path.at(-1);
 	const position = draft?.sourceId ?? leaf?.id;
 	const target =
@@ -99,6 +124,8 @@ export function useAside(
 		target,
 		position: position ?? null,
 		enabled: loaded && position !== undefined,
+		editTarget: "the edited message in the aside",
+		isEditLostBy,
 		sendBody: (input, generate) =>
 			draft !== null
 				? asideRootBody(draft.sourceId, draft.quote, input, generate)
@@ -115,6 +142,10 @@ export function useAside(
 		onRefresh,
 	});
 
+	const confirmReset = () =>
+		confirmDiscard([thread.editLoss.changes.current, draftChanges.current]);
+	// To be called together with the change of what is shown: the input starts
+	// over from what the pane shows then.
 	const reset = () => {
 		nextSession();
 		thread.setSettingsPatch({});
@@ -141,24 +172,28 @@ export function useAside(
 						? source.sourceId
 						: undefined,
 					thread,
+					draftChanges,
 				};
 
 	return {
 		pane,
 		// Opens a new aside about `quote` in the reply `sourceId` as a draft;
 		// the aside is created when its first message is sent.
-		openAside: (sourceId: string, quote: string) => {
+		openAside: async (sourceId: string, quote: string) => {
+			if (!(await confirmReset())) return;
 			reset();
 			setDraft({ sourceId, quote });
 			if (asideId !== undefined) void showLeaf(undefined, true);
 		},
 		// Shows the branch of an aside through `messageId` in the pane.
-		showAside: (messageId: string) => {
+		showAside: async (messageId: string) => {
+			if (!(await confirmReset())) return;
 			reset();
 			setDraft(null);
 			void showLeaf(messageId);
 		},
-		closeAside: () => {
+		closeAside: async () => {
+			if (!(await confirmReset())) return;
 			reset();
 			setDraft(null);
 			if (asideId !== undefined) void showLeaf(undefined);

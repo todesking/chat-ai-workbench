@@ -2,7 +2,7 @@ import type { FilePart } from "@caw/shared";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { MessageInput } from "../chat-api.ts";
 import { readDraft, writeDraft } from "./composer-draft.ts";
-import { useAttachments } from "./use-attachments.ts";
+import { isUnchanged, useAttachments } from "./use-attachments.ts";
 
 export type ComposerInputOptions = {
 	// Used when there is no saved draft.
@@ -59,6 +59,10 @@ export function useComposerInput({
 			if (draftKey !== undefined) writeDraft(draftKey, value);
 		},
 		attachments,
+		// Whether it differs from `initialText` and `initialFiles`.
+		changed:
+			text !== initialText ||
+			!isUnchanged(attachments.items, initialFiles ?? []),
 		submitting,
 		// Empties the input once `send` has succeeded.
 		submit: async (send: (input: MessageInput) => Promise<unknown>) => {

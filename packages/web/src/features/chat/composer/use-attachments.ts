@@ -1,4 +1,5 @@
 import type { FilePart } from "@caw/shared";
+import { deepEqual } from "@tanstack/react-router";
 import {
 	type ClipboardEvent,
 	type DragEvent,
@@ -26,6 +27,19 @@ function readyItem(key: string, part: FilePart): PendingAttachment {
 		status: "ready",
 		part,
 	};
+}
+
+// Whether the files are still `parts`, all of them uploaded.
+export function isUnchanged(
+	items: readonly PendingAttachment[],
+	parts: readonly FilePart[],
+): boolean {
+	return (
+		items.length === parts.length &&
+		items.every(
+			(item, i) => item.status === "ready" && deepEqual(item.part, parts[i]),
+		)
+	);
 }
 
 // A file without a name (pasted from some apps) is sent with one.

@@ -6,6 +6,7 @@ import {
 import {
 	createContext,
 	type ReactNode,
+	type RefObject,
 	useContext,
 	useEffect,
 	useLayoutEffect,
@@ -52,11 +53,14 @@ type State = {
 	closing: Closing | null;
 };
 
-function toAnotherPlace({ current, next }: Navigation): boolean {
-	return (
-		current.pathname !== next.pathname ||
-		!deepEqual(current.search, next.search)
-	);
+// Whether another page is shown, and not only the search of the URL changes.
+export function toAnotherPage({ current, next }: Navigation): boolean {
+	return current.pathname !== next.pathname;
+}
+
+function toAnotherPlace(navigation: Navigation): boolean {
+	const { current, next } = navigation;
+	return toAnotherPage(navigation) || !deepEqual(current.search, next.search);
 }
 
 function isLostBy(entry: UnsavedChanges, navigation: Navigation): boolean {
@@ -128,8 +132,8 @@ function createStore() {
 				entry.current.onDiscard?.();
 			}
 		},
-		confirmDiscard: (asked: readonly UnsavedChanges[]) => {
-			const lost = asked.filter((entry) => state.unsaved.includes(entry));
+		confirmDiscard: (asked: readonly (UnsavedChanges | null)[]) => {
+			const lost = state.unsaved.filter((entry) => asked.includes(entry));
 			if (lost.length === 0) return Promise.resolve(true);
 			state.closing?.resolve(false);
 			return new Promise<boolean>((resolve) => {
@@ -252,20 +256,31 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
 }
 
 // Tells of changes that a navigation would lose, as long as the component is
-// mounted. The result stands for them in `useConfirmDiscard`.
-export function useUnsavedChanges(changes: Changes): UnsavedChanges {
+// mounted. The result stands for them in `useConfirmDiscard`; `ref` has it
+// meanwhile, for a component further up.
+export function useUnsavedChanges(
+	changes: Changes,
+	ref?: RefObject<UnsavedChanges | null>,
+): UnsavedChanges {
 	const store = useStore();
 	const [entry] = useState<Entry>(() => ({ current: changes }));
 	useLayoutEffect(() => store.register(entry), [store, entry]);
 	useLayoutEffect(() => store.set(entry, changes));
+	useLayoutEffect(() => {
+		if (ref === undefined) return;
+		ref.current = entry;
+		return () => {
+			ref.current = null;
+		};
+	}, [ref, entry]);
 	return entry;
 }
 
 // Gives a function to call before changes are lost without a navigation, as by
 // closing a dialog. It asks about those unsaved, if any, and resolves with
-// whether to go on.
+// whether to go on. Null stands for a component that is not mounted.
 export function useConfirmDiscard(): (
-	changes: readonly UnsavedChanges[],
+	changes: readonly (UnsavedChanges | null)[],
 ) => Promise<boolean> {
 	return useStore().confirmDiscard;
 }

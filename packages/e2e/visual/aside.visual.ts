@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
 	importConversation,
 	postedMessage,
@@ -13,9 +13,11 @@ import { expectAtEnd, wheel } from "../src/thread-scroll.ts";
 import {
 	asideAssistantMessages,
 	asidePane,
+	asideUserMessages,
 	askButton,
 	assistantMessages,
 	mainThread,
+	userMessages,
 } from "../src/ui.ts";
 
 function paragraphs(count: number): string {
@@ -290,5 +292,46 @@ scene(
 		await open();
 		await page.setViewportSize(wide);
 		await shot("widened");
+	},
+);
+
+scene(
+	"discard-question",
+	{
+		checks: [
+			"The question is whole and in the middle, over everything else, and its text and both buttons are readable.",
+			"Behind it, the edited message is still in its editor, with the changed text, dimmed like the rest.",
+			"On the wide screen, the question names both the edited message and the one in the aside; on the narrow one, only the one in the aside.",
+		],
+	},
+	async (context) => {
+		const { api, llm, page, shot, view } = context;
+		const { conversationId, replyId } = await openReply(context, "Hello.", {
+			title: "Unsent edits",
+		});
+		llm.reply(paragraphs(1));
+		await sendAside(api, conversationId, replyId, "Hello", "Why?");
+		await waitForConversation(api, conversationId);
+		const edit = async (message: Locator) => {
+			await message.getByRole("button", { name: "Edit" }).click();
+			await message
+				.getByRole("textbox", { name: "Edit message" })
+				.fill("How do the ferries run in winter?");
+		};
+		await edit(userMessages(page));
+		await page.getByRole("button", { name: "1 aside" }).click();
+		await page.getByRole("menuitem").click();
+		await edit(asideUserMessages(page));
+		if (view.endsWith("wide")) {
+			await page.getByRole("link", { name: "New chat" }).click();
+		} else {
+			await asidePane(page)
+				.getByRole("button", { name: "Close aside" })
+				.click();
+		}
+		await expect(
+			page.getByRole("dialog", { name: "Discard unsaved changes?" }),
+		).toBeVisible();
+		await shot("");
 	},
 );

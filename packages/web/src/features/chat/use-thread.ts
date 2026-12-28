@@ -10,6 +10,11 @@ import type {
 } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import {
+	type Navigation,
+	type UnsavedChanges,
+	useConfirmDiscard,
+} from "../../components/common/unsaved-changes.tsx";
+import {
 	abortGeneration,
 	addPostedMessages,
 	editMessageBody,
@@ -63,6 +68,10 @@ type ThreadOptions = {
 	position: string | null;
 	// Whether the thread is shown (and its settings needed).
 	enabled: boolean;
+	// What to call the edit of a message when asking before it is lost, and
+	// whether a navigation loses it.
+	editTarget: string;
+	isEditLostBy: (navigation: Navigation) => boolean;
 	sendBody: (
 		input: MessageInput,
 		generate: GenerateRequest,
@@ -81,6 +90,8 @@ export function useThread({
 	target,
 	position,
 	enabled,
+	editTarget,
+	isEditLostBy,
 	sendBody,
 	onPosted,
 	onSwitch,
@@ -91,6 +102,8 @@ export function useThread({
 	// that they follow branch switches.
 	const [settingsPatch, setSettingsPatch] = useState<JsonObject>({});
 	const [editing, setEditing] = useState<MessageEdit | null>(null);
+	const editChanges = useRef<UnsavedChanges | null>(null);
+	const confirmDiscard = useConfirmDiscard();
 	const shownTarget = useRef(target);
 	useLayoutEffect(() => {
 		shownTarget.current = target;
@@ -125,7 +138,6 @@ export function useThread({
 				detail: false,
 			});
 			if (shownTarget.current !== post.target) return;
-			setEditing(null);
 			await onPosted(result);
 			if (post.withSettings) setSettingsPatch({});
 		},
@@ -138,12 +150,19 @@ export function useThread({
 		withSettings: false,
 	});
 
-	const selectSibling = (siblings: readonly Message[], index: number) => {
-		const target = siblings[index];
-		if (target === undefined) return;
-		const leafId = leafAfterSwitch(messages, target.id);
+	const stopEdit = () => setEditing(null);
+	const confirmDiscardEdit = () => confirmDiscard([editChanges.current]);
+
+	// Switches from a message of the path to a sibling of it, which hides the
+	// messages from there on.
+	const switchVersion = async (from: Message, to: Message) => {
+		const leafId = leafAfterSwitch(messages, to.id);
 		if (leafId === undefined) return;
-		setEditing(null);
+		const hidden = path.slice(path.findIndex((m) => m.id === from.id));
+		if (hidden.some((m) => m.id === editing?.message.id)) {
+			if (!(await confirmDiscardEdit())) return;
+			stopEdit();
+		}
 		onSwitch(leafId);
 	};
 
@@ -162,15 +181,30 @@ export function useThread({
 		settingsPatch,
 		setSettingsPatch,
 		editing,
-		startEdit: (message: Message) => setEditing({ message }),
-		stopEdit: () => setEditing(null),
+		// For the component that has the input of the edit.
+		editLoss: {
+			target: editTarget,
+			isLostBy: isEditLostBy,
+			changes: editChanges,
+		},
+		startEdit: async (message: Message) => {
+			if (await confirmDiscardEdit()) setEditing({ message });
+		},
+		cancelEdit: async () => {
+			if (await confirmDiscardEdit()) stopEdit();
+		},
+		// Without asking.
+		stopEdit,
 		siblingNavigation: (message: Message): SiblingNavigation => {
 			const siblings = siblingsOf(children, message);
 			const index = siblings.findIndex((s) => s.id === message.id);
 			return {
 				index,
 				count: siblings.length,
-				onSelect: (next: number) => selectSibling(siblings, next),
+				onSelect: (next: number) => {
+					const sibling = siblings[next];
+					if (sibling !== undefined) void switchVersion(message, sibling);
+				},
 			};
 		},
 		send: (input: MessageInput) =>
@@ -188,7 +222,7 @@ export function useThread({
 				failureTitle: "Could not send the edited message",
 			});
 			// Also when the thread shows something else by now, as the input is
-			// emptied.
+			// emptied. Nothing else that is sent closes the editor.
 			setEditing((current) => (current === editing ? null : current));
 		},
 		regenerate: (reply: RegenerateTarget) =>

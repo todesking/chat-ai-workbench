@@ -75,7 +75,7 @@ export function ThreadMessages({
 								<ThreadMessageEditor
 									submitKey={submitKey}
 									onSubmit={(input) => thread.submitEdit(message, input)}
-									onCancel={thread.stopEdit}
+									onCancel={thread.cancelEdit}
 									disabled={generatingId !== null}
 								/>
 							) : undefined

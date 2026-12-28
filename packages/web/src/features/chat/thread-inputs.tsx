@@ -5,6 +5,7 @@ import {
 	useContext,
 	useState,
 } from "react";
+import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
 import type { RegenerateChangesTarget } from "./chat-api.ts";
 import { ComposerSettingsDialogs } from "./composer/composer-settings-dialogs.tsx";
 import {
@@ -13,7 +14,7 @@ import {
 } from "./composer/use-composer-input.ts";
 import { messageFiles, messageText } from "./message-text.ts";
 import { RegenerateDialog } from "./regenerate-dialog.tsx";
-import type { MessageEdit, Thread } from "./use-thread.ts";
+import type { Thread } from "./use-thread.ts";
 
 const EditInputContext = createContext<ComposerInput | null>(null);
 
@@ -26,10 +27,10 @@ export function useEditInput(): ComposerInput {
 }
 
 function EditInputProvider({
-	editing,
+	thread: { editing, editLoss, stopEdit },
 	children,
 }: {
-	editing: MessageEdit | null;
+	thread: Thread;
 	children: ReactNode;
 }) {
 	const content = editing?.message.content;
@@ -38,6 +39,16 @@ function EditInputProvider({
 		initialText: content && messageText(content),
 		initialFiles: content && messageFiles(content),
 	});
+	useUnsavedChanges(
+		{
+			// What is being sent is not lost with the editor.
+			unsaved: editing !== null && input.changed && !input.submitting,
+			target: editLoss.target,
+			onDiscard: stopEdit,
+			isLostBy: editLoss.isLostBy,
+		},
+		editLoss.changes,
+	);
 	return <EditInputContext value={input}>{children}</EditInputContext>;
 }
 
@@ -86,7 +97,7 @@ export function ThreadInputs({
 	children: ReactNode;
 }) {
 	return (
-		<EditInputProvider editing={thread.editing}>
+		<EditInputProvider thread={thread}>
 			<RegenerateDialogProvider thread={thread}>
 				<ComposerSettingsDialogs
 					base={thread.effective.data?.settings}
