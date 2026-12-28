@@ -1,24 +1,7 @@
 import { cn } from "cn";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import type * as React from "react";
-
-// Whether the last input was a press rather than a key. `:focus-visible` does
-// not tell: it matches a button that a menu closed by a press gives the focus.
-let lastInputWasPress = false;
-window.addEventListener(
-	"pointerdown",
-	() => {
-		lastInputWasPress = true;
-	},
-	{ capture: true },
-);
-window.addEventListener(
-	"keydown",
-	() => {
-		lastInputWasPress = false;
-	},
-	{ capture: true },
-);
+import { lastInputWasPress } from "../../lib/last-input.ts";
 
 function TooltipProvider({
 	delayDuration = 0,
@@ -52,7 +35,7 @@ function TooltipTrigger({
 			onFocus={(event) => {
 				onFocus?.(event);
 				// Keeps Radix's own handler from opening the tooltip.
-				if (lastInputWasPress) event.preventDefault();
+				if (lastInputWasPress()) event.preventDefault();
 			}}
 			{...props}
 		/>
