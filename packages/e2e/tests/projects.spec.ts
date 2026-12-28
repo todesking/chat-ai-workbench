@@ -1169,6 +1169,61 @@ for (const [screen, width] of [
 	["wide", 1280],
 	["narrow", 390],
 ] as const) {
+	test(`puts the folder and the buttons on the first line of a project's name on a ${screen} screen`, async ({
+		page,
+		api,
+	}) => {
+		await page.setViewportSize({ width, height: 844 });
+		const main = page.getByRole("main");
+		const heading = main.getByRole("heading", { level: 1 });
+		const folder = main.locator("svg").first();
+		const settings = main.getByRole("button", {
+			name: "Settings",
+			exact: true,
+		});
+		const actions = main.getByRole("button", { name: "Project actions" });
+		for (const name of ["Garden", "Ferries of the coast ".repeat(6).trim()]) {
+			const { id } = await createProject(api, name);
+			await page.goto(`/p/${id}`);
+			await expect(heading).toHaveText(name);
+			await expect(page).toHaveTitle(`${name} - Chat AI Workbench`);
+			const box = await boxOf(heading);
+			if (name === "Garden") expect(box.height).toBe(28);
+			else expect(box.height).toBeGreaterThan(28);
+			const folderBox = await boxOf(folder);
+			expect([folderBox.width, folderBox.height]).toEqual([16, 16]);
+			expect(folderBox.x + folderBox.width).toBeLessThan(box.x);
+			const settingsBox = await boxOf(settings);
+			const actionsBox = await boxOf(actions);
+			expect(box.x + box.width).toBeLessThan(settingsBox.x);
+			expect(actionsBox.x - (settingsBox.x + settingsBox.width)).toBeCloseTo(
+				4,
+				1,
+			);
+			for (const { y, height } of [folderBox, settingsBox, actionsBox]) {
+				expect(y + height / 2).toBeCloseTo(box.y + 14, 0);
+			}
+		}
+
+		const tooltip = page.getByRole("tooltip");
+		for (const [button, label] of [
+			[settings, "Settings"],
+			[actions, "Project actions"],
+		] as const) {
+			await button.hover();
+			await expect(tooltip).toHaveText(label);
+			await heading.hover();
+			await expect(tooltip).toHaveCount(0);
+		}
+		await actions.click();
+		await expect(page.getByRole("menuitem", { name: "Delete…" })).toBeVisible();
+	});
+}
+
+for (const [screen, width] of [
+	["wide", 1280],
+	["narrow", 390],
+] as const) {
 	test(`wraps long unspaced names in the headings of a project and its document on a ${screen} screen`, async ({
 		page,
 		api,

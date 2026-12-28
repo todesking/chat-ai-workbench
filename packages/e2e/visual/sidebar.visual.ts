@@ -217,7 +217,7 @@ scene(
 	"conversation-header",
 	{
 		checks: [
-			"The project's name is before the conversation's title, muted, smaller and parted from it by an arrow.",
+			"The project's name, after a folder icon, is before the conversation's title, muted, smaller and parted from it by an arrow.",
 			"Both are cut off with an ellipsis, enough of each being left to recognize it.",
 			"The buttons at the right are whole, on the same line.",
 		],

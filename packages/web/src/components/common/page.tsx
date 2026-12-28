@@ -4,12 +4,15 @@ import { useDocumentTitle } from "./use-document-title.ts";
 
 export function Page({
 	title,
+	icon,
 	description,
 	actions,
 	wide = false,
 	children,
 }: {
 	title: string;
+	// Shown before the title, on its first line.
+	icon?: ReactNode;
 	description?: ReactNode;
 	actions?: ReactNode;
 	// For tables that need more room than forms.
@@ -28,7 +31,12 @@ export function Page({
 			    container query on this row's width. */}
 			<div className="@container flex flex-wrap items-start gap-x-4 gap-y-3">
 				<div className="flex flex-1 flex-col gap-1 wrap-anywhere">
-					<h1 className="text-xl font-semibold">{title}</h1>
+					<div className="flex gap-2 text-xl font-semibold">
+						{icon !== undefined && (
+							<span className="flex h-lh shrink-0 items-center">{icon}</span>
+						)}
+						<h1 className="min-w-0 flex-1">{title}</h1>
+					</div>
 					{description !== undefined && (
 						<p className="text-sm text-muted-foreground">{description}</p>
 					)}
