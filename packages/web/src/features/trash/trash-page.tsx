@@ -159,6 +159,7 @@ function TrashedProjects() {
 			toast("Project deleted permanently");
 		},
 	});
+	const restoring = usePendingIds(restoreProject.mutationKey);
 	const purging = usePendingIds(purgeProject.mutationKey);
 
 	const loadError = (
@@ -181,8 +182,7 @@ function TrashedProjects() {
 								key={project.id}
 								project={project}
 								busy={
-									(restore.isPending && restore.variables.id === project.id) ||
-									purging.includes(project.id)
+									restoring.includes(project.id) || purging.includes(project.id)
 								}
 								onRestore={() => restore.mutate(project)}
 								onPurge={() => setPurgeTarget(project)}
@@ -250,6 +250,7 @@ export function TrashPage() {
 			toast("Conversation deleted permanently");
 		},
 	});
+	const restoring = usePendingIds(restoreConversation.mutationKey);
 	const purging = usePendingIds(purgeConversation.mutationKey);
 	const deleted = trash.items ?? [];
 	const projects = useQuery(projectTrashQuery);
@@ -274,7 +275,7 @@ export function TrashPage() {
 						key={conversation.id}
 						conversation={conversation}
 						busy={
-							(restore.isPending && restore.variables.id === conversation.id) ||
+							restoring.includes(conversation.id) ||
 							purging.includes(conversation.id)
 						}
 						onRestore={() => restore.mutate(conversation)}

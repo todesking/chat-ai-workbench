@@ -75,6 +75,7 @@ export const deleteConversation = mutationOptions({
 });
 
 export const restoreConversation = mutationOptions({
+	mutationKey: ["restore-conversation"],
 	mutationFn: ({ id }: { id: string }) =>
 		apiCall(client.api.conversations[":id"].restore.$post({ param: { id } })),
 	onSettled: refresh(({ id }) => conversationChange(id), { wait: true }),
@@ -188,6 +189,7 @@ export const deleteProject = mutationOptions({
 });
 
 export const restoreProject = mutationOptions({
+	mutationKey: ["restore-project"],
 	mutationFn: async ({ id }: { id: string }, { client: queryClient }) => {
 		const project = await apiCall(
 			client.api.projects[":id"].restore.$post({ param: { id } }),
