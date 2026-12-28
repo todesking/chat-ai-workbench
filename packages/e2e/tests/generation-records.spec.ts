@@ -280,15 +280,15 @@ test("shows the details of generations older than the records of their steps", a
 		.getByRole("row");
 	await expect(rows).toHaveCount(2);
 	const main = page.locator("main");
-	for (const purpose of ["reply", "title"]) {
+	for (const purpose of ["Reply", "Title"]) {
 		const row = rows.filter({
 			has: page.getByRole("cell", { name: purpose, exact: true }),
 		});
 		// Status, tokens and output.
-		await expect(row.getByRole("cell").nth(1)).toHaveText("complete");
+		await expect(row.getByRole("cell").nth(1)).toHaveText("Complete");
 		await expect(row.getByRole("cell").nth(5)).toHaveText("");
 		await expect(row.getByRole("cell").last()).toHaveText(
-			purpose === "reply" ? "Old answer" : "",
+			purpose === "Reply" ? "Old answer" : "",
 		);
 		await row.getByRole("link").click();
 
@@ -300,7 +300,7 @@ test("shows the details of generations older than the records of their steps", a
 		}
 		await expect(
 			main.getByRole("region", { name: "Settings", exact: true }),
-		).toContainText(purpose === "reply" ? "web_fetch" : "maxOutputTokens");
+		).toContainText(purpose === "Reply" ? "web_fetch" : "maxOutputTokens");
 		await main.getByRole("tab", { name: "Steps" }).click();
 		await expect(
 			main.getByText("The generation ended before calling the LLM."),

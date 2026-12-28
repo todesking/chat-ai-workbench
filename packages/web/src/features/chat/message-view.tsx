@@ -14,6 +14,7 @@ import { Markdown } from "../../components/markdown/markdown.tsx";
 import type { SourceMark } from "../../components/markdown/source-marks.ts";
 import { formatDateTime, prettyJson } from "../../lib/format.ts";
 import { prefetchFailures } from "../generations/generation-details.ts";
+import { GENERATION_STATUS } from "../generations/generation-status.ts";
 import { generationErrorLinks } from "../settings/chatgpt.ts";
 import { displayGroups, displayItems } from "../tools/tool-parts.ts";
 import { ActivityGroup } from "./activity-group.tsx";
@@ -258,15 +259,11 @@ function ErrorBox({
 // In the last row, which stays in view while the end of a long reply is not.
 function ReplyOutcome({ status }: { status: GenerationStatus }) {
 	if (status !== "error" && status !== "aborted") return null;
+	const { label, className } = GENERATION_STATUS[status];
 	return (
 		<>
-			<span
-				className={cn(
-					"font-medium whitespace-nowrap",
-					status === "error" ? "text-destructive" : "text-warning",
-				)}
-			>
-				{status === "error" ? "Failed" : "Aborted"}
+			<span className={cn("font-medium whitespace-nowrap", className)}>
+				{label}
 			</span>
 			{" · "}
 		</>

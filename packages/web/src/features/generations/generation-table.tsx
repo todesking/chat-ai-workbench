@@ -1,10 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, Trash2 } from "lucide-react";
-import type {
-	GenerationListSearch,
-	GenerationStatus,
-} from "../../api/generation-list.ts";
+import type { GenerationListSearch } from "../../api/generation-list.ts";
 import type { GenerationSummary } from "../../api/types.ts";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -35,14 +32,8 @@ import {
 	formatTimestamp,
 	formatTokens,
 } from "./generation-details.ts";
+import { GENERATION_STATUS, PURPOSE_LABELS } from "./generation-status.ts";
 import { rowClick } from "./row-click.ts";
-
-const STATUS_CLASS: Record<GenerationStatus, string> = {
-	running: "text-warning",
-	complete: "text-foreground",
-	error: "text-destructive",
-	aborted: "text-muted-foreground",
-};
 
 // Columns are left out by the width there is for the table. The text columns
 // share what the others leave, in the proportions given (100% in all at any
@@ -252,10 +243,12 @@ export function GenerationTable({
 									{formatShortTimestamp(g.startedAt)}
 								</Link>
 							</TableCell>
-							<TableCell className={STATUS_CLASS[g.status]}>
-								{g.status}
+							<TableCell className={GENERATION_STATUS[g.status].className}>
+								{GENERATION_STATUS[g.status].label}
 							</TableCell>
-							<TableCell className={COLUMN.purpose}>{g.purpose}</TableCell>
+							<TableCell className={COLUMN.purpose}>
+								{PURPOSE_LABELS[g.purpose]}
+							</TableCell>
 							<TableCell className={cn(COLUMN.model, "pr-1 pl-0")}>
 								<ModelMenu
 									generation={g}

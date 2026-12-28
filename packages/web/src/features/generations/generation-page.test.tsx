@@ -48,7 +48,7 @@ describe("generation page", () => {
 		const panel = await overview();
 		const fields = panel.getByText("Status", { selector: "dt" }).closest("dl");
 		if (!(fields instanceof HTMLElement)) throw new Error("no fields");
-		expect(field(fields, "Status")).toBe("running");
+		expect(field(fields, "Status")).toBe("Running");
 		expect(field(fields, "Duration")).toBe("running");
 		expect(loads()).toBe(1);
 
@@ -58,7 +58,7 @@ describe("generation page", () => {
 		current = snapshot();
 		await vi.advanceTimersByTimeAsync(RUNNING_REFETCH_MS);
 		await waitFor(() => expect(loads()).toBe(3));
-		await waitFor(() => expect(field(fields, "Status")).toBe("complete"));
+		await waitFor(() => expect(field(fields, "Status")).toBe("Complete"));
 		expect(field(fields, "Duration")).toBe("1.5 s");
 		expect(
 			within(panel.getByRole("region", { name: "Usage" })).getByText(

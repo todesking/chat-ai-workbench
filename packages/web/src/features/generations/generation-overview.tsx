@@ -37,6 +37,7 @@ import {
 	toolOptionsRows,
 	usageEntries,
 } from "./generation-details.ts";
+import { GENERATION_STATUS, PURPOSE_LABELS } from "./generation-status.ts";
 import { ProjectContextView } from "./project-context.tsx";
 import { rowClick } from "./row-click.ts";
 
@@ -252,6 +253,7 @@ export function GenerationOverview({
 		providers.data,
 		g.providerSnapshot,
 	);
+	const status = GENERATION_STATUS[g.status];
 	const usage = usageEntries(g.usage);
 	const link = conversationLink(g);
 	const settings = displayedSettings(g.settings);
@@ -273,8 +275,13 @@ export function GenerationOverview({
 		<div className="flex flex-col gap-5">
 			<Fields
 				items={[
-					["Status", g.status],
-					["Purpose", g.purpose],
+					[
+						"Status",
+						<span key="status" className={status.className}>
+							{status.label}
+						</span>,
+					],
+					["Purpose", PURPOSE_LABELS[g.purpose]],
 					["Provider / model", `${providerName} / ${g.model}`],
 					[
 						"Preset",

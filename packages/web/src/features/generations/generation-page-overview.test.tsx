@@ -20,8 +20,8 @@ describe("generation page", () => {
 		).toBeInTheDocument();
 		const fields = panel.getByText("Status", { selector: "dt" }).closest("dl");
 		if (!(fields instanceof HTMLElement)) throw new Error("no fields");
-		expect(field(fields, "Status")).toBe("complete");
-		expect(field(fields, "Purpose")).toBe("reply");
+		expect(field(fields, "Status")).toBe("Complete");
+		expect(field(fields, "Purpose")).toBe("Reply");
 		expect(field(fields, "Provider / model")).toBe("p / model-1");
 		expect(field(fields, "Duration")).toBe("1.5 s");
 		expect(field(fields, "Finish reason")).toBe("stop");
@@ -252,6 +252,8 @@ describe("generation page", () => {
 		const fields = panel.getByText("Status", { selector: "dt" }).closest("dl");
 		if (!(fields instanceof HTMLElement)) throw new Error("no fields");
 		await waitFor(() => expect(field(fields, "Preset")).toBe("gone"));
+		expect(within(fields).getByText("Failed")).toHaveClass("text-destructive");
+		expect(field(fields, "Purpose")).toBe("Title");
 		expect(
 			within(panel.getByRole("region", { name: "Usage" })).getByText(
 				"Not reported.",

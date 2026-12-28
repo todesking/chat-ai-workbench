@@ -89,7 +89,7 @@ test("updates the details of a running generation", async ({
 	await expect(reply.getByText("Partial,")).toBeVisible();
 
 	const details = await openGenerationDetails(page, reply);
-	await expect(field(details, "Status")).toHaveText("running");
+	await expect(field(details, "Status")).toHaveText("Running");
 	await expect(
 		details.getByRole("region", { name: "Usage" }).getByText("Not reported."),
 	).toBeVisible();
@@ -109,7 +109,7 @@ test("updates the details of a running generation", async ({
 	await expect(stepTokens(details, "Input")).toHaveText("1 token");
 	await expect(stepTokens(details, "Output")).toHaveText("1 token");
 	await details.getByRole("tab", { name: "Overview" }).click();
-	await expect(field(details, "Status")).toHaveText("complete");
+	await expect(field(details, "Status")).toHaveText("Complete");
 	await expect(field(details, "Finish reason")).toHaveText("stop");
 	const usage = details.getByRole("region", { name: "Usage" });
 	await expect(field(usage, "Input tokens")).toHaveText("1");
@@ -263,7 +263,7 @@ test.describe("the details panel", () => {
 			page.getByRole("heading", { name: "Generation", level: 1 }),
 		).toBeVisible();
 		await expect(page.getByText(generationId)).toBeVisible();
-		await expect(field(page.locator("main"), "Status")).toHaveText("complete");
+		await expect(field(page.locator("main"), "Status")).toHaveText("Complete");
 	});
 });
 
@@ -372,7 +372,7 @@ test("shows the outputs of replies and title generations", async ({
 	await expect(generationRows(page)).toHaveCount(1);
 	await generationRows(page).first().getByRole("link").click();
 	await expect(page).toHaveURL(/\/generations\/[^/?]+$/);
-	await expect(field(main, "Purpose")).toHaveText("title");
+	await expect(field(main, "Purpose")).toHaveText("Title");
 	await main.getByRole("tab", { name: "Steps" }).click();
 	await expect(main.getByRole("list", { name: "Output" })).toHaveText(
 		/Logged title/,
@@ -445,7 +445,7 @@ test("shows what the first LLM call of a reply and of a title generation gave th
 	await page.goto("/generations?purpose=title");
 	await generationRows(page).first().getByRole("link").click();
 	const main = page.locator("main");
-	await expect(field(main, "Purpose")).toHaveText("title");
+	await expect(field(main, "Purpose")).toHaveText("Title");
 	await main.getByRole("tab", { name: "Steps" }).click();
 	const titleInput = main.getByRole("list", { name: "Input" });
 	await expect(titleInput).toContainText("When to prune?");
@@ -693,11 +693,11 @@ test("changes a listed generation's status when it finishes", async ({
 	await page.goto("/generations?purpose=reply");
 	const row = generationRows(page);
 	await expect(row).toHaveCount(1);
-	await expect(row.getByRole("cell").nth(1)).toHaveText("running");
+	await expect(row.getByRole("cell").nth(1)).toHaveText("Running");
 
 	await stream.send("Done");
 	await stream.finish();
-	await expect(row.getByRole("cell").nth(1)).toHaveText("complete");
+	await expect(row.getByRole("cell").nth(1)).toHaveText("Complete");
 	await expect(row.getByRole("cell").last()).toHaveText("Done");
 });
 
@@ -818,7 +818,7 @@ async function openScrolledList(page: Page): Promise<Locator> {
 	await page.goto("/generations");
 	await expect(generationRows(page)).toHaveCount(31);
 	await page.getByLabel("Purpose", { exact: true }).click();
-	await page.getByRole("option", { name: "reply", exact: true }).click();
+	await page.getByRole("option", { name: "Reply", exact: true }).click();
 	await expect(page).toHaveURL(/\/generations\?purpose=reply$/);
 	await expect(generationRows(page)).toHaveCount(30);
 
@@ -865,7 +865,7 @@ test("keeps the list's filters when coming back from a generation", async ({
 }) => {
 	await seedReplies(api, llm, 30);
 	await openAndComeBack(page);
-	await expect(page.getByLabel("Purpose", { exact: true })).toHaveText("reply");
+	await expect(page.getByLabel("Purpose", { exact: true })).toHaveText("Reply");
 	await expect(
 		generationRows(page).filter({ hasText: "Answer 10" }),
 	).toHaveCount(1);
