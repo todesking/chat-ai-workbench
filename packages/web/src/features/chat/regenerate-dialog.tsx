@@ -32,7 +32,7 @@ export function RegenerateDialog({
 				error={
 					snapshot.error === null
 						? null
-						: `Failed to load the settings: ${errorMessage(snapshot.error)}`
+						: `Could not load the settings: ${errorMessage(snapshot.error)}`
 				}
 				onSubmit={onSubmit}
 				failureTitle={REGENERATE_FAILURE_TITLE}

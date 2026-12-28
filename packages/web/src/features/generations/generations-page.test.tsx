@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REFRESH_DELAY_MS } from "../../api/app-event-refresh.ts";
 import type { GenerationPage, GenerationSummary } from "../../api/types.ts";
+import { formatTimestamp } from "../../lib/format.ts";
 import { conversation, generation } from "../../test-fixtures.ts";
 import {
 	type ApiRequest,
@@ -11,7 +12,6 @@ import {
 	mockApi,
 	renderApp,
 } from "../../test-utils.tsx";
-import { formatTimestamp } from "./generation-details.ts";
 
 const summary = (overrides: Partial<GenerationSummary> = {}) =>
 	generation.summary("g1", {
@@ -105,8 +105,8 @@ describe("generation list page", () => {
 		const [, running, complete] = rows;
 		if (running === undefined || complete === undefined) throw new Error();
 		expect(cells(running).slice(1)).toEqual([
-			"running",
-			"title",
+			"Running",
+			"Title",
 			"small (local)",
 			"New conversation",
 			"",
@@ -115,9 +115,12 @@ describe("generation list page", () => {
 			"",
 		]);
 		expect(within(running).getByLabelText("In the trash")).toBeInTheDocument();
+		expect(within(running).getByText("Running")).toHaveClass(
+			"text-muted-foreground",
+		);
 		expect(cells(complete).slice(1)).toEqual([
-			"complete",
-			"reply",
+			"Complete",
+			"Reply",
 			"gpt-x (openai)",
 			"Trip plans",
 			"12 / 34",
@@ -159,11 +162,12 @@ describe("generation list page", () => {
 		await table();
 		expect(lastQuery(api.requests)).toEqual({});
 
-		await choose("Status", "error");
+		await choose("Status", "Failed");
 		await waitFor(() =>
 			expect(lastQuery(api.requests)).toEqual({ status: "error" }),
 		);
-		await choose("Purpose", "title");
+		expect(router.state.location.search).toEqual({ status: "error" });
+		await choose("Purpose", "Title");
 		await waitFor(() =>
 			expect(lastQuery(api.requests)).toEqual({
 				status: "error",
@@ -437,7 +441,7 @@ describe("generation list page", () => {
 		async function expectBothPagesUpToDate() {
 			expect(await screen.findByText("Second page")).toBeInTheDocument();
 			await waitFor(() =>
-				expect(within(rowOf("Trip plans")).getByText("complete")).toBeVisible(),
+				expect(within(rowOf("Trip plans")).getByText("Complete")).toBeVisible(),
 			);
 			expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 		}
@@ -515,7 +519,7 @@ describe("generation list page", () => {
 			conversationId: "c1",
 		});
 		await waitFor(() =>
-			expect(within(rowOf("Trip plans")).getByText("complete")).toBeVisible(),
+			expect(within(rowOf("Trip plans")).getByText("Complete")).toBeVisible(),
 		);
 		expect(loads()).toBe(2);
 	});
@@ -540,7 +544,7 @@ describe("navigation between the list and the details", () => {
 		mockApi([listRoute(() => page([summary()])), ...detailRoutes]);
 		const { router } = await renderApp("/generations?status=complete");
 		await table();
-		await userEvent.click(within(rowOf("Trip plans")).getByText("reply"));
+		await userEvent.click(within(rowOf("Trip plans")).getByText("Reply"));
 		expect(
 			await screen.findByRole("heading", { name: "Generation" }),
 		).toBeInTheDocument();

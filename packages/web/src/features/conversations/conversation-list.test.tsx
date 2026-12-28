@@ -435,7 +435,7 @@ describe("ConversationList", () => {
 			failingApi(new Set([""]));
 			await renderApp("/settings/general");
 			expect(
-				await screen.findByText("Failed to load conversations: Broken"),
+				await screen.findByText("Could not load conversations: Broken"),
 			).toBeInTheDocument();
 			expect(screen.queryByText("No conversations yet")).toBeNull();
 			expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
@@ -449,14 +449,14 @@ describe("ConversationList", () => {
 			failing.add("");
 			appEvents().onEvent({ type: "conversation", id: "a", detail: false });
 			expect(
-				await screen.findByText("Failed to load conversations: Broken"),
+				await screen.findByText("Could not load conversations: Broken"),
 			).toBeInTheDocument();
 			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
 
 			failing.clear();
 			appEvents().onEvent({ type: "conversation", id: "a", detail: false });
 			await waitFor(() =>
-				expect(screen.queryByText(/Failed to load/)).toBeNull(),
+				expect(screen.queryByText(/Could not load/)).toBeNull(),
 			);
 			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
 		});
@@ -482,7 +482,7 @@ describe("ConversationList", () => {
 			const api = failingApi(failing);
 			await renderApp("/settings/general");
 			expect(
-				await screen.findByText("Failed to load conversations: Broken"),
+				await screen.findByText("Could not load conversations: Broken"),
 			).toBeInTheDocument();
 			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
 			const more = screen.getByRole("button", { name: "Load more" });
@@ -498,7 +498,7 @@ describe("ConversationList", () => {
 				await screen.findByRole("link", { name: "Second" }),
 			).toBeInTheDocument();
 			expect(screen.getByRole("link", { name: "First" })).toBeInTheDocument();
-			expect(screen.queryByText(/Failed to load/)).toBeNull();
+			expect(screen.queryByText(/Could not load/)).toBeNull();
 		});
 	});
 

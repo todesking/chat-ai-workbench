@@ -5,7 +5,6 @@ import {
 } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ApiError, errorMessage } from "../../api/client.ts";
 import { generationQuery, presetsQuery } from "../../api/queries.ts";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
@@ -46,7 +45,7 @@ export function SettingsDiff({
 	if (presets.isPending) return <Placeholder>Loading...</Placeholder>;
 	if (presets.data === undefined) {
 		return (
-			<Placeholder>{`Failed to load the presets: ${errorMessage(presets.error)}`}</Placeholder>
+			<LoadError message="Could not load the presets" error={presets.error} />
 		);
 	}
 	const presetStatus = getPresetStatus(generation.settings, presets.data);
@@ -57,7 +56,7 @@ export function SettingsDiff({
 			: "previous");
 	return (
 		<div className="flex flex-col gap-4">
-			<LoadError message="Failed to load the presets" error={presets.error} />
+			<LoadError message="Could not load the presets" error={presets.error} />
 			<InlineSelect
 				label="Compare with"
 				className="w-40"
@@ -140,16 +139,15 @@ function GenerationDiff({
 	presets: readonly Preset[];
 }) {
 	const base = useQuery(generationQuery(baseGenerationId));
+	const failure = `Could not load the ${texts.name}`;
 	if (base.isPending) return <Placeholder>Loading...</Placeholder>;
 	if (base.data === undefined) {
-		const notFound =
-			base.error instanceof ApiError && base.error.status === 404;
-		return (
+		return base.error.status === 404 ? (
 			<Placeholder>
-				{notFound
-					? `The ${texts.name}'s generation does not exist.`
-					: `Failed to load the ${texts.name}: ${errorMessage(base.error)}`}
+				{`The ${texts.name}'s generation does not exist.`}
 			</Placeholder>
+		) : (
+			<LoadError message={failure} error={base.error} />
 		);
 	}
 	const link = (
@@ -163,10 +161,7 @@ function GenerationDiff({
 	);
 	return (
 		<>
-			<LoadError
-				message={`Failed to load the ${texts.name}`}
-				error={base.error}
-			/>
+			<LoadError message={failure} error={base.error} />
 			<DiffView
 				base={base.data.settings}
 				target={settings}

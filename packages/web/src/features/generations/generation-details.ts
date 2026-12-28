@@ -29,31 +29,6 @@ export function formatElapsed(
 	return formatDuration(finishedAt - startedAt);
 }
 
-export function formatTimestamp(ms: number): string {
-	return new Date(ms).toLocaleString(undefined, {
-		year: "numeric",
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-	});
-}
-
-// Longer ago than this, a day needs its year.
-const YEARLESS_MS = 180 * 86_400_000;
-
-// For lists: the day and the time to the minute, or the date alone when that
-// is long ago.
-export function formatShortTimestamp(ms: number, now = Date.now()): string {
-	return new Date(ms).toLocaleString(
-		undefined,
-		Math.abs(now - ms) <= YEARLESS_MS
-			? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
-			: { year: "numeric", month: "short", day: "numeric" },
-	);
-}
-
 // "input / output", or empty when the provider reported neither.
 export function formatTokens(usage: GenerationUsage | null): string {
 	const input = usage?.inputTokens;

@@ -6,6 +6,7 @@ import { errorMessage, toApiError } from "../../api/client.ts";
 import { updateToolOptions } from "../../api/mutations.ts";
 import { toolsQuery } from "../../api/queries.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
+import { LoadError } from "../../components/common/load-error.tsx";
 import { Page, Placeholder, Section } from "../../components/common/page.tsx";
 import { SaveButton } from "../../components/common/save-button.tsx";
 import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
@@ -154,11 +155,7 @@ export function ToolsPage() {
 			description="Default options of the tools. Presets and generation settings override them, and options left empty use the tool's own defaults."
 		>
 			{tools.isPending && <Placeholder>Loading...</Placeholder>}
-			{tools.isError && (
-				<p className="text-sm text-destructive">
-					Could not list the tools: {errorMessage(tools.error)}
-				</p>
-			)}
+			<LoadError message="Could not load the tools" error={tools.error} />
 			{tools.data?.length === 0 && (
 				<Placeholder>No tools are available.</Placeholder>
 			)}

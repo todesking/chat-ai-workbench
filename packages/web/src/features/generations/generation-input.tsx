@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { errorMessage } from "../../api/client.ts";
 import { generationContextQuery } from "../../api/queries.ts";
 import type {
 	ContentPart,
@@ -79,7 +78,7 @@ export function CallInput({
 	}
 	if (context.data === undefined) {
 		return (
-			<Placeholder>{`Failed to load the input: ${errorMessage(context.error)}`}</Placeholder>
+			<LoadError message="Could not load the input" error={context.error} />
 		);
 	}
 	// Shown unfolded when the previous context cannot be loaded.
@@ -92,7 +91,7 @@ export function CallInput({
 			: null;
 	return (
 		<>
-			<LoadError message="Failed to load the input" error={context.error} />
+			<LoadError message="Could not load the input" error={context.error} />
 			<ContextView context={context.data} fold={fold} tokens={tokens} />
 		</>
 	);

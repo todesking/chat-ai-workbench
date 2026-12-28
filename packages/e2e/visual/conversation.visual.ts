@@ -194,6 +194,36 @@ scene(
 	},
 );
 
+scene(
+	"load-failed",
+	{
+		checks: [
+			"Under the heading Conversation a red line tells that the conversation could not be loaded, and why; it is readable on the background.",
+			"The page of a conversation that does not exist tells so in gray, not in red.",
+			"The page has no composer, and the sidebar or its button is as on the other pages.",
+		],
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/c/missing");
+		await expect(
+			page.getByText("This conversation does not exist."),
+		).toBeVisible();
+		await shot("missing");
+		await page.route(/\/api\/conversations\/[^/?]+$/, (route) =>
+			route.fulfill({
+				status: 400,
+				json: { error: { code: "bad_request", message: "Disk I/O error" } },
+			}),
+		);
+		await page.reload();
+		await expect(
+			page.getByText("Could not load the conversation: Disk I/O error"),
+		).toBeVisible();
+		await shot("failed");
+	},
+);
+
 function toolParts(
 	toolName: string,
 	id: string,

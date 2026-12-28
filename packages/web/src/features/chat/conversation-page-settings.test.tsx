@@ -674,7 +674,7 @@ describe("generation settings in a conversation", () => {
 		await chooseRegenerate("Reply a2", "Regenerate with changes");
 		expect(
 			await screen.findByText(
-				"Failed to load the settings: Generation not found",
+				"Could not load the settings: Generation not found",
 			),
 		).toBeInTheDocument();
 		expect(posts(api)).toHaveLength(0);

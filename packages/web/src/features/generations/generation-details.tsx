@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useState } from "react";
-import { ApiError, errorMessage } from "../../api/client.ts";
 import { generationQuery } from "../../api/queries.ts";
-import { RefetchNotice } from "../../components/common/load-error.tsx";
+import {
+	LoadError,
+	RefetchNotice,
+} from "../../components/common/load-error.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
 import {
 	Tabs,
@@ -42,15 +44,16 @@ export function GenerationDetails({
 		);
 	}
 	if (generation.data === undefined) {
-		const notFound =
-			generation.error instanceof ApiError && generation.error.status === 404;
 		return (
 			<div className={className}>
-				<Placeholder>
-					{notFound
-						? "This generation does not exist."
-						: `Failed to load the generation: ${errorMessage(generation.error)}`}
-				</Placeholder>
+				{generation.error.status === 404 ? (
+					<Placeholder>This generation does not exist.</Placeholder>
+				) : (
+					<LoadError
+						message="Could not load the generation"
+						error={generation.error}
+					/>
+				)}
 			</div>
 		);
 	}

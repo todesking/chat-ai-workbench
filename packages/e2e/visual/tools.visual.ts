@@ -519,7 +519,7 @@ scene(
 	"list-failed",
 	{
 		checks: [
-			"Under Tools a red line tells that the tools could not be listed, and why.",
+			"Under Tools a red line tells that the tools could not be loaded, and why.",
 			"The tool that is on is still shown with its switch and its options, and not called unavailable.",
 			"The options that cannot be described are still shown in a way that can be edited.",
 		],
@@ -537,7 +537,7 @@ scene(
 		);
 		await page.goto("/");
 		const dialog = await openComposerSettings(page);
-		const error = dialog.getByText(/^Could not list the tools/);
+		const error = dialog.getByText(/^Could not load the tools/);
 		await expect(error).toBeVisible({ timeout: 15_000 });
 		const maxSteps = dialog.getByLabel("Max steps");
 		await maxSteps.scrollIntoViewIfNeeded();

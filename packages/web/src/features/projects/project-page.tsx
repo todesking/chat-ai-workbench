@@ -263,11 +263,11 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 		}
 		return (
 			<Page title="Project">
-				<Placeholder>
-					{error.status === 404
-						? "This project does not exist."
-						: `Failed to load the project: ${error.message}`}
-				</Placeholder>
+				{error.status === 404 ? (
+					<Placeholder>This project does not exist.</Placeholder>
+				) : (
+					<LoadError message="Could not load the project" error={error} />
+				)}
 			</Page>
 		);
 	}

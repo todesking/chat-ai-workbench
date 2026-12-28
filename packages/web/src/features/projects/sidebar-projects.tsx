@@ -96,7 +96,7 @@ function ProjectItems({
 	}
 	const loadError = (
 		<LoadError
-			message="Failed to load projects"
+			message="Could not load projects"
 			error={projects.error}
 			className="px-2 text-xs"
 		/>

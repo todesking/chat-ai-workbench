@@ -9,14 +9,15 @@ import {
 import { InlineSelect } from "../../components/common/select-field.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { GENERATION_STATUS, PURPOSE_LABELS } from "./generation-status.ts";
 
 const PURPOSE_OPTIONS = GENERATION_PURPOSES.map((value) => ({
 	value,
-	label: value,
+	label: PURPOSE_LABELS[value],
 }));
 const STATUS_OPTIONS = GENERATION_STATUSES.map((value) => ({
 	value,
-	label: value,
+	label: GENERATION_STATUS[value].label,
 }));
 
 function FilterChip({

@@ -237,7 +237,7 @@ function ConversationItems({
 	}
 	const loadError = (
 		<LoadError
-			message="Failed to load conversations"
+			message="Could not load conversations"
 			error={list.error}
 			className="px-2 text-xs"
 		/>

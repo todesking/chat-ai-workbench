@@ -167,7 +167,7 @@ scene(
 			"The provider's name in parentheses is whole beside a long model name, and of each output there is enough to tell what it is about.",
 			"On the large screen the texts are cut off later than in the wide list, and no column is so wide that its short texts seem lost.",
 			"On the phone the filters above the table are whole.",
-			"The failed generation's status is told apart by its color.",
+			"The statuses are on one line and told apart by their colors: Running in gray, Complete in the color of the text, Failed in red and Aborted in the color of warnings.",
 		],
 		config: longConfig,
 		views: ["light-wide", "dark-wide", "light-narrow"],
@@ -193,9 +193,22 @@ scene(
 		await sendMessage(api, failed.id, null, "Question", { model: MODEL });
 		await waitForConversation(api, failed.id);
 
+		const fares = await createConversation(api, { title: "Fares" });
+		const aborted = llm.replyStream();
+		const posted = await sendMessage(api, fares.id, null, "Question");
+		await aborted.send("The fares are");
+		await api.api.generations[":id"].abort.$post({
+			param: { id: generationIdOf(posted) },
+		});
+		await waitForConversation(api, fares.id);
+		const winds = await createConversation(api, { title: "Winds" });
+		const running = llm.replyStream();
+		await sendMessage(api, winds.id, null, "Question");
+		await running.send("The winds are");
+
 		await page.goto("/generations");
 		const table = page.getByRole("table", { name: "Generations" });
-		await expect(table.locator("tbody").getByRole("row")).toHaveCount(4);
+		await expect(table.locator("tbody").getByRole("row")).toHaveCount(6);
 		await shot();
 		if (view === "light-wide") {
 			await page.setViewportSize({ width: 1000, height: 600 });
@@ -306,12 +319,12 @@ scene(
 			}),
 		);
 		await openTab("Step");
-		await expect(details.getByText(/^Failed to load the input/)).toBeVisible();
+		await expect(details.getByText(/^Could not load the input/)).toBeVisible();
 		await expect(input).toBeVisible();
 		await shot("input", { of: generationTab(details) });
 		await openTab("Raw data");
 		await expect(
-			details.getByText(/^Failed to load the raw data/),
+			details.getByText(/^Could not load the raw data/),
 		).toBeVisible();
 		await expect(requestBody).toBeVisible();
 		await shot("raw-data", { of: generationTab(details) });
@@ -321,10 +334,10 @@ scene(
 			json: { ui: { submitKey: "enter" } },
 		});
 		await expect(
-			details.getByText(/^Failed to load the presets/),
+			details.getByText(/^Could not load the presets/),
 		).toBeVisible();
 		await expect(
-			details.getByText(/^Failed to load the previous reply/),
+			details.getByText(/^Could not load the previous reply/),
 		).toBeVisible();
 		await expect(table).toBeVisible();
 		await shot("diff", { of: generationTab(details) });
@@ -335,7 +348,7 @@ scene(
 	"interrupted",
 	{
 		checks: [
-			"The status is error and the error tells that the server stopped while the reply was being written.",
+			"The status is Failed in red, and the error tells that the server stopped while the reply was being written.",
 			"Both tables have the finished call and the interrupted one, whose duration is running and whose missing values are shown as - rather than as wrong values.",
 			"The reply in the conversation shows the text written so far and tells that it was interrupted.",
 		],
