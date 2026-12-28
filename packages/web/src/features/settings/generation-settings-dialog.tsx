@@ -8,11 +8,8 @@ import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
 } from "./generation-settings-editor.tsx";
-import {
-	type FieldErrors,
-	settingsPatch,
-	shownErrors,
-} from "./settings-form.ts";
+import { type FieldErrors, shownErrors } from "./settings-fields.ts";
+import { settingsPatch } from "./settings-patch.ts";
 
 export type SettingsDialogProps = {
 	title: string;

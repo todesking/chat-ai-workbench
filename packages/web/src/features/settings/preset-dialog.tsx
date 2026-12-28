@@ -8,7 +8,7 @@ import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
 } from "./generation-settings-editor.tsx";
-import { REQUIRED, shownErrors } from "./settings-form.ts";
+import { REQUIRED, shownErrors } from "./settings-fields.ts";
 
 function presetSettings({
 	presetId: _,

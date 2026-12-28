@@ -5,11 +5,8 @@ import {
 	type OptionsSpec,
 	providerOptionsView,
 } from "./provider-options.ts";
-import {
-	type FieldErrors,
-	providerOptionErrors,
-	type SettingsForm,
-} from "./settings-form.ts";
+import { type FieldErrors, providerOptionErrors } from "./settings-fields.ts";
+import type { SettingsForm } from "./settings-form.ts";
 import { OptionInputs } from "./tool-options-editor.tsx";
 
 // The provider's own options: a field per option it declares, and JSON for the

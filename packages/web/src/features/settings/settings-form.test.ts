@@ -12,28 +12,31 @@ import {
 	editProviderOptionsJson,
 	providerOptionsView,
 } from "./provider-options.ts";
+import { settingsFromForm } from "./read-settings-form.ts";
 import {
-	applyPatch,
-	compactThresholdState,
+	fieldOf,
+	providerOptionErrors,
+	shownErrors,
+	toolOptionErrors,
+} from "./settings-fields.ts";
+import {
 	disableTool,
 	enableTool,
-	fieldOf,
 	formFromSettings,
-	isCompactThresholdLow,
 	isToolLocked,
-	paramState,
-	providerOptionErrors,
-	reasoningChoices,
 	type SettingsForm,
 	setPrefetch,
 	setToolOptions,
-	settingsFromForm,
-	settingsPatch,
-	shownErrors,
-	type ToolInfo,
-	toolOptionErrors,
-	toolRows,
 } from "./settings-form.ts";
+import {
+	compactThresholdState,
+	isCompactThresholdLow,
+	paramState,
+	reasoningChoices,
+	type ToolInfo,
+	toolRows,
+} from "./settings-form-view.ts";
+import { applyPatch, settingsPatch } from "./settings-patch.ts";
 import {
 	editOptionField,
 	editOptionsJson,

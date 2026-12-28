@@ -12,7 +12,7 @@ import { SaveButton } from "../../components/common/save-button.tsx";
 import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { providerTypeLabels } from "./provider-form.ts";
-import type { ToolInfo } from "./settings-form.ts";
+import type { ToolInfo } from "./settings-form-view.ts";
 import {
 	compareWithSaved,
 	optionIssueErrors,

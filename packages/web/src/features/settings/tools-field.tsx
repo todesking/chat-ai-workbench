@@ -7,17 +7,15 @@ import { LoadError } from "../../components/common/load-error.tsx";
 import { TextLink } from "../../components/common/text-link.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { providerTypeLabels } from "./provider-form.ts";
+import { type FieldErrors, toolOptionErrors } from "./settings-fields.ts";
 import {
 	disableTool,
 	enableTool,
-	type FieldErrors,
 	isToolLocked,
 	type SettingsForm,
 	setToolOptions,
-	type ToolRow,
-	toolOptionErrors,
-	toolRows,
 } from "./settings-form.ts";
+import { type ToolRow, toolRows } from "./settings-form-view.ts";
 import type { ToolOptionErrors, ToolOptionsDraft } from "./tool-options.ts";
 import { ToolOptionsEditor } from "./tool-options-editor.tsx";
 

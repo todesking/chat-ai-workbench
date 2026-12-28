@@ -13,11 +13,9 @@ import {
 	GenerationSettingsEditor,
 	useSettingsDraft,
 } from "./generation-settings-editor.tsx";
-import {
-	formFromSettings,
-	type SettingsResult,
-	settingsPatch,
-} from "./settings-form.ts";
+import type { SettingsResult } from "./read-settings-form.ts";
+import { formFromSettings } from "./settings-form.ts";
+import { settingsPatch } from "./settings-patch.ts";
 
 function Harness({
 	original,

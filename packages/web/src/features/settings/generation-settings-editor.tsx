@@ -17,17 +17,18 @@ import type { ModelOption } from "./model-filter.ts";
 import { ParamsField } from "./params-field.tsx";
 import { optionsSpec } from "./provider-options.ts";
 import { ProviderOptionsField } from "./provider-options-field.tsx";
+import { type SettingsResult, settingsFromForm } from "./read-settings-form.ts";
+import type { FieldErrors } from "./settings-fields.ts";
 import {
-	compactThresholdState,
-	type FieldErrors,
 	formFromSettings,
-	isCompactThresholdLow,
 	PREFETCH_OPTIONS,
 	type SettingsForm,
-	type SettingsResult,
 	setPrefetch,
-	settingsFromForm,
 } from "./settings-form.ts";
+import {
+	compactThresholdState,
+	isCompactThresholdLow,
+} from "./settings-form-view.ts";
 import { ToolsField } from "./tools-field.tsx";
 
 // Form state for editing `original`; `result` is the edited settings or the
