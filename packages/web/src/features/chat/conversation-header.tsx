@@ -4,10 +4,10 @@ import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
 import type { Ref } from "react";
 import { projectQuery } from "../../api/queries.ts";
 import type { ConversationDetail } from "../../api/types.ts";
+import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { withoutSearchHit } from "./conversation-search.ts";
-import { IconTooltip } from "./icon-tooltip.tsx";
 
 // The project a conversation is in, linking to the project's page; nothing
 // until the project is loaded.

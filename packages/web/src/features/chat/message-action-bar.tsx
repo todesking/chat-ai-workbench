@@ -1,4 +1,5 @@
 import { ChevronDown, type LucideIcon } from "lucide-react";
+import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
 	DropdownMenu,
@@ -6,7 +7,6 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
-import { IconTooltip } from "./icon-tooltip.tsx";
 
 export type MessageCommand = {
 	label: string;

@@ -17,6 +17,7 @@ import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Field, TextField } from "../../components/common/field.tsx";
 import { RefetchNotice } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
+import { SaveButton } from "../../components/common/save-button.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
@@ -25,7 +26,6 @@ import {
 	formatChars,
 	hasNoText,
 } from "../../lib/project-documents.ts";
-import { SaveButton } from "./save-button.tsx";
 import { UnsavedChangesDialog } from "./unsaved-changes-dialog.tsx";
 
 const route = getRouteApi("/p/$projectId/documents/$documentId");

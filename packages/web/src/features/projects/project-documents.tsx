@@ -15,6 +15,7 @@ import type { ProjectDocument } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
+import { NameDialog } from "../../components/common/name-dialog.tsx";
 import { Placeholder } from "../../components/common/page.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
@@ -33,7 +34,6 @@ import {
 	hasNoText,
 } from "../../lib/project-documents.ts";
 import { useMounted } from "../../lib/use-mounted.ts";
-import { NameDialog } from "./name-dialog.tsx";
 
 // Sends the files one at a time; each failure is told with the file's name.
 function UploadButton({ projectId }: { projectId: string }) {

@@ -4,9 +4,9 @@ import { updateProject } from "../../api/mutations.ts";
 import type { Project, ProjectPatch } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Field } from "../../components/common/field.tsx";
+import { SaveButton } from "../../components/common/save-button.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
-import { SaveButton } from "./save-button.tsx";
 import { UnsavedChangesDialog } from "./unsaved-changes-dialog.tsx";
 
 // Blank instructions are saved as none.

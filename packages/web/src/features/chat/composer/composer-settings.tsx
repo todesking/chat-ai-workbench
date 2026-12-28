@@ -11,6 +11,7 @@ import { cn } from "cn";
 import { ChevronDown, FileDiff, SlidersHorizontal, Undo2 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { presetsQuery, providersQuery } from "../../../api/queries.ts";
+import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import {
 	DropdownMenu,
@@ -25,7 +26,6 @@ import {
 	isEmptyPatch,
 	settingsPatch,
 } from "../../settings/settings-form.ts";
-import { IconTooltip } from "../icon-tooltip.tsx";
 import { LazyPresetDiffDialog } from "../lazy.ts";
 
 function presetLabel(status: PresetStatus): string {

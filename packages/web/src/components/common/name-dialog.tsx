@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { TextField } from "../../components/common/field.tsx";
-import { FormDialog } from "../../components/common/form-dialog.tsx";
+import { TextField } from "./field.tsx";
+import { FormDialog } from "./form-dialog.tsx";
 
 // An open dialog creating something from its name alone; render it only while
 // it should be shown. `onCreate` gets the trimmed name.

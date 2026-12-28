@@ -3,8 +3,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { createProject } from "../../api/mutations.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
+import { NameDialog } from "../../components/common/name-dialog.tsx";
 import { useMounted } from "../../lib/use-mounted.ts";
-import { NameDialog } from "./name-dialog.tsx";
 
 // An open dialog creating a project, which is opened once created, or only
 // told about when the dialog has been closed meanwhile; render it only while
