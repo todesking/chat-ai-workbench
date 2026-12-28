@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REFRESH_DELAY_MS } from "../../api/app-event-refresh.ts";
 import type { GenerationPage, GenerationSummary } from "../../api/types.ts";
+import { formatTimestamp } from "../../lib/format.ts";
 import { conversation, generation } from "../../test-fixtures.ts";
 import {
 	type ApiRequest,
@@ -11,7 +12,6 @@ import {
 	mockApi,
 	renderApp,
 } from "../../test-utils.tsx";
-import { formatTimestamp } from "./generation-details.ts";
 
 const summary = (overrides: Partial<GenerationSummary> = {}) =>
 	generation.summary("g1", {

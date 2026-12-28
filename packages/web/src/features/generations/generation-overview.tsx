@@ -22,13 +22,13 @@ import {
 	TableHeader,
 	TableRow,
 } from "../../components/ui/table.tsx";
+import { formatTimestamp } from "../../lib/format.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { Block } from "./block.tsx";
 import {
 	conversationLink,
 	displayedSettings,
 	formatElapsed,
-	formatTimestamp,
 	prefetchFailures,
 	presetLabel,
 	type StepRow,

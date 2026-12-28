@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import type { SearchHit, SearchItem } from "../../api/types.ts";
 import { UNTITLED } from "../../lib/conversation-title.ts";
+import { formatDateTime } from "../../lib/format.ts";
 import { searchHitLink, searchTitleLink } from "./search-links.ts";
 
 const ROLE_LABELS: Record<SearchHit["role"], string> = {
@@ -15,16 +16,6 @@ const BRANCH_LABELS: Record<SearchHit["branch"], string | null> = {
 	other: "Other branch",
 	aside: "Aside",
 };
-
-function formatUpdatedAt(ms: number): string {
-	return new Date(ms).toLocaleString(undefined, {
-		year: "numeric",
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit",
-	});
-}
 
 export function Highlighted({ segments }: { segments: SearchSegment[] }) {
 	return segments.map((segment, index) =>
@@ -96,7 +87,7 @@ export function SearchResult({ item, q }: { item: SearchItem; q: string }) {
 				</h2>
 				<p className="flex gap-2 text-xs text-muted-foreground">
 					<time dateTime={new Date(conversation.updatedAt).toISOString()}>
-						{formatUpdatedAt(conversation.updatedAt)}
+						{formatDateTime(conversation.updatedAt)}
 					</time>
 					{hitCount > 0 && (
 						<span>

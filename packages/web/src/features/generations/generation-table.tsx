@@ -21,6 +21,7 @@ import {
 	TableRow,
 } from "../../components/ui/table.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
+import { formatShortTimestamp, formatTimestamp } from "../../lib/format.ts";
 import {
 	SIDEBAR_INLINE_QUERY,
 	useMediaQuery,
@@ -28,8 +29,6 @@ import {
 import {
 	conversationLink,
 	formatElapsed,
-	formatShortTimestamp,
-	formatTimestamp,
 	formatTokens,
 } from "./generation-details.ts";
 import { GENERATION_STATUS, PURPOSE_LABELS } from "./generation-status.ts";
