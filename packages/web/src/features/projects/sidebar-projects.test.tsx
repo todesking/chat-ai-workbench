@@ -287,6 +287,7 @@ describe("SidebarProjects", () => {
 			);
 			return {
 				user,
+				dialog,
 				input: dialog.getByRole("textbox", { name: "Name" }),
 				save: dialog.getByRole("button", { name: "Save" }),
 			};
@@ -324,13 +325,34 @@ describe("SidebarProjects", () => {
 			).toEqual([{ name: "Gamma" }]);
 		});
 
-		it("does not save a blank or unchanged name", async () => {
+		it("asks for a name only once saving without one is tried", async () => {
+			const api = mockApi([
+				["GET", /^\/api\/projects$/, () => ({ items: [beta] })],
+				["PATCH", /^\/api\/projects\/pr1$/, () => beta],
+			]);
+			await renderApp("/settings/general");
+			const { user, dialog, input, save } = await openRename();
+			const patches = () => api.requests.filter((r) => r.method === "PATCH");
+			await user.clear(input);
+			await user.type(input, "   ");
+			expect(dialog.queryByText("Required")).toBeNull();
+			expect(save).toBeEnabled();
+			await user.click(save);
+			expect(input).toHaveAccessibleDescription("Required");
+			expect(save).toBeEnabled();
+			expect(patches()).toEqual([]);
+
+			await user.type(input, "Gamma");
+			expect(dialog.queryByText("Required")).toBeNull();
+			await user.click(save);
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			expect(patches().map((r) => r.body)).toEqual([{ name: "Gamma" }]);
+		});
+
+		it("does not save an unchanged name", async () => {
 			mockApi([["GET", /^\/api\/projects$/, () => ({ items: [beta] })]]);
 			await renderApp("/settings/general");
 			const { user, input, save } = await openRename();
-			expect(save).toBeDisabled();
-			await user.clear(input);
-			await user.type(input, "   ");
 			expect(save).toBeDisabled();
 			await user.clear(input);
 			await user.type(input, " Beta ");

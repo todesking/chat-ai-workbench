@@ -27,6 +27,7 @@ export function RenameDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const [name, setName] = useState(currentName);
+	const [submitted, setSubmitted] = useState(false);
 	const trimmed = name.trim();
 
 	return (
@@ -35,8 +36,10 @@ export function RenameDialog({
 			description={description}
 			submitLabel="Save"
 			failureTitle={failureTitle}
-			submitDisabled={trimmed === "" || trimmed === currentName}
+			submitDisabled={trimmed === currentName}
 			onSubmit={async () => {
+				setSubmitted(true);
+				if (trimmed === "") return false;
 				await onSave(trimmed);
 			}}
 			onOpenChange={onOpenChange}
@@ -45,6 +48,7 @@ export function RenameDialog({
 			    `autoFocus` would leave the text unselected. */}
 			<TextField
 				label={label}
+				error={submitted && trimmed === "" ? "Required" : undefined}
 				maxLength={maxLength}
 				value={name}
 				onChange={setName}
