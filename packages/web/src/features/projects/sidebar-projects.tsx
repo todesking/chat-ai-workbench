@@ -1,50 +1,36 @@
-import { PROJECT_NAME_MAX_LENGTH } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronRight, FolderClosed, Plus } from "lucide-react";
 import { useState } from "react";
-import { updateProject } from "../../api/mutations.ts";
 import { projectListQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
-import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { MenuRow } from "../../components/common/menu-row.tsx";
-import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
-import { DeleteProjectDialog } from "./delete-project-dialog.tsx";
-import { NewProjectDialog } from "./new-project-dialog.tsx";
 import { useOpenProjectId } from "./open-project.ts";
+import { useProjectActions } from "./project-actions.tsx";
 import {
 	PROJECTS_SECTION,
 	readCollapsed,
 	writeCollapsed,
 } from "./sidebar-state.ts";
 
-function ProjectItem({
-	project,
-	open,
-	onRename,
-	onDelete,
-}: {
-	project: Project;
-	open: boolean;
-	onRename: (project: Project) => void;
-	onDelete: (project: Project) => void;
-}) {
+function ProjectItem({ project, open }: { project: Project; open: boolean }) {
+	const actions = useProjectActions();
 	return (
 		<MenuRow
 			label={`Actions for ${project.name}`}
 			menu={
 				<>
-					<DropdownMenuItem onSelect={() => onRename(project)}>
+					<DropdownMenuItem onSelect={() => actions.rename(project)}>
 						Rename…
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						variant="destructive"
-						onSelect={() => onDelete(project)}
+						onSelect={() => actions.remove(project)}
 					>
 						Delete…
 					</DropdownMenuItem>
@@ -73,13 +59,7 @@ function ProjectItem({
 	);
 }
 
-function ProjectItems({
-	onRename,
-	onDelete,
-}: {
-	onRename: (project: Project) => void;
-	onDelete: (project: Project) => void;
-}) {
+function ProjectList() {
 	const projects = useQuery(projectListQuery);
 	const openId = useOpenProjectId();
 	if (projects.isPending) {
@@ -110,54 +90,9 @@ function ProjectItems({
 						key={project.id}
 						project={project}
 						open={project.id === openId}
-						onRename={onRename}
-						onDelete={onDelete}
 					/>
 				))}
 			</ul>
-		</>
-	);
-}
-
-// The list with the dialogs its menus open, which stay whatever the list shows.
-function ProjectList() {
-	const projects = useQuery(projectListQuery);
-	const rename = useAppMutation({
-		...updateProject,
-		// The dialog tells of errors.
-		failureTitle: null,
-	});
-	const [renaming, setRenaming] = useState<Project | null>(null);
-	const [deleting, setDeleting] = useState<Project | null>(null);
-	return (
-		<>
-			<ProjectItems onRename={setRenaming} onDelete={setDeleting} />
-			{renaming !== null && (
-				<RenameDialog
-					title="Rename project"
-					description="Set the name of this project."
-					label="Name"
-					target="the project name"
-					currentName={renaming.name}
-					maxLength={PROJECT_NAME_MAX_LENGTH}
-					failureTitle={`Could not rename the project "${renaming.name}"`}
-					onSave={(name) =>
-						rename.mutateAsync({ id: renaming.id, patch: { name } })
-					}
-					onOpenChange={(open) => {
-						if (!open) setRenaming(null);
-					}}
-				/>
-			)}
-			{deleting !== null && (
-				<DeleteProjectDialog
-					// As it is now: its conversations may change meanwhile.
-					project={projects.data?.find((p) => p.id === deleting.id) ?? deleting}
-					onOpenChange={(open) => {
-						if (!open) setDeleting(null);
-					}}
-				/>
-			)}
 		</>
 	);
 }
@@ -166,7 +101,7 @@ export function SidebarProjects() {
 	const [collapsed, setCollapsed] = useState(() =>
 		readCollapsed(PROJECTS_SECTION),
 	);
-	const [creating, setCreating] = useState(false);
+	const { create } = useProjectActions();
 	const toggle = () => {
 		writeCollapsed(PROJECTS_SECTION, !collapsed);
 		setCollapsed(!collapsed);
@@ -193,14 +128,13 @@ export function SidebarProjects() {
 						size="icon-xs"
 						className="size-8"
 						aria-label="New project"
-						onClick={() => setCreating(true)}
+						onClick={create}
 					>
 						<Plus />
 					</Button>
 				</IconTooltip>
 			</div>
 			{!collapsed && <ProjectList />}
-			{creating && <NewProjectDialog onOpenChange={setCreating} />}
 		</section>
 	);
 }

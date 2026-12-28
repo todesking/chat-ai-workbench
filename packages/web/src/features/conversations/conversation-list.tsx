@@ -14,11 +14,7 @@ import {
 	type ConversationMark,
 	conversationMark,
 } from "../chat/conversation-status.ts";
-import {
-	type ConversationActions,
-	ConversationMenuItems,
-	useConversationActions,
-} from "./conversation-actions.tsx";
+import { ConversationMenuItems } from "./conversation-actions.tsx";
 import { groupByDate } from "./date-groups.ts";
 
 const MARK_LABELS: Record<ConversationMark, string> = {
@@ -53,22 +49,18 @@ function ConversationItem({
 	conversation,
 	projectName,
 	open,
-	actions,
 }: {
 	conversation: ConversationSummary;
 	// Undefined outside a project, or while the project is not known.
 	projectName: string | undefined;
 	open: boolean;
-	actions: ConversationActions;
 }) {
 	const title = conversation.title ?? UNTITLED;
 	const mark = conversationMark(conversation, open);
 	return (
 		<MenuRow
 			label={`Actions for ${title}`}
-			menu={
-				<ConversationMenuItems conversation={conversation} actions={actions} />
-			}
+			menu={<ConversationMenuItems conversation={conversation} />}
 		>
 			<Link
 				to="/c/$conversationId"
@@ -98,7 +90,7 @@ function ConversationItem({
 	);
 }
 
-function ConversationItems({ actions }: { actions: ConversationActions }) {
+export function ConversationList() {
 	const list = usePagedQuery(conversationListQuery);
 	const projects = useQuery(projectListQuery);
 	const projectNames = new Map(projects.data?.map((p) => [p.id, p.name]));
@@ -170,7 +162,6 @@ function ConversationItems({ actions }: { actions: ConversationActions }) {
 										: projectNames.get(conversation.projectId)
 								}
 								open={conversation.id === openId}
-								actions={actions}
 							/>
 						))}
 					</ul>
@@ -180,16 +171,5 @@ function ConversationItems({ actions }: { actions: ConversationActions }) {
 			{loadError}
 			<LoadMoreButton list={list} variant="ghost" size="sm" />
 		</div>
-	);
-}
-
-// The list with the dialogs its menus open, which stay whatever the list shows.
-export function ConversationList() {
-	const { actions, dialogs } = useConversationActions();
-	return (
-		<>
-			<ConversationItems actions={actions} />
-			{dialogs}
-		</>
 	);
 }

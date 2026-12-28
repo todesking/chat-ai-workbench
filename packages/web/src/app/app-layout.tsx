@@ -6,7 +6,8 @@ import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { Toaster } from "../components/ui/sonner.tsx";
 import { TooltipProvider } from "../components/ui/tooltip.tsx";
-import { TitleRegenerationProvider } from "../features/conversations/title-regeneration-provider.tsx";
+import { ConversationActionsProvider } from "../features/conversations/conversation-actions.tsx";
+import { ProjectActionsProvider } from "../features/projects/project-actions.tsx";
 import { APP_NAME } from "../lib/document-title.ts";
 import { SIDEBAR_INLINE_QUERY, useMediaQuery } from "../lib/use-media-query.ts";
 import { ConfigBanner } from "./config-banner.tsx";
@@ -25,22 +26,27 @@ export function AppLayout() {
 	return (
 		<TooltipProvider>
 			<UnsavedChangesProvider>
-				<TitleRegenerationProvider>
-					<div className="flex h-dvh flex-col overflow-hidden">
-						<ConfigBanner />
-						{!inline && <NarrowHeader />}
-						<div className="flex min-h-0 flex-1">
-							{inline && <Sidebar />}
-							<main
-								ref={main}
-								id={MAIN_ID}
-								className="min-w-0 flex-1 overflow-y-auto"
-							>
-								<Outlet />
-							</main>
+				<ProjectActionsProvider>
+					<ConversationActionsProvider>
+						<div className="flex h-dvh flex-col overflow-hidden">
+							<ConfigBanner />
+							{/* The sidebar is another element, made anew, once the width
+							    passes the limit. Keep dialogs and input worth keeping out
+							    of it, in the providers above. */}
+							{!inline && <NarrowHeader />}
+							<div className="flex min-h-0 flex-1">
+								{inline && <Sidebar />}
+								<main
+									ref={main}
+									id={MAIN_ID}
+									className="min-w-0 flex-1 overflow-y-auto"
+								>
+									<Outlet />
+								</main>
+							</div>
 						</div>
-					</div>
-				</TitleRegenerationProvider>
+					</ConversationActionsProvider>
+				</ProjectActionsProvider>
 			</UnsavedChangesProvider>
 			<Toaster />
 		</TooltipProvider>
