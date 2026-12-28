@@ -25,7 +25,7 @@ import {
 	applyPatch,
 	isEmptyPatch,
 	settingsPatch,
-} from "../../settings/settings-form.ts";
+} from "../../settings/settings-patch.ts";
 import { LazyPresetDiffDialog } from "../lazy.ts";
 
 function presetLabel(status: PresetStatus): string {

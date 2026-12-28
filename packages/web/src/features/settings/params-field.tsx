@@ -2,14 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { providerModelsQuery } from "../../api/queries.ts";
 import { TextField } from "../../components/common/field.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
+import { type FieldErrors, NUMBER_PARAMS } from "./settings-fields.ts";
+import type { SettingsForm } from "./settings-form.ts";
 import {
-	type FieldErrors,
-	NUMBER_PARAMS,
 	type ParamKey,
 	paramState,
 	reasoningChoices,
-	type SettingsForm,
-} from "./settings-form.ts";
+} from "./settings-form-view.ts";
 
 const NOT_SENT = "Not sent to this provider";
 

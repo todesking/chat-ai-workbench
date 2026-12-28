@@ -8,7 +8,7 @@ import type {
 	PostMessagesBody,
 	PostMessagesResult,
 } from "../../api/types.ts";
-import { isEmptyPatch } from "../settings/settings-form.ts";
+import { isEmptyPatch } from "../settings/settings-patch.ts";
 import { isInAside } from "./conversation-tree.ts";
 
 export type GenerateRequest = NonNullable<PostMessagesBody["generate"]>;
