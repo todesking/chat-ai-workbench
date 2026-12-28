@@ -250,6 +250,7 @@ scene(
 		checks: [
 			"The field's text is selected and readable.",
 			"The dialog's title, text, field and buttons are within it, and the long title of the conversation does not make it wider.",
+			"After saving with the field empty, Required is in red under the field, whose border is red, between it and the buttons.",
 		],
 		views: ["light-wide", "dark-narrow"],
 	},
@@ -262,6 +263,10 @@ scene(
 		const dialog = page.getByRole("dialog", { name: "Rename conversation" });
 		await expect(dialog.getByRole("textbox")).toHaveValue(LONG_TITLE);
 		await shot();
+		await dialog.getByRole("textbox").fill("");
+		await dialog.getByRole("button", { name: "Save" }).click();
+		await expect(dialog.getByText("Required")).toBeVisible();
+		await shot("required", { around: [dialog] });
 	},
 );
 
