@@ -172,11 +172,11 @@ export function SidebarProjects() {
 	};
 	return (
 		<section aria-label="Projects" className="flex flex-col gap-1">
-			<div className="flex items-center justify-between gap-1">
+			<div className="flex items-center">
 				<Button
 					variant="ghost"
 					size="xs"
-					className="text-muted-foreground aria-expanded:not-hover:bg-transparent aria-expanded:not-hover:text-muted-foreground"
+					className="h-8 flex-1 justify-start text-muted-foreground aria-expanded:not-hover:bg-transparent aria-expanded:not-hover:text-muted-foreground"
 					aria-expanded={!collapsed}
 					onClick={toggle}
 				>
@@ -190,6 +190,7 @@ export function SidebarProjects() {
 					<Button
 						variant="ghost"
 						size="icon-xs"
+						className="size-8"
 						aria-label="New project"
 						onClick={() => setCreating(true)}
 					>
