@@ -4,7 +4,7 @@ import {
 	TooltipContent,
 	TooltipProvider,
 	TooltipTrigger,
-} from "../../components/ui/tooltip.tsx";
+} from "../ui/tooltip.tsx";
 
 export function IconTooltip({
 	label,

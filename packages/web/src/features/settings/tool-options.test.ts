@@ -2,6 +2,7 @@ import type { JsonObject, JsonValue } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import {
 	combinedOptionErrors,
+	compareWithSaved,
 	editOptionField,
 	editOptionsJson,
 	type OptionField,
@@ -226,6 +227,44 @@ describe("readToolOptions", () => {
 			ok: false,
 			errors: { options: "Enter a JSON object", fields: {} },
 		});
+	});
+});
+
+describe("compareWithSaved", () => {
+	const edited = (saved: JsonObject, key: string, text: string) =>
+		compareWithSaved(
+			editOptionField(fieldsView(saved), key, text),
+			saved,
+			schema,
+		);
+
+	it("compares fields by their texts, then by what they give", () => {
+		expect(edited({ maxChars: 5 }, "maxChars", "5")).toBe("same");
+		expect(edited({ maxChars: 5 }, "maxChars", " 05")).toBe("equal");
+		expect(edited({}, "region", "  ")).toBe("equal");
+		expect(edited({ maxChars: 5 }, "maxChars", "6")).toBe("changed");
+		expect(edited({ maxChars: 5 }, "maxChars", "")).toBe("changed");
+		expect(edited({}, "maxChars", "x")).toBe("changed");
+	});
+
+	it("takes saved options the form cannot give back for the same when shown again", () => {
+		const saves: JsonObject[] = [{ region: "" }, { maxChars: 1.5 }];
+		for (const saved of saves) {
+			const { region = "", maxChars = "" } = fieldsView(saved).values;
+			expect(edited(saved, "region", region)).toBe("same");
+			expect(edited(saved, "maxChars", maxChars)).toBe("same");
+		}
+	});
+
+	it("compares JSON by its value, whatever the order of the keys", () => {
+		const saved = { a: [1], b: 2 };
+		const compare = (text: string) =>
+			compareWithSaved(editOptionsJson(text), saved, undefined);
+		expect(compare(JSON.stringify(saved, null, 2))).toBe("same");
+		expect(compare('{"b": 2, "a": [1]}')).toBe("equal");
+		expect(compare('{"b": 2, "a": [2]}')).toBe("changed");
+		expect(compare('{"b": 2')).toBe("changed");
+		expect(compareWithSaved(editOptionsJson(""), {}, undefined)).toBe("same");
 	});
 });
 

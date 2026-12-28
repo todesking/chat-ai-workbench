@@ -4,10 +4,10 @@ import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
 import type { Ref } from "react";
 import { projectQuery } from "../../api/queries.ts";
 import type { ConversationDetail } from "../../api/types.ts";
+import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { withoutSearchHit } from "./conversation-search.ts";
-import { IconTooltip } from "./icon-tooltip.tsx";
 
 // The project a conversation is in, linking to the project's page; nothing
 // until the project is loaded.
@@ -45,15 +45,16 @@ function SearchChip({
 		<div className="flex w-fit max-w-full items-center gap-1 rounded-md border bg-muted py-0.5 pr-0.5 pl-2 text-xs text-muted-foreground">
 			<Search className="size-3 shrink-0" />
 			<span className="truncate">Search: {query}</span>
-			<Button
-				variant="ghost"
-				size="icon-xs"
-				aria-label="Clear search"
-				title="Clear search"
-				onClick={onClear}
-			>
-				<X />
-			</Button>
+			<IconTooltip label="Clear search">
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Clear search"
+					onClick={onClear}
+				>
+					<X />
+				</Button>
+			</IconTooltip>
 		</div>
 	);
 }

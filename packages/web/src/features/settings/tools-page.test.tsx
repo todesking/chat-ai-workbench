@@ -1,6 +1,7 @@
 import type { JsonObject } from "@caw/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ApiRequest,
@@ -9,6 +10,7 @@ import {
 	mockApi,
 	Reply,
 	renderApp,
+	shownToasts,
 } from "../../test-utils.tsx";
 
 const webFetchSchema = {
@@ -80,8 +82,14 @@ async function toolSection(name: string) {
 	return within(await screen.findByRole("region", { name }));
 }
 
+const expectSavedToasts = (count: number) =>
+	waitFor(() =>
+		expect(shownToasts()).toEqual(Array(count).fill(["Saved", undefined])),
+	);
+
 describe("tools settings page", () => {
 	afterEach(() => {
+		toast.dismiss();
 		vi.unstubAllGlobals();
 	});
 
@@ -143,7 +151,8 @@ describe("tools settings page", () => {
 		await userEvent.clear(webFetch.getByLabelText("cacheMaxAge"));
 		await userEvent.click(webFetch.getByRole("button", { name: "Save" }));
 
-		expect(await webFetch.findByRole("status")).toHaveTextContent("Saved");
+		await expectSavedToasts(1);
+		expect(webFetch.queryByText("Unsaved changes")).toBeNull();
 		expect(puts(api.requests)).toEqual([
 			{ path: "/api/tools/web_fetch/options", body: { maxChars: 500 } },
 		]);
@@ -190,6 +199,7 @@ describe("tools settings page", () => {
 			"placeholder",
 			"3600",
 		);
+		await expectSavedToasts(1);
 		expect(puts(api.requests)).toEqual([
 			{ path: "/api/tools/web_fetch/options", body: {} },
 		]);
@@ -219,8 +229,10 @@ describe("tools settings page", () => {
 		const save = webFetch.getByRole("button", { name: "Save" });
 		const reset = webFetch.getByRole("button", { name: "Reset to defaults" });
 		await userEvent.type(webFetch.getByLabelText("maxChars"), "500");
+		expect(webFetch.getByText("Unsaved changes")).toBeInTheDocument();
 		await userEvent.click(save);
 		await waitFor(() => expect(puts(api.requests)).toHaveLength(1));
+		expect(save).toHaveAccessibleName("Saving...");
 		await userEvent.clear(webFetch.getByLabelText("cacheMaxAge"));
 		await userEvent.type(webFetch.getByLabelText("cacheMaxAge"), "30");
 		expect(save).toBeDisabled();
@@ -229,10 +241,11 @@ describe("tools settings page", () => {
 		release();
 		await waitFor(() => expect(save).toBeEnabled());
 		expect(webFetch.getByLabelText("cacheMaxAge")).toHaveValue("30");
-		expect(webFetch.queryByRole("status")).toBeNull();
+		expect(webFetch.getByText("Unsaved changes")).toBeInTheDocument();
 
 		await userEvent.click(save);
-		expect(await webFetch.findByRole("status")).toHaveTextContent("Saved");
+		await expectSavedToasts(2);
+		expect(webFetch.queryByText("Unsaved changes")).toBeNull();
 		expect(puts(api.requests)[1]).toEqual({
 			path: "/api/tools/web_fetch/options",
 			body: { maxChars: 500, cacheMaxAge: 30 },
@@ -247,13 +260,13 @@ describe("tools settings page", () => {
 		await userEvent.click(reset);
 		await waitFor(() => expect(puts(api.requests)).toHaveLength(1));
 		await userEvent.type(webFetch.getByLabelText("maxChars"), "500");
-		expect(webFetch.getByRole("button", { name: "Save" })).toBeDisabled();
+		expect(webFetch.getByRole("button", { name: "Saving..." })).toBeDisabled();
 		expect(reset).toBeDisabled();
 
 		release();
 		await waitFor(() => expect(reset).toBeEnabled());
 		expect(webFetch.getByLabelText("maxChars")).toHaveValue("500");
-		expect(webFetch.queryByRole("status")).toBeNull();
+		expect(webFetch.getByText("Unsaved changes")).toBeInTheDocument();
 	});
 
 	it("shows the options the server rejected on their fields", async () => {
@@ -317,6 +330,24 @@ describe("tools settings page", () => {
 		expect(await webFetch.findByRole("alert")).toHaveTextContent(
 			"Could not save: config.json is invalid",
 		);
+		expect(shownToasts()).toEqual([]);
+	});
+
+	it("saves with Enter in a field, only when it can", async () => {
+		const api = mockApi(toolRoutes());
+		await renderApp("/settings/tools");
+		const webFetch = await toolSection("web_fetch");
+		const maxChars = webFetch.getByLabelText("maxChars");
+		await userEvent.type(maxChars, "{Enter}");
+		await userEvent.type(maxChars, "x{Enter}");
+		await userEvent.type(maxChars, "{Backspace}5{Enter}");
+		await expectSavedToasts(1);
+		expect(puts(api.requests)).toEqual([
+			{
+				path: "/api/tools/web_fetch/options",
+				body: { maxChars: 5, cacheMaxAge: 60 },
+			},
+		]);
 	});
 
 	it("follows the defaults changed elsewhere", async () => {
@@ -332,5 +363,202 @@ describe("tools settings page", () => {
 			expect(webFetch.getByLabelText("maxChars")).toHaveValue("10"),
 		);
 		expect(webFetch.getByLabelText("cacheMaxAge")).toHaveValue("");
+
+		// Also after an edit that was put back.
+		await userEvent.type(webFetch.getByLabelText("maxChars"), "5{Backspace}");
+		defaults = { maxChars: 20 };
+		appEvents().onEvent({ type: "config" });
+		await waitFor(() =>
+			expect(webFetch.getByLabelText("maxChars")).toHaveValue("20"),
+		);
+	});
+
+	describe("left with unsaved changes", () => {
+		const leave = () =>
+			userEvent.click(screen.getByRole("link", { name: "Presets" }));
+
+		const findQuestion = () =>
+			screen.findByRole("dialog", { name: "Discard unsaved changes?" });
+
+		const answer = async (name: string) =>
+			userEvent.click(
+				within(await findQuestion()).getByRole("button", { name }),
+			);
+
+		async function openTools() {
+			const { router } = await renderApp("/settings/tools");
+			const webFetch = await toolSection("web_fetch");
+			const search = await toolSection("search");
+			return {
+				webFetch,
+				maxChars: webFetch.getByLabelText("maxChars"),
+				search,
+				searchOptions: search.getByLabelText("search options"),
+				expectAt: (path: string) =>
+					waitFor(() => expect(router.state.location.pathname).toBe(path)),
+			};
+		}
+
+		it("asks first, and keeps or discards the edits", async () => {
+			mockApi(toolRoutes());
+			const { maxChars, expectAt } = await openTools();
+			await userEvent.type(maxChars, "500");
+			await leave();
+			expect(await findQuestion()).toHaveTextContent(
+				"Your changes to the options of web_fetch have not been saved.",
+			);
+			await answer("Keep editing");
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			await expectAt("/settings/tools");
+			expect(maxChars).toHaveValue("500");
+
+			await leave();
+			await answer("Discard changes");
+			await expectAt("/settings/presets");
+			await userEvent.click(screen.getByRole("link", { name: "Tools" }));
+			expect(
+				(await toolSection("web_fetch")).getByLabelText("maxChars"),
+			).toHaveValue("");
+		});
+
+		it("asks about options the form cannot read too", async () => {
+			mockApi(toolRoutes());
+			const { maxChars } = await openTools();
+			await userEvent.type(maxChars, "lots");
+			await leave();
+			expect(await findQuestion()).toBeInTheDocument();
+		});
+
+		it("does not ask once the edits are put back", async () => {
+			mockApi(toolRoutes());
+			const { webFetch, maxChars, searchOptions, expectAt } = await openTools();
+			await userEvent.type(maxChars, "5");
+			expect(webFetch.getByText("Unsaved changes")).toBeInTheDocument();
+			await userEvent.clear(maxChars);
+			const cacheMaxAge = webFetch.getByLabelText("cacheMaxAge");
+			await userEvent.clear(cacheMaxAge);
+			// Another text for the same number.
+			await userEvent.type(cacheMaxAge, "060");
+			await userEvent.type(searchOptions, "{{}");
+			expect(screen.queryByText("Unsaved changes")).toBeNull();
+			expect(webFetch.getByRole("button", { name: "Save" })).toBeDisabled();
+			await leave();
+			await expectAt("/settings/presets");
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
+
+		it("asks once about the edits of two tools", async () => {
+			mockApi(toolRoutes());
+			const { maxChars, searchOptions, expectAt } = await openTools();
+			await userEvent.type(maxChars, "5");
+			await userEvent.type(searchOptions, "1");
+			await leave();
+			expect(await findQuestion()).toHaveTextContent(
+				"Your changes to the options of web_fetch and the options of search have not been saved.",
+			);
+			expect(screen.getAllByRole("dialog")).toHaveLength(1);
+			await answer("Discard changes");
+			await expectAt("/settings/presets");
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
+
+		it.each(["Save", "Reset to defaults"])(
+			"goes on once the changes are saved with %s",
+			async (button) => {
+				const { release } = holdFirstPut();
+				const { webFetch, maxChars, expectAt } = await openTools();
+				await userEvent.type(maxChars, "5");
+				await userEvent.click(webFetch.getByRole("button", { name: button }));
+				await leave();
+				const question = await findQuestion();
+				expect(question).toHaveTextContent(
+					"Your changes to the options of web_fetch are still being saved.",
+				);
+				expect(
+					within(question).getByRole("button", { name: "Discard changes" }),
+				).toBeDisabled();
+				await expectAt("/settings/tools");
+				release();
+				await expectAt("/settings/presets");
+				expect(screen.queryByRole("dialog")).toBeNull();
+				await expectSavedToasts(1);
+			},
+		);
+
+		it("stays after saving while another tool has unsaved changes", async () => {
+			const { release } = holdFirstPut();
+			const { webFetch, maxChars, searchOptions, expectAt } = await openTools();
+			await userEvent.type(maxChars, "5");
+			await userEvent.type(searchOptions, "1");
+			await userEvent.click(webFetch.getByRole("button", { name: "Save" }));
+			await leave();
+			const question = await findQuestion();
+			const discard = within(question).getByRole("button", {
+				name: "Discard changes",
+			});
+			expect(discard).toBeDisabled();
+			release();
+			await waitFor(() => expect(discard).toBeEnabled());
+			expect(question).toHaveTextContent(
+				"Your changes to the options of search have not been saved.",
+			);
+			await expectSavedToasts(1);
+			await expectAt("/settings/tools");
+			await answer("Keep editing");
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			await expectAt("/settings/tools");
+			expect(searchOptions).toHaveValue("1");
+		});
+
+		it.each([
+			{ name: "saving fails", fails: true, edit: "", value: "5" },
+			{ name: "there are later edits", fails: false, edit: "0", value: "50" },
+			{
+				name: "the edit was put back to the options before",
+				fails: false,
+				edit: "{Backspace}",
+				value: "",
+			},
+		])("asks about discarding when $name", async ({ fails, edit, value }) => {
+			const { promise, resolve: release } = Promise.withResolvers<void>();
+			mockApi([
+				...toolRoutes(() => promise),
+				...(fails
+					? [
+							[
+								"PUT",
+								/^\/api\/tools\/web_fetch\/options$/,
+								async () => {
+									await promise;
+									return new Reply(500, {
+										error: { code: "internal_error", message: "boom" },
+									});
+								},
+							] satisfies ApiRoute,
+						]
+					: []),
+			]);
+			const { webFetch, maxChars, expectAt } = await openTools();
+			await userEvent.type(maxChars, "5");
+			await userEvent.click(webFetch.getByRole("button", { name: "Save" }));
+			if (edit !== "") await userEvent.type(maxChars, edit);
+			await leave();
+			const discard = within(await findQuestion()).getByRole("button", {
+				name: "Discard changes",
+			});
+			expect(discard).toBeDisabled();
+			release();
+			await waitFor(() => expect(discard).toBeEnabled());
+			await answer("Keep editing");
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			await expectAt("/settings/tools");
+			expect(maxChars).toHaveValue(value);
+			if (fails) {
+				expect(webFetch.getByRole("alert")).toHaveTextContent(
+					"Could not save: boom",
+				);
+			}
+			expect(shownToasts()).toHaveLength(fails ? 0 : 1);
+		});
 	});
 });

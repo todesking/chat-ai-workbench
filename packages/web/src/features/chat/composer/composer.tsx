@@ -2,10 +2,10 @@ import { cn } from "cn";
 import { ArrowUp, Square } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { SubmitKey } from "../../../api/types.ts";
+import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { Textarea } from "../../../components/ui/textarea.tsx";
 import type { MessageInput } from "../chat-api.ts";
-import { IconTooltip } from "../icon-tooltip.tsx";
 import { AttachButton, PendingAttachmentList } from "./attachments.tsx";
 import { submitKeyDescription, submitKeyHint } from "./submit-key.ts";
 import {

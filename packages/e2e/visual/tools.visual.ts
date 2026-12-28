@@ -420,6 +420,42 @@ scene(
 );
 
 scene(
+	"unsaved-options",
+	{
+		checks: [
+			"Save and Reset to defaults are beside each other, equally high and not dimmed, with Unsaved changes in small muted text beside or under them.",
+			"The question tells in one sentence that the options of the two tools have not been saved, and its texts and buttons are within the dialog.",
+			"After saving, a notice says Saved, Save is dimmed, and neither Unsaved changes nor Saved is beside the buttons.",
+		],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/settings/tools");
+		const section = page.getByRole("region", { name: "web_fetch" });
+		await section.getByLabel("maxChars").fill("40000");
+		await expect(section.getByText("Unsaved changes")).toBeVisible();
+		await shot("unsaved", { of: section });
+
+		const other = page.getByRole("region", { name: "kagi_search" });
+		await other.getByRole("textbox").first().fill("5");
+		await page.getByRole("link", { name: "Presets", exact: true }).click();
+		const question = page.getByRole("dialog");
+		await expect(question).toContainText("have not been saved");
+		await shot("question", { around: [question], margin: 40 });
+		await question.getByRole("button", { name: "Keep editing" }).click();
+		await expect(question).toHaveCount(0);
+
+		await section.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+		await expect(section.getByText("Unsaved changes")).toHaveCount(0);
+		await section
+			.getByRole("button", { name: "Reset to defaults" })
+			// Clear of the notice at the bottom of a narrow screen.
+			.evaluate((button) => button.scrollIntoView({ block: "center" }));
+		await shot("saved");
+	},
+);
+
+scene(
 	"prefetch-failed",
 	{
 		checks: [

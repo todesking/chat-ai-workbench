@@ -7,6 +7,7 @@ import { conversation, project, projectDocument } from "../../test-fixtures.ts";
 import {
 	appEvents,
 	deferred,
+	expectNameInTooltip,
 	mockApi,
 	Reply,
 	renderApp,
@@ -83,9 +84,11 @@ describe("SidebarProjects", () => {
 		]);
 		const { router } = await renderApp("/settings/general");
 		const user = userEvent.setup();
-		await user.click(
-			within(projectsSection()).getByRole("button", { name: "New project" }),
-		);
+		const create = within(projectsSection()).getByRole("button", {
+			name: "New project",
+		});
+		await expectNameInTooltip(create, "New project");
+		await user.click(create);
 		const dialog = within(
 			await screen.findByRole("dialog", { name: "New project" }),
 		);

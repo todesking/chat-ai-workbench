@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../api/queries.ts";
 import type { Message } from "../../api/types.ts";
 import { conversation, message } from "../../test-fixtures.ts";
-import { type ApiRoute, mockApi, renderApp } from "../../test-utils.tsx";
+import {
+	type ApiRoute,
+	expectNameInTooltip,
+	mockApi,
+	renderApp,
+} from "../../test-utils.tsx";
 
 vi.mock("../../api/generation-stream.ts", () => ({
 	subscribeGeneration: () => () => {},
@@ -125,7 +130,9 @@ describe("ConversationPage opened from the search page", () => {
 	it("shows the search and clears hit and q from the URL", async () => {
 		const { router } = await renderApp("/c/c1?m=a3&hit=u3&q=osaka");
 		expect(await screen.findByText("Search: osaka")).toBeInTheDocument();
-		await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+		const clear = screen.getByRole("button", { name: "Clear search" });
+		await expectNameInTooltip(clear, "Clear search");
+		await userEvent.click(clear);
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ m: "a3" }),
 		);

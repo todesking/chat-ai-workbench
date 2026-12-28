@@ -1,4 +1,4 @@
-import { Button } from "../../components/ui/button.tsx";
+import { Button } from "../ui/button.tsx";
 
 // Submits the form it is in, or the one with the ID `form`.
 export function SaveButton({

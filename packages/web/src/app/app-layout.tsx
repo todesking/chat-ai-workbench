@@ -1,6 +1,7 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { UnsavedChangesProvider } from "../components/common/unsaved-changes.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { Toaster } from "../components/ui/sonner.tsx";
@@ -22,20 +23,22 @@ export function AppLayout() {
 	const inline = useMediaQuery(SIDEBAR_INLINE_QUERY);
 	return (
 		<TooltipProvider>
-			<div className="flex h-dvh flex-col overflow-hidden">
-				<ConfigBanner />
-				{!inline && <NarrowHeader />}
-				<div className="flex min-h-0 flex-1">
-					{inline && <Sidebar />}
-					<main
-						ref={main}
-						id={MAIN_ID}
-						className="min-w-0 flex-1 overflow-y-auto"
-					>
-						<Outlet />
-					</main>
+			<UnsavedChangesProvider>
+				<div className="flex h-dvh flex-col overflow-hidden">
+					<ConfigBanner />
+					{!inline && <NarrowHeader />}
+					<div className="flex min-h-0 flex-1">
+						{inline && <Sidebar />}
+						<main
+							ref={main}
+							id={MAIN_ID}
+							className="min-w-0 flex-1 overflow-y-auto"
+						>
+							<Outlet />
+						</main>
+					</div>
 				</div>
-			</div>
+			</UnsavedChangesProvider>
 			<Toaster />
 		</TooltipProvider>
 	);

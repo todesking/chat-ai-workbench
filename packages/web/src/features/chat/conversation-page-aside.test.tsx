@@ -15,6 +15,7 @@ import { streams } from "../../test-generation-streams.ts";
 import {
 	type ApiRoute,
 	deferred,
+	expectNameInTooltip,
 	mockApi,
 	renderApp,
 } from "../../test-utils.tsx";
@@ -498,6 +499,12 @@ describe("aside pane", () => {
 		const pane = await screen.findByRole("complementary", { name: "Aside" });
 		expect(within(pane).getByText("Inner")).toBeInTheDocument();
 		expect(within(pane).queryByText("Explain x1")).toBeNull();
+		for (const name of ["Back to the outer aside", "Close aside"]) {
+			await expectNameInTooltip(
+				within(pane).getByRole("button", { name }),
+				name,
+			);
+		}
 		await userEvent.click(
 			within(pane).getByRole("button", { name: "Back to the outer aside" }),
 		);

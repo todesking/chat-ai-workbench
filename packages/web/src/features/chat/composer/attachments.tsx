@@ -2,9 +2,9 @@ import { ATTACHMENT_IMAGE_MEDIA_TYPES, type FilePart } from "@caw/shared";
 import { FileText, LoaderCircle, Paperclip, X } from "lucide-react";
 import { useRef } from "react";
 import { blobUrl } from "../../../api/blob-url.ts";
+import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { Input } from "../../../components/ui/input.tsx";
-import { IconTooltip } from "../icon-tooltip.tsx";
 import type { Attachments } from "./use-attachments.ts";
 
 const ACCEPT = [

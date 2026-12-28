@@ -287,7 +287,7 @@ test("saves the Kagi Extract fallback on the tools settings page", async ({
 	await fallback.click();
 	await page.getByRole("option", { name: "true", exact: true }).click();
 	await settings.getByRole("button", { name: "Save" }).click();
-	await expect(settings.getByRole("status")).toHaveText("Saved");
+	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 	const config = ConfigSchema.parse(
 		JSON.parse(readFileSync(server.configPath, "utf8")),
 	);
@@ -296,6 +296,66 @@ test("saves the Kagi Extract fallback on the tools settings page", async ({
 	});
 	await page.reload();
 	await expect(fallback).toHaveText("true");
+
+	await settings.getByRole("button", { name: "Reset to defaults" }).click();
+	await expect(fallback).toHaveText("Default (false)");
+	await expect(settings.getByText("Unsaved changes")).toHaveCount(0);
+	await page.reload();
+	await expect(fallback).toHaveText("Default (false)");
+});
+
+test("scrolls the tools settings page only in its own area", async ({
+	page,
+}) => {
+	await page.goto("/settings/tools");
+	await expect(page.getByRole("region", { name: "web_fetch" })).toBeVisible();
+	const overflows = (selector: string) =>
+		page
+			.locator(selector)
+			.evaluate((element) => element.scrollHeight > element.clientHeight);
+	expect(await overflows("main")).toBe(true);
+	expect(await overflows("html")).toBe(false);
+});
+
+test("asks once before the unsaved options of tools are lost", async ({
+	page,
+}) => {
+	const dialogs: string[] = [];
+	page.on("dialog", async (dialog) => {
+		dialogs.push(dialog.type());
+		await dialog.dismiss();
+	});
+	const question = page.getByRole("dialog", {
+		name: "Discard unsaved changes?",
+	});
+	const options = (tool: string, option: string) =>
+		page.getByRole("region", { name: tool, exact: true }).getByLabel(option);
+	await page.goto("/settings/general");
+	await page.getByRole("link", { name: "Tools", exact: true }).click();
+	const maxChars = options("web_fetch", "maxChars");
+	await maxChars.fill("40");
+	await options("kagi_search", "limit").fill("5");
+
+	await page.evaluate(() => location.reload());
+	await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+
+	await page.evaluate(() => history.back());
+	await expect(question).toHaveCount(1);
+	await expect(question).toContainText(
+		/the options of \w+ and the options of \w+ have not been saved/,
+	);
+	await question.getByRole("button", { name: "Keep editing" }).click();
+	await expect(question).toHaveCount(0);
+	await expect(page).toHaveURL("/settings/tools");
+	await expect(maxChars).toHaveValue("40");
+
+	await page.evaluate(() => history.back());
+	await question.getByRole("button", { name: "Discard changes" }).click();
+	await expect(page).toHaveURL("/settings/general");
+	await expect(question).toHaveCount(0);
+	await page.evaluate(() => history.forward());
+	await expect(maxChars).toHaveValue("");
+	expect(dialogs).toEqual(["beforeunload"]);
 });
 
 test("fetches the page again when regenerating with cacheMaxAge 0", async ({
@@ -469,7 +529,7 @@ test("runs the tools with the default options saved on the tools settings page",
 	await expect(settings.getByLabel("maxChars")).toHaveValue("");
 	await settings.getByLabel("maxChars").fill("40");
 	await settings.getByRole("button", { name: "Save" }).click();
-	await expect(settings.getByRole("status")).toHaveText("Saved");
+	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 	const config = ConfigSchema.parse(
 		JSON.parse(readFileSync(server.configPath, "utf8")),
 	);

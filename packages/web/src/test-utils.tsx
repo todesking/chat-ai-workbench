@@ -1,8 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { subscribeAppEvents } from "./api/app-event-stream.ts";
 import { createQueryClient } from "./api/query-client.ts";
 import { createAppRouter } from "./app/router.tsx";
@@ -173,6 +173,17 @@ export async function chooseModel(field: HTMLElement, name: string) {
 		list.queryByRole("option", { name }) ??
 			list.getByRole("option", { name: `Use "${name}"` }),
 	);
+}
+
+// Points at an icon button and away again, checking that a tooltip, and not the
+// browser's own, tells its name.
+export async function expectNameInTooltip(button: HTMLElement, name: string) {
+	expect(button).toHaveAccessibleName(name);
+	expect(button).not.toHaveAttribute("title");
+	await userEvent.hover(button);
+	expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
+	await userEvent.unhover(button);
+	await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
 }
 
 // The title and the description of each toast on the page.
