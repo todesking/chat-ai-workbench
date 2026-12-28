@@ -176,7 +176,10 @@ export function ToolCall({
 					type="button"
 					variant="ghost"
 					size="sm"
-					className="h-auto min-h-7 w-full items-start justify-start py-1.25 text-left font-normal whitespace-normal"
+					className={cn(
+						"h-auto min-h-7 w-full items-start justify-start py-1.25 text-left font-normal whitespace-normal",
+						open && "rounded-b-none",
+					)}
 				>
 					<ChevronRight className={cn("mt-px", open && "rotate-90")} />
 					<Wrench className="mt-px text-muted-foreground" />

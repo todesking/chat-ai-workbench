@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "../../components/markdown/markdown.tsx";
@@ -39,7 +40,10 @@ export function ActivityGroup({
 					type="button"
 					variant="ghost"
 					size="sm"
-					className="w-full justify-start font-normal"
+					className={cn(
+						"w-full justify-start font-normal",
+						open && "rounded-b-none",
+					)}
 				>
 					<ChevronRight className={open ? "rotate-90" : undefined} />
 					<span className="min-w-0 truncate text-muted-foreground">
