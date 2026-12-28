@@ -68,6 +68,17 @@ async function clickActionOf(text: string, name: string) {
 	await userEvent.click(within(article).getByRole("button", { name }));
 }
 
+async function openRegenerateDialog() {
+	await clickActionOf("Reply a1b", "Regenerate");
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Regenerate with changes" }),
+	);
+	const dialog = within(await screen.findByRole("dialog"));
+	const systemPrompt = await dialog.findByLabelText("System prompt");
+	await userEvent.type(systemPrompt, "Be brief");
+	return { dialog, systemPrompt };
+}
+
 async function send() {
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Message" }),
@@ -113,24 +124,6 @@ describe("a failure on the conversation page", () => {
 			told: "Could not regenerate the reply",
 		},
 		{
-			operation: "regenerating with changes",
-			running: false,
-			operate: async () => {
-				await clickActionOf("Reply a1b", "Regenerate");
-				await userEvent.click(
-					await screen.findByRole("menuitem", {
-						name: "Regenerate with changes",
-					}),
-				);
-				const dialog = within(await screen.findByRole("dialog"));
-				await dialog.findByLabelText("Model");
-				await userEvent.click(
-					dialog.getByRole("button", { name: "Regenerate" }),
-				);
-			},
-			told: "Could not regenerate the reply",
-		},
-		{
 			operation: "stopping",
 			running: true,
 			operate: async () => {
@@ -154,6 +147,35 @@ describe("a failure on the conversation page", () => {
 		await openPage({ running });
 		await operate();
 		await waitFor(() => expect(shownToasts()).toEqual([[told, "Disk full"]]));
+	});
+
+	it("is told of regenerating with changes in the open dialog only", async () => {
+		await openPage();
+		const { dialog, systemPrompt } = await openRegenerateDialog();
+		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
+		expect(await dialog.findByRole("alert")).toHaveTextContent("Disk full");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(shownToasts()).toEqual([]);
+		expect(systemPrompt).toHaveValue("Be brief");
+		expect(dialog.getByRole("button", { name: "Regenerate" })).toBeEnabled();
+	});
+
+	it("is told of regenerating with changes after closing the dialog", async () => {
+		const held = deferred();
+		await openPage({ held: held.promise });
+		const { dialog } = await openRegenerateDialog();
+		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(shownToasts()).toEqual([]);
+		held.resolve();
+		await waitFor(() =>
+			expect(shownToasts()).toEqual([
+				["Could not regenerate the reply", "Disk full"],
+			]),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(shownToasts()).toHaveLength(1);
 	});
 
 	it("is told of what was sent, though a message is being edited", async () => {

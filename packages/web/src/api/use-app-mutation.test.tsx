@@ -18,7 +18,7 @@ function renderFailing({
 	held,
 	onError,
 }: {
-	failureTitle: ((item: Item) => string) | null;
+	failureTitle: ((item: Item) => string | null) | null;
 	held?: Promise<void>;
 	onError?: (error: ApiError, item: Item) => void;
 }) {
@@ -117,14 +117,20 @@ describe("useAppMutation", () => {
 		},
 	);
 
-	it("leaves telling of a failure to the caller without a title", async () => {
-		const onError = vi.fn();
-		const { result } = renderFailing({ failureTitle: null, onError });
-		result.current.mutate({ id: "a", name: "Atlas" });
-		await waitFor(() => expect(onError).toHaveBeenCalledOnce());
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		expect(shownToasts()).toEqual([]);
-	});
+	it.each([
+		{ title: "null", failureTitle: null },
+		{ title: "a function giving null", failureTitle: () => null },
+	])(
+		"leaves telling of a failure to the caller with $title",
+		async ({ failureTitle }) => {
+			const onError = vi.fn();
+			const { result } = renderFailing({ failureTitle, onError });
+			result.current.mutate({ id: "a", name: "Atlas" });
+			await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(shownToasts()).toEqual([]);
+		},
+	);
 
 	it("does not compile without a title, or without what it names", () => {
 		const mutationFn = async (_item: { id: string }) => {};

@@ -199,6 +199,7 @@ export function ComposerSettings({
 						base={base}
 						presets={presets.data}
 						onSubmit={onPatchChange}
+						failureTitle={null}
 						onOpenChange={setEditing}
 					/>
 				</Suspense>
