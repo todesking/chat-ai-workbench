@@ -131,7 +131,7 @@ export function ComposerSettings({
 						<ChevronDown />
 					</Button>
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="w-auto">
+				<DropdownMenuContent align="start">
 					{(presets.data ?? []).length === 0 ? (
 						<DropdownMenuItem disabled>No presets</DropdownMenuItem>
 					) : (

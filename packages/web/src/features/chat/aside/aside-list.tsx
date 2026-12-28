@@ -28,7 +28,7 @@ export function AsideListMenu({ groups, onOpen }: AsideList) {
 					{countLabel(groups.length, "aside")}
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-auto max-w-sm">
+			<DropdownMenuContent align="end" className="max-w-sm">
 				{groups.map((group) => (
 					<DropdownMenuItem
 						key={group.quote}

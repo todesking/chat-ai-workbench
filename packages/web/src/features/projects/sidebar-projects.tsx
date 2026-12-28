@@ -68,7 +68,7 @@ function ProjectItem({
 						<Ellipsis />
 					</Button>
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent align="start">
 					<DropdownMenuItem onSelect={() => onRename(project)}>
 						Rename…
 					</DropdownMenuItem>
