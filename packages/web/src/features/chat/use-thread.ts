@@ -26,6 +26,8 @@ import type { LiveGeneration } from "./generation-events.ts";
 import type { SiblingNavigation } from "./message-view.tsx";
 import type { ConversationQueue } from "./use-branch-switch.ts";
 
+export const REGENERATE_FAILURE_TITLE = "Could not regenerate the reply";
+
 type Post = {
 	body: PostMessagesBody;
 	// The thread's `target` when the post was made. It is a variable of the
@@ -34,7 +36,8 @@ type Post = {
 	target: string | null;
 	// Whether the body has the unsent settings changes.
 	withSettings: boolean;
-	failureTitle: string;
+	// See `useAppMutation`.
+	failureTitle: string | null;
 };
 
 // What the threads of a conversation share.
@@ -126,11 +129,10 @@ export function useThread({
 		onSettled: queue.onSettled,
 	});
 
-	const regeneration = (reply: RegenerateTarget, patch?: JsonObject): Post => ({
+	const regeneration = (reply: RegenerateTarget, patch?: JsonObject) => ({
 		body: regenerateBody(reply, patch),
 		target,
 		withSettings: false,
-		failureTitle: "Could not regenerate the reply",
 	});
 
 	const selectSibling = (siblings: readonly Message[], index: number) => {
@@ -181,9 +183,14 @@ export function useThread({
 				withSettings: false,
 				failureTitle: "Could not send the edited message",
 			}),
-		regenerate: (reply: RegenerateTarget) => post.mutate(regeneration(reply)),
+		regenerate: (reply: RegenerateTarget) =>
+			post.mutate({
+				...regeneration(reply),
+				failureTitle: REGENERATE_FAILURE_TITLE,
+			}),
 		regenerateWithChanges: (reply: RegenerateTarget, patch: JsonObject) =>
-			post.mutateAsync(regeneration(reply, patch)),
+			// The dialog tells of a failure.
+			post.mutateAsync({ ...regeneration(reply, patch), failureTitle: null }),
 		stopping: stopMutation.isPending,
 		stop: () => {
 			if (generatingId !== null) stopMutation.mutate(generatingId);

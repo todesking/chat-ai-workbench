@@ -117,6 +117,39 @@ scene(
 );
 
 scene(
+	"preset-menu",
+	{
+		checks: [
+			"The menu lists both presets, whole, each on one line, and is next to its button and within the screen.",
+		],
+		config: (llmURL) => {
+			const config = longNamesConfig(llmURL);
+			return {
+				...config,
+				presets: [
+					...(config.presets ?? []),
+					{
+						id: "short",
+						name: "Short",
+						settings: { provider: PROVIDER, model: LONG_MODEL },
+					},
+				],
+			};
+		},
+		views: ["light-wide", "dark-narrow"],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/");
+		await composer(page)
+			.getByRole("button", { name: "Preset", exact: true })
+			.click();
+		const menu = page.getByRole("menu");
+		await expect(menu.getByRole("menuitem")).toHaveCount(2);
+		await shot("", { around: [menu], margin: 160 });
+	},
+);
+
+scene(
 	"settings-row-short",
 	{
 		checks: [

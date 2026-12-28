@@ -70,6 +70,7 @@ scene(
 			"The project's name, Settings and the menu, the composer, the tabs and the list are in this order without overlaps, and the tab shown is highlighted.",
 			"The long name is cut off or wraps clear of the buttons.",
 			"The conversations' titles are at the left, cut off with an ellipsis before the muted dates at the right.",
+			"The menu with Delete project is under its button, whole, on one line and within the screen.",
 			"The confirmation of deleting the project tells that it goes to the trash with its documents and conversations and can be restored; the long name does not run under the close button.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -92,6 +93,9 @@ scene(
 		await expect(page.getByRole("button", { name: "Preset" })).toBeVisible();
 		await shot();
 		await page.getByRole("button", { name: "Project actions" }).click();
+		const menu = page.getByRole("menu");
+		await expect(menu).toBeVisible();
+		await shot("menu", { around: [menu], margin: 120 });
 		await page.getByRole("menuitem", { name: "Delete project" }).click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toContainText("moved to the trash");

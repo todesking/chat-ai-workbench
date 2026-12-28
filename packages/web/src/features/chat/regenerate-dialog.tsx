@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { errorMessage } from "../../api/client.ts";
 import { generationQuery, presetsQuery } from "../../api/queries.ts";
 import { LazyGenerationSettingsDialog } from "../settings/lazy.ts";
+import { REGENERATE_FAILURE_TITLE } from "./use-thread.ts";
 
 // "Regenerate with changes": the editor starts from the settings snapshot of
 // the reply's generation, which the changes are relative to.
@@ -34,6 +35,7 @@ export function RegenerateDialog({
 						: `Failed to load the settings: ${errorMessage(snapshot.error)}`
 				}
 				onSubmit={onSubmit}
+				failureTitle={REGENERATE_FAILURE_TITLE}
 				onOpenChange={(open) => {
 					if (!open) onClose();
 				}}

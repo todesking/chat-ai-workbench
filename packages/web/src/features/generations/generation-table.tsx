@@ -113,7 +113,7 @@ function ModelMenu({
 					<ChevronDown />
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="w-auto max-w-xs">
+			<DropdownMenuContent align="start" className="max-w-xs">
 				<ModelFilterItems
 					generation={g}
 					providerName={providerName}
@@ -168,7 +168,7 @@ function ConversationMenu({
 			<DropdownMenuContent
 				align="start"
 				collisionPadding={8}
-				className="w-auto max-w-xs"
+				className="max-w-xs"
 			>
 				<DropdownMenuItem
 					onSelect={() => onFilter({ conversationId: g.conversationId })}

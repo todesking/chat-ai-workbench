@@ -154,7 +154,7 @@ function ConversationItem({
 						<Ellipsis />
 					</Button>
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent align="start">
 					<DropdownMenuItem onSelect={() => onRename(conversation)}>
 						Rename…
 					</DropdownMenuItem>

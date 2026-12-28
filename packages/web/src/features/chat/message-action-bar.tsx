@@ -63,7 +63,7 @@ function SubmenuButton({ label, icon: Icon, items }: MessageSubmenu) {
 					</Button>
 				</DropdownMenuTrigger>
 			</IconTooltip>
-			<DropdownMenuContent align="end" className="w-auto">
+			<DropdownMenuContent align="end">
 				{items.map(({ label, icon: ItemIcon, onSelect, disabled }) => (
 					<DropdownMenuItem key={label} onSelect={onSelect} disabled={disabled}>
 						<ItemIcon />

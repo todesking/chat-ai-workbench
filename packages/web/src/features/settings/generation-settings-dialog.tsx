@@ -23,6 +23,8 @@ export type SettingsDialogProps = {
 	error?: string | null;
 	// Receives the changes from `base` as a JSON Merge Patch.
 	onSubmit: (patch: JsonObject) => unknown;
+	// See `useSubmit`.
+	failureTitle: string | null;
 	onOpenChange: (open: boolean) => void;
 };
 
@@ -32,6 +34,7 @@ function Body({
 	presets,
 	submitLabel,
 	onSubmit,
+	failureTitle,
 	onOpenChange,
 }: Omit<SettingsDialogProps, "title" | "description" | "error" | "initial"> & {
 	initial: GenerationSettings;
@@ -61,7 +64,7 @@ function Body({
 			submitLabel={submitLabel}
 			submitDisabled={patch?.ok !== true}
 			invalid={Object.keys(errors).length > 0}
-			failureTitle={null}
+			failureTitle={failureTitle}
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
 		>

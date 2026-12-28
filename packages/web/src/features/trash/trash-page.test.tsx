@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversation, project } from "../../test-fixtures.ts";
 import {
 	appEvents,
+	deferred,
 	mockApi,
 	Reply,
 	renderApp,
@@ -288,6 +289,78 @@ describe("trash page", () => {
 			).toBeInTheDocument();
 		});
 	});
+
+	it.each([
+		{ list: "Deleted conversations", path: "conversations" },
+		{ list: "Deleted projects", path: "projects" },
+	])(
+		"keeps the buttons of every item being restored disabled: $list",
+		async ({ list, path }) => {
+			const deletedAt = 1_700_000_000_000;
+			const held = deferred();
+			const api = mockApi([
+				[
+					"GET",
+					/^\/api\/conversations$/,
+					() => ({
+						items: ["First", "Second", "Third"].map((title) =>
+							conversation.summary(title, { title, deletedAt }),
+						),
+						nextCursor: null,
+					}),
+				],
+				[
+					"GET",
+					/^\/api\/projects$/,
+					() => ({
+						items: ["First", "Second", "Third"].map((name) =>
+							project(name, { name, deletedAt }),
+						),
+					}),
+				],
+				[
+					"POST",
+					/\/restore$/,
+					async () => {
+						await held.promise;
+						return new Reply(500, {
+							error: { code: "internal", message: "Disk full" },
+						});
+					},
+				],
+			]);
+			await renderApp("/trash");
+			const items = within(await screen.findByRole("list", { name: list }));
+			const button = (item: string, name: string) =>
+				within(items.getByRole("listitem", { name: item })).getByRole(
+					"button",
+					{
+						name,
+					},
+				);
+			await userEvent.click(button("First", "Restore"));
+			await userEvent.click(button("Second", "Restore"));
+			await waitFor(() =>
+				expect(
+					api.requests.filter((r) => r.method === "POST").map((r) => r.path),
+				).toEqual([
+					`/api/${path}/First/restore`,
+					`/api/${path}/Second/restore`,
+				]),
+			);
+			for (const item of ["First", "Second"]) {
+				expect(button(item, "Restore")).toBeDisabled();
+				expect(button(item, "Delete permanently")).toBeDisabled();
+			}
+			expect(button("Third", "Restore")).toBeEnabled();
+
+			held.resolve();
+			await waitFor(() => {
+				expect(button("First", "Restore")).toBeEnabled();
+				expect(button("Second", "Restore")).toBeEnabled();
+			});
+		},
+	);
 
 	describe("failures", () => {
 		const refuse = () =>

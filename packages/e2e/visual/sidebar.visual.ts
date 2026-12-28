@@ -138,7 +138,7 @@ scene(
 		checks: [
 			"Each project has a menu button (three dots) at its right, and these are in one column with those of the conversations below.",
 			"The names of the projects are cut off with an ellipsis before the menu button, and the open project's background is around both its name and its button.",
-			"The menu of the Garden project lists Rename… and Delete, whole and readable.",
+			"The menu of the Garden project lists Rename… and Delete, whole and readable, and does not cover the project's name.",
 		],
 		views: ["light-wide", "dark-wide", "dark-narrow"],
 	},
@@ -165,6 +165,33 @@ scene(
 		await expect(menu).toBeVisible();
 		// Reaches the sidebar's edge and the conversations below.
 		await shot("open", { around: [menu], margin: 260 });
+	},
+);
+
+scene(
+	"conversation-menu",
+	{
+		checks: [
+			"The menu of the conversation lists its five items, each on one line, whole and readable.",
+			"The menu is under its button, within the screen; on the wide screen it reaches over the page and leaves the titles of the conversations readable.",
+		],
+		views: ["light-wide", "dark-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		const { id: projectId } = await createProject(api, "Garden");
+		for (const title of ["Tides", "Short title", "Harbours"]) {
+			await createConversation(api, { title });
+		}
+		await createConversation(api, { title: LONG_TITLE, projectId });
+		await page.goto("/");
+		await showSidebar(context);
+		await sidebar(page)
+			.getByRole("button", { name: `Actions for ${LONG_TITLE}` })
+			.click();
+		const menu = page.getByRole("menu");
+		await expect(menu).toBeVisible();
+		await shot("", { around: [menu], margin: 260 });
 	},
 );
 
