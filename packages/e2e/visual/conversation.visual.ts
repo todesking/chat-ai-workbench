@@ -20,6 +20,7 @@ import {
 	asidePane,
 	assistantMessages,
 	chooseRegenerate,
+	conversationActions,
 	mainThread,
 	messageBox,
 } from "../src/ui.ts";
@@ -124,7 +125,7 @@ scene(
 		checks: [
 			"A thin line parts the header from the thread, at its top and when scrolled, and nothing of the thread shows above it.",
 			"The first message is clear of the line, not touching it.",
-			"The two icons at the right are close together as a pair, apart from the title, and level with it.",
+			"The three icons at the right are close together as a group, apart from the title, and level with it.",
 			"In a project, a muted folder icon comes before the project's name, level with it, and the icon is whole where the name is cut off.",
 		],
 	},
@@ -161,6 +162,39 @@ scene(
 			await settledScrollTop(mainThread(page));
 			await shot(`${name === "" ? "" : `${name}-`}scrolled`);
 		}
+	},
+);
+
+scene(
+	"header-menu",
+	{
+		checks: [
+			"The button of the menu, three dots, is the last one at the right of the header, in line with the icons before it and highlighted while the menu is open.",
+			"The menu is right under its button, aligned with its right edge, over the thread and whole within the screen.",
+			"It lists Rename…, Regenerate title, Move to project…, Remove from project and, in red, Delete, each on one line.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const project = await createProject(
+			api,
+			"Field notes of the East African coast survey",
+		);
+		const { conversationId } = await importConversation(api, {
+			title: "How do the ferries run in the rainy season of the islands?",
+			projectId: project.id,
+			messages: [
+				{ key: "question", role: "user", content: "When do they leave?" },
+				{ key: "answer", role: "assistant", content: paragraphs(6) },
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		await expect(assistantMessages(page)).toHaveCount(1);
+		await expect(
+			mainThread(page).getByRole("link", { name: project.name }),
+		).toBeVisible();
+		await conversationActions(page).click();
+		await expect(page.getByRole("menuitem")).toHaveCount(5);
+		await shot();
 	},
 );
 

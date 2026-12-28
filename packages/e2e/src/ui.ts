@@ -66,6 +66,11 @@ export async function closeMenusSlowly(page: Page): Promise<void> {
 	});
 }
 
+// The button of the menu in the header of the open conversation.
+export function conversationActions(page: Page): Locator {
+	return mainThread(page).getByRole("button", { name: "Conversation actions" });
+}
+
 export function mainThread(page: Page): Locator {
 	return page.getByRole("region", { name: "Main thread" });
 }
