@@ -286,6 +286,19 @@ describe("unsaved changes", () => {
 		await expectAt("/b");
 	});
 
+	it("goes on when the changes gone had been discarded before", async () => {
+		const { go, show, expectAt } = await renderChanges([memo]);
+		await go("/b");
+		await answer("Discard changes");
+		await expectAt("/b");
+		// Still there, as while the next page loads.
+		await go("/c");
+		expect(question()).toBeVisible();
+		show([]);
+		await expectAt("/c");
+		await expectNoQuestion();
+	});
+
 	describe("asked about by the page", () => {
 		it("asks about the changes given, and tells the answer", async () => {
 			const onDiscard = vi.fn();

@@ -69,6 +69,9 @@ function createStore() {
 	let state: State = { unsaved: [], closing: null };
 	// What the navigation being asked about was stopped for.
 	let stoppedFor: readonly UnsavedChanges[] = [];
+	// Discarded for a navigation, which may take a while to load the next page
+	// and so to take them away.
+	const discarded = new WeakSet<UnsavedChanges>();
 
 	const update = (closing = state.closing) => {
 		state = {
@@ -97,6 +100,7 @@ function createStore() {
 		set: (entry: Entry, changes: Changes) => {
 			const { unsaved, saving, target } = entry.current;
 			entry.current = changes;
+			if (!changes.unsaved) discarded.delete(entry);
 			if (
 				unsaved !== changes.unsaved ||
 				saving !== changes.saving ||
@@ -112,10 +116,18 @@ function createStore() {
 			return true;
 		},
 		hasUnsaved: () => state.unsaved.length > 0,
-		// Whether what was asked about is still there, so that it has been saved or
-		// put back if it is not unsaved.
-		isPresent: (closing: Closing | null) =>
-			(closing?.entries ?? stoppedFor).every((entry) => entries.has(entry)),
+		// To be asked once nothing asked about is unsaved: false when a part was
+		// taken away without an answer, as its changes may be kept elsewhere.
+		mayGoOn: (closing: Closing | null) =>
+			(closing?.entries ?? stoppedFor).every(
+				(entry) => entries.has(entry) || discarded.has(entry),
+			),
+		discard: (asked: readonly UnsavedChanges[]) => {
+			for (const entry of asked) {
+				discarded.add(entry);
+				entry.current.onDiscard?.();
+			}
+		},
 		confirmDiscard: (asked: readonly UnsavedChanges[]) => {
 			const lost = asked.filter((entry) => state.unsaved.includes(entry));
 			if (lost.length === 0) return Promise.resolve(true);
@@ -190,9 +202,7 @@ function UnsavedChangesQuestion({ store }: { store: Store }) {
 
 	const settled = (blocked || closing !== null) && asked.length === 0;
 	useEffect(() => {
-		// Goes on once everything has been saved, but not when a part was taken
-		// away, whose changes may be kept elsewhere.
-		if (settled) answer(store.isPresent(blocked ? null : closing));
+		if (settled) answer(store.mayGoOn(blocked ? null : closing));
 	});
 
 	if (asked.length === 0) return null;
@@ -217,7 +227,7 @@ function UnsavedChangesQuestion({ store }: { store: Store }) {
 						variant="destructive"
 						disabled={asked.some((entry) => entry.current.saving)}
 						onClick={() => {
-							for (const entry of asked) entry.current.onDiscard?.();
+							store.discard(asked);
 							answer(true);
 						}}
 					>
