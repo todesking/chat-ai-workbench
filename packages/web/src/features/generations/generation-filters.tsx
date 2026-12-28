@@ -1,4 +1,3 @@
-import { X } from "lucide-react";
 import { useId } from "react";
 import {
 	GENERATION_PURPOSES,
@@ -6,8 +5,8 @@ import {
 	type GenerationListChange,
 	type GenerationListSearch,
 } from "../../api/generation-list.ts";
+import { FilterChip } from "../../components/common/filter-chip.tsx";
 import { InlineSelect } from "../../components/common/select-field.tsx";
-import { Button } from "../../components/ui/button.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { GENERATION_STATUS, PURPOSE_LABELS } from "./generation-status.ts";
 
@@ -20,7 +19,7 @@ const STATUS_OPTIONS = GENERATION_STATUSES.map((value) => ({
 	label: GENERATION_STATUS[value].label,
 }));
 
-function FilterChip({
+function FilterItem({
 	label,
 	value,
 	onRemove,
@@ -30,21 +29,14 @@ function FilterChip({
 	onRemove: () => void;
 }) {
 	return (
-		<li className="flex min-w-0 items-center gap-1 rounded-full border border-border bg-muted py-0.5 pr-0.5 pl-2.5 text-xs">
-			<span className="text-muted-foreground">{label}:</span>
-			<span className="max-w-60 truncate font-medium" title={value}>
-				{value}
-			</span>
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon-xs"
-				className="rounded-full"
-				aria-label={`Remove the ${label.toLowerCase()} filter`}
-				onClick={onRemove}
-			>
-				<X />
-			</Button>
+		<li className="min-w-0">
+			<FilterChip
+				label={label}
+				value={value}
+				valueClassName="max-w-60"
+				removeLabel={`Remove the ${label.toLowerCase()} filter`}
+				onRemove={onRemove}
+			/>
 		</li>
 	);
 }
@@ -99,21 +91,21 @@ export function GenerationFilters({
 				search.model !== undefined) && (
 				<ul aria-label="Filters" className="flex flex-wrap gap-2">
 					{search.conversationId !== undefined && (
-						<FilterChip
+						<FilterItem
 							label="Conversation"
 							value={conversationTitle ?? search.conversationId}
 							onRemove={() => onChange({ conversationId: undefined })}
 						/>
 					)}
 					{search.provider !== undefined && (
-						<FilterChip
+						<FilterItem
 							label="Provider"
 							value={providerName(search.provider)}
 							onRemove={() => onChange({ provider: undefined })}
 						/>
 					)}
 					{search.model !== undefined && (
-						<FilterChip
+						<FilterItem
 							label="Model"
 							value={search.model}
 							onRemove={() => onChange({ model: undefined })}

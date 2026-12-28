@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Activity, ChevronRight, ListTree, Search, X } from "lucide-react";
+import { Activity, ChevronRight, ListTree, Search } from "lucide-react";
 import type { Ref } from "react";
 import { projectQuery } from "../../api/queries.ts";
 import type { ConversationDetail } from "../../api/types.ts";
+import { FilterChip } from "../../components/common/filter-chip.tsx";
 import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
@@ -29,33 +30,6 @@ function ProjectCrumb({ projectId }: { projectId: string }) {
 				className="size-4 shrink-0 text-muted-foreground"
 			/>
 		</>
-	);
-}
-
-// The search a conversation was opened from, with a button that drops it
-// (`hit` and `q`) from the URL.
-function SearchChip({
-	query,
-	onClear,
-}: {
-	query: string;
-	onClear: () => void;
-}) {
-	return (
-		<div className="flex w-fit max-w-full items-center gap-1 rounded-md border bg-muted py-0.5 pr-0.5 pl-2 text-xs text-muted-foreground">
-			<Search className="size-3 shrink-0" />
-			<span className="truncate">Search: {query}</span>
-			<IconTooltip label="Clear search">
-				<Button
-					variant="ghost"
-					size="icon-xs"
-					aria-label="Clear search"
-					onClick={onClear}
-				>
-					<X />
-				</Button>
-			</IconTooltip>
-		</div>
 	);
 }
 
@@ -115,6 +89,7 @@ export function ConversationHeader({
 	onToggleToc: () => void;
 }) {
 	const navigate = useNavigate();
+	// Drops the search (`hit` and `q`) from the URL.
 	const clearSearch = () =>
 		void navigate({
 			to: "/c/$conversationId",
@@ -142,7 +117,14 @@ export function ConversationHeader({
 				)}
 				{searchQuery !== undefined && (
 					<div className="max-w-1/3 min-w-0 @max-2xl:order-last @max-2xl:max-w-full @max-2xl:basis-full">
-						<SearchChip query={searchQuery} onClear={clearSearch} />
+						<FilterChip
+							icon={
+								<Search className="size-3 shrink-0 text-muted-foreground" />
+							}
+							value={`Search: ${searchQuery}`}
+							removeLabel="Clear search"
+							onRemove={clearSearch}
+						/>
 					</div>
 				)}
 				<IconTooltip label="Table of contents">
