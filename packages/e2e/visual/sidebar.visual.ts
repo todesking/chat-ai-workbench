@@ -10,6 +10,7 @@ import { expect } from "../src/fixtures.ts";
 import { type SceneContext, scene } from "../src/scene.ts";
 import {
 	chooseConversationAction,
+	conversationActions,
 	mainThread,
 	projectsSection,
 	sidebar,
@@ -219,7 +220,7 @@ scene(
 		checks: [
 			"The project's name, after a folder icon, is before the conversation's title, muted, smaller and parted from it by an arrow.",
 			"Both are cut off with an ellipsis, enough of each being left to recognize it.",
-			"The buttons at the right are whole, on the same line.",
+			"The three buttons at the right are whole, on the same line.",
 		],
 		views: ["light-wide", "dark-narrow"],
 	},
@@ -237,7 +238,7 @@ scene(
 			around: [
 				mainThread(page).getByRole("heading", { level: 1 }),
 				mainThread(page).getByRole("link", { name: LONG_PROJECT }),
-				mainThread(page).getByRole("link", { name: "Generations" }),
+				conversationActions(page),
 			],
 			margin: 16,
 		});
