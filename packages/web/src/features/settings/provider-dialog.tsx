@@ -10,6 +10,7 @@ import {
 	API_KEY_MODES,
 	formFromProvider,
 	hasStoredSecret,
+	isProviderFormChanged,
 	newProviderForm,
 	PROVIDER_TYPES,
 	type ProviderErrors,
@@ -129,11 +130,12 @@ export function ProviderDialog({
 		.filter((id) => id !== existing?.id);
 	// Kept in component state only (not in a query or mutation cache), since
 	// it may hold a key typed in.
-	const [form, setForm] = useState<ProviderForm>(() =>
+	const [opened] = useState<ProviderForm>(() =>
 		existing === undefined
 			? newProviderForm(takenIds)
 			: formFromProvider(existing),
 	);
+	const [form, setForm] = useState(opened);
 	const [submitted, setSubmitted] = useState(false);
 
 	const result = providerRequests(form, existing, takenIds);
@@ -162,6 +164,9 @@ export function ProviderDialog({
 			submitLabel="Save"
 			failureTitle={`Could not ${existing === undefined ? "add" : "save"} the provider "${label}"`}
 			invalid={Object.keys(errors).length > 0}
+			unsaved={isProviderFormChanged(form, opened)}
+			// Fixed, so that nothing typed in gets into the question.
+			target={existing === undefined ? "the new provider" : "this provider"}
 			onSubmit={submit}
 			onOpenChange={onOpenChange}
 		>

@@ -137,6 +137,7 @@ function NewDocumentDialog({
 		<NameDialog
 			title="New text document"
 			description="Create an empty Markdown document and open it for editing."
+			target="the new document"
 			maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
 			failureTitle={(name) => `Could not create the document "${name}"`}
 			onCreate={(name) => create.mutateAsync({ projectId, name })}

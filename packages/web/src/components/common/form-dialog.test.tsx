@@ -1,41 +1,68 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/query-client.ts";
-import { deferred, expectSubmitError, shownToasts } from "../../test-utils.tsx";
+import {
+	answerUnsaved,
+	deferred,
+	expectSubmitError,
+	shownToasts,
+	UNSAVED_QUESTION,
+	UnsavedChangesHarness,
+} from "../../test-utils.tsx";
 import { Toaster } from "../ui/sonner.tsx";
 import { FormDialog } from "./form-dialog.tsx";
 
-type Props = Partial<ComponentProps<typeof FormDialog>>;
+type Props = Partial<Omit<ComponentProps<typeof FormDialog>, "unsaved">>;
 
 const FAILURE_TITLE = 'Could not rename the project "Atlas"';
 
+// Opens with the name "Atlas".
+function RenameForm(props: Props) {
+	const [name, setName] = useState("Atlas");
+	return (
+		<FormDialog
+			title="Rename"
+			description="Give it a name."
+			submitLabel="Save"
+			failureTitle={FAILURE_TITLE}
+			unsaved={name !== "Atlas"}
+			target="the name"
+			onSubmit={async () => undefined}
+			onOpenChange={() => {}}
+			{...props}
+		>
+			<input
+				aria-label="Name"
+				value={name}
+				onChange={(event) => setName(event.target.value)}
+			/>
+		</FormDialog>
+	);
+}
+
 // `close` takes the dialog away, as the page showing it would.
-function renderDialog({ failureTitle = FAILURE_TITLE, ...props }: Props = {}) {
+function renderDialog(props: Props = {}) {
 	const onSubmit = vi.fn(async (): Promise<unknown> => undefined);
 	const onOpenChange = vi.fn<(open: boolean) => void>();
 	const onOuterSubmit = vi.fn();
 	const queryClient = createQueryClient();
 	const page = (open: boolean) => (
 		<QueryClientProvider client={queryClient}>
-			<form onSubmit={onOuterSubmit}>
-				{open && (
-					<FormDialog
-						title="Rename"
-						description="Give it a name."
-						submitLabel="Save"
-						failureTitle={failureTitle}
-						onSubmit={onSubmit}
-						onOpenChange={onOpenChange}
-						{...props}
-					>
-						<input aria-label="Name" />
-					</FormDialog>
-				)}
-			</form>
+			<UnsavedChangesHarness>
+				<form onSubmit={onOuterSubmit}>
+					{open && (
+						<RenameForm
+							onSubmit={onSubmit}
+							onOpenChange={onOpenChange}
+							{...props}
+						/>
+					)}
+				</form>
+			</UnsavedChangesHarness>
 			<Toaster />
 		</QueryClientProvider>
 	);
@@ -158,6 +185,103 @@ describe("FormDialog", () => {
 			await failOnceClosed(null);
 			expect(error).not.toHaveBeenCalled();
 			error.mockRestore();
+		});
+	});
+
+	describe("closed by hand", () => {
+		const input = () => screen.getByLabelText("Name");
+		const expectNoQuestion = () =>
+			expect(
+				screen.queryByRole("dialog", { name: UNSAVED_QUESTION }),
+			).toBeNull();
+		const click = (name: string) =>
+			userEvent.click(screen.getByRole("button", { name }));
+
+		const ways = [
+			{ way: "Cancel", close: () => click("Cancel") },
+			{ way: "the close button", close: () => click("Close") },
+			{ way: "Escape", close: () => userEvent.keyboard("{Escape}") },
+		];
+
+		it.each(ways)(
+			"closes at once with $way when nothing changed",
+			async ({ close }) => {
+				const { onOpenChange } = renderDialog();
+				await close();
+				expect(onOpenChange.mock.calls).toEqual([[false]]);
+				expectNoQuestion();
+			},
+		);
+
+		it.each(ways)(
+			"asks with $way before a change is lost",
+			async ({ close }) => {
+				const { onOpenChange } = renderDialog();
+				await userEvent.type(input(), "!");
+				await close();
+				expect(
+					screen.getByRole("dialog", { name: UNSAVED_QUESTION }),
+				).toHaveTextContent("Your changes to the name have not been saved.");
+				await answerUnsaved("Keep editing");
+				expect(onOpenChange).not.toHaveBeenCalled();
+				expect(input()).toHaveValue("Atlas!");
+				await waitFor(() => expect(input()).toHaveFocus());
+
+				await close();
+				await answerUnsaved("Discard changes");
+				expect(onOpenChange.mock.calls).toEqual([[false]]);
+			},
+		);
+
+		it("closes only the question with Escape in it", async () => {
+			const { onOpenChange } = renderDialog();
+			await userEvent.type(input(), "!");
+			await userEvent.keyboard("{Escape}");
+			await userEvent.keyboard("{Escape}");
+			expectNoQuestion();
+			expect(onOpenChange).not.toHaveBeenCalled();
+		});
+
+		it("does not ask once the change is put back", async () => {
+			const { onOpenChange } = renderDialog();
+			await userEvent.type(input(), "!{Backspace}");
+			await click("Cancel");
+			expect(onOpenChange.mock.calls).toEqual([[false]]);
+			expectNoQuestion();
+		});
+
+		it("does not ask when a change was submitted", async () => {
+			const { onOpenChange } = renderDialog();
+			await userEvent.type(input(), "!{Enter}");
+			await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[false]]));
+			expectNoQuestion();
+		});
+
+		it("does not ask while a change is being submitted", async () => {
+			const response = deferred();
+			const { onOpenChange } = renderDialog({
+				onSubmit: () => response.promise,
+			});
+			await userEvent.type(input(), "!{Enter}");
+			await click("Cancel");
+			expect(onOpenChange.mock.calls).toEqual([[false]]);
+			expectNoQuestion();
+			response.resolve();
+		});
+
+		it.each([
+			{
+				outcome: "a failure",
+				onSubmit: () => Promise.reject(new Error("Disk full")),
+			},
+			{ outcome: "nothing was submitted", onSubmit: async () => false },
+		])("asks again after $outcome", async ({ onSubmit }) => {
+			const { onOpenChange } = renderDialog({ onSubmit });
+			await userEvent.type(input(), "!{Enter}");
+			await waitFor(() => expect(save()).toBeEnabled());
+			await click("Cancel");
+			await answerUnsaved("Keep editing");
+			expect(onOpenChange).not.toHaveBeenCalled();
 		});
 	});
 

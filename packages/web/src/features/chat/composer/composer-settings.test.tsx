@@ -5,7 +5,11 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../../api/query-client.ts";
-import { chooseModel, mockApi } from "../../../test-utils.tsx";
+import {
+	chooseModel,
+	mockApi,
+	UnsavedChangesHarness,
+} from "../../../test-utils.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 
 const preset = {
@@ -54,7 +58,9 @@ function renderSettings(presetSettings: GenerationSettings = preset.settings) {
 	]);
 	render(
 		<QueryClientProvider client={createQueryClient()}>
-			<Harness />
+			<UnsavedChangesHarness>
+				<Harness />
+			</UnsavedChangesHarness>
 		</QueryClientProvider>,
 	);
 }

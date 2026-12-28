@@ -5,6 +5,7 @@ import { project, projectDocument } from "../../test-fixtures.ts";
 import {
 	type ApiRequest,
 	type ApiRoute,
+	answerUnsaved,
 	appEvents,
 	deferred,
 	mockApi,
@@ -229,6 +230,7 @@ describe("project documents", () => {
 		expect(input).toHaveValue("Draft");
 
 		await user.keyboard("{Escape}");
+		await answerUnsaved("Discard changes");
 		await user.click(screen.getByRole("link", { name: "Open" }));
 		await waitFor(() =>
 			expect(tab.router.state.location.pathname).toBe("/p/pr1/documents/new1"),

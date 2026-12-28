@@ -1,11 +1,19 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRouter,
+	RouterContextProvider,
+	RouterProvider,
+} from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode, useState } from "react";
 import { expect, vi } from "vitest";
 import { subscribeAppEvents } from "./api/app-event-stream.ts";
 import { createQueryClient } from "./api/query-client.ts";
 import { createAppRouter } from "./app/router.tsx";
+import { UnsavedChangesProvider } from "./components/common/unsaved-changes.tsx";
 
 export type ApiRequest = {
 	method: string;
@@ -137,6 +145,35 @@ export async function renderApp(path: string) {
 	);
 	await router.load();
 	return { ...result, router, queryClient };
+}
+
+// What a dialog with a form needs around it when a test renders it without the
+// app.
+export function UnsavedChangesHarness({ children }: { children: ReactNode }) {
+	const [router] = useState(() =>
+		createRouter({
+			history: createMemoryHistory(),
+			routeTree: createRootRoute(),
+		}),
+	);
+	return (
+		<RouterContextProvider router={router}>
+			<UnsavedChangesProvider>{children}</UnsavedChangesProvider>
+		</RouterContextProvider>
+	);
+}
+
+export const UNSAVED_QUESTION = "Discard unsaved changes?";
+
+// Answers the question about unsaved changes, which must be shown.
+export async function answerUnsaved(
+	answer: "Keep editing" | "Discard changes",
+) {
+	const question = screen.getByRole("dialog", { name: UNSAVED_QUESTION });
+	await userEvent.click(within(question).getByRole("button", { name: answer }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: UNSAVED_QUESTION })).toBeNull(),
+	);
 }
 
 // The application's event stream as the app last subscribed to it (it is

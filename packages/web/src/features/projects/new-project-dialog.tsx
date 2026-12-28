@@ -46,6 +46,7 @@ export function NewProjectDialog({
 		<NameDialog
 			title="New project"
 			description="Group conversations with shared instructions and documents."
+			target="the new project"
 			maxLength={PROJECT_NAME_MAX_LENGTH}
 			failureTitle={(name) => `Could not create the project "${name}"`}
 			onCreate={(name) => create.mutateAsync(name)}

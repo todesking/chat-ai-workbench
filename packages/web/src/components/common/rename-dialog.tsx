@@ -8,6 +8,7 @@ export function RenameDialog({
 	title,
 	description,
 	label,
+	target,
 	currentName,
 	maxLength,
 	failureTitle,
@@ -18,6 +19,8 @@ export function RenameDialog({
 	description: string;
 	// The field's.
 	label: string;
+	// See `FormDialog`.
+	target: string;
 	// Empty for something without a name yet.
 	currentName: string;
 	maxLength?: number;
@@ -37,6 +40,8 @@ export function RenameDialog({
 			submitLabel="Save"
 			failureTitle={failureTitle}
 			submitDisabled={trimmed === currentName}
+			unsaved={name !== currentName && trimmed !== currentName}
+			target={target}
 			onSubmit={async () => {
 				setSubmitted(true);
 				if (trimmed === "") return false;
