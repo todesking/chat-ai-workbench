@@ -14,6 +14,7 @@ import { conversation, message } from "../../test-fixtures.ts";
 import { streams } from "../../test-generation-streams.ts";
 import {
 	type ApiRoute,
+	answerUnsaved,
 	deferred,
 	expectNameInTooltip,
 	mockApi,
@@ -1052,7 +1053,9 @@ describe("when the width changes", () => {
 		await ask("a1");
 		await userEvent.type(textbox(asidePane()), " more");
 		await attach(asidePane());
-		await ask("a2");
+		selectText(await findReply(mainThread, "a2"), "Reply a2");
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		await answerUnsaved("Discard changes");
 		expect(textbox(asidePane())).toHaveValue(
 			"> Reply a2\n\nここについて詳しく説明して",
 		);
@@ -1182,6 +1185,7 @@ describe("when the width changes", () => {
 			);
 
 			await edit("xu2");
+			await answerUnsaved("Discard changes");
 			expect(editor()).toHaveValue("Go on");
 			expect(files()).toHaveTextContent("notes.txt");
 			gate.resolve();
@@ -1195,6 +1199,7 @@ describe("when the width changes", () => {
 			await userEvent.click(
 				article("xu2").getByRole("button", { name: "Cancel" }),
 			);
+			await answerUnsaved("Discard changes");
 			await edit("xu2");
 			expect(editor()).toHaveValue("Go on");
 			expect(files()).toHaveTextContent("notes.txt");

@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { conversationQuery } from "../../api/queries.ts";
 import type { Message } from "../../api/types.ts";
+import { toAnotherPage } from "../../components/common/unsaved-changes.tsx";
 import { useMounted } from "../../lib/use-mounted.ts";
 import { useAside, useShownAside } from "./aside/use-aside.ts";
 import { userMessageBody } from "./chat-api.ts";
@@ -87,7 +88,8 @@ export function useConversationChat(
 	});
 
 	// Does nothing once the user has left the conversation, as it would bring
-	// them back.
+	// them back. Does not ask about unsaved changes: what loses any has done so
+	// before, and nothing may stop the URL from following what was sent.
 	const setSearch = async (
 		update: (search: Record<string, unknown>) => Record<string, unknown>,
 		replace: boolean,
@@ -98,6 +100,7 @@ export function useConversationChat(
 			params: { conversationId },
 			search: (prev) => update(prev),
 			replace,
+			ignoreBlocker: true,
 		});
 	};
 
@@ -119,6 +122,8 @@ export function useConversationChat(
 		target: "main",
 		position: leaf?.id ?? null,
 		enabled: conversation.data !== undefined,
+		editTarget: "the edited message",
+		isEditLostBy: toAnotherPage,
 		sendBody: (input, generate) =>
 			userMessageBody(leaf?.id ?? null, input, generate),
 		onPosted: () => clearFocus(),

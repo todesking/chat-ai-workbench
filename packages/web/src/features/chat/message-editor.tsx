@@ -34,12 +34,18 @@ export function MessageEditor({
 	useLayoutEffect(() => {
 		if (textarea.current !== null) takeFocus(textarea.current);
 	}, []);
+	const cancel = () => {
+		// Gets the focus back, instead of the button, when the user is asked
+		// about the changes and goes on editing.
+		textarea.current?.focus({ preventScroll: true });
+		onCancel();
+	};
 	const form = useMessageForm({
 		input,
 		submitKey,
 		blocked: disabled,
 		onSubmit,
-		onEscape: onCancel,
+		onEscape: cancel,
 	});
 
 	return (
@@ -63,7 +69,7 @@ export function MessageEditor({
 					type="button"
 					variant="ghost"
 					className="ml-auto"
-					onClick={onCancel}
+					onClick={cancel}
 				>
 					Cancel
 				</Button>

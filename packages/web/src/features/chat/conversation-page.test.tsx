@@ -9,6 +9,7 @@ import { conversation, message, project } from "../../test-fixtures.ts";
 import { streams } from "../../test-generation-streams.ts";
 import {
 	type ApiRoute,
+	answerUnsaved,
 	appEvents,
 	deferred,
 	mockApi,
@@ -1378,6 +1379,7 @@ describe("ConversationPage", () => {
 			await userEvent.click(
 				within(question).getByRole("button", { name: "Cancel" }),
 			);
+			await answerUnsaved("Discard changes");
 			expect(screen.getByText("Question")).toBeInTheDocument();
 			expect(dateTime(question)).toBeInTheDocument();
 			expect(
