@@ -45,9 +45,9 @@ function named(file: File): File {
 export function useAttachments(initial: readonly FilePart[] = []) {
 	const counter = useRef(0);
 	const nextKey = () => `attachment-${counter.current++}`;
-	const [items, setItems] = useState<PendingAttachment[]>(() =>
-		initial.map((part) => readyItem(nextKey(), part)),
-	);
+	const readyItems = (parts: readonly FilePart[]) =>
+		parts.map((part) => readyItem(nextKey(), part));
+	const [items, setItems] = useState(() => readyItems(initial));
 
 	const add = useCallback((files: readonly File[]) => {
 		for (const original of files) {
@@ -86,7 +86,9 @@ export function useAttachments(initial: readonly FilePart[] = []) {
 		setItems((current) => current.filter((item) => item.key !== key));
 	}, []);
 
-	const clear = useCallback(() => setItems([]), []);
+	// Starts over with `parts`, dropping what is still being uploaded.
+	const reset = (parts: readonly FilePart[] = []) =>
+		setItems(readyItems(parts));
 
 	const parts = items.flatMap((item) =>
 		item.status === "ready" ? [item.part] : [],
@@ -97,7 +99,7 @@ export function useAttachments(initial: readonly FilePart[] = []) {
 		uploading: items.some((item) => item.status === "uploading"),
 		add,
 		remove,
-		clear,
+		reset,
 	};
 }
 

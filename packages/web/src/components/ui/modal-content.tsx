@@ -1,7 +1,32 @@
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { type ComponentProps, useState } from "react";
+import {
+	type ComponentProps,
+	useLayoutEffect,
+	useState,
+	useSyncExternalStore,
+} from "react";
 
 const TOASTER = "[data-sonner-toaster]";
+
+let mounted = 0;
+const listeners = new Set<() => void>();
+
+function changeMounted(change: number) {
+	mounted += change;
+	for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+}
+
+// Whether a modal dialog or sheet is shown. One mounted later goes over it.
+export function useModalShown(): boolean {
+	return useSyncExternalStore(subscribe, () => mounted > 0);
+}
 
 // The focused element or, inside a menu, the button of the menu, as the menu
 // closes when one of its items opens a dialog.
@@ -32,6 +57,10 @@ export function ModalContent({
 }: ComponentProps<typeof DialogPrimitive.Content>) {
 	// Taken while rendering, before a field with `autoFocus` gets the focus.
 	const [opener] = useState(focusedOpener);
+	useLayoutEffect(() => {
+		changeMounted(1);
+		return () => changeMounted(-1);
+	}, []);
 	return (
 		<DialogPrimitive.Content
 			{...props}

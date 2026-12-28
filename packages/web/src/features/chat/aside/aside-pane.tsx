@@ -57,9 +57,10 @@ function AsideComposer(props: {
 	return <ThreadComposer {...props} input={input} />;
 }
 
-// The contents of the aside pane, inside an `AsideInputProvider`: the quote, the aside from its root down
-// and its own composer. The context up to the source reply is shown on the
-// main thread, so it is not repeated here.
+// The contents of the aside pane, inside an `AsideInputProvider` and its
+// thread's `ThreadInputs`: the quote, the aside from its root down and its own
+// composer. The context up to the source reply is shown on the main thread, so
+// it is not repeated here.
 export function AsidePane({
 	pane,
 	fresh,

@@ -118,7 +118,7 @@ export function useAside(
 	const reset = () => {
 		nextSession();
 		thread.setSettingsPatch({});
-		thread.setEditingId(null);
+		thread.stopEdit();
 	};
 
 	const source =

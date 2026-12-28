@@ -1,5 +1,11 @@
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import {
+	createContext,
+	type ReactNode,
+	useContext,
+	useMemo,
+	useState,
+} from "react";
 import { toast } from "sonner";
 import {
 	deleteConversation,
@@ -13,7 +19,7 @@ import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { MoveToProjectDialog } from "../projects/move-to-project-dialog.tsx";
-import { useTitleRegeneration } from "./title-regeneration-provider.tsx";
+import { useTitleRegeneration } from "./use-title-regeneration.ts";
 
 function useDeleteConversation() {
 	const navigate = useNavigate();
@@ -49,7 +55,7 @@ function useDeleteConversation() {
 
 type ConversationAction = (conversation: ConversationSummary) => void;
 
-export type ConversationActions = {
+type ConversationActions = {
 	rename: ConversationAction;
 	regenerateTitle: ConversationAction;
 	regeneratingTitle: (id: string) => boolean;
@@ -58,16 +64,28 @@ export type ConversationActions = {
 	remove: ConversationAction;
 };
 
-// What the menus of conversations do. The `dialogs` they open must be rendered
-// where they stay when a conversation goes away with its menu.
-export function useConversationActions(): {
-	actions: ConversationActions;
-	dialogs: ReactNode;
-} {
+const ConversationActionsContext = createContext<ConversationActions | null>(
+	null,
+);
+
+function useConversationActions(): ConversationActions {
+	const actions = useContext(ConversationActionsContext);
+	if (actions === null) throw new Error("No ConversationActionsProvider");
+	return actions;
+}
+
+// What the menus of conversations do, with the dialogs they open. In the
+// layout, so that all menus share it, and a dialog and a regeneration stay when
+// the conversation, its menu or the sidebar around it goes away.
+export function ConversationActionsProvider({
+	children,
+}: {
+	children: ReactNode;
+}) {
 	// The dialogs tell of errors.
 	const rename = useAppMutation({ ...renameConversation, failureTitle: null });
 	const move = useAppMutation({ ...moveConversation, failureTitle: null });
-	const removeFromProject = useAppMutation({
+	const { mutate: removeFromProject } = useAppMutation({
 		...moveConversation,
 		failureTitle: ({
 			title,
@@ -78,61 +96,60 @@ export function useConversationActions(): {
 		}) =>
 			`Could not remove the conversation "${title ?? UNTITLED}" from its project`,
 	});
-	const remove = useDeleteConversation();
-	const titles = useTitleRegeneration();
+	const { mutate: remove } = useDeleteConversation();
+	const { running, start } = useTitleRegeneration();
 	const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
 	const [moving, setMoving] = useState<ConversationSummary | null>(null);
-
-	return {
-		actions: {
+	const actions = useMemo(
+		(): ConversationActions => ({
 			rename: setRenaming,
-			regenerateTitle: titles.start,
-			regeneratingTitle: (id) => titles.running.has(id),
+			regenerateTitle: start,
+			regeneratingTitle: (id) => running.has(id),
 			move: setMoving,
 			removeFromProject: ({ id, title }) =>
-				removeFromProject.mutate({ id, title, projectId: null }),
-			remove: (conversation) => remove.mutate(conversation),
-		},
-		dialogs: (
-			<>
-				{renaming !== null && (
-					<RenameDialog
-						title="Rename conversation"
-						description="Set the title of this conversation."
-						label="Title"
-						target="the conversation title"
-						currentName={renaming.title ?? ""}
-						failureTitle={`Could not rename the conversation "${renaming.title ?? UNTITLED}"`}
-						onSave={(title) => rename.mutateAsync({ id: renaming.id, title })}
-						onOpenChange={(open) => {
-							if (!open) setRenaming(null);
-						}}
-					/>
-				)}
-				{moving !== null && (
-					<MoveToProjectDialog
-						title={moving.title ?? UNTITLED}
-						currentProjectId={moving.projectId}
-						onMove={(projectId) =>
-							move.mutateAsync({ id: moving.id, projectId })
-						}
-						onOpenChange={(open) => {
-							if (!open) setMoving(null);
-						}}
-					/>
-				)}
-			</>
-		),
-	};
+				removeFromProject({ id, title, projectId: null }),
+			remove: (conversation) => remove(conversation),
+		}),
+		[start, running, removeFromProject, remove],
+	);
+
+	return (
+		<ConversationActionsContext value={actions}>
+			{children}
+			{renaming !== null && (
+				<RenameDialog
+					title="Rename conversation"
+					description="Set the title of this conversation."
+					label="Title"
+					target="the conversation title"
+					currentName={renaming.title ?? ""}
+					failureTitle={`Could not rename the conversation "${renaming.title ?? UNTITLED}"`}
+					onSave={(title) => rename.mutateAsync({ id: renaming.id, title })}
+					onOpenChange={(open) => {
+						if (!open) setRenaming(null);
+					}}
+				/>
+			)}
+			{moving !== null && (
+				<MoveToProjectDialog
+					title={moving.title ?? UNTITLED}
+					currentProjectId={moving.projectId}
+					onMove={(projectId) => move.mutateAsync({ id: moving.id, projectId })}
+					onOpenChange={(open) => {
+						if (!open) setMoving(null);
+					}}
+				/>
+			)}
+		</ConversationActionsContext>
+	);
 }
 
 export function ConversationMenuItems({
 	conversation,
-	actions,
 }: {
 	conversation: ConversationSummary;
-	actions: ConversationActions;
 }) {
+	const actions = useConversationActions();
 	return (
 		<>
 			<DropdownMenuItem onSelect={() => actions.rename(conversation)}>

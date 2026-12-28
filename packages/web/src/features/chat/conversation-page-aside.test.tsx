@@ -913,6 +913,7 @@ describe("when the width changes", () => {
 	async function setup(
 		path: string,
 		{
+			messages = base(),
 			uploads,
 			posts,
 			created = [
@@ -929,13 +930,14 @@ describe("when the width changes", () => {
 				}),
 			],
 		}: {
+			messages?: Message[];
 			uploads?: Promise<void>;
 			posts?: Promise<void>;
 			created?: Message[];
 		} = {},
 	) {
 		const { requests } = mockApi([
-			...asideApi(base(), created, posts).routes,
+			...asideApi(messages, created, posts).routes,
 			[
 				"POST",
 				/^\/api\/blobs$/,
@@ -1059,6 +1061,204 @@ describe("when the width changes", () => {
 		gate.resolve();
 		await settle();
 		expect(attached(asidePane())).toBeNull();
+	});
+
+	describe("while a message of the aside is edited", () => {
+		const notes = {
+			type: "file" as const,
+			blobHash: "b".repeat(64),
+			mediaType: "text/plain",
+			filename: "notes.txt",
+		};
+		// The aside goes on with a question that has a file.
+		const messages = [
+			...base(),
+			message.user("xu2", {
+				parentId: "xa1",
+				content: [notes, { type: "text", text: "Go on" }],
+				createdAt: 7,
+			}),
+			message.reply("xa2", { parentId: "xu2", createdAt: 8 }),
+		];
+		const created = [
+			message.user("xu3", { parentId: "xa1", text: "Edited", createdAt: 9 }),
+			message.reply("xa3", {
+				parentId: "xu3",
+				createdAt: 10,
+				generation: { status: "running" },
+			}),
+		];
+		const pane = () =>
+			screen.queryByRole("dialog", { name: "Aside" }) ?? asidePane();
+		const article = (id: string) => {
+			const found = pane().querySelector<HTMLElement>(
+				`article[data-message-id="${id}"]`,
+			);
+			if (found === null) throw new Error(`no message ${id}`);
+			return within(found);
+		};
+		const edit = (id: string) =>
+			userEvent.click(article(id).getByRole("button", { name: "Edit" }));
+		const editor = () =>
+			within(pane()).getByRole("textbox", { name: "Edit message" });
+		const files = () =>
+			within(pane()).queryByRole("list", { name: "Attachments to send" });
+
+		it("keeps its text and files, which can then be sent", async () => {
+			const { router, posts } = await setup("/c/c1?aside=xa2", {
+				messages,
+				created,
+			});
+			await screen.findByRole("complementary", { name: "Aside" });
+			await edit("xu2");
+			await userEvent.type(editor(), " please");
+			await userEvent.upload(
+				article("xu2").getByLabelText("Files to attach"),
+				png,
+			);
+			await waitFor(() => expect(files()).toHaveTextContent("shot.png"));
+
+			setWide(false);
+			expect(sheet()).toBeInTheDocument();
+			expect(editor()).toHaveValue("Go on please");
+			expect(editor()).toHaveFocus();
+			await userEvent.click(
+				within(sheet()).getByRole("button", { name: "Remove notes.txt" }),
+			);
+			setWide(true);
+			expect(editor()).toHaveValue("Go on please");
+			expect(files()).toHaveTextContent("shot.png");
+			expect(files()).not.toHaveTextContent("notes.txt");
+
+			await userEvent.click(
+				article("xu2").getByRole("button", { name: "Send" }),
+			);
+			await waitFor(() =>
+				expect(router.state.location.search).toEqual({ aside: "xa3" }),
+			);
+			expect(posts().map((r) => r.body)).toEqual([
+				expect.objectContaining({
+					parentId: "xa1",
+					message: {
+						role: "user",
+						content: [shot, { type: "text", text: "Go on please" }],
+					},
+				}),
+			]);
+			expect(
+				within(pane()).queryByRole("textbox", { name: "Edit message" }),
+			).toBeNull();
+		});
+
+		it("attaches a file still being uploaded", async () => {
+			const gate = deferred();
+			await setup("/c/c1?aside=xa2", { messages, uploads: gate.promise });
+			await screen.findByRole("complementary", { name: "Aside" });
+			await edit("xu2");
+			await userEvent.upload(
+				article("xu2").getByLabelText("Files to attach"),
+				png,
+			);
+			setWide(false);
+			const send = article("xu2").getByRole("button", { name: "Send" });
+			expect(within(sheet()).getByLabelText("Uploading")).toBeInTheDocument();
+			expect(send).toBeDisabled();
+			gate.resolve();
+			await waitFor(() => expect(send).toBeEnabled());
+			expect(files()).toHaveTextContent("shot.png");
+		});
+
+		it("starts every edit from the text and files of its message", async () => {
+			const gate = deferred();
+			await setup("/c/c1?aside=xa2", { messages, uploads: gate.promise });
+			await screen.findByRole("complementary", { name: "Aside" });
+			await edit("x1");
+			expect(editor()).toHaveValue("Explain x1");
+			expect(files()).toBeNull();
+			await userEvent.type(editor(), " changed");
+			await userEvent.upload(
+				article("x1").getByLabelText("Files to attach"),
+				png,
+			);
+
+			await edit("xu2");
+			expect(editor()).toHaveValue("Go on");
+			expect(files()).toHaveTextContent("notes.txt");
+			gate.resolve();
+			await settle();
+			expect(files()).not.toHaveTextContent("shot.png");
+			await userEvent.type(editor(), " changed");
+			await userEvent.click(
+				article("xu2").getByRole("button", { name: "Remove notes.txt" }),
+			);
+
+			await userEvent.click(
+				article("xu2").getByRole("button", { name: "Cancel" }),
+			);
+			await edit("xu2");
+			expect(editor()).toHaveValue("Go on");
+			expect(files()).toHaveTextContent("notes.txt");
+		});
+
+		it("does not open an emptied editor after an edit was sent from another aside", async () => {
+			const gate = deferred();
+			const another = message.user("z1", {
+				parentId: "a2",
+				text: "Another aside",
+				createdAt: 11,
+				aside: { quote: "Reply a2" },
+			});
+			const { router, posts } = await setup("/c/c1", {
+				messages: [...messages, another],
+				created,
+				posts: gate.promise,
+			});
+			// As the browser's history does, not the pane.
+			const show = (aside: string) =>
+				act(() =>
+					router.navigate({
+						to: "/c/$conversationId",
+						params: { conversationId: "c1" },
+						search: { aside },
+					}),
+				);
+			await show("xa2");
+			await screen.findByRole("complementary", { name: "Aside" });
+			await edit("xu2");
+			await userEvent.type(editor(), " please");
+			await userEvent.click(
+				article("xu2").getByRole("button", { name: "Send" }),
+			);
+			await waitFor(() => expect(posts()).toHaveLength(1));
+			await show("z1");
+			expect(await screen.findByText("Another aside")).toBeInTheDocument();
+			gate.resolve();
+			await settle();
+			await show("xa2");
+			expect(await within(pane()).findByText("Go on")).toBeInTheDocument();
+			expect(
+				within(pane()).queryByRole("textbox", { name: "Edit message" }),
+			).toBeNull();
+		});
+	});
+
+	it("does not open the sheet over a dialog", async () => {
+		await setup("/c/c1?aside=xa1");
+		const pane = await screen.findByRole("complementary", { name: "Aside" });
+		await userEvent.click(
+			within(pane).getByRole("button", { name: "Regenerate" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate with changes…" }),
+		);
+		const dialog = await screen.findByRole("dialog", {
+			name: "Regenerate with changes",
+		});
+		setWide(false);
+		expect(screen.getAllByRole("dialog")).toEqual([dialog]);
+		await userEvent.keyboard("{Escape}");
+		expect(sheet()).toBeInTheDocument();
+		expect(dialog).not.toBeInTheDocument();
 	});
 });
 

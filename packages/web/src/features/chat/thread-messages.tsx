@@ -1,12 +1,11 @@
-import { useState } from "react";
+import type { ComponentProps } from "react";
 import type { Message, SubmitKey } from "../../api/types.ts";
 import type { AsideGroup } from "./conversation-tree.ts";
 import type { LiveGeneration } from "./generation-events.ts";
 import { messageActions } from "./message-actions.ts";
 import { MessageEditor } from "./message-editor.tsx";
-import { messageFiles, messageText } from "./message-text.ts";
 import { MessageView } from "./message-view.tsx";
-import { RegenerateDialog } from "./regenerate-dialog.tsx";
+import { useEditInput, useRegenerateDialog } from "./thread-inputs.tsx";
 import type { Thread } from "./use-thread.ts";
 
 // What the page gives to both of its threads: the main one and the aside's.
@@ -19,8 +18,16 @@ export type ThreadContext = {
 	onShowDetails: (generationId: string) => void;
 };
 
+// Apart from the messages so that typing does not render them again.
+function ThreadMessageEditor(
+	props: Omit<ComponentProps<typeof MessageEditor>, "input">,
+) {
+	return <MessageEditor {...props} input={useEditInput()} />;
+}
+
 // The messages of one thread (the main thread or the aside pane) with their
-// menus, editors and "n asides" lists.
+// menus, editors and "n asides" lists. Goes inside the `ThreadInputs` of the
+// thread.
 export function ThreadMessages({
 	thread,
 	context,
@@ -36,11 +43,8 @@ export function ThreadMessages({
 		onShowAside,
 		onShowDetails,
 	} = context;
-	const [regenerating, setRegenerating] = useState<{
-		parentId: string;
-		generationId: string;
-	} | null>(null);
-	const { generatingId, editingId } = thread;
+	const openRegenerate = useRegenerateDialog();
+	const { generatingId, editing } = thread;
 
 	return (
 		<>
@@ -61,19 +65,17 @@ export function ThreadMessages({
 							live: liveOf(message),
 							parent: parentOf(message),
 							busy: generatingId !== null || thread.posting,
-							edit: (target) => thread.setEditingId(target.id),
+							edit: thread.startEdit,
 							regenerate: thread.regenerate,
-							regenerateWithChanges: setRegenerating,
+							regenerateWithChanges: openRegenerate,
 							showDetails: onShowDetails,
 						})}
 						editor={
-							editingId === message.id ? (
-								<MessageEditor
-									initialText={messageText(message.content)}
-									initialFiles={messageFiles(message.content)}
+							editing?.message.id === message.id ? (
+								<ThreadMessageEditor
 									submitKey={submitKey}
 									onSubmit={(input) => thread.submitEdit(message, input)}
-									onCancel={() => thread.setEditingId(null)}
+									onCancel={thread.stopEdit}
 									disabled={generatingId !== null}
 								/>
 							) : undefined
@@ -81,15 +83,6 @@ export function ThreadMessages({
 					/>
 				);
 			})}
-			{regenerating !== null && (
-				<RegenerateDialog
-					target={regenerating}
-					onSubmit={(patch) =>
-						thread.regenerateWithChanges(regenerating, patch)
-					}
-					onClose={() => setRegenerating(null)}
-				/>
-			)}
 		</>
 	);
 }

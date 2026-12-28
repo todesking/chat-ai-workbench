@@ -7,43 +7,31 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
-import {
-	ConversationMenuItems,
-	useConversationActions,
-} from "./conversation-actions.tsx";
+import { ConversationMenuItems } from "./conversation-actions.tsx";
 
-// The menu in the header of a conversation; none in the trash, where a dialog
-// opened before stays.
+// The menu in the header of a conversation; none in the trash.
 export function ConversationMenu({
 	conversation,
 }: {
 	conversation: ConversationDetail;
 }) {
-	const { actions, dialogs } = useConversationActions();
+	if (conversation.deletedAt !== null) return null;
 	return (
-		<>
-			{conversation.deletedAt === null && (
-				<DropdownMenu>
-					<IconTooltip label="Conversation actions">
-						<DropdownMenuTrigger asChild>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								aria-label="Conversation actions"
-							>
-								<Ellipsis />
-							</Button>
-						</DropdownMenuTrigger>
-					</IconTooltip>
-					<DropdownMenuContent align="end">
-						<ConversationMenuItems
-							conversation={conversation}
-							actions={actions}
-						/>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			)}
-			{dialogs}
-		</>
+		<DropdownMenu>
+			<IconTooltip label="Conversation actions">
+				<DropdownMenuTrigger asChild>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Conversation actions"
+					>
+						<Ellipsis />
+					</Button>
+				</DropdownMenuTrigger>
+			</IconTooltip>
+			<DropdownMenuContent align="end">
+				<ConversationMenuItems conversation={conversation} />
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }

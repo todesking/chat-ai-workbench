@@ -22,6 +22,7 @@ import {
 import { navigateAsSent } from "../use-opening-reply.ts";
 import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
+import { ComposerSettingsDialogs } from "./composer-settings-dialogs.tsx";
 
 type CreatedConversation = Awaited<ReturnType<typeof createConversation>>;
 
@@ -115,20 +116,26 @@ export function NewChatComposer({
 	});
 
 	return (
-		<Composer
-			submitKey={submitKey}
-			onSubmit={(input) => start.mutateAsync(input)}
-			autoFocus
-			draftKey={draftKey}
-			toolbar={
-				<ComposerSettings
-					base={base}
-					loading={settings.isPending || presets.isPending}
-					error={settingsError}
-					patch={settingsPatch}
-					onPatchChange={setSettingsPatch}
-				/>
-			}
-		/>
+		<ComposerSettingsDialogs
+			base={base}
+			patch={settingsPatch}
+			onPatchChange={setSettingsPatch}
+		>
+			<Composer
+				submitKey={submitKey}
+				onSubmit={(input) => start.mutateAsync(input)}
+				autoFocus
+				draftKey={draftKey}
+				toolbar={
+					<ComposerSettings
+						base={base}
+						loading={settings.isPending || presets.isPending}
+						error={settingsError}
+						patch={settingsPatch}
+						onPatchChange={setSettingsPatch}
+					/>
+				}
+			/>
+		</ComposerSettingsDialogs>
 	);
 }

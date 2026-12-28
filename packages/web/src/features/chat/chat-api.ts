@@ -87,6 +87,12 @@ export type RegenerateTarget = {
 	generationId: string | null;
 };
 
+// The same for "Regenerate with changes", which starts from the settings of the
+// generation.
+export type RegenerateChangesTarget = RegenerateTarget & {
+	generationId: string;
+};
+
 // Regenerating adds a sibling of the assistant message: a new generation
 // after the same user message, without a new node. It starts from the
 // settings of the reply's generation, with the changes in `patch`.

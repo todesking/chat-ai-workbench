@@ -1,12 +1,25 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { useModalShown } from "../../../components/ui/modal-content.tsx";
 import {
 	Sheet,
 	SheetContent,
 	SheetTitle,
 } from "../../../components/ui/sheet.tsx";
 
+// Whether the pane is in the sheet. It does not move into it while a dialog is
+// shown: the sheet would open over the dialog and take the focus from it.
+function useInSheet(wide: boolean): boolean {
+	const modalShown = useModalShown();
+	const [inSheet, setInSheet] = useState(!wide && !modalShown);
+	const next = !wide && (inSheet || !modalShown);
+	if (next !== inSheet) setInSheet(next);
+	return next;
+}
+
 // The frame of the aside pane: side by side with the main thread on wide
-// screens, over it otherwise.
+// screens, over it otherwise. The children are made anew when it changes
+// between the two: keep their input and dialogs out of it, in
+// `AsideInputProvider` and `ThreadInputs`.
 export function AsideFrame({
 	wide,
 	onClose,
@@ -16,7 +29,8 @@ export function AsideFrame({
 	onClose: () => void;
 	children: ReactNode;
 }) {
-	if (wide) {
+	const inSheet = useInSheet(wide);
+	if (!inSheet) {
 		return (
 			<aside
 				aria-label="Aside"

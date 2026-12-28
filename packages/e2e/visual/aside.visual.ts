@@ -240,3 +240,55 @@ scene(
 		await expect(asidePane(page)).toHaveCount(0);
 	},
 );
+
+// As when a tablet is turned while a dialog is open, and turned back.
+scene(
+	"dialog-as-the-width-changes",
+	{
+		checks: [
+			"On the narrower screen (narrowed), the dialog is whole and in the middle, over everything else, and what was typed is in its field.",
+			"Behind it, the page is dimmed evenly, and no sheet or second overlay is over the dialog.",
+			"Once the dialog is closed (closed), the aside is in a sheet at the right, over the dimmed thread, with its heading and composer whole.",
+			"Back on the wide screen (widened), the dialog opened from the sheet is whole and in the middle, and the aside is beside the thread behind it.",
+		],
+		views: ["light-wide", "dark-wide"],
+	},
+	async (context) => {
+		const { api, llm, page, shot } = context;
+		const { conversationId, replyId } = await openReply(context, "Hello.", {
+			title: "Turning the tablet",
+		});
+		llm.reply(paragraphs(3));
+		const aside = await sendAside(
+			api,
+			conversationId,
+			replyId,
+			"Hello",
+			"Why?",
+		);
+		await waitForConversation(api, conversationId);
+		const leaf = postedMessage(aside, "assistant").id;
+		const wide = { width: 1180, height: 820 };
+		const narrow = { width: 820, height: 1180 };
+		await page.setViewportSize(wide);
+		await page.goto(`/c/${conversationId}?aside=${leaf}`);
+		await expect(asideAssistantMessages(page)).toContainText("Paragraph 3");
+		const dialog = page.getByRole("dialog", { name: "Generation settings" });
+		const open = async () => {
+			await asidePane(page)
+				.getByRole("button", { name: "Generation settings" })
+				.click();
+			await dialog.getByLabel("System prompt").fill("Answer briefly.");
+		};
+		await open();
+		await page.setViewportSize(narrow);
+		await shot("narrowed");
+		await page.keyboard.press("Escape");
+		await page.getByRole("button", { name: "Discard changes" }).click();
+		await expect(dialog).toHaveCount(0);
+		await shot("closed");
+		await open();
+		await page.setViewportSize(wide);
+		await shot("widened");
+	},
+);

@@ -1,14 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-	createContext,
-	type ReactNode,
-	useCallback,
-	useContext,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invalidateChanged } from "../../api/changed-queries.ts";
 import { subscribeGeneration } from "../../api/generation-stream.ts";
 import { regenerateTitle } from "../../api/mutations.ts";
@@ -27,22 +18,10 @@ type TitleRegeneration = {
 	start: (conversation: ConversationSummary) => void;
 };
 
-const TitleRegenerationContext = createContext<TitleRegeneration | null>(null);
-
-export function useTitleRegeneration(): TitleRegeneration {
-	const titles = useContext(TitleRegenerationContext);
-	if (titles === null) throw new Error("No TitleRegenerationProvider");
-	return titles;
-}
-
 // Starts title regenerations and follows them until they end, refreshing the
-// conversation list and the conversation afterwards. In the layout, so that all
-// menus share them and they go on when a menu or the page goes away.
-export function TitleRegenerationProvider({
-	children,
-}: {
-	children: ReactNode;
-}) {
+// conversation list and the conversation afterwards. They are followed as long
+// as the component is mounted.
+export function useTitleRegeneration(): TitleRegeneration {
 	const queryClient = useQueryClient();
 	const [running, setRunning] = useState<ReadonlySet<string>>(() => new Set());
 	const subscriptions = useRef(new Map<string, () => void>());
@@ -98,10 +77,5 @@ export function TitleRegenerationProvider({
 		(conversation: ConversationSummary) => mutate(conversation),
 		[mutate],
 	);
-	const titles = useMemo(() => ({ running, start }), [running, start]);
-	return (
-		<TitleRegenerationContext value={titles}>
-			{children}
-		</TitleRegenerationContext>
-	);
+	return { running, start };
 }

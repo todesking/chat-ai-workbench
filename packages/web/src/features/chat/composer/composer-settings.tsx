@@ -2,14 +2,12 @@ import {
 	type GenerationSettings,
 	getPresetStatus,
 	type JsonObject,
-	type Preset,
 	type PresetStatus,
 	presetToSettings,
 } from "@caw/shared";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, FileDiff, SlidersHorizontal, Undo2 } from "lucide-react";
-import { Suspense, useState } from "react";
 import { presetsQuery, providersQuery } from "../../../api/queries.ts";
 import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
 import { Button } from "../../../components/ui/button.tsx";
@@ -20,13 +18,12 @@ import {
 	DropdownMenuTrigger,
 } from "../../../components/ui/dropdown-menu.tsx";
 import { providerLabel } from "../../../lib/provider-names.ts";
-import { LazyGenerationSettingsDialog } from "../../settings/lazy.ts";
 import {
 	applyPatch,
 	isEmptyPatch,
 	settingsPatch,
 } from "../../settings/settings-patch.ts";
-import { LazyPresetDiffDialog } from "../lazy.ts";
+import { useComposerSettingsDialogs } from "./composer-settings-dialogs.tsx";
 
 function presetLabel(status: PresetStatus): string {
 	switch (status.kind) {
@@ -63,7 +60,8 @@ function ModifiedMark({ hasDiscard }: { hasDiscard: boolean }) {
 }
 
 // The settings the next message is generated with: the effective settings
-// at the generation position (`base`) with the unsent changes (`patch`).
+// at the generation position (`base`) with the unsent changes (`patch`). Goes
+// inside `ComposerSettingsDialogs`.
 export function ComposerSettings({
 	base,
 	loading,
@@ -77,12 +75,7 @@ export function ComposerSettings({
 	patch: JsonObject;
 	onPatchChange: (patch: JsonObject) => void;
 }) {
-	const [editing, setEditing] = useState(false);
-	// Taken when opened: the settings cannot change while the dialog is open.
-	const [diff, setDiff] = useState<{
-		preset: Preset;
-		settings: GenerationSettings;
-	} | null>(null);
+	const dialogs = useComposerSettingsDialogs();
 	const presets = useQuery(presetsQuery);
 	const providers = useQuery(providersQuery);
 
@@ -151,7 +144,9 @@ export function ComposerSettings({
 						variant="ghost"
 						size="icon-xs"
 						aria-label="View diff from the preset"
-						onClick={() => setDiff({ preset: status.preset, settings })}
+						onClick={() =>
+							dialogs.showDiff({ preset: status.preset, settings })
+						}
 					>
 						<FileDiff />
 					</Button>
@@ -170,7 +165,7 @@ export function ComposerSettings({
 					variant="ghost"
 					size="icon-xs"
 					aria-label="Generation settings"
-					onClick={() => setEditing(true)}
+					onClick={() => dialogs.edit()}
 				>
 					<SlidersHorizontal />
 				</Button>
@@ -187,32 +182,6 @@ export function ComposerSettings({
 						<Undo2 />
 					</Button>
 				</IconTooltip>
-			)}
-			{editing && (
-				<Suspense fallback={null}>
-					<LazyGenerationSettingsDialog
-						title="Generation settings"
-						description="Changes apply to the next message you send."
-						submitLabel="Apply"
-						initial={settings}
-						base={base}
-						presets={presets.data}
-						onSubmit={onPatchChange}
-						failureTitle={null}
-						onOpenChange={setEditing}
-					/>
-				</Suspense>
-			)}
-			{diff !== null && (
-				<Suspense fallback={null}>
-					<LazyPresetDiffDialog
-						preset={diff.preset}
-						settings={diff.settings}
-						onOpenChange={(open) => {
-							if (!open) setDiff(null);
-						}}
-					/>
-				</Suspense>
 			)}
 		</div>
 	);

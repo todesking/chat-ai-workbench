@@ -1,16 +1,27 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Toaster } from "../../components/ui/sonner.tsx";
+import { useComposerInput } from "./composer/use-composer-input.ts";
 import { MessageEditor } from "./message-editor.tsx";
 
 const TRACKED = "https://x.com/user/status/123?s=46&t=abc";
 const CLEAN = "https://x.com/user/status/123";
 
+function Editor({
+	initialText,
+	...props
+}: Omit<ComponentProps<typeof MessageEditor>, "input"> & {
+	initialText: string;
+}) {
+	return <MessageEditor {...props} input={useComposerInput({ initialText })} />;
+}
+
 function setup() {
 	render(
 		<>
-			<MessageEditor
+			<Editor
 				initialText="note: "
 				submitKey="mod+enter"
 				onSubmit={vi.fn(async () => {})}
@@ -48,7 +59,7 @@ describe("MessageEditor keys", () => {
 		const onSubmit = vi.fn(() => Promise.reject(new Error("failed")));
 		const onCancel = vi.fn();
 		render(
-			<MessageEditor
+			<Editor
 				initialText="text"
 				submitKey="mod+enter"
 				onSubmit={onSubmit}
