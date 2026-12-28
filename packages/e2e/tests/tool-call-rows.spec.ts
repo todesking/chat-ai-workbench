@@ -319,6 +319,47 @@ test("keeps the searches of a provider and the URLs they found whole at any widt
 	}
 });
 
+// The radii of the top and the bottom corners, left then right.
+function corners(heading: Locator) {
+	return heading.evaluate((element) => {
+		const style = getComputedStyle(element);
+		return {
+			top: [style.borderTopLeftRadius, style.borderTopRightRadius],
+			bottom: [style.borderBottomLeftRadius, style.borderBottomRightRadius],
+		};
+	});
+}
+
+test("squares off the bottom corners of a heading while it is open", async ({
+	page,
+	api,
+}) => {
+	const { conversationId } = await importCalls(api);
+	await page.goto(`/c/${conversationId}`);
+	const reply = assistantMessages(page).first();
+	const group = reply.locator("button[aria-expanded]").first();
+	const call = rows(reply).first();
+
+	// Opens the group, then the call inside it, and closes them again.
+	const closed: Awaited<ReturnType<typeof corners>>[] = [];
+	for (const heading of [group, call]) {
+		const rounded = await corners(heading);
+		expect(rounded.bottom).toEqual(rounded.top);
+		expect(rounded.top).not.toContain("0px");
+		closed.push(rounded);
+		await heading.click();
+		await expect(heading).toHaveAttribute("aria-expanded", "true");
+		await expect
+			.poll(() => corners(heading))
+			.toEqual({ top: rounded.top, bottom: ["0px", "0px"] });
+	}
+	for (const [i, heading] of [call, group].entries()) {
+		await heading.click();
+		await expect(heading).toHaveAttribute("aria-expanded", "false");
+		await expect.poll(() => corners(heading)).toEqual(closed[1 - i]);
+	}
+});
+
 test("keeps the rows with token counts whole in the generation details", async ({
 	page,
 	api,

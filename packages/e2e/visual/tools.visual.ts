@@ -130,6 +130,42 @@ scene(
 );
 
 scene(
+	"open-headings",
+	{
+		checks: [
+			"The highlight of the open heading under the pointer, and of the other open one, is square at the bottom and runs into the content below it, with no rounded corners between the two.",
+			"At the top the highlight follows the corners of the frame around it, without sticking out of them or leaving a notch.",
+			"The closed row's frame and highlight are rounded at all four corners.",
+		],
+		config: withSettings({ tools: { web_fetch: {} } }),
+		views: ["light-wide", "dark-wide"],
+	},
+	async (context) => {
+		const { llm, page, shot, site } = context;
+		site.page("/fares", articleHtml("Fares of the ferries"));
+		llm.replyToolCalls([
+			fetchCall(site.url("/fares")),
+			fetchCall(site.url("/fares")),
+		]);
+		llm.reply("A group pays 35 dollars each.");
+		const reply = await openAnswered(context, "What do the ferries cost?");
+		const group = reply.getByRole("button", { name: /web_fetch/ }).first();
+		await group.click();
+		const calls = reply.locator("button:has(svg.lucide-wrench)");
+		await calls.first().click();
+		await expect(reply.getByRole("region", { name: "Body" })).toBeVisible();
+		await group.hover();
+		await shot("group", { around: [group, calls.first()], zoom: true });
+		await calls.first().hover();
+		await shot("call", { around: [group, calls.first()], zoom: true });
+		await calls.last().hover();
+		await page.mouse.wheel(0, 2000);
+		await calls.last().hover();
+		await shot("closed", { around: [calls.last()], zoom: true });
+	},
+);
+
+scene(
 	"results-left-out",
 	{
 		checks: [
