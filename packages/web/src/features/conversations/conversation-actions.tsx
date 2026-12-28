@@ -41,7 +41,8 @@ function useDeleteConversation() {
 					params: { conversationId: conversation.id },
 				})
 			) {
-				void navigate({ to: "/" });
+				// Unsaved edits go with the conversation, so do not ask about them.
+				void navigate({ to: "/", ignoreBlocker: true });
 			}
 			toast("Conversation deleted", {
 				action: {
