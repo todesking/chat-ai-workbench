@@ -8,6 +8,7 @@ import { updateProject } from "../../api/mutations.ts";
 import { projectListQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
 import { useAppMutation } from "../../api/use-app-mutation.ts";
+import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { RenameDialog } from "../../components/common/rename-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -194,15 +195,16 @@ export function SidebarProjects() {
 					/>
 					Projects
 				</Button>
-				<Button
-					variant="ghost"
-					size="icon-xs"
-					aria-label="New project"
-					title="New project"
-					onClick={() => setCreating(true)}
-				>
-					<Plus />
-				</Button>
+				<IconTooltip label="New project">
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label="New project"
+						onClick={() => setCreating(true)}
+					>
+						<Plus />
+					</Button>
+				</IconTooltip>
 			</div>
 			{!collapsed && <ProjectList />}
 			{creating && <NewProjectDialog onOpenChange={setCreating} />}

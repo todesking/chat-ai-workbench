@@ -178,16 +178,17 @@ export function ComposerSettings({
 				</Button>
 			</IconTooltip>
 			{changed && (
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-xs"
-					aria-label="Discard settings changes"
-					title="Discard settings changes"
-					onClick={() => onPatchChange({})}
-				>
-					<Undo2 />
-				</Button>
+				<IconTooltip label="Discard settings changes">
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Discard settings changes"
+						onClick={() => onPatchChange({})}
+					>
+						<Undo2 />
+					</Button>
+				</IconTooltip>
 			)}
 			{editing && (
 				<Suspense fallback={null}>

@@ -1,6 +1,7 @@
 import { ArrowLeft, X } from "lucide-react";
 import { createContext, type ReactNode, useContext } from "react";
 import type { SubmitKey } from "../../../api/types.ts";
+import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { asideComposerText } from "../chat-api.ts";
 import { asideDraftKey } from "../composer/composer-draft.ts";
@@ -91,15 +92,16 @@ export function AsidePane({
 		<div className="flex min-h-full shrink-0 flex-col">
 			<header className="sticky top-0 z-10 flex items-start gap-1 border-b bg-background px-4 py-3">
 				{outerId !== undefined && (
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Back to the outer aside"
-						title="Back to the outer aside"
-						onClick={() => context.onShowAside(outerId)}
-					>
-						<ArrowLeft />
-					</Button>
+					<IconTooltip label="Back to the outer aside">
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Back to the outer aside"
+							onClick={() => context.onShowAside(outerId)}
+						>
+							<ArrowLeft />
+						</Button>
+					</IconTooltip>
 				)}
 				<Button
 					variant="ghost"
@@ -111,15 +113,16 @@ export function AsidePane({
 						{quotePreview(pane.quote)}
 					</span>
 				</Button>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Close aside"
-					title="Close aside"
-					onClick={onClose}
-				>
-					<X />
-				</Button>
+				<IconTooltip label="Close aside">
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Close aside"
+						onClick={onClose}
+					>
+						<X />
+					</Button>
+				</IconTooltip>
 			</header>
 			<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
 				<ThreadMessages thread={thread} context={context} />

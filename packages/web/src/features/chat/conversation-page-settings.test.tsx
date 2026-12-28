@@ -14,6 +14,7 @@ import {
 	appEvents,
 	chooseModel,
 	deferred,
+	expectNameInTooltip,
 	mockApi,
 	Reply,
 	renderApp,
@@ -270,9 +271,10 @@ describe("generation settings in a conversation", () => {
 
 		const bar = await composer();
 		expect(await bar.findByText("model-new")).toBeInTheDocument();
-		expect(
+		await expectNameInTooltip(
 			bar.getByRole("button", { name: "Discard settings changes" }),
-		).toBeInTheDocument();
+			"Discard settings changes",
+		);
 		await send("Next");
 		await waitFor(() => expect(posts(api)).toHaveLength(1));
 		expect(posts(api)[0]).toMatchObject({
