@@ -441,7 +441,8 @@ scene(
 		await expect(document.getByRole("alert")).toBeVisible();
 		await shot("document-failed", { around: [document] });
 		await document.getByRole("button", { name: "Cancel" }).click();
-		await expect(document).toBeHidden();
+		await page.getByRole("button", { name: "Discard changes" }).click();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
 
 		if (view.endsWith("narrow")) {
 			await page.getByRole("button", { name: "Open sidebar" }).click();

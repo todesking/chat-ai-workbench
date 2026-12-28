@@ -216,6 +216,31 @@ scene(
 );
 
 scene(
+	"settings-discard",
+	{
+		checks: [
+			"A question titled Discard unsaved changes? is over the settings dialog, in the middle of the window, and nothing of the dialog shows through it.",
+			"The question stands out from the settings dialog behind it, which is darker than the question or set apart by its border, and the page behind both is darker still.",
+			"Its text, about the generation settings, and its buttons are whole and within it, with even space; Discard changes is red. On the narrow screen the buttons are one above the other.",
+			"After Keep editing the settings dialog is as bright as before, with the text typed and the focus ring on its field.",
+		],
+	},
+	async ({ page, shot }) => {
+		await page.goto("/");
+		const dialog = await openComposerSettings(page);
+		const prompt = dialog.getByLabel("System prompt");
+		await prompt.fill("Answer briefly, in English.");
+		await dialog.getByRole("button", { name: "Cancel" }).click();
+		const keep = page.getByRole("button", { name: "Keep editing" });
+		await expect(keep).toBeVisible();
+		await shot("asked");
+		await keep.click();
+		await expect(prompt).toBeFocused();
+		await shot("kept");
+	},
+);
+
+scene(
 	"settings-without-model",
 	{
 		checks: [
