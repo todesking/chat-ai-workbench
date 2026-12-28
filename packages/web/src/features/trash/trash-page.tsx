@@ -19,6 +19,7 @@ import { ConfirmDialog } from "../../components/common/confirm-dialog.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { countLabel, formatDateTime } from "../../lib/format.ts";
@@ -139,13 +140,11 @@ function TrashedProjects() {
 		onSuccess: (project) => {
 			toast(`Project "${project.name}" restored`, {
 				action: (
-					<Link
-						to="/p/$projectId"
-						params={{ projectId: project.id }}
-						className="text-xs font-medium text-primary underline-offset-4 hover:underline"
-					>
-						Open
-					</Link>
+					<TextLink className="text-xs font-medium">
+						<Link to="/p/$projectId" params={{ projectId: project.id }}>
+							Open
+						</Link>
+					</TextLink>
 				),
 			});
 		},
@@ -228,13 +227,14 @@ export function TrashPage() {
 		onSuccess: (conversation) => {
 			toast("Conversation restored", {
 				action: (
-					<Link
-						to="/c/$conversationId"
-						params={{ conversationId: conversation.id }}
-						className="text-xs font-medium text-primary underline-offset-4 hover:underline"
-					>
-						Open
-					</Link>
+					<TextLink className="text-xs font-medium">
+						<Link
+							to="/c/$conversationId"
+							params={{ conversationId: conversation.id }}
+						>
+							Open
+						</Link>
+					</TextLink>
 				),
 			});
 		},

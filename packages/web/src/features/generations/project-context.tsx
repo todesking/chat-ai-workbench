@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { projectListQuery } from "../../api/queries.ts";
 import { Placeholder } from "../../components/common/page.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
 	documentTypeLabel,
@@ -47,13 +48,11 @@ function ProjectName({ context }: { context: ProjectContext }) {
 	);
 	if (!exists) return context.name;
 	return (
-		<Link
-			to="/p/$projectId"
-			params={{ projectId: context.projectId }}
-			className="text-primary underline-offset-4 hover:underline"
-		>
-			{context.name}
-		</Link>
+		<TextLink>
+			<Link to="/p/$projectId" params={{ projectId: context.projectId }}>
+				{context.name}
+			</Link>
+		</TextLink>
 	);
 }
 

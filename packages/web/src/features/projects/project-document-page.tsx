@@ -21,6 +21,7 @@ import {
 } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { SaveButton } from "../../components/common/save-button.tsx";
+import { TextLink } from "../../components/common/text-link.tsx";
 import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
@@ -271,13 +272,11 @@ export function ProjectDocumentPage({
 				<Placeholder>
 					This document&apos;s project is in the trash, so the document cannot
 					be edited.{" "}
-					<Link
-						to="/p/$projectId"
-						params={{ projectId }}
-						className="font-medium text-primary underline-offset-4 hover:underline"
-					>
-						Open {project.data.name}
-					</Link>{" "}
+					<TextLink className="font-medium">
+						<Link to="/p/$projectId" params={{ projectId }}>
+							Open {project.data.name}
+						</Link>
+					</TextLink>{" "}
 					to restore it.
 				</Placeholder>
 			</Page>
