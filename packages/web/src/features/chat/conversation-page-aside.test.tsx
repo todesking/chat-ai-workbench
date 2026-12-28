@@ -1241,6 +1241,25 @@ describe("when the width changes", () => {
 			).toBeNull();
 		});
 	});
+
+	it("does not open the sheet over a dialog", async () => {
+		await setup("/c/c1?aside=xa1");
+		const pane = await screen.findByRole("complementary", { name: "Aside" });
+		await userEvent.click(
+			within(pane).getByRole("button", { name: "Regenerate" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Regenerate with changes…" }),
+		);
+		const dialog = await screen.findByRole("dialog", {
+			name: "Regenerate with changes",
+		});
+		setWide(false);
+		expect(screen.getAllByRole("dialog")).toEqual([dialog]);
+		await userEvent.keyboard("{Escape}");
+		expect(sheet()).toBeInTheDocument();
+		expect(dialog).not.toBeInTheDocument();
+	});
 });
 
 describe("Ask on selections", () => {
