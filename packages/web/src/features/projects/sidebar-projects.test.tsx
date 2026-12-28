@@ -8,6 +8,7 @@ import {
 	appEvents,
 	deferred,
 	expectNameInTooltip,
+	menuItemVariants,
 	mockApi,
 	Reply,
 	renderApp,
@@ -393,7 +394,7 @@ describe("SidebarProjects", () => {
 			},
 			{
 				operation: "deleting",
-				open: () => chooseAction("Beta", "Delete"),
+				open: () => chooseAction("Beta", "Delete…"),
 				submit: async (user: UserEvent, dialog: HTMLElement) => {
 					await user.click(
 						within(dialog).getByRole("button", { name: "Delete project" }),
@@ -474,7 +475,7 @@ describe("SidebarProjects", () => {
 
 		it.each([
 			["Rename…", "Rename project"],
-			["Delete", 'Delete "Beta"?'],
+			["Delete…", 'Delete "Beta"?'],
 		])("keeps it until closed, and closed then: %s", async (item, name) => {
 			const { user, setItems } = await openDialog(item, name);
 			await user.keyboard("{Escape}");
@@ -500,7 +501,7 @@ describe("SidebarProjects", () => {
 		});
 
 		it("shows the server's error when deleting", async () => {
-			const { user, dialog } = await openDialog("Delete", 'Delete "Beta"?');
+			const { user, dialog } = await openDialog("Delete…", 'Delete "Beta"?');
 			await user.click(
 				within(dialog).getByRole("button", { name: "Delete project" }),
 			);
@@ -508,6 +509,26 @@ describe("SidebarProjects", () => {
 				"In the trash",
 			);
 		});
+	});
+
+	it("marks only the item that deletes as destructive", async () => {
+		mockApi([
+			[
+				"GET",
+				/^\/api\/projects$/,
+				() => ({ items: [project("pr1", { name: "Beta" })] }),
+			],
+		]);
+		await renderApp("/settings/general");
+		await userEvent.click(
+			await within(projectsSection()).findByRole("button", {
+				name: "Actions for Beta",
+			}),
+		);
+		expect(await menuItemVariants()).toEqual([
+			["Rename…", "default"],
+			["Delete…", "destructive"],
+		]);
 	});
 
 	describe("delete", () => {
@@ -554,7 +575,7 @@ describe("SidebarProjects", () => {
 		}
 
 		async function confirmDeletion() {
-			const user = await chooseAction("Beta", "Delete");
+			const user = await chooseAction("Beta", "Delete…");
 			const dialog = within(
 				await screen.findByRole("dialog", { name: 'Delete "Beta"?' }),
 			);
@@ -577,7 +598,7 @@ describe("SidebarProjects", () => {
 		it("asks first, and does nothing when cancelled", async () => {
 			const api = mockProjects();
 			await renderApp("/settings/general");
-			const user = await chooseAction("Beta", "Delete");
+			const user = await chooseAction("Beta", "Delete…");
 			const dialog = await screen.findByRole("dialog", {
 				name: 'Delete "Beta"?',
 			});
@@ -710,7 +731,7 @@ describe("SidebarProjects", () => {
 			await renderApp("/settings/general");
 			const user = await confirmDeletion();
 			await user.keyboard("{Escape}");
-			await chooseAction("Alpha", "Delete");
+			await chooseAction("Alpha", "Delete…");
 			const next = await screen.findByRole("dialog", {
 				name: 'Delete "Alpha"?',
 			});

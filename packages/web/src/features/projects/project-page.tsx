@@ -118,7 +118,7 @@ function ProjectActions({ project }: { project: Project }) {
 						variant="destructive"
 						onSelect={() => setDeleting(true)}
 					>
-						Delete project
+						Delete…
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>

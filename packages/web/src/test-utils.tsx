@@ -186,6 +186,14 @@ export async function expectNameInTooltip(button: HTMLElement, name: string) {
 	await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
 }
 
+// The label and the variant of each item of the open menu.
+export async function menuItemVariants() {
+	return (await screen.findAllByRole("menuitem")).map((item) => [
+		item.textContent,
+		item.getAttribute("data-variant"),
+	]);
+}
+
 // The title and the description of each toast on the page.
 export function shownToasts() {
 	return [...document.querySelectorAll("[data-sonner-toast]")].map((toast) =>

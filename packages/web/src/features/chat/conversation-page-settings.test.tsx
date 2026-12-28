@@ -560,7 +560,7 @@ describe("generation settings in a conversation", () => {
 		await renderApp("/c/c1");
 		await (await composer()).findByText("model-a2");
 		api.requests.length = 0;
-		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		await chooseRegenerate("Reply a2", "Regenerate with changes…");
 		const dialog = within(await screen.findByRole("dialog"));
 		expect(await dialog.findByLabelText("Model")).toHaveTextContent("model-a2");
 		expect(dialog.getByLabelText("System prompt")).toHaveValue("");
@@ -594,7 +594,7 @@ describe("generation settings in a conversation", () => {
 			],
 		]);
 		await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		await chooseRegenerate("Reply a2", "Regenerate with changes…");
 		const dialog = within(await screen.findByRole("dialog"));
 		await dialog.findByLabelText("Model");
 		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));
@@ -633,7 +633,7 @@ describe("generation settings in a conversation", () => {
 			],
 		]);
 		const { queryClient } = await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		await chooseRegenerate("Reply a2", "Regenerate with changes…");
 		const dialog = within(await screen.findByRole("dialog"));
 		const prompt = await dialog.findByLabelText("System prompt");
 		await userEvent.type(prompt, "New");
@@ -671,7 +671,7 @@ describe("generation settings in a conversation", () => {
 			],
 		]);
 		await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		await chooseRegenerate("Reply a2", "Regenerate with changes…");
 		expect(
 			await screen.findByText(
 				"Could not load the settings: Generation not found",
@@ -683,7 +683,7 @@ describe("generation settings in a conversation", () => {
 	it("regenerates with a preset chosen in the editor", async () => {
 		const api = mockApi(routes());
 		await renderApp("/c/c1");
-		await chooseRegenerate("Reply a2", "Regenerate with changes");
+		await chooseRegenerate("Reply a2", "Regenerate with changes…");
 		const dialog = within(await screen.findByRole("dialog"));
 		await chooseOption(await dialog.findByLabelText("Preset"), "Preset Two");
 		await userEvent.click(dialog.getByRole("button", { name: "Regenerate" }));

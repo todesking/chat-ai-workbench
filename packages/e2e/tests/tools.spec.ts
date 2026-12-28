@@ -366,7 +366,7 @@ test("fetches the page again when regenerating with cacheMaxAge 0", async ({
 }) => {
 	const { reply } = await openFetchedReply(page, api, llm, site);
 	const regenerateWith = async (cacheMaxAge: string, summary: string) => {
-		await chooseRegenerate(page, reply, "Regenerate with changes");
+		await chooseRegenerate(page, reply, "Regenerate with changes…");
 		const dialog = page.getByRole("dialog", {
 			name: "Regenerate with changes",
 		});

@@ -16,7 +16,7 @@ export function projectsSection(page: Page): Locator {
 // menu and the confirmation.
 export async function deleteOpenProject(page: Page): Promise<void> {
 	await page.getByRole("button", { name: "Project actions" }).click();
-	await page.getByRole("menuitem", { name: "Delete project" }).click();
+	await page.getByRole("menuitem", { name: "Delete…" }).click();
 	await page
 		.getByRole("dialog")
 		.getByRole("button", { name: "Delete project" })
@@ -105,7 +105,7 @@ export async function send(page: Page, text: string): Promise<void> {
 export async function chooseRegenerate(
 	page: Page,
 	message: Locator,
-	item: "Regenerate" | "Regenerate with changes" = "Regenerate",
+	item: "Regenerate" | "Regenerate with changes…" = "Regenerate",
 ): Promise<void> {
 	await message.getByRole("button", { name: "Regenerate" }).click();
 	await page.getByRole("menuitem", { name: item, exact: true }).click();

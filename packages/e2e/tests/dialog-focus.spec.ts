@@ -49,7 +49,7 @@ const CASES: Case[] = [
 		name: "Regenerate with changes",
 		opener: (page) =>
 			assistantMessages(page).getByRole("button", { name: "Regenerate" }),
-		item: "Regenerate with changes",
+		item: "Regenerate with changes…",
 	},
 	{
 		name: "Table of contents",

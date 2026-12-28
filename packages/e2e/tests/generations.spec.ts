@@ -560,7 +560,7 @@ test("shows only what was changed since the previous version of a reply", async 
 	const reply = assistantMessages(page).first();
 	await expect(reply).toHaveAttribute("aria-busy", "false");
 
-	await chooseRegenerate(page, reply, "Regenerate with changes");
+	await chooseRegenerate(page, reply, "Regenerate with changes…");
 	const dialog = page.getByRole("dialog", { name: "Regenerate with changes" });
 	await chooseModel(page, dialog, "other-model");
 	await dialog

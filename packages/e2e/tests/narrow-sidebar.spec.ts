@@ -122,7 +122,7 @@ test.describe("on a narrow screen", () => {
 		await page.goto(`/p/${id}`);
 		await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
 		await openSheet(page);
-		await chooseProjectAction(page, "Garden", "Delete");
+		await chooseProjectAction(page, "Garden", "Delete…");
 		await page
 			.getByRole("dialog", { name: 'Delete "Garden"?' })
 			.getByRole("button", { name: "Delete project" })

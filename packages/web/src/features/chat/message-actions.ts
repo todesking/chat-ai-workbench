@@ -67,7 +67,7 @@ export function messageActions(
 					disabled: cannotRegenerate,
 				},
 				{
-					label: "Regenerate with changes",
+					label: "Regenerate with changes…",
 					icon: SlidersHorizontal,
 					onSelect: () => {
 						if (parentId !== null && generationId !== null) {

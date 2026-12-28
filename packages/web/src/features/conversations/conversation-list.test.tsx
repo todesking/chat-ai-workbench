@@ -10,6 +10,7 @@ import {
 	type ApiRequest,
 	appEvents,
 	deferred,
+	menuItemVariants,
 	mockApi,
 	Reply,
 	renderApp,
@@ -898,6 +899,19 @@ describe("ConversationList", () => {
 			expect(
 				within(list).getByRole("link", { name: "Outside" }),
 			).toBeInTheDocument();
+		});
+
+		it("marks only the item that deletes as destructive", async () => {
+			mockApi(routes(Date.now()));
+			await renderApp("/settings/providers");
+			await openMenu("Inside");
+			expect(await menuItemVariants()).toEqual([
+				["Rename…", "default"],
+				["Regenerate title", "default"],
+				["Move to project…", "default"],
+				["Remove from project", "default"],
+				["Delete", "destructive"],
+			]);
 		});
 
 		it("moves a conversation to a project chosen in the dialog", async () => {

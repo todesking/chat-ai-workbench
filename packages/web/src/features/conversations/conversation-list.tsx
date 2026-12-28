@@ -174,7 +174,10 @@ function ConversationItem({
 							Remove from project
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuItem onSelect={() => onDelete(conversation)}>
+					<DropdownMenuItem
+						variant="destructive"
+						onSelect={() => onDelete(conversation)}
+					>
 						Delete
 					</DropdownMenuItem>
 				</DropdownMenuContent>

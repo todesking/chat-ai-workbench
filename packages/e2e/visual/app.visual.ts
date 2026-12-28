@@ -112,7 +112,7 @@ scene(
 		await shot("tooltip", { around: [message, tooltip] });
 		await message.getByRole("button", { name: "Regenerate" }).click();
 		const item = page.getByRole("menuitem", {
-			name: "Regenerate with changes",
+			name: "Regenerate with changes…",
 		});
 		await item.hover();
 		await shot("menu", { around: [page.getByRole("menu")], margin: 120 });

@@ -1479,7 +1479,7 @@ describe("ConversationPage", () => {
 			const items = await screen.findAllByRole("menuitem");
 			expect(items.map((item) => item.textContent)).toEqual([
 				"Regenerate",
-				"Regenerate with changes",
+				"Regenerate with changes…",
 			]);
 			for (const item of items) {
 				expect(item).not.toHaveAttribute("aria-disabled");

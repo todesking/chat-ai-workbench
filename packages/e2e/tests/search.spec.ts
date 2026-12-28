@@ -264,7 +264,7 @@ test("drops deleted conversations from the shown results", async ({
 		"Kyoto in a project",
 	]);
 
-	await chooseProjectAction(page, "Travel", "Delete");
+	await chooseProjectAction(page, "Travel", "Delete…");
 	await page
 		.getByRole("dialog")
 		.getByRole("button", { name: "Delete project" })

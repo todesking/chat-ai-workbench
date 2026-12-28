@@ -73,8 +73,11 @@ function ProjectItem({
 					<DropdownMenuItem onSelect={() => onRename(project)}>
 						Rename…
 					</DropdownMenuItem>
-					<DropdownMenuItem onSelect={() => onDelete(project)}>
-						Delete
+					<DropdownMenuItem
+						variant="destructive"
+						onSelect={() => onDelete(project)}
+					>
+						Delete…
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>

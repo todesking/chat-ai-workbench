@@ -138,7 +138,7 @@ scene(
 		checks: [
 			"Each project has a menu button (three dots) at its right, and these are in one column with those of the conversations below.",
 			"The names of the projects are cut off with an ellipsis before the menu button, and the open project's background is around both its name and its button.",
-			"The menu of the Garden project lists Rename… and Delete, whole and readable, and does not cover the project's name.",
+			"The menu of the Garden project lists Rename… and, in red, Delete…, whole and readable, and does not cover the project's name.",
 		],
 		views: ["light-wide", "dark-wide", "dark-narrow"],
 	},
@@ -172,7 +172,7 @@ scene(
 	"conversation-menu",
 	{
 		checks: [
-			"The menu of the conversation lists its five items, each on one line, whole and readable.",
+			"The menu of the conversation lists its five items, each on one line, whole and readable; the last one, Delete, is in red, the others are not.",
 			"The menu is under its button, within the screen; on the wide screen it reaches over the page and leaves the titles of the conversations readable.",
 		],
 		views: ["light-wide", "dark-wide", "dark-narrow"],
