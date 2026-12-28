@@ -153,6 +153,20 @@ export function toolOptionField(name: string, key: string): ToolField {
 
 export type FieldErrors = Partial<Record<SettingsField, string>>;
 
+export const REQUIRED = "Required";
+
+// The errors to show: that a required field is empty waits for the first try to
+// submit, the others are told at once.
+export function shownErrors(
+	errors: FieldErrors,
+	submitted: boolean,
+): FieldErrors {
+	if (submitted) return errors;
+	return Object.fromEntries(
+		Object.entries(errors).filter(([, error]) => error !== REQUIRED),
+	);
+}
+
 export type ParamKey = keyof GenerationParams;
 
 function isParamSet(form: SettingsForm, key: ParamKey): boolean {
@@ -628,7 +642,7 @@ export function settingsFromForm(form: SettingsForm): SettingsResult {
 			}
 			errors[field] ??=
 				(field === "provider" || field === "model") && candidate[field] === ""
-					? "Required"
+					? REQUIRED
 					: issue.message;
 		}
 	}
