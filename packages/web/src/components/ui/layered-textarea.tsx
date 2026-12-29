@@ -9,10 +9,9 @@ import {
 import { TEXTAREA_TEXT } from "./textarea.tsx";
 
 function follow(field: HTMLTextAreaElement, layer: HTMLElement): void {
-	const content = layer.firstElementChild;
-	if (!(content instanceof HTMLElement)) return;
-	// Without the scrollbar, when it takes up space.
-	content.style.width = `${field.clientWidth}px`;
+	// A scrollbar that takes up space, not the rounding of these numbers.
+	const beside = field.offsetWidth - field.clientWidth - 2 * field.clientLeft;
+	layer.style.scrollbarGutter = beside >= 2 ? "stable" : "";
 	layer.scrollTop = field.scrollTop;
 }
 
@@ -74,16 +73,19 @@ function LayeredTextarea({
 	return (
 		<div
 			data-composing={composed ? "" : undefined}
-			className="group/layered relative rounded-lg border border-input transition-colors has-focus-visible:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring/50 has-disabled:bg-input/50 has-disabled:opacity-50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 dark:bg-input/30 dark:has-disabled:bg-input/80 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40"
+			className={cn(
+				"group/layered relative rounded-lg transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50 has-disabled:bg-input/50 has-disabled:opacity-50 has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 dark:bg-input/30 dark:has-disabled:bg-input/80 dark:has-aria-invalid:ring-destructive/40",
+				// The border, drawn over that of the textarea.
+				"before:pointer-events-none before:absolute before:inset-0 before:rounded-lg before:border before:border-input before:transition-colors has-focus-visible:before:border-ring has-aria-invalid:before:border-destructive dark:has-aria-invalid:before:border-destructive/50",
+			)}
 		>
 			<textarea
 				data-slot="textarea"
 				{...props}
 				ref={fieldRef}
 				className={cn(
-					// Its border lies under the wrapper's.
-					"-m-px block field-sizing-content min-h-16 w-[calc(100%+2px)] border border-transparent bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed",
-					"group-data-composing/layered:mask-[linear-gradient(transparent_var(--composed-top),black_var(--composed-top),black_var(--composed-bottom),transparent_var(--composed-bottom))] group-data-composing/layered:mask-origin-padding",
+					"block field-sizing-content min-h-16 w-full border border-transparent bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed",
+					"group-data-composing/layered:mask-[linear-gradient(transparent_var(--composed-top),black_var(--composed-top),black_var(--composed-bottom),transparent_var(--composed-bottom))]",
 					TEXTAREA_TEXT,
 					// Not `color`, which is the caret's too.
 					layered && !composed && "[-webkit-text-fill-color:transparent]",
@@ -107,12 +109,16 @@ function LayeredTextarea({
 			/>
 			{layered && (
 				// `inert` also keeps it from being found and selected in the page.
+				//
+				// It is as wide as the textarea, with the same border and padding,
+				// for the browser to get the same width for the text: one that is
+				// measured is rounded, and a line may then wrap elsewhere.
 				<div
 					ref={layerRef}
 					data-slot="textarea-layer"
 					aria-hidden="true"
 					inert
-					className="pointer-events-none absolute inset-0 overflow-hidden group-data-composing/layered:mask-[linear-gradient(black_var(--composed-top),transparent_var(--composed-top),transparent_var(--composed-bottom),black_var(--composed-bottom))]"
+					className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent group-data-composing/layered:mask-[linear-gradient(black_var(--composed-top),transparent_var(--composed-top),transparent_var(--composed-bottom),black_var(--composed-bottom))]"
 				>
 					<div
 						className={cn(
