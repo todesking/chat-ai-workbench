@@ -10,7 +10,12 @@ import {
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test } from "../src/fixtures.ts";
-import { dragSelect, nextFrames } from "../src/selection.ts";
+import {
+	clearSelection,
+	dragSelect,
+	nextFrames,
+	textPoint,
+} from "../src/selection.ts";
 import {
 	animationsFinished,
 	asideAssistantMessages,
@@ -423,35 +428,332 @@ test.describe("on a narrow screen", () => {
 		);
 	}
 
-	test("shows the aside in a sheet that only its close button closes", async ({
+	function question(page: Page): Locator {
+		return page.getByRole("dialog", { name: "Discard unsaved changes?" });
+	}
+
+	// The middle of what the sheet leaves uncovered at its left.
+	async function backdropPoint(page: Page) {
+		const box = await boxOf(
+			// Hidden from the accessibility tree while a menu is open.
+			page.getByRole("dialog", {
+				name: "Aside",
+				exact: true,
+				includeHidden: true,
+			}),
+		);
+		return { x: box.x / 2, y: box.height / 2 };
+	}
+
+	async function clickBackdrop(page: Page) {
+		const { x, y } = await backdropPoint(page);
+		await page.mouse.click(x, y);
+		await nextFrames(page);
+	}
+
+	test("shows the aside in a sheet that its close button and a click on the backdrop close", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversation, asideReplyId } = await seedAside(api, llm, {
+			reply: `${paragraphs("Main", 30)}\n\nA quoted part.`,
+		});
+		await page.goto(`/c/${conversation.id}`);
+		const reply = assistantMessages(page).first();
+		// Rendered as Markdown, with the question at the top.
+		await expect(
+			reply.getByRole("paragraph").filter({ hasText: "A quoted part." }),
+		).toBeAttached();
+		await expect(userMessages(page).first()).toBeInViewport();
+		await nextFrames(page);
+		const main = page.locator("section[aria-label='Main thread']");
+		await main.evaluate((element) => {
+			element.scrollTop += 300;
+		});
+		await nextFrames(page);
+		const top = await scrollTop(main);
+		expect(top).toBeGreaterThanOrEqual(300);
+		const open = async () => {
+			await reply.getByRole("button", { name: "1 aside" }).click();
+			await page.getByRole("menuitem", { name: /quoted part/ }).click();
+			await expect(sheet(page)).toBeVisible();
+			await animationsFinished(sheet(page));
+		};
+		const expectClosed = async () => {
+			await expect(sheet(page)).toHaveCount(0);
+			await expect(question(page)).toHaveCount(0);
+			await expect(page).not.toHaveURL(/[?&]aside=/);
+			await expect(assistantMessages(page)).toHaveCount(1);
+			expect(await scrollTop(main)).toBe(top);
+		};
+
+		await open();
+		await expect(page).toHaveURL(new RegExp(`[?&]aside=${asideReplyId}`));
+		await expect(
+			page.getByRole("complementary", { name: "Aside" }),
+		).toHaveCount(0);
+		// Over the main thread (hidden from the accessibility tree meanwhile).
+		const mainBox = await boxOf(main);
+		const sheetBox = await boxOf(sheet(page));
+		expect(sheetBox.x).toBeLessThan(mainBox.x + mainBox.width);
+		expect(sheetBox.x + sheetBox.width).toBeGreaterThan(mainBox.x);
+		await recordSheetClosing(page);
+		await asideMessageBox(page).fill("Unsent question");
+		await page.keyboard.press("Escape");
+		await nextFrames(page);
+		await expect(sheet(page)).toBeVisible();
+		await expectSheetKept(page);
+
+		// What is typed in an existing aside is kept, so it is not asked about.
+		await clickBackdrop(page);
+		await expectClosed();
+
+		await open();
+		await expect(asideMessageBox(page)).toHaveValue("Unsent question");
+		await sheet(page).getByRole("button", { name: "Close aside" }).click();
+		await expectClosed();
+	});
+
+	test("asks before a click on the backdrop discards a new aside or an edit", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversation, asideReplyId } = await seedAside(api, llm);
+		await page.goto(`/c/${conversation.id}`);
+		const ask = async () => {
+			await dragSelect(page, assistantMessages(page).first(), "Main", "answer");
+			await askButton(page).click();
+			await expect(asideMessageBox(page)).toHaveValue(
+				asideDraftText("Main answer"),
+			);
+			await animationsFinished(sheet(page));
+		};
+		const answer = async (name: "Keep editing" | "Discard changes") => {
+			await question(page).getByRole("button", { name }).click();
+			await expect(question(page)).toHaveCount(0);
+		};
+
+		await test.step("a new aside as it was opened", async () => {
+			await ask();
+			await clickBackdrop(page);
+			await expect(sheet(page)).toHaveCount(0);
+			await expect(question(page)).toHaveCount(0);
+		});
+
+		await test.step("a changed new aside", async () => {
+			await ask();
+			await recordSheetClosing(page);
+			const box = asideMessageBox(page);
+			await box.fill("Half a question");
+			await clickBackdrop(page);
+			await expect(question(page)).toContainText("the new aside");
+			await answer("Keep editing");
+			await expect(box).toHaveValue("Half a question");
+
+			// A click beside the question is an answer to it only.
+			await clickBackdrop(page);
+			await expect(question(page)).toBeVisible();
+			await animationsFinished(question(page));
+			await page.mouse.click(5, 5);
+			await expect(question(page)).toHaveCount(0);
+			await nextFrames(page);
+			await expect(box).toHaveValue("Half a question");
+			await expectSheetKept(page);
+
+			await clickBackdrop(page);
+			await answer("Discard changes");
+			await expect(sheet(page)).toHaveCount(0);
+		});
+
+		await test.step("a changed edit", async () => {
+			await openAside(page, conversation.id, asideReplyId);
+			await recordSheetClosing(page);
+			const message = asideUserMessages(page).first();
+			await message.getByRole("button", { name: "Edit" }).click();
+			const editor = message.getByRole("textbox");
+			await editor.fill("Tell me less");
+			await clickBackdrop(page);
+			await expect(question(page)).toContainText(
+				"the edited message in the aside",
+			);
+			await answer("Keep editing");
+			await expect(editor).toHaveValue("Tell me less");
+			await expectSheetKept(page);
+
+			await clickBackdrop(page);
+			await answer("Discard changes");
+			await expect(sheet(page)).toHaveCount(0);
+		});
+	});
+
+	test("keeps the sheet when what is over it is used or dismissed", async ({
 		page,
 		api,
 		llm,
 	}) => {
 		const { conversation, asideReplyId } = await seedAside(api, llm);
 		await openAside(page, conversation.id, asideReplyId);
-		await expect(sheet(page)).toBeVisible();
-		await expect(
-			page.getByRole("complementary", { name: "Aside" }),
-		).toHaveCount(0);
-		// Over the main thread (hidden from the accessibility tree meanwhile).
-		const mainBox = await boxOf(
-			page.locator("section[aria-label='Main thread']"),
+		await recordSheetClosing(page);
+		const reply = asideAssistantMessages(page).first();
+
+		await test.step("a menu", async () => {
+			await reply.getByRole("button", { name: "Regenerate" }).click();
+			await expect(page.getByRole("menu")).toBeVisible();
+			await animationsFinished(page.locator("body"));
+			await clickBackdrop(page);
+			await expect(page.getByRole("menu")).toHaveCount(0);
+			await expectSheetKept(page);
+		});
+
+		await test.step("a dialog", async () => {
+			const details = await openGenerationDetails(page, reply);
+			await animationsFinished(details);
+			await page.mouse.click(5, 5);
+			await expect(details).toHaveCount(0);
+			await nextFrames(page);
+			await expectSheetKept(page);
+		});
+
+		await test.step("the Ask button", async () => {
+			await dragSelect(page, reply, "words to", "about.");
+			await expect(askButton(page)).toBeVisible();
+			await animationsFinished(page.locator("body"));
+			await clickBackdrop(page);
+			await expect(askButton(page)).toHaveCount(0);
+			await expectSheetKept(page);
+		});
+
+		await test.step("a selection dragged out of the sheet", async () => {
+			const start = await textPoint(reply, "answer", "start");
+			const { x } = await backdropPoint(page);
+			await page.mouse.move(start.x, start.y);
+			await page.mouse.down();
+			await page.mouse.move(x, start.y, { steps: 8 });
+			await page.mouse.up();
+			await nextFrames(page);
+			await expectSheetKept(page);
+			await clearSelection(page);
+			await expect(askButton(page)).toHaveCount(0);
+		});
+
+		await test.step("the notice of a failure", async () => {
+			await page.route("**/api/conversations/*/messages", (route) =>
+				route.fulfill({
+					status: 500,
+					json: { error: { code: "internal", message: "The disk is full." } },
+				}),
+			);
+			await sendInAside(page, "Another question");
+			const toast = page.locator("[data-sonner-toast]");
+			await expect(toast).toBeVisible();
+			await animationsFinished(toast);
+			await toast.locator("[data-title]").click();
+			await toast.getByRole("button", { name: "Close", exact: true }).click();
+			await expect(toast).toHaveCount(0);
+			await nextFrames(page);
+			await expectSheetKept(page);
+		});
+
+		await clickBackdrop(page);
+		await expect(sheet(page)).toHaveCount(0);
+	});
+
+	test("keeps the sheet when it is clicked while sliding in", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversation } = await seedAside(api, llm);
+		await page.goto(`/c/${conversation.id}`);
+		// Stopped at the start, to the right of where it ends.
+		const stopped = await page.addStyleTag({
+			content:
+				"[data-slot=sheet-content] { animation-play-state: paused !important; }",
+		});
+		await assistantMessages(page)
+			.first()
+			.getByRole("button", { name: "1 aside" })
+			.click();
+		await page.getByRole("menuitem", { name: /quoted part/ }).click();
+		await expect(sheet(page)).toBeAttached();
+		await recordSheetClosing(page);
+		const left = await sheet(page).evaluate((element) =>
+			element instanceof HTMLElement ? element.offsetLeft : 0,
 		);
-		const sheetBox = await boxOf(sheet(page));
-		expect(sheetBox.x).toBeLessThan(mainBox.x + mainBox.width);
-		expect(sheetBox.x + sheetBox.width).toBeGreaterThan(mainBox.x);
+		const box = await boxOf(sheet(page));
+		expect(box.x).toBeGreaterThan(left + 20);
+		for (const x of [left + 10, box.x + 10]) {
+			await page.mouse.click(x, box.height / 2);
+			await nextFrames(page);
+		}
+		await expectSheetKept(page);
 
-		await asideMessageBox(page).fill("Unsent question");
-		await page.keyboard.press("Escape");
-		await page.mouse.click(Math.max(sheetBox.x / 2, 1), sheetBox.height / 2);
-		await expect(sheet(page)).toBeVisible();
-		await expect(asideMessageBox(page)).toHaveValue("Unsent question");
+		await stopped.evaluate((element) =>
+			element.parentNode?.removeChild(element),
+		);
+		await animationsFinished(sheet(page));
+		await expectSheetKept(page);
+		await clickBackdrop(page);
+		await expect(sheet(page)).toHaveCount(0);
+	});
 
+	test("covers a phone's screen, with no backdrop to press", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		const { conversation, asideReplyId } = await seedAside(api, llm);
+		await openAside(page, conversation.id, asideReplyId);
+		await recordSheetClosing(page);
+		expect(await boxOf(sheet(page))).toEqual({
+			x: 0,
+			y: 0,
+			width: 390,
+			height: 844,
+		});
+		await page.mouse.click(1, 422);
+		await nextFrames(page);
+		await expectSheetKept(page);
 		await sheet(page).getByRole("button", { name: "Close aside" }).click();
 		await expect(sheet(page)).toHaveCount(0);
-		await expect(page).not.toHaveURL(/[?&]aside=/);
-		await expect(assistantMessages(page)).toHaveCount(1);
+	});
+
+	test.describe("on a touch screen", () => {
+		test.use({ hasTouch: true });
+
+		test("closes the sheet with a tap on the backdrop, but not with a swipe", async ({
+			page,
+			api,
+			llm,
+		}) => {
+			const { conversation, asideReplyId } = await seedAside(api, llm);
+			await openAside(page, conversation.id, asideReplyId);
+			await recordSheetClosing(page);
+			const { x, y } = await backdropPoint(page);
+			const cdp = await page.context().newCDPSession(page);
+			await cdp.send("Input.dispatchTouchEvent", {
+				type: "touchStart",
+				touchPoints: [{ x, y }],
+			});
+			for (const dy of [20, 60, 100]) {
+				await cdp.send("Input.dispatchTouchEvent", {
+					type: "touchMove",
+					touchPoints: [{ x, y: y - dy }],
+				});
+			}
+			await cdp.send("Input.dispatchTouchEvent", {
+				type: "touchEnd",
+				touchPoints: [],
+			});
+			await nextFrames(page);
+			await expectSheetKept(page);
+
+			await page.touchscreen.tap(x, y);
+			await expect(sheet(page)).toHaveCount(0);
+		});
 	});
 
 	test("paints the sheet like what covers the text in it in the dark scheme", async ({
@@ -531,8 +833,7 @@ test.describe("on a narrow screen", () => {
 		});
 	});
 
-	// Suspected from a review: the Ask button is rendered outside the sheet,
-	// so pressing it might close the sheet before the new draft opens.
+	// The Ask button is rendered outside the sheet.
 	test("opens a new aside from a reply in the sheet without closing it", async ({
 		page,
 		api,
