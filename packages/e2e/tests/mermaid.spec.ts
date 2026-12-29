@@ -349,10 +349,15 @@ test("fits a diagram to its block while its text stays readable", async ({
 	await test.step("scrolling once the screen gets narrow, and back", async () => {
 		await page.goto(`/c/${id}`);
 		await expect(slightlyWide.locator("svg")).toBeVisible();
+		// Between the resize and the next frame, the sidebar still takes its
+		// part of the new width.
+		const openSidebar = page.getByRole("button", { name: "Open sidebar" });
 		await page.setViewportSize({ width: 390, height: 844 });
+		await expect(openSidebar).toBeVisible();
 		await expectScrollsReadably(slightlyWide);
 		await expectPageFits(page);
 		await page.setViewportSize({ width: 1280, height: 900 });
+		await expect(openSidebar).toBeHidden();
 		await expect.poll(async () => (await fitOf(slightlyWide)).overflow).toBe(0);
 	});
 });
