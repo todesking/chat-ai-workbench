@@ -1128,6 +1128,59 @@ describe("GenerationSettingsEditor", () => {
 			expect(webSearch).toBeChecked();
 		});
 
+		it("marks only the provider's tools and the compaction as provider-specific", async () => {
+			mockApi([
+				[
+					"GET",
+					/^\/api\/providers$/,
+					() => [
+						{
+							id: "p",
+							name: "Named",
+							type: "openai",
+							supportsCompaction: true,
+							options: {
+								key: "openai",
+								fields: { type: "object", properties: {} },
+							},
+						},
+					],
+				],
+				["GET", /^\/api\/providers\/p\/models$/, () => ({ models: [] })],
+				[
+					"GET",
+					/^\/api\/tools$/,
+					() => [
+						{
+							name: "web_fetch",
+							description: "Fetch a web page",
+							optionsSchema: webFetchSchema,
+							defaults: {},
+						},
+						{
+							name: "web_search",
+							description: "Search the web",
+							optionsSchema: { type: "object", properties: {} },
+							defaults: {},
+							providerTypes: ["openai", "chatgpt"],
+						},
+					],
+				],
+			]);
+			renderEditor({ provider: "p", model: "m" });
+			await screen.findByRole("switch", { name: "web_search" });
+			const marked = screen
+				.getAllByText("Provider-specific")
+				.map((badge) => badge.parentElement?.querySelector("label"));
+			expect(marked.map((label) => label?.textContent)).toEqual([
+				"web_search",
+				"Compact history above (tokens)",
+			]);
+			expect(
+				screen.getByRole("textbox", { name: "Compact history above (tokens)" }),
+			).toBeInTheDocument();
+		});
+
 		it("does not warn about a provider it does not know", async () => {
 			mockApi([
 				["GET", /^\/api\/providers$/, () => []],

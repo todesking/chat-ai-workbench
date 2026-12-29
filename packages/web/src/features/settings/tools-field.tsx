@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { toolsQuery } from "../../api/queries.ts";
 import type { ProviderType } from "../../api/types.ts";
+import { Badge } from "../../components/common/badge.tsx";
 import { TextField } from "../../components/common/field.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { TextLink } from "../../components/common/text-link.tsx";
@@ -15,7 +16,11 @@ import {
 	type SettingsForm,
 	setToolOptions,
 } from "./settings-form.ts";
-import { type ToolRow, toolRows } from "./settings-form-view.ts";
+import {
+	PROVIDER_SPECIFIC,
+	type ToolRow,
+	toolRows,
+} from "./settings-form-view.ts";
 import type { ToolOptionErrors, ToolOptionsDraft } from "./tool-options.ts";
 import { ToolOptionsEditor } from "./tool-options-editor.tsx";
 
@@ -73,9 +78,14 @@ function ToolItem({
 					onCheckedChange={onToggle}
 				/>
 				<div className="flex min-w-0 flex-col gap-0.5">
-					<label htmlFor={switchId} className="font-mono text-xs font-medium">
-						{row.name}
-					</label>
+					<div className="flex flex-wrap items-center gap-x-2">
+						<label htmlFor={switchId} className="font-mono text-xs font-medium">
+							{row.name}
+						</label>
+						{row.providerTypes !== undefined && (
+							<Badge>{PROVIDER_SPECIFIC}</Badge>
+						)}
+					</div>
 					{locked && (
 						<p className="text-xs text-muted-foreground">
 							In use by the URL prefetch

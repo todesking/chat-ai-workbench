@@ -32,6 +32,7 @@ import {
 import {
 	compactThresholdState,
 	isCompactThresholdLow,
+	PROVIDER_SPECIFIC,
 } from "./settings-form-view.ts";
 import { ToolsField } from "./tools-field.tsx";
 
@@ -259,6 +260,7 @@ function CompactThresholdField({
 	return (
 		<TextField
 			label="Compact history above (tokens)"
+			badge={PROVIDER_SPECIFIC}
 			error={errors.compactThreshold}
 			hint={hint}
 			className="sm:w-32"

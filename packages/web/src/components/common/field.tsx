@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { type ComponentProps, type ReactNode, useId } from "react";
 import { Input } from "../ui/input.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { Badge } from "./badge.tsx";
 
 type FieldControl = {
 	id: string;
@@ -19,16 +20,31 @@ export type FieldProps = {
 // the attributes that tie the control to the label and the error.
 export function Field({
 	label,
+	badge,
 	error,
 	hint,
 	children,
-}: FieldProps & { children: (control: FieldControl) => ReactNode }) {
+}: FieldProps & {
+	// Beside the label, but not in the control's name.
+	badge?: string;
+	children: (control: FieldControl) => ReactNode;
+}) {
 	const id = useId();
+	const labelElement = (
+		<label htmlFor={id} className="text-xs font-medium">
+			{label}
+		</label>
+	);
 	return (
 		<div className="flex min-w-0 flex-col gap-1.5">
-			<label htmlFor={id} className="text-xs font-medium">
-				{label}
-			</label>
+			{badge === undefined ? (
+				labelElement
+			) : (
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+					{labelElement}
+					<Badge>{badge}</Badge>
+				</div>
+			)}
 			{children({ id, ...invalidProps(id, error) })}
 			{error !== undefined ? (
 				<p id={`${id}-error`} className="text-xs text-destructive">
@@ -58,13 +74,14 @@ type TextProps<Props> = FieldProps &
 // A field with one line of text.
 export function TextField({
 	label,
+	badge,
 	error,
 	hint,
 	onChange,
 	...input
-}: TextProps<ComponentProps<typeof Input>>) {
+}: TextProps<ComponentProps<typeof Input>> & { badge?: string }) {
 	return (
-		<Field label={label} error={error} hint={hint}>
+		<Field label={label} badge={badge} error={error} hint={hint}>
 			{(control) => (
 				<Input
 					autoComplete="off"

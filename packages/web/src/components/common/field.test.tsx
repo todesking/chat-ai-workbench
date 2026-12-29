@@ -24,6 +24,16 @@ describe("Field", () => {
 		expect(screen.queryByText("Shown in lists")).toBeNull();
 	});
 
+	it("shows a badge that is not in the control's name", () => {
+		render(
+			<Field label="Name" badge="New">
+				{(control) => <Input {...control} />}
+			</Field>,
+		);
+		expect(screen.getByText("New")).toBeInTheDocument();
+		expect(screen.getByRole("textbox")).toHaveAccessibleName("Name");
+	});
+
 	it("keeps fields with the same label apart", () => {
 		render(
 			<>

@@ -3,6 +3,7 @@ import {
 	createConversation,
 	createProject,
 	getConversation,
+	importConversation,
 	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
@@ -176,6 +177,93 @@ for (const [screen, width] of [
 		expect(menuBox.x).toBeGreaterThanOrEqual(0);
 		expect(menuBox.right).toBeCloseTo(actionsBox.right, 0);
 		expect(menuBox.y).toBeGreaterThanOrEqual(actionsBox.y + actionsBox.height);
+	});
+}
+
+for (const width of [1280, 390]) {
+	test(`the thread fades out below its header on a screen ${width}px wide`, async ({
+		page,
+		api,
+	}) => {
+		await page.setViewportSize({ width, height: 700 });
+		const text = "The ferries leave in the morning. ".repeat(8).trim();
+		const { conversationId } = await importConversation(api, {
+			title: "Ferries",
+			messages: [
+				{ key: "question", role: "user", content: "When do they leave?" },
+				{
+					key: "answer",
+					role: "assistant",
+					content: `${`${text}\n\n`.repeat(6)}[The timetable](https://example.com/timetable)\n\n${`${text}\n\n`.repeat(12)}`,
+				},
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		const main = mainThread(page);
+		const link = main.getByRole("link", { name: "The timetable" });
+		await expect(link).toBeVisible();
+		const rect = async (locator: Locator) => {
+			const box = await locator.boundingBox();
+			if (box === null) throw new Error("Not visible");
+			return { ...box, bottom: box.y + box.height };
+		};
+		const header = main.locator("header");
+		const box = await rect(header);
+		const content = await rect(header.locator("> div"));
+		expect(content.y - box.y).toBe(12);
+		expect(box.bottom - content.bottom).toBe(12);
+
+		// The fade is right below the header, and not part of its height.
+		const fade = await header.evaluate((e) => {
+			const { top, height } = getComputedStyle(e, "::after");
+			return {
+				top: Number.parseFloat(top),
+				height: Number.parseFloat(height),
+				headerHeight: Number.parseFloat(
+					getComputedStyle(e).getPropertyValue("--thread-header-height"),
+				),
+			};
+		});
+		expect(fade.top).toBeCloseTo(box.height, 1);
+		expect(fade.height).toBe(16);
+		expect(fade.headerHeight).toBeCloseTo(box.height, 1);
+
+		await wheel(page, main, -10_000);
+		await settledScrollTop(main);
+		expect(await main.evaluate((e) => e.scrollTop)).toBe(0);
+		const question = await rect(main.getByText("When do they leave?"));
+		expect(question.y).toBeGreaterThanOrEqual(box.bottom + fade.height);
+
+		// What is under the fade can be clicked.
+		await main.evaluate(
+			(e, by) => e.scrollBy(0, by),
+			(await rect(link)).y - box.bottom - 2,
+		);
+		await settledScrollTop(main);
+		const target = await rect(link);
+		expect(target.y).toBeGreaterThanOrEqual(box.bottom);
+		expect(target.y).toBeLessThan(box.bottom + 4);
+		const clicked = page.evaluate(
+			() =>
+				new Promise<string | undefined>((resolve) => {
+					document.addEventListener(
+						"click",
+						(event) => {
+							event.preventDefault();
+							const { target } = event;
+							resolve(
+								target instanceof Element
+									? target.closest("a")?.href
+									: undefined,
+							);
+						},
+						{ capture: true, once: true },
+					);
+				}),
+		);
+		await nextFrames(page);
+		await page.mouse.click(target.x + 10, box.bottom + 8);
+		expect(await clicked).toBe("https://example.com/timetable");
 	});
 }
 

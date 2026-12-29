@@ -186,9 +186,16 @@ for (const { kind, section, list } of [
 			);
 			await expectButton(long, { shown: true });
 			expect(await boxes()).toEqual(before);
+			// Only the row is highlighted, until the menu is open.
+			await animationsFinished(button);
+			await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 			await page.mouse.down();
 			await page.mouse.up();
 			await expect(page.getByRole("menu")).toBeVisible();
+			await expect(button).not.toHaveCSS(
+				"background-color",
+				"rgba(0, 0, 0, 0)",
+			);
 			await expect(page).toHaveURL(/\/$/);
 		});
 
@@ -325,14 +332,85 @@ for (const width of [1280, 390]) {
 		const gaps = before
 			.slice(1)
 			.map((box, i) => box.y - (before[i]?.y ?? 0) - (before[i]?.height ?? 0));
-		expect(new Set(gaps)).toEqual(new Set([16]));
+		expect(gaps).toEqual([8, 8, 8, 8]);
 		expect(before[1]).toMatchObject({ height: 1, width: before[0]?.width });
 		expect(before[3]).toMatchObject({ height: 1, width: before[0]?.width });
+
+		// Without a line between them, the parts are further apart.
+		const search = await boxOf(page.getByRole("search"));
+		const status = await boxOf(page.getByText("Server connected"));
+		expect((before[0]?.y ?? 0) - search.y - search.height).toBe(16);
+		expect(status.y - (before[4]?.y ?? 0) - (before[4]?.height ?? 0)).toBe(16);
 
 		// Only the conversations scroll.
 		await conversations.getByRole("link").last().scrollIntoViewIfNeeded();
 		expect(await conversations.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
 		expect(await boxes()).toEqual(before);
+	});
+}
+
+for (const width of [1280, 390]) {
+	test(`the conversations fade out where the list goes on, on a screen ${width}px wide`, async ({
+		page,
+		api,
+	}) => {
+		await page.setViewportSize({ width, height: 700 });
+		for (let i = 1; i <= 3; i++) {
+			await createConversation(api, { title: `Conversation ${i}` });
+		}
+		await page.goto("/");
+		if (width === 390) {
+			await page.getByRole("button", { name: "Open sidebar" }).click();
+			await animationsFinished(page.getByRole("dialog", { name: "Sidebar" }));
+		}
+		const list = sidebar(page);
+		const fades = list.locator("xpath=following-sibling::*");
+		const expectFades = async (above: boolean, below: boolean) => {
+			await expect(fades.nth(0)).toHaveCSS("opacity", above ? "1" : "0");
+			await expect(fades.nth(1)).toHaveCSS("opacity", below ? "1" : "0");
+		};
+		await expect(fades).toHaveCount(2);
+		await expect(list.getByRole("link")).toHaveCount(3);
+		await nextFrames(page);
+		await expectFades(false, false);
+
+		// The list grows out of its box, without being scrolled.
+		for (let i = 4; i <= 25; i++) {
+			await createConversation(api, { title: `Conversation ${i}` });
+		}
+		await expect(list.getByRole("link")).toHaveCount(25);
+		await expectFades(false, true);
+
+		const box = await boxOf(list);
+		const [top, bottom] = [
+			await boxOf(fades.nth(0)),
+			await boxOf(fades.nth(1)),
+		];
+		expect(top).toMatchObject({ x: box.x, y: box.y, width: box.width });
+		expect(bottom).toMatchObject({ x: box.x, width: box.width });
+		expect(bottom.y + bottom.height).toBe(box.y + box.height);
+
+		await list.evaluate((e) => e.scrollTo(0, 200));
+		await expectFades(true, true);
+
+		await list.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+		await expectFades(true, false);
+
+		await list.evaluate((e) => e.scrollTo(0, 0));
+		await expectFades(false, true);
+
+		// A row the focus moves to is not left in a fade.
+		const rows = list.getByRole("link");
+		const hidden = await rows.evaluateAll(
+			(links, limit) =>
+				links.findIndex((link) => link.getBoundingClientRect().top > limit),
+			box.y + box.height,
+		);
+		expect(hidden).toBeGreaterThan(0);
+		await rows.nth(hidden).focus();
+		const row = await boxOf(rows.nth(hidden));
+		expect(row.y).toBeGreaterThanOrEqual(top.y + top.height);
+		expect(row.y + row.height).toBeLessThanOrEqual(bottom.y);
 	});
 }
 
