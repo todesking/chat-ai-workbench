@@ -7,7 +7,8 @@
 
 /*
  * Dark mode follows prefers-color-scheme. Setting data-theme="light" or
- * data-theme="dark" on <html> overrides it (for a future manual toggle).
+ * data-theme="dark" on <html> overrides it, as lib/hold-color-scheme.ts does
+ * while the page is hidden.
  */
 @custom-variant dark {
 	@media (prefers-color-scheme: dark) {

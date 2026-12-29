@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type * as React from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { useColorScheme } from "../../lib/use-color-scheme.ts";
 
 const TOKEN_STYLE: React.CSSProperties & Record<`--${string}`, string> = {
 	"--normal-bg": "var(--popover)",
@@ -29,11 +30,12 @@ const TOAST_OPTIONS: ToasterProps["toastOptions"] = {
 	},
 };
 
-// Follows prefers-color-scheme like the design tokens.
 const Toaster = ({ ...props }: ToasterProps) => {
+	// Sonner's "system" would not follow `data-theme` as the design tokens do.
+	const scheme = useColorScheme();
 	return (
 		<Sonner
-			theme="system"
+			theme={scheme}
 			className="toaster group"
 			icons={{
 				success: <CircleCheckIcon className="size-4" />,
