@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 export type ColorScheme = "light" | "dark";
 
-const DARK_QUERY = "(prefers-color-scheme: dark)";
+export const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 // The scheme the design tokens use: `data-theme` on <html> when set, else
 // prefers-color-scheme (see `@custom-variant dark` in index.css).
