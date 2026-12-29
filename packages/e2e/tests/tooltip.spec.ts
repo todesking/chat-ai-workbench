@@ -75,7 +75,7 @@ test("shows a tooltip to a pointer that stops at the edge it opens from", async 
 	await expect(note).toBeVisible();
 	await expectShownFromEdge(
 		page,
-		mainThread(page).getByRole("link", { name: "Generations" }),
+		mainThread(page).getByRole("button", { name: "Generations" }),
 		"bottom",
 	);
 	await expectShownFromEdge(

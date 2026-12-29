@@ -24,6 +24,7 @@ import {
 	chooseConversationAction,
 	chooseProjectAction,
 	mainThread,
+	openGenerationsPanel,
 	send,
 	userMessages,
 } from "../src/ui.ts";
@@ -624,7 +625,7 @@ test.describe("the header of a conversation opened from the search", () => {
 			clear,
 			query: box.getByText(/^Search: /),
 			toc: box.getByRole("button", { name: "Table of contents" }),
-			generations: box.getByRole("link", { name: "Generations" }),
+			generations: box.getByRole("button", { name: "Generations" }),
 			actions: box.getByRole("button", { name: "Conversation actions" }),
 		};
 	}
@@ -765,7 +766,7 @@ test.describe("the header of a conversation opened from the search", () => {
 		expect((await rect(clear)).y).toBeGreaterThan((await rect(title)).bottom);
 	});
 
-	test("names the generations link, an icon at any width, in a tooltip", async ({
+	test("names the generations button, an icon at any width, in a tooltip", async ({
 		page,
 		api,
 	}) => {
@@ -778,14 +779,14 @@ test.describe("the header of a conversation opened from the search", () => {
 			await expect(tooltip).toHaveCount(0);
 			await generations.hover();
 			await expect(tooltip).toHaveText("Generations");
-			const link = await rect(generations);
-			expect(link.width).toBeLessThan(40);
+			const button = await rect(generations);
+			expect(button.width).toBeLessThan(40);
 			// Each of these is a single move, with none after it.
 			await title.hover();
 			await expect(tooltip).toHaveCount(0);
 			await generations.hover();
 			await expect(tooltip).toHaveText("Generations");
-			await page.mouse.move(link.x + link.width / 2, -5);
+			await page.mouse.move(button.x + button.width / 2, -5);
 			await expect(tooltip).toHaveCount(0);
 		}
 	});
@@ -846,7 +847,8 @@ test.describe("the header of a conversation opened from the search", () => {
 		const top = (await rect(hit)).y;
 		const moved = async () => Math.abs((await rect(hit)).y - top);
 
-		await header(page).generations.click();
+		const panel = await openGenerationsPanel(page);
+		await panel.getByRole("link", { name: "Open in page" }).click();
 		await expect(page).toHaveURL(/\/generations\?/);
 		await page.goBack();
 		await expect(header(page).clear).toBeVisible();
