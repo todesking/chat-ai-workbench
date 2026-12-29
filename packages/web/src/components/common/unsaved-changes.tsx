@@ -25,7 +25,7 @@ import {
 
 export type Navigation = Parameters<ShouldBlockFn>[0];
 
-type Changes = {
+export type Changes = {
 	unsaved: boolean;
 	// The changes can no longer be discarded, unless saving them fails.
 	saving?: boolean;

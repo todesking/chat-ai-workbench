@@ -1,7 +1,6 @@
 import type { JsonObject } from "@caw/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { invalidateChanged } from "../../api/changed-queries.ts";
 import { effectiveSettingsQuery } from "../../api/queries.ts";
 import type {
 	Message,
@@ -17,12 +16,10 @@ import {
 import { applicablePatch } from "../settings/settings-patch.ts";
 import {
 	abortGeneration,
-	addPostedMessages,
 	editMessageBody,
 	type GenerateRequest,
 	generateRequest,
 	type MessageInput,
-	postMessages,
 	type RegenerateTarget,
 	regenerateBody,
 } from "./chat-api.ts";
@@ -32,6 +29,7 @@ import { leafAfterSwitch, siblingsOf } from "./conversation-tree.ts";
 import type { LiveGeneration } from "./generation-events.ts";
 import type { SiblingNavigation } from "./message-view.tsx";
 import type { ConversationQueue } from "./use-branch-switch.ts";
+import { usePostMessages } from "./use-post-messages.ts";
 
 export const REGENERATE_FAILURE_TITLE = "Could not regenerate the reply";
 
@@ -106,7 +104,6 @@ export function useThread({
 	onSwitch,
 	onRefresh,
 }: ThreadOptions) {
-	const queryClient = useQueryClient();
 	// Unsent changes to the generation settings, kept as a merge patch so
 	// that they follow branch switches.
 	const [settingsPatch, setSettingsPatch] = useDraftSettings(draftKey, target);
@@ -132,28 +129,15 @@ export function useThread({
 			? (runningGeneration(leaf)?.id ?? null)
 			: null;
 
-	const post = useAppMutation({
-		scope: queue.scope,
-		failureTitle: (post: Post) => post.failureTitle,
-		mutationFn: ({ body }: Post) => postMessages(conversationId, body),
-		onSuccess: async (result, post) => {
-			addPostedMessages(queryClient, conversationId, result, {
-				keepActiveLeaf: queue.switchPending(),
-			});
-			// Not the conversation itself: see `ConversationQueue`.
-			void invalidateChanged(queryClient, {
-				type: "conversation",
-				id: conversationId,
-				detail: false,
-			});
+	const post = usePostMessages<Post>(conversationId, queue, {
+		failureTitle: (post) => post.failureTitle,
+		onPosted: async (result, post) => {
 			if (shownTarget.current !== post.target) return;
 			await onPosted(result);
-			// Of an aside just created, the pane has read the settings anew.
 			if (post.withSettings && shownTarget.current === post.target) {
 				setSettingsPatch({});
 			}
 		},
-		onSettled: queue.onSettled,
 	});
 
 	const regeneration = (reply: RegenerateTarget, patch?: JsonObject) => ({
