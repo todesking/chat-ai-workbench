@@ -304,7 +304,8 @@ test("keeps the searches of a provider and the URLs they found whole at any widt
 		await expect(rows(reply).nth(1)).toContainText(`Open: ${LONG_URL}`);
 
 		await rows(reply).first().click();
-		const list = reply.getByRole("list");
+		// The output below has lists too.
+		const list = reply.getByRole("list").first();
 		await expect(list.getByRole("listitem")).toHaveCount(FOUND.length);
 		await expect(list.getByRole("link")).toHaveCount(FOUND.length - 1);
 		// It scrolls inside, and only down.
@@ -316,6 +317,71 @@ test("keeps the searches of a provider and the URLs they found whole at any widt
 		expect(
 			await page.evaluate(() => document.body.scrollWidth),
 		).toBeLessThanOrEqual(size.width);
+	}
+});
+
+const WIDE_OUTPUT: Call = {
+	toolName: UNKNOWN_TOOL,
+	input: {},
+	output: {
+		finalUrl: LONG_URL,
+		unbroken: "x".repeat(400),
+		harbours: [LONG_URL, "Pemba"],
+		ferries: Array.from({ length: 3 }, (_, i) => ({
+			...Object.fromEntries(
+				Array.from({ length: 12 }, (_, n) => [`column_${n}`, `value ${n}`]),
+			),
+			url: `${LONG_URL}?ferry=${i}`,
+			notes: LONG_QUERY,
+		})),
+		nested: { deeper: { deepest: { url: LONG_URL }, mixed: [1, [LONG_URL]] } },
+		[`name_${"of_a_member_".repeat(10)}`]: "last",
+	},
+};
+
+test("scrolls a wide output within itself at any width", async ({
+	page,
+	api,
+}) => {
+	const { conversationId, messageIds } = await importCalls(api, [WIDE_OUTPUT]);
+	for (const size of [WIDE, NARROW, NARROWEST]) {
+		await page.setViewportSize(size);
+		for (const inAside of [false, true]) {
+			const search = inAside ? `?aside=${messageIds["aside-reply"]}` : "";
+			await page.goto(`/c/${conversationId}${search}`);
+			const reply = inAside
+				? asidePane(page).getByRole("article", { name: "Assistant message" })
+				: assistantMessages(page).first();
+			await openActivity(reply);
+			await rows(reply).first().click();
+			const output = reply.getByRole("region", { name: "Output" });
+			const table = output.getByRole("table").first();
+			await expect(table.getByRole("link")).toHaveCount(5);
+			await animationsFinished(reply);
+
+			// Of the elements around the table, only its container is too narrow.
+			const { scrollers, outside } = await table.evaluate((element) => {
+				const scrollers: (string | undefined)[] = [];
+				let outside = false;
+				for (let e = element.parentElement; e; e = e.parentElement) {
+					if (e.scrollWidth > e.clientWidth && e.clientWidth > 0) {
+						scrollers.push(e.dataset.slot);
+					}
+					const { left, right } = e.getBoundingClientRect();
+					if (left < 0 || right > window.innerWidth) outside = true;
+				}
+				return { scrollers, outside };
+			});
+			expect(scrollers).toEqual(["table-container"]);
+			expect(outside).toBe(false);
+			expect(
+				await page.evaluate(() => document.body.scrollWidth),
+			).toBeLessThanOrEqual(size.width);
+
+			const last = table.getByRole("columnheader", { name: "notes" });
+			await last.scrollIntoViewIfNeeded();
+			await expect(last).toBeInViewport({ ratio: 1 });
+		}
 	}
 });
 

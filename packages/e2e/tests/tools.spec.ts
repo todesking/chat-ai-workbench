@@ -410,7 +410,9 @@ test("tells how to set the API key when Kagi Search has none", async ({
 		.getByRole("button", { name: /^kagi_search .*e2e tests.*Error$/ })
 		.click();
 	const output = reply.getByRole("region", { name: "Output" });
-	await expect(output).toContainText('"code": "missing_api_key"');
+	await expect(
+		output.getByRole("row", { name: "code missing_api_key", exact: true }),
+	).toBeVisible();
 	await expect(output).toContainText(
 		"Set tools.kagi_search.apiKey in config.json to",
 	);
@@ -592,8 +594,11 @@ restartTest(
 				`Used a cached result from ${fetchedAt}`,
 			);
 			const output = reply.getByRole("region", { name: "Output" });
-			await expect(output).toContainText('"cached": true');
-			await expect(output).toContainText(`"fetchedAt": "${fetchedAt}"`);
+			for (const name of ["cached true", `fetchedAt ${fetchedAt}`]) {
+				await expect(
+					output.getByRole("row", { name, exact: true }),
+				).toBeVisible();
+			}
 		};
 
 		await expectCachedRegeneration(2);
@@ -620,8 +625,10 @@ restartTest(
 		await expandToolCall(reply);
 		await expect(toolCall(reply)).toContainText("Done");
 		await expect(toolCall(reply).getByText("Cached")).toHaveCount(0);
-		await expect(reply.getByRole("region", { name: "Output" })).toContainText(
-			'"cached": false',
-		);
+		await expect(
+			reply
+				.getByRole("region", { name: "Output" })
+				.getByRole("row", { name: "cached false", exact: true }),
+		).toBeVisible();
 	},
 );

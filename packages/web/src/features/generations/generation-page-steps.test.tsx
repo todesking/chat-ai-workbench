@@ -276,8 +276,10 @@ describe("generation page", () => {
 		expect(call).toHaveTextContent("Error");
 		await userEvent.click(call);
 		expect(
-			within(assistant).getByRole("region", { name: "Output" }),
-		).toHaveTextContent('"message": "HTTP 404"');
+			within(
+				within(assistant).getByRole("region", { name: "Output" }),
+			).getByRole("row", { name: "message HTTP 404" }),
+		).toBeInTheDocument();
 	});
 
 	it("marks the parts a title generation did not send and its title request", async () => {
@@ -572,8 +574,11 @@ describe("generation page", () => {
 		expect(call).toHaveTextContent("Error");
 		await userEvent.click(call);
 		expect(
-			within(list).getByRole("region", { name: "Output" }),
-		).toHaveTextContent('"message": "HTTP 404"');
+			within(within(list).getByRole("region", { name: "Output" })).getByRole(
+				"row",
+				{ name: "message HTTP 404" },
+			),
+		).toBeInTheDocument();
 	});
 
 	it("tells that the output of a running generation comes when it finishes", async () => {
@@ -900,8 +905,11 @@ describe("generation steps", () => {
 		expect(call).toHaveTextContent("Auto-fetched");
 		await userEvent.click(call);
 		expect(
-			within(output).getByRole("region", { name: "Output" }),
-		).toHaveTextContent('"title": "Page A"');
+			within(within(output).getByRole("region", { name: "Output" })).getByRole(
+				"row",
+				{ name: "title Page A" },
+			),
+		).toBeInTheDocument();
 		expect(output).not.toHaveTextContent("Summary");
 
 		await userEvent.click(screen.getByRole("tab", { name: "Raw data" }));

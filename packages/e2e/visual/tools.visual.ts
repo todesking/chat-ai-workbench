@@ -222,7 +222,7 @@ scene(
 			"The body is in a frame of its own, with its text and headings smaller and closer together than those of the reply below, so that it is not taken for the reply.",
 			"In the body the inline code, the code block and the table have about the size of the text around them.",
 			"Headings, bold text, the link, the list and the quote of the body can be told apart.",
-			"The body looks at one with the JSON of Input and Output above it: the same width, corners and about the same size of text.",
+			"The body looks at one with the JSON of Input and the table of Output above it: the same width, corners and about the same size of text.",
 			"All of it is readable against what is behind it, in both color schemes, and nothing sticks out of its frame.",
 		],
 		config: withSettings({ tools: { web_fetch: {} } }),
@@ -423,6 +423,175 @@ scene(
 			reply.getByRole("heading", { name: "Search results" }),
 		).toBeVisible();
 		await shot("open", { of: reply });
+	},
+);
+
+const OUTPUTS: readonly {
+	toolName: string;
+	input: JsonObject;
+	output: JsonObject;
+	isError?: boolean;
+}[] = [
+	{
+		toolName: "web_fetch",
+		input: { url: `https://ferries.example.com${LONG_PATH}` },
+		output: {
+			url: `https://ferries.example.com${LONG_PATH}`,
+			finalUrl: `https://ferries.example.com${LONG_PATH}`,
+			status: null,
+			title: LONG_TITLE,
+			source: "kagi_extract",
+			fallbackFrom: {
+				error: "http_error",
+				message: "The server answered with HTTP status 403 (Forbidden)",
+				status: 403,
+			},
+			fetchedAt: "2026-12-29T03:12:45.123Z",
+			totalChars: 45_000,
+			offset: 0,
+			nextOffset: 20_000,
+			truncated: true,
+			cached: false,
+		},
+	},
+	{
+		toolName: "kagi_search",
+		input: { query: "Pemba ferry" },
+		output: {
+			query: "Pemba ferry",
+			offset: 0,
+			results: 4,
+			nextOffset: null,
+			cached: true,
+			fetchedAt: "2026-12-29T03:12:45.123Z",
+			relatedSearches: [
+				"zanzibar ferry price",
+				"ザンジバル フェリー 時刻表",
+				"timetable of the ferries between Dar es Salaam and Pemba in the rainy season",
+			],
+		},
+	},
+	{
+		toolName: "search_project_documents",
+		input: { query: "ferry" },
+		output: {
+			query: "ferry",
+			results: [
+				{
+					documentId: "5e0c7a52-3c1f-4d0e-9a55-0f6f3f1f2f10",
+					name: "2026-12-01-interview-transcripts-with-the-harbour-master-final-version.md",
+					offset: 18_250,
+					snippet: `…${ARTICLE_TEXT}`,
+				},
+				{
+					documentId: "b8f1f6de-0b63-4c39-8f0b-6d2f8f6b7c11",
+					name: "調査報告書.pdf",
+					offset: 0,
+					snippet:
+						"ザンジバルとダルエスサラームを結ぶ船は一日に四便ある。\n雨季には風が強く、欠航が増える。",
+				},
+			],
+		},
+	},
+	{
+		toolName: "kagi_search",
+		input: { query: "ferry prices" },
+		isError: true,
+		output: {
+			query: "ferry prices",
+			error: {
+				code: "http_error",
+				message: "Kagi answered with HTTP status 400",
+				status: 400,
+				details: [
+					{ code: "search.invalid_page", message: "The page is out of range" },
+					{ code: "search.limit" },
+				],
+			},
+		},
+	},
+	{
+		toolName: "lookup_harbour",
+		input: {},
+		output: {
+			none: null,
+			empty: "",
+			noItems: [],
+			noMembers: {},
+			markup: "<b>Not bold</b> and **not bold**\n\tIndented",
+			mixed: [1, { harbour: "Pemba" }],
+			harbour: { berths: { north: { length: 120, free: true } } },
+		},
+	},
+];
+
+scene(
+	"outputs",
+	{
+		checks: [
+			"Output is a table with a muted name at the left of each row and its value right beside it, not JSON; Input above it is still JSON, and the two frames are equally wide.",
+			"Names and short values are whole on one line; long texts and URLs wrap between the borders of their cell at a readable width.",
+			"URLs look like links, and other texts do not.",
+			"In fetch the members of fallbackFrom, and in error those of error, are a table inside the cell, and it is clear which name they belong to.",
+			"In search the related searches are a list with bullets.",
+			"In documents each document found is one row under the names documentId, name, offset and snippet, the snippet being the widest column in the wide views.",
+			"A table too wide for a narrow screen, as in documents, is cut off at the frame's border, to be scrolled; fetch and search fit without that.",
+			"In error the second of the details has an empty cell under message.",
+			'In any, null, "", [] and {} are in muted monospaced text, apart from the texts; the tags and asterisks of markup are shown as written, on two lines; mixed and the value of north are JSON on a shaded ground.',
+			"All of it is readable against what is behind it, and nothing sticks out of the frame.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const { conversationId } = await importConversation(api, {
+			title: "Outputs",
+			messages: [
+				{ key: "ask", role: "user", content: "When do the ferries leave?" },
+				{
+					key: "reply",
+					role: "assistant",
+					content: [
+						...OUTPUTS.flatMap(
+							({ toolName, input, output, isError = false }, i) => [
+								{
+									type: "tool-call" as const,
+									toolCallId: `call_${i}`,
+									toolName,
+									input,
+								},
+								{
+									type: "tool-result" as const,
+									toolCallId: `call_${i}`,
+									toolName,
+									isError,
+									output,
+								},
+							],
+						),
+						{ type: "text", text: "The first ferry leaves at seven." },
+					],
+				},
+			],
+		});
+		await page.goto(`/c/${conversationId}`);
+		const reply = assistantMessages(page).first();
+		await activityGroup(reply).click();
+		const calls = reply.locator("button:has(svg.lucide-wrench)");
+		await expect(calls).toHaveCount(OUTPUTS.length);
+		for (const [i, name] of [
+			"fetch",
+			"search",
+			"documents",
+			"error",
+			"any",
+		].entries()) {
+			await calls.nth(i).click();
+			await expect(reply.getByRole("region", { name: "Output" })).toBeVisible();
+			await shot(name, { of: calls.nth(i).locator("xpath=..") });
+			await calls.nth(i).click();
+			await expect(reply.getByRole("region", { name: "Output" })).toHaveCount(
+				0,
+			);
+		}
 	},
 );
 

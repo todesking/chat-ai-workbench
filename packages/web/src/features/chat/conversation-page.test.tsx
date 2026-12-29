@@ -1751,9 +1751,12 @@ describe("ConversationPage", () => {
 			expect(screen.getByRole("region", { name: "Input" })).toHaveTextContent(
 				'"url": "https://example.com/a"',
 			);
-			expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
-				'"title": "Example article"',
-			);
+			expect(
+				within(screen.getByRole("region", { name: "Output" })).getByRole(
+					"row",
+					{ name: "title Example article" },
+				),
+			).toBeInTheDocument();
 			const raw = screen.getByRole("link", { name: /raw response/ });
 			expect(raw).toHaveAttribute("href", `/api/blobs/${rawHash}`);
 			expect(raw).toHaveAttribute("target", "_blank");
