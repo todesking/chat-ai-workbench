@@ -142,6 +142,16 @@ async function findReply(
 
 const mainThread = () => screen.getByRole("region", { name: "Main thread" });
 const asidePane = () => screen.getByRole("complementary", { name: "Aside" });
+const askDialog = () => screen.getByRole("dialog", { name: "New aside" });
+const queryAskDialog = () =>
+	screen.queryByRole("dialog", { name: "New aside" });
+
+// Asks about the text selected; the text box of the dialog that opens.
+async function ask(): Promise<HTMLElement> {
+	await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+	const dialog = await screen.findByRole("dialog", { name: "New aside" });
+	return within(dialog).getByRole("textbox", { name: "Message" });
+}
 
 describe("aside pane", () => {
 	beforeEach(() => {
@@ -256,7 +266,7 @@ describe("aside pane", () => {
 		).toBeInTheDocument();
 	});
 
-	it("asks about a selection in a reply in a new aside draft and creates it on the first send", async () => {
+	it("asks about a selection in a reply in a dialog and creates the aside when it is sent", async () => {
 		const quote = "Some **bold** words\n\nand more";
 		const messages = withReply(base(), "a2", `${quote} after.`);
 		const api = asideApi(messages, [
@@ -277,38 +287,33 @@ describe("aside pane", () => {
 		const reply = await findReply(mainThread, "a2");
 
 		selectText(reply, "Some", "and more");
-		const ask = await screen.findByRole("button", { name: "Ask" });
-		await userEvent.click(ask);
-
-		const pane = await screen.findByRole("complementary", { name: "Aside" });
-		const textbox = within(pane).getByRole("textbox", { name: "Message" });
+		const textbox = await ask();
 		if (!(textbox instanceof HTMLTextAreaElement)) throw new Error("no text");
 		expect(textbox).toHaveValue(
 			"> Some **bold** words\n> \n> and more\n\nここについて詳しく説明して",
 		);
 		await waitFor(() => expect(textbox).toHaveFocus());
 		expect(textbox.selectionStart).toBe(textbox.value.length);
-		expect(
-			within(pane).getByRole("button", {
-				name: "Some **bold** words and more",
-			}),
-		).toBeInTheDocument();
 		// The selection is cleared with the button.
 		expect(document.getSelection()?.toString()).toBe("");
 		await waitFor(() =>
 			expect(screen.queryByRole("button", { name: "Ask" })).toBeNull(),
 		);
-		// Nothing is created until the draft is sent.
+		// Nothing is created or shown until it is sent.
 		expect(requests.some((r) => r.method === "POST")).toBe(false);
+		expect(screen.queryByText("Some **bold** words and more")).toBeNull();
 		expect(router.state.location.search).toEqual({});
 
 		await userEvent.clear(textbox);
 		await userEvent.type(textbox, "Why?");
-		await userEvent.click(within(pane).getByRole("button", { name: "Send" }));
+		await userEvent.click(
+			within(askDialog()).getByRole("button", { name: "Send" }),
+		);
 
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ aside: "ya1" }),
 		);
+		expect(queryAskDialog()).toBeNull();
 		expect(requests.find((r) => r.method === "POST")?.body).toEqual({
 			parentId: "a2",
 			message: {
@@ -318,7 +323,13 @@ describe("aside pane", () => {
 			},
 			generate: {},
 		});
-		expect(within(asidePane()).getByText("Why?")).toBeInTheDocument();
+		const pane = asidePane();
+		expect(within(pane).getByText("Why?")).toBeInTheDocument();
+		expect(
+			within(pane).getByRole("button", {
+				name: "Some **bold** words and more",
+			}),
+		).toBeInTheDocument();
 		await waitFor(() => expect(streams.has("g-ya1")).toBe(true));
 		expect(within(mainThread()).queryByText("Why?")).toBeNull();
 	});
@@ -338,18 +349,6 @@ describe("aside pane", () => {
 		);
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ m: "a2" }),
-		);
-		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
-	});
-
-	it("discards a draft when closed", async () => {
-		mockApi(asideApi(base()).routes);
-		await renderApp("/c/c1");
-		selectText(await findReply(mainThread, "a1"), "Reply");
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-		const pane = await screen.findByRole("complementary", { name: "Aside" });
-		await userEvent.click(
-			within(pane).getByRole("button", { name: "Close aside" }),
 		);
 		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
 	});
@@ -420,7 +419,7 @@ describe("aside pane", () => {
 		expect(requests.some((r) => r.method === "PATCH")).toBe(false);
 	});
 
-	it("keeps the unsent text of each aside root, but not of a draft", async () => {
+	it("keeps the unsent text of each aside root, but not of a new aside", async () => {
 		const messages = [
 			...base(),
 			message.user("x2", {
@@ -471,16 +470,11 @@ describe("aside pane", () => {
 		);
 		expect(paneMessage()).toHaveValue("About x2");
 
-		// A new aside's draft is not saved.
 		const before = sessionStorage.length;
 		selectText(await findReply(mainThread, "a2"), "Reply");
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-		await waitFor(() =>
-			expect(paneMessage()).toHaveValue(
-				"> Reply\n\nここについて詳しく説明して",
-			),
-		);
-		await user_.type(paneMessage(), " more");
+		const textbox = await ask();
+		expect(textbox).toHaveValue("> Reply\n\nここについて詳しく説明して");
+		await user_.type(textbox, " more");
 		expect(sessionStorage.length).toBe(before);
 	});
 
@@ -679,90 +673,137 @@ describe("while a post is being answered", () => {
 		await userEvent.click(within(scope).getByRole("button", { name: "Send" }));
 	};
 	const findPane = () => screen.findByRole("complementary", { name: "Aside" });
-	const choosePresetTwo = async () => {
+	const presetIn = (scope: HTMLElement) =>
+		within(scope).getByRole("button", { name: "Preset" });
+	const choosePresetTwo = async (scope: HTMLElement) => {
 		await userEvent.click(
-			await within(asidePane()).findByRole("button", { name: "Preset" }),
+			await within(scope).findByRole("button", { name: "Preset" }),
 		);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Two" }));
-		expect(presetInPane()).toHaveTextContent("Two");
+		expect(presetIn(scope)).toHaveTextContent("Two");
 	};
-	const presetInPane = () =>
-		within(asidePane()).getByRole("button", { name: "Preset" });
-	const ask = async (id: string, text: string) => {
+	const askAbout = async (id: string, text: string) => {
 		selectText(await findReply(mainThread, id), text);
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		await ask();
+		return askDialog();
 	};
+	// Closes the dialog while what it sent is being answered.
+	const closeAskDialog = async () => {
+		await userEvent.click(
+			within(askDialog()).getByRole("button", { name: "Close" }),
+		);
+		expect(queryAskDialog()).toBeNull();
+	};
+	const ASKED = [
+		message.user("y1", {
+			parentId: "a2",
+			text: "Why?",
+			createdAt: 9,
+			aside: { quote: "Reply" },
+		}),
+		message.reply("ya1", {
+			parentId: "y1",
+			createdAt: 10,
+			generation: { status: "running" },
+		}),
+	];
 
 	it("shows the new branch and clears the settings sent when nothing else was opened", async () => {
 		const { router, posted, answer } = await setup("/c/c1?aside=xa1");
 		const pane = await findPane();
-		await choosePresetTwo();
+		await choosePresetTwo(pane);
 		await sendIn(pane, "More");
 		await posted();
 		await answer();
 		expect(router.state.location.search).toEqual({ aside: "xa2" });
 		expect(within(asidePane()).getByText("More")).toBeInTheDocument();
 		expect(textbox(asidePane())).toHaveValue("");
-		expect(presetInPane()).toHaveTextContent("One");
+		expect(presetIn(asidePane())).toHaveTextContent("One");
 	});
 
-	it("shows the aside created from a draft and clears the settings sent", async () => {
-		const { router, posted, answer } = await setup("/c/c1", [
-			message.user("y1", {
-				parentId: "a2",
-				text: "Why?",
-				createdAt: 9,
-				aside: { quote: "Reply" },
-			}),
-			message.reply("ya1", {
-				parentId: "y1",
-				createdAt: 10,
-				generation: { status: "running" },
-			}),
-		]);
-		await ask("a2", "Reply");
-		const pane = await findPane();
-		await choosePresetTwo();
-		await sendIn(pane, " Why?");
+	it("shows a new aside with an empty composer in place of the one open", async () => {
+		const { router, posted, answer } = await setup("/c/c1?aside=xa1", ASKED);
+		await userEvent.type(textbox(await findPane()), "Unsent");
+		const dialog = await askAbout("a2", "Reply");
+		await choosePresetTwo(dialog);
+		await sendIn(dialog, " Why?");
 		await posted();
+		expect(textbox(dialog)).toHaveAttribute("readonly");
+		expect(router.state.location.search).toEqual({ aside: "xa1" });
 		await answer();
+		expect(queryAskDialog()).toBeNull();
 		expect(router.state.location.search).toEqual({ aside: "ya1" });
 		expect(within(asidePane()).getByText("Why?")).toBeInTheDocument();
 		expect(textbox(asidePane())).toHaveValue("");
-		expect(presetInPane()).toHaveTextContent("One");
+		expect(presetIn(asidePane())).toHaveTextContent("One");
+		expect(screen.queryByText("Aside created")).toBeNull();
 	});
 
-	it.each([
-		["an aside", "/c/c1?aside=xa1"],
-		["a draft", "/c/c1"],
-	])(
-		"keeps the text and settings of a draft opened after sending in %s",
-		async (_, path) => {
-			const { router, posted, answer } = await setup(path);
-			await screen.findByRole("region", { name: "Main thread" });
-			if (path === "/c/c1") await ask("a1", "Reply a1");
-			await sendIn(await findPane(), "More");
-			await posted();
+	it("keeps the text and settings of a new aside asked for after sending in the pane", async () => {
+		const { router, posted, answer } = await setup("/c/c1?aside=xa1");
+		await sendIn(await findPane(), "More");
+		await posted();
+		const dialog = await askAbout("a2", "Reply a2");
+		await userEvent.type(textbox(dialog), " in short");
+		await choosePresetTwo(dialog);
 
-			await ask("a2", "Reply a2");
-			await waitFor(() =>
-				expect(textbox(asidePane())).toHaveValue(
-					"> Reply a2\n\nここについて詳しく説明して",
-				),
-			);
-			await userEvent.clear(textbox(asidePane()));
-			await userEvent.type(textbox(asidePane()), "Not sent yet");
-			await choosePresetTwo();
+		await answer();
+		expect(router.state.location.search).toEqual({ aside: "xa2" });
+		expect(askDialog()).toBe(dialog);
+		expect(textbox(dialog)).toHaveValue(
+			"> Reply a2\n\nここについて詳しく説明して in short",
+		);
+		expect(presetIn(dialog)).toHaveTextContent("Two");
+	});
 
-			await answer();
-			expect(router.state.location.search).toEqual({});
-			expect(textbox(asidePane())).toHaveValue("Not sent yet");
-			expect(presetInPane()).toHaveTextContent("Two");
-			expect(
-				within(asidePane()).getByRole("button", { name: "Reply a2" }),
-			).toBeInTheDocument();
-		},
-	);
+	it("tells of a new aside whose dialog was closed, and leaves the pane and the next dialog alone", async () => {
+		const { router, posted, answer } = await setup("/c/c1?aside=xa1", ASKED);
+		await sendIn(await askAbout("a2", "Reply"), " Why?");
+		await posted();
+		await closeAskDialog();
+		await userEvent.type(textbox(asidePane()), "Not sent yet");
+		const next = await askAbout("a1", "Reply a1");
+		await userEvent.type(textbox(next), " in short");
+
+		await answer();
+		expect(router.state.location.search).toEqual({ aside: "xa1" });
+		expect(askDialog()).toBe(next);
+		expect(textbox(next)).toHaveValue(
+			"> Reply a1\n\nここについて詳しく説明して in short",
+		);
+		await userEvent.keyboard("{Escape}");
+		await answerUnsaved("Discard changes");
+		expect(textbox(asidePane())).toHaveValue("Not sent yet");
+
+		expect(screen.getByText("Aside created")).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("link", { name: "Open" }));
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ aside: "ya1" }),
+		);
+		expect(within(asidePane()).getByText("Why?")).toBeInTheDocument();
+	});
+
+	it("tells of a new aside on another page opened after sending it", async () => {
+		const { router, posted, answer } = await setup("/c/c1", ASKED);
+		await sendIn(await askAbout("a2", "Reply"), " Why?");
+		await posted();
+		await act(() =>
+			router.navigate({
+				to: "/c/$conversationId",
+				params: { conversationId: "c2" },
+			}),
+		);
+		expect(
+			await screen.findByRole("heading", { name: "Other chat" }),
+		).toBeInTheDocument();
+		expect(queryAskDialog()).toBeNull();
+		await answer();
+		expect(router.state.location.pathname).toBe("/c/c2");
+		await userEvent.click(screen.getByRole("link", { name: "Open" }));
+		await waitFor(() =>
+			expect(router.state.location.href).toBe("/c/c1?aside=ya1"),
+		);
+	});
 
 	it("keeps the pane closed", async () => {
 		const { router, posted, answer } = await setup("/c/c1?aside=xa1");
@@ -795,29 +836,6 @@ describe("while a post is being answered", () => {
 		await answer();
 		expect(router.state.location.search).toEqual({});
 		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
-	});
-
-	it("keeps the aside of the URL shown in place of a draft being sent", async () => {
-		const { router, posted, answer } = await setup("/c/c1", [
-			message.user("y1", {
-				parentId: "a2",
-				createdAt: 9,
-				aside: { quote: "Reply" },
-			}),
-			message.reply("ya1", { parentId: "y1", createdAt: 10 }),
-		]);
-		await ask("a2", "Reply");
-		await sendIn(await findPane(), " Why?");
-		await posted();
-		await act(async () => router.history.push("/c/c1?aside=xa1"));
-		await waitFor(() =>
-			expect(within(asidePane()).getByText("Reply xa1")).toBeInTheDocument(),
-		);
-		await userEvent.type(textbox(asidePane()), "Not sent yet");
-		await answer();
-		expect(router.state.location.search).toEqual({ aside: "xa1" });
-		expect(within(asidePane()).getByText("Reply xa1")).toBeInTheDocument();
-		expect(textbox(asidePane())).toHaveValue("Not sent yet");
 	});
 
 	it("keeps another version of the aside with its unsent text", async () => {
@@ -993,56 +1011,61 @@ describe("when the width changes", () => {
 		userEvent.upload(within(pane).getByLabelText("Files to attach"), png);
 	const attached = (pane: HTMLElement) =>
 		within(pane).queryByRole("list", { name: "Attachments to send" });
-	const ask = async (id: string) => {
+	const askAbout = async (id: string) => {
 		selectText(await findReply(mainThread, id), `Reply ${id}`);
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-		await screen.findByRole("button", { name: `Reply ${id}` });
+		await ask();
+		return askDialog();
 	};
 
-	it("keeps the text and files of a new aside, which can then be sent", async () => {
-		const { router, posts } = await setup("/c/c1");
-		await ask("a2");
-		await userEvent.clear(textbox(asidePane()));
-		await userEvent.type(textbox(asidePane()), "Why?");
-		await attach(asidePane());
-		await waitFor(() => expect(sendButton(asidePane())).toBeEnabled());
-
-		setWide(false);
-		expect(textbox(sheet())).toHaveValue("Why?");
-		expect(textbox(sheet())).toHaveFocus();
-		expect(attached(sheet())).toHaveTextContent("shot.png");
-		await userEvent.type(textbox(sheet()), " Tell me");
-
-		setWide(true);
-		expect(textbox(asidePane())).toHaveValue("Why? Tell me");
-		expect(attached(asidePane())).toHaveTextContent("shot.png");
-		expect(sessionStorage.length).toBe(0);
-
-		await userEvent.click(sendButton(asidePane()));
-		await waitFor(() =>
-			expect(router.state.location.search).toEqual({ aside: "ya1" }),
-		);
-		expect(posts().map((r) => r.body)).toEqual([
-			expect.objectContaining({
-				parentId: "a2",
-				message: {
-					role: "user",
-					aside: { quote: "Reply a2" },
-					content: [shot, { type: "text", text: "Why? Tell me" }],
-				},
-			}),
-		]);
-		expect(textbox(asidePane())).toHaveValue("");
-		expect(attached(asidePane())).toBeNull();
-	});
-
 	it.each([
-		["a new aside", "/c/c1"],
-		["an existing aside", "/c/c1?aside=xa1"],
-	])("attaches a file still being uploaded in %s", async (_, path) => {
+		["without an open aside", "/c/c1"],
+		["beside an open aside", "/c/c1?aside=xa1"],
+	])(
+		"keeps the text and files of a new aside %s, which can then be sent",
+		async (_, path) => {
+			const { router, posts } = await setup(path);
+			const dialog = await askAbout("a2");
+			await userEvent.clear(textbox(dialog));
+			await userEvent.type(textbox(dialog), "Why?");
+			await attach(dialog);
+			await waitFor(() => expect(sendButton(dialog)).toBeEnabled());
+			await userEvent.click(textbox(dialog));
+
+			for (const [wide, typed] of [
+				[false, " Tell"],
+				[true, " me"],
+			] as const) {
+				setWide(wide);
+				expect(screen.getAllByRole("dialog")).toEqual([dialog]);
+				expect(textbox(dialog)).toHaveFocus();
+				expect(attached(dialog)).toHaveTextContent("shot.png");
+				await userEvent.type(textbox(dialog), typed);
+			}
+			expect(textbox(dialog)).toHaveValue("Why? Tell me");
+			expect(sessionStorage.length).toBe(0);
+
+			await userEvent.click(sendButton(dialog));
+			await waitFor(() =>
+				expect(router.state.location.search).toEqual({ aside: "ya1" }),
+			);
+			expect(posts().map((r) => r.body)).toEqual([
+				expect.objectContaining({
+					parentId: "a2",
+					message: {
+						role: "user",
+						aside: { quote: "Reply a2" },
+						content: [shot, { type: "text", text: "Why? Tell me" }],
+					},
+				}),
+			]);
+			expect(textbox(asidePane())).toHaveValue("");
+			expect(attached(asidePane())).toBeNull();
+		},
+	);
+
+	it("attaches a file still being uploaded", async () => {
 		const gate = deferred();
-		await setup(path, { uploads: gate.promise });
-		if (path === "/c/c1") await ask("a2");
+		await setup("/c/c1?aside=xa1", { uploads: gate.promise });
 		await attach(asidePane());
 		setWide(false);
 		expect(within(sheet()).getByLabelText("Uploading")).toBeInTheDocument();
@@ -1055,38 +1078,59 @@ describe("when the width changes", () => {
 
 	it("does not send a message again while it is being sent", async () => {
 		const gate = deferred();
-		const { router, posts } = await setup("/c/c1", { posts: gate.promise });
-		await ask("a2");
+		const { router, posts } = await setup("/c/c1?aside=xa1", {
+			posts: gate.promise,
+			created: [
+				message.user("xu2", { parentId: "xa1", text: "More", createdAt: 9 }),
+				message.reply("xa2", { parentId: "xu2", createdAt: 10 }),
+			],
+		});
+		await userEvent.type(textbox(asidePane()), "More");
 		await userEvent.click(sendButton(asidePane()));
 		await waitFor(() => expect(posts()).toHaveLength(1));
 		setWide(false);
 		expect(sendButton(sheet())).toBeDisabled();
 		gate.resolve();
 		await waitFor(() =>
-			expect(router.state.location.search).toEqual({ aside: "ya1" }),
+			expect(router.state.location.search).toEqual({ aside: "xa2" }),
 		);
 		await waitFor(() => expect(textbox(sheet())).toHaveValue(""));
 		expect(textbox(sheet())).not.toHaveAttribute("readonly");
 		expect(posts()).toHaveLength(1);
 	});
 
+	it("shows an aside sent from the dialog in the sheet once narrow", async () => {
+		const gate = deferred();
+		const { posts } = await setup("/c/c1", { posts: gate.promise });
+		const dialog = await askAbout("a2");
+		await userEvent.click(sendButton(dialog));
+		await waitFor(() => expect(posts()).toHaveLength(1));
+		setWide(false);
+		expect(sendButton(dialog)).toBeDisabled();
+		gate.resolve();
+		expect(await screen.findByText("Why?")).toBeInTheDocument();
+		expect(screen.getAllByRole("dialog")).toEqual([sheet()]);
+		expect(textbox(sheet())).toHaveValue("");
+		expect(posts()).toHaveLength(1);
+	});
+
 	it("starts another new aside without the text and files of the last one", async () => {
 		const gate = deferred();
 		await setup("/c/c1", { uploads: gate.promise });
-		await ask("a1");
-		await userEvent.type(textbox(asidePane()), " more");
-		await attach(asidePane());
-		selectText(await findReply(mainThread, "a2"), "Reply a2");
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		const first = await askAbout("a1");
+		await userEvent.type(textbox(first), " more");
+		await attach(first);
+		await userEvent.keyboard("{Escape}");
 		await answerUnsaved("Discard changes");
-		expect(textbox(asidePane())).toHaveValue(
+		const second = await askAbout("a2");
+		expect(textbox(second)).toHaveValue(
 			"> Reply a2\n\nここについて詳しく説明して",
 		);
-		expect(textbox(asidePane())).toHaveFocus();
-		expect(attached(asidePane())).toBeNull();
+		expect(textbox(second)).toHaveFocus();
+		expect(attached(second)).toBeNull();
 		gate.resolve();
 		await settle();
-		expect(attached(asidePane())).toBeNull();
+		expect(attached(second)).toBeNull();
 	});
 
 	describe("while a message of the aside is edited", () => {
@@ -1386,7 +1430,7 @@ describe("Ask on selections", () => {
 		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
 	});
 
-	it("opens a nested aside from a reply in the pane", async () => {
+	it("replaces the open aside with a nested one sent from a reply in it", async () => {
 		const api = asideApi(base(), [
 			message.user("n1", {
 				parentId: "xa1",
@@ -1404,23 +1448,23 @@ describe("Ask on selections", () => {
 		const { router } = await renderApp("/c/c1?aside=xa1");
 		await screen.findByRole("complementary", { name: "Aside" });
 		selectText(await findReply(asidePane, "xa1"), "xa1");
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-
-		const textbox = await waitFor(() => {
-			const box = within(asidePane()).getByRole("textbox", {
-				name: "Message",
-			});
-			expect(box).toHaveValue("> xa1\n\nここについて詳しく説明して");
-			return box;
-		});
+		const textbox = await ask();
+		expect(textbox).toHaveValue("> xa1\n\nここについて詳しく説明して");
+		expect(screen.getByText("Reply xa1")).toBeInTheDocument();
 		await userEvent.clear(textbox);
 		await userEvent.type(textbox, "Inner?");
 		await userEvent.click(
-			within(asidePane()).getByRole("button", { name: "Send" }),
+			within(askDialog()).getByRole("button", { name: "Send" }),
 		);
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ aside: "na1" }),
 		);
+		expect(within(asidePane()).getByText("Inner?")).toBeInTheDocument();
+		expect(
+			within(asidePane()).getByRole("button", {
+				name: "Back to the outer aside",
+			}),
+		).toBeInTheDocument();
 		expect(requests.find((r) => r.method === "POST")?.body).toMatchObject({
 			parentId: "xa1",
 			message: { aside: { quote: "xa1" } },
@@ -1476,7 +1520,7 @@ describe("Ask on selections", () => {
 		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
 	});
 
-	it("opens the draft when the button is pressed after selecting with a pointer", async () => {
+	it("opens the dialog when the button is pressed after selecting with a pointer", async () => {
 		mockApi(asideApi(base()).routes);
 		await renderApp("/c/c1");
 		const reply = await findReply(mainThread, "a2");
@@ -1485,13 +1529,7 @@ describe("Ask on selections", () => {
 		selectText(reply, "Reply");
 		fireEvent.pointerUp(reply, { button: 0 });
 		// Pointer down, pointer up and click on the button.
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-
-		await waitFor(() =>
-			expect(
-				within(asidePane()).getByRole("textbox", { name: "Message" }),
-			).toHaveValue("> Reply\n\nここについて詳しく説明して"),
-		);
+		expect(await ask()).toHaveValue("> Reply\n\nここについて詳しく説明して");
 	});
 
 	it("is shown once the selection settles when the end of a touch goes unnoticed", async () => {
@@ -1508,12 +1546,7 @@ describe("Ask on selections", () => {
 		// Hidden again while the selection is changed with its handles.
 		selectText(reply, "Reply a2");
 		await waitFor(() => expect(askButton()).toBeNull());
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-		await waitFor(() =>
-			expect(
-				within(asidePane()).getByRole("textbox", { name: "Message" }),
-			).toHaveValue("> Reply a2\n\nここについて詳しく説明して"),
-		);
+		expect(await ask()).toHaveValue("> Reply a2\n\nここについて詳しく説明して");
 	});
 
 	it("comes back after an unnoticed touch that left the selection as it was", async () => {
@@ -1595,15 +1628,13 @@ describe("Ask on selections", () => {
 		const reply = within(sheet).getByText("Reply xa1").closest("article");
 		if (!(reply instanceof HTMLElement)) throw new Error("no reply");
 		selectText(reply, "Reply");
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-		await waitFor(() =>
-			expect(
-				within(screen.getByRole("dialog", { name: "Aside" })).getByRole(
-					"textbox",
-					{ name: "Message" },
-				),
-			).toHaveValue("> Reply\n\nここについて詳しく説明して"),
-		);
+		const textbox = await ask();
+		expect(textbox).toHaveValue("> Reply\n\nここについて詳しく説明して");
+		expect(textbox).toHaveFocus();
+		expect(sheet).toBeInTheDocument();
+		await userEvent.keyboard("{Escape}");
+		expect(queryAskDialog()).toBeNull();
+		expect(screen.getByRole("dialog", { name: "Aside" })).toBe(sheet);
 	});
 });
 
@@ -1729,12 +1760,12 @@ describe("marks on the parts asked about", () => {
 		expect(reply.querySelector("mark")).toBeNull();
 
 		selectText(reply, "some words");
-		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
-		const pane = await screen.findByRole("complementary", { name: "Aside" });
-		const textbox = within(pane).getByRole("textbox", { name: "Message" });
+		const textbox = await ask();
 		await userEvent.clear(textbox);
 		await userEvent.type(textbox, "Why?");
-		await userEvent.click(within(pane).getByRole("button", { name: "Send" }));
+		await userEvent.click(
+			within(askDialog()).getByRole("button", { name: "Send" }),
+		);
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ aside: "ya1" }),
 		);

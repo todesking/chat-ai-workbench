@@ -14,6 +14,9 @@ import { useMounted } from "../../lib/use-mounted.ts";
 // the dialog has been closed meanwhile. The title names the operation and what
 // it was for, e.g. `Could not rename the project "Atlas"`, and is taken as it
 // was on submitting. With null, the caller tells of failures itself.
+//
+// `submit` resolves with whether it was submitted, for input that is emptied
+// then.
 export function useSubmit<TArgs extends unknown[]>(
 	action: (...args: TArgs) => Promise<unknown>,
 	{
@@ -28,7 +31,7 @@ export function useSubmit<TArgs extends unknown[]>(
 	const [error, setError] = useState<string | null>(null);
 
 	const submit = async (...args: TArgs) => {
-		if (running.current) return;
+		if (running.current) return false;
 		running.current = true;
 		setPending(true);
 		setError(null);
@@ -36,12 +39,14 @@ export function useSubmit<TArgs extends unknown[]>(
 			const submitted = (await action(...args)) !== false;
 			// Once closed, it would close the one opened after it.
 			if (submitted && mounted.current) onClose();
+			return submitted;
 		} catch (caught) {
 			refreshConfigStatusOn(queryClient, caught);
-			if (failureTitle === null) return;
+			if (failureTitle === null) return false;
 			const message = errorMessage(caught);
 			if (mounted.current) setError(message);
 			else errorToast(failureTitle, message);
+			return false;
 		} finally {
 			running.current = false;
 			setPending(false);

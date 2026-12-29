@@ -10,9 +10,7 @@ export type ComposerInputOptions = {
 	// The files attached when there is no saved draft.
 	initialFiles?: readonly FilePart[];
 	// Saves the unsent text and the uploaded files under this key and restores
-	// them on mount. Changing it to another key shows that key's draft instead;
-	// setting it where there was none keeps the input, whose text is saved from
-	// the next change.
+	// them on mount. Changing it shows the draft of the other key instead.
 	draftKey?: string;
 	// Changing it (to another number or object) starts over as on mount: what
 	// was typed and attached is dropped, and a message still being sent no
@@ -40,19 +38,12 @@ export function useComposerInput({
 	);
 	const [submitting, setSubmitting] = useState(false);
 	const [loaded, setLoaded] = useState({ draftKey, session });
-	if (session !== loaded.session) {
+	if (session !== loaded.session || draftKey !== loaded.draftKey) {
 		setLoaded({ draftKey, session });
 		const saved = readSaved();
 		setText(saved?.text ?? initialText);
 		attachments.reset(saved?.files ?? initialFiles, saved !== undefined);
-		setSubmitting(false);
-	} else if (draftKey !== loaded.draftKey) {
-		setLoaded({ draftKey, session });
-		if (draftKey !== undefined && loaded.draftKey !== undefined) {
-			const saved = readDraft(draftKey);
-			setText(saved?.text ?? "");
-			attachments.reset(saved?.files, true);
-		}
+		if (session !== loaded.session) setSubmitting(false);
 	}
 	const shown = useRef({ draftKey, session });
 	useLayoutEffect(() => {
@@ -60,10 +51,9 @@ export function useComposerInput({
 	}, [draftKey, session]);
 	const { items } = attachments;
 	useLayoutEffect(() => {
-		// What is being sent may be shown under the key of what it creates.
-		if (draftKey === undefined || submitting) return;
+		if (draftKey === undefined) return;
 		updateDraft(draftKey, { files: readyParts(items) });
-	}, [draftKey, items, submitting]);
+	}, [draftKey, items]);
 
 	return {
 		text,
@@ -86,9 +76,12 @@ export function useComposerInput({
 				// page.
 				if (draftKey !== undefined) removeDraft(draftKey);
 				// Another input is shown by now.
-				if (shown.current.session !== session) return;
-				if (draftKey !== undefined && shown.current.draftKey !== draftKey)
+				if (
+					shown.current.session !== session ||
+					shown.current.draftKey !== draftKey
+				) {
 					return;
+				}
 				setText("");
 				attachments.reset();
 			} catch {

@@ -24,6 +24,8 @@ import {
 	asidePane,
 	asideUserMessages,
 	askButton,
+	askDialog,
+	askMessageBox,
 	assistantMessages,
 	chooseRegenerate,
 	mainThread,
@@ -275,59 +277,56 @@ test("keeps the text and files of a new aside when the width changes", async ({
 	api,
 	llm,
 }) => {
-	const conversation = await createConversation(api, { title: "Asides" });
-	llm.reply("Main answer with a quoted part.");
-	await sendMessage(api, conversation.id, null, "Question");
-	await waitForConversation(api, conversation.id);
-	await page.goto(`/c/${conversation.id}`);
-	await dragSelect(page, assistantMessages(page).first(), "quoted", "part.");
+	const { conversation, asideReplyId } = await seedAside(api, llm);
+	await openAside(page, conversation.id, asideReplyId);
+	await dragSelect(
+		page,
+		asideAssistantMessages(page).first(),
+		"words to",
+		"about.",
+	);
 	await askButton(page).click();
-	const box = asideMessageBox(page);
+	const dialog = askDialog(page);
+	const box = askMessageBox(page);
 	await expect(box).toBeFocused();
 	await box.fill("What is");
-	await asidePane(page)
-		.getByLabel("Files to attach")
-		.setInputFiles({
-			name: "notes.txt",
-			mimeType: "text/plain",
-			buffer: Buffer.from("My notes"),
-		});
-	const files = asidePane(page).getByRole("list", {
-		name: "Attachments to send",
+	await dialog.getByLabel("Files to attach").setInputFiles({
+		name: "notes.txt",
+		mimeType: "text/plain",
+		buffer: Buffer.from("My notes"),
 	});
+	const files = dialog.getByRole("list", { name: "Attachments to send" });
 	await expect(files).toContainText("notes.txt");
 
 	const wide = page.viewportSize();
 	if (wide === null) throw new Error("No viewport");
-	await page.setViewportSize({ width: 800, height: wide.height });
+	for (const [size, typed] of [
+		[{ width: 800, height: wide.height }, " this"],
+		[wide, " here"],
+		[{ width: 800, height: wide.height }, "?"],
+	] as const) {
+		await page.setViewportSize(size);
+		await nextFrames(page);
+		await expect(dialog).toBeVisible();
+		await expect(files).toContainText("notes.txt");
+		await expect(box).toBeFocused();
+		await page.keyboard.type(typed);
+	}
+	await expect(box).toHaveValue("What is this here?");
+
+	llm.reply("Nested answer");
+	await dialog.getByRole("button", { name: "Send" }).click();
+	await expect(asideAssistantMessages(page)).toContainText("Nested answer");
 	await expect(
 		page.getByRole("dialog", { name: "Aside", exact: true }),
 	).toBeVisible();
-	await expect(box).toHaveValue("What is");
-	await expect(files).toContainText("notes.txt");
-	await expect(box).toBeFocused();
-	await page.keyboard.type(" this?");
-
-	await page.setViewportSize(wide);
-	await expect(
-		page.getByRole("complementary", { name: "Aside" }),
-	).toBeVisible();
-	await expect(box).toHaveValue("What is this?");
-	await expect(files).toContainText("notes.txt");
-	await expect(box).toBeFocused();
-
-	llm.reply("Aside answer");
-	await asidePane(page).getByRole("button", { name: "Send" }).click();
-	await expect(
-		asideAssistantMessages(page).getByText("Aside answer"),
-	).toBeVisible();
-	await expect(asideUserMessages(page).first()).toContainText("What is this?");
-	await expect(asideUserMessages(page).first()).toContainText("notes.txt");
-	await expect(box).toHaveValue("");
-	await expect(files).toHaveCount(0);
+	await expect(dialog).toHaveCount(0);
+	await expect(asideUserMessages(page)).toContainText("What is this here?");
+	await expect(asideUserMessages(page)).toContainText("notes.txt");
+	await expect(asideMessageBox(page)).toHaveValue("");
 });
 
-// Only a new aside's composer takes the focus when it is shown (see above).
+// Only the composer of an aside just created takes the focus when it is shown.
 test("does not focus the composer of an existing aside again when the width changes", async ({
 	page,
 	api,
@@ -515,77 +514,43 @@ test.describe("on a narrow screen", () => {
 		await expectClosed();
 	});
 
-	test("asks before a click on the backdrop discards a new aside or an edit", async ({
+	test("asks before a click on the backdrop discards an edit", async ({
 		page,
 		api,
 		llm,
 	}) => {
 		const { conversation, asideReplyId } = await seedAside(api, llm);
-		await page.goto(`/c/${conversation.id}`);
-		const ask = async () => {
-			await dragSelect(page, assistantMessages(page).first(), "Main", "answer");
-			await askButton(page).click();
-			await expect(asideMessageBox(page)).toHaveValue(
-				asideDraftText("Main answer"),
-			);
-			await animationsFinished(sheet(page));
-		};
 		const answer = async (name: "Keep editing" | "Discard changes") => {
 			await question(page).getByRole("button", { name }).click();
 			await expect(question(page)).toHaveCount(0);
 		};
 
-		await test.step("a new aside as it was opened", async () => {
-			await ask();
-			await clickBackdrop(page);
-			await expect(sheet(page)).toHaveCount(0);
-			await expect(question(page)).toHaveCount(0);
-		});
+		await openAside(page, conversation.id, asideReplyId);
+		await recordSheetClosing(page);
+		const message = asideUserMessages(page).first();
+		await message.getByRole("button", { name: "Edit" }).click();
+		const editor = message.getByRole("textbox");
+		await editor.fill("Tell me less");
+		await clickBackdrop(page);
+		await expect(question(page)).toContainText(
+			"the edited message in the aside",
+		);
+		await answer("Keep editing");
+		await expect(editor).toHaveValue("Tell me less");
 
-		await test.step("a changed new aside", async () => {
-			await ask();
-			await recordSheetClosing(page);
-			const box = asideMessageBox(page);
-			await box.fill("Half a question");
-			await clickBackdrop(page);
-			await expect(question(page)).toContainText("the new aside");
-			await answer("Keep editing");
-			await expect(box).toHaveValue("Half a question");
+		// A click beside the question is an answer to it only.
+		await clickBackdrop(page);
+		await expect(question(page)).toBeVisible();
+		await animationsFinished(question(page));
+		await page.mouse.click(5, 5);
+		await expect(question(page)).toHaveCount(0);
+		await nextFrames(page);
+		await expect(editor).toHaveValue("Tell me less");
+		await expectSheetKept(page);
 
-			// A click beside the question is an answer to it only.
-			await clickBackdrop(page);
-			await expect(question(page)).toBeVisible();
-			await animationsFinished(question(page));
-			await page.mouse.click(5, 5);
-			await expect(question(page)).toHaveCount(0);
-			await nextFrames(page);
-			await expect(box).toHaveValue("Half a question");
-			await expectSheetKept(page);
-
-			await clickBackdrop(page);
-			await answer("Discard changes");
-			await expect(sheet(page)).toHaveCount(0);
-		});
-
-		await test.step("a changed edit", async () => {
-			await openAside(page, conversation.id, asideReplyId);
-			await recordSheetClosing(page);
-			const message = asideUserMessages(page).first();
-			await message.getByRole("button", { name: "Edit" }).click();
-			const editor = message.getByRole("textbox");
-			await editor.fill("Tell me less");
-			await clickBackdrop(page);
-			await expect(question(page)).toContainText(
-				"the edited message in the aside",
-			);
-			await answer("Keep editing");
-			await expect(editor).toHaveValue("Tell me less");
-			await expectSheetKept(page);
-
-			await clickBackdrop(page);
-			await answer("Discard changes");
-			await expect(sheet(page)).toHaveCount(0);
-		});
+		await clickBackdrop(page);
+		await answer("Discard changes");
+		await expect(sheet(page)).toHaveCount(0);
 	});
 
 	test("keeps the sheet when what is over it is used or dismissed", async ({
@@ -834,7 +799,7 @@ test.describe("on a narrow screen", () => {
 	});
 
 	// The Ask button is rendered outside the sheet.
-	test("opens a new aside from a reply in the sheet without closing it", async ({
+	test("replaces the aside in the sheet with a nested one sent from a reply in it", async ({
 		page,
 		api,
 		llm,
@@ -850,15 +815,41 @@ test.describe("on a narrow screen", () => {
 			"about.",
 		);
 		await askButton(page).click();
-		await expect(asideMessageBox(page)).toHaveValue(
+		await expect(askMessageBox(page)).toHaveValue(
 			asideDraftText("words to ask about."),
 		);
-		await expect(asideMessageBox(page)).toBeFocused();
-		await expect(asideUserMessages(page)).toHaveCount(0);
+		await expect(askMessageBox(page)).toBeFocused();
+		await animationsFinished(askDialog(page));
+		// Beside both the dialog and the sheet.
+		await page.mouse.click(5, 5);
+		await nextFrames(page);
+		await expect(askDialog(page)).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(askDialog(page)).toHaveCount(0);
+		await expect(asideUserMessages(page)).toContainText("Tell me more");
+		await expect(page).toHaveURL(new RegExp(`[?&]aside=${asideReplyId}`));
+
+		await dragSelect(
+			page,
+			asideAssistantMessages(page).first(),
+			"words to",
+			"about.",
+		);
+		await askButton(page).click();
+		await askMessageBox(page).fill("Which words?");
+		llm.reply("Nested answer");
+		await askDialog(page).getByRole("button", { name: "Send" }).click();
+		await expect(askDialog(page)).toHaveCount(0);
+		await expect(asideUserMessages(page)).toContainText("Which words?");
+		await expect(asideAssistantMessages(page)).toContainText("Nested answer");
 		await expectSheetKept(page);
+		await sheet(page)
+			.getByRole("button", { name: "Back to the outer aside" })
+			.click();
+		await expect(asideUserMessages(page)).toContainText("Tell me more");
 	});
 
-	test("keeps the sheet when the browser's history replaces a new aside in it", async ({
+	test("keeps the sheet when the browser's history replaces the aside in it", async ({
 		page,
 		api,
 		llm,
@@ -873,17 +864,6 @@ test.describe("on a narrow screen", () => {
 		await expect(asideUserMessages(page)).toContainText("Which?");
 		await recordSheetClosing(page);
 
-		await dragSelect(
-			page,
-			asideAssistantMessages(page).first(),
-			"answer",
-			"about.",
-		);
-		await askButton(page).click();
-		await expect(asideMessageBox(page)).toHaveValue(
-			asideDraftText("answer to ask about."),
-		);
-		await expect(page).not.toHaveURL(/[?&]aside=/);
 		await page.goBack();
 		await expect(asideUserMessages(page)).toContainText("Tell me more");
 		await expect(asideMessageBox(page)).toHaveValue("");

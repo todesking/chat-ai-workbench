@@ -14,6 +14,7 @@ import { useMediaQuery, WIDE_LAYOUT_QUERY } from "../../lib/use-media-query.ts";
 import { AsideFrame } from "./aside/aside-frame.tsx";
 import { AsideOpenerContext } from "./aside/aside-opener.ts";
 import { AsideInputProvider, AsidePane } from "./aside/aside-pane.tsx";
+import { AskDialog } from "./aside/ask-dialog.tsx";
 import { SelectionAsk } from "./aside/selection-ask.tsx";
 import { takeFocusOnOpening } from "./composer/take-focus.ts";
 import { ThreadComposer } from "./composer/thread-composer.tsx";
@@ -225,6 +226,10 @@ export function ConversationPage({
 						</AsideInputProvider>
 					)}
 					<SelectionAsk />
+					{/* Out of the pane's frame, which changes with the width. */}
+					{chat.newAside !== null && (
+						<AskDialog newAside={chat.newAside} submitKey={submitKey} />
+					)}
 					<Suspense fallback={null}>
 						{sheet?.type === "details" && (
 							<LazyGenerationDetailsSheet

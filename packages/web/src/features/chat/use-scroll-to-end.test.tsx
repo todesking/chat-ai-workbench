@@ -72,11 +72,20 @@ type Props = {
 	fresh?: boolean;
 	restore?: ThreadPosition;
 	openAt?: string;
+	created?: string;
 };
 
-function Thread({ content, fresh = true, restore, openAt }: Props) {
+function Thread({ content, fresh = true, restore, openAt, created }: Props) {
 	const ids = Object.keys(heights);
-	const end = useScrollToEnd(ids.length, content, true, fresh, restore, openAt);
+	const end = useScrollToEnd(
+		ids.length,
+		content,
+		true,
+		fresh,
+		restore,
+		openAt,
+		created,
+	);
 	return (
 		<section style={{ overflowY: "auto" }}>
 			{ids.map((id) => (
@@ -201,5 +210,28 @@ describe("messages added to an opened thread", () => {
 		add();
 		thread.update({ fresh: true });
 		expect(top).toBe(contentHeight() - view);
+	});
+});
+
+describe("a created thread with as many messages as the one it replaces", () => {
+	it("is shown at its end and followed, once", () => {
+		const thread = open({});
+		const scrollUp = () => {
+			top = 300;
+			thread.scrollEvent();
+		};
+		scrollUp();
+		heights = { q3: 1000, a3: 100, q4: 100, a4: 100 };
+		thread.update({ created: "a4" });
+		expect(top).toBe(900);
+		heights.a4 = 600;
+		thread.update({ created: "a4", content: "more" });
+		expect(top).toBe(1400);
+
+		// Shown again, as another thread is.
+		scrollUp();
+		thread.update({});
+		thread.update({ created: "a4" });
+		expect(top).toBe(300);
 	});
 });

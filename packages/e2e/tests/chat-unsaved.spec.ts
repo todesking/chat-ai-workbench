@@ -10,10 +10,11 @@ import {
 	animationsFinished,
 	asideAssistantMessages,
 	asideDraftText,
-	asideMessageBox,
 	asidePane,
 	asideUserMessages,
 	askButton,
+	askDialog,
+	askMessageBox,
 	assistantMessages,
 	mainThread,
 	userMessages,
@@ -185,7 +186,7 @@ test("the browser's history keeps an edit in an aside while another is shown, an
 	await expect(editor).toHaveCount(0);
 });
 
-test("the browser's history replaces a new aside with the one of the URL, and asks first", async ({
+test("the browser's history leaves a new aside's dialog open within the conversation, and asks before it leaves the page", async ({
 	page,
 	api,
 }) => {
@@ -194,64 +195,21 @@ test("the browser's history replaces a new aside with the one of the URL, and as
 	const shipsUrl = page.url();
 	await showAside(page, 1, "About tides");
 	await ask(page, 0, "in", "short.");
-	await expect(asideMessageBox(page)).toHaveValue(asideDraftText("in short."));
-	await expect(page).toHaveURL(`/c/${id}`);
-	await asideMessageBox(page).fill("What is this?");
+	const box = askMessageBox(page);
+	await expect(box).toHaveValue(asideDraftText("in short."));
+	await box.fill("What is this?");
 
-	await page.goBack();
-	await expect(question(page)).toContainText(
-		"Your changes to the new aside have not been saved.",
-	);
-	await answer(page, "Keep editing");
-	await expect(page).toHaveURL(`/c/${id}`);
-	await expect(asideMessageBox(page)).toHaveValue("What is this?");
-	await expect(asideMessageBox(page)).toBeFocused();
-
-	await page.goBack();
-	await answer(page, "Discard changes");
-	await expect(page).toHaveURL(shipsUrl);
-	await expect(asideUserMessages(page)).toContainText("About ships");
-	await expect(asideMessageBox(page)).toHaveValue("");
-
-	// What was discarded does not come back.
-	await page.goForward();
-	await expect(page).toHaveURL(`/c/${id}`);
-	await expect(asidePane(page)).toHaveCount(0);
-
-	// Unchanged, it is replaced at once.
-	await ask(page, 0, "in", "short.");
-	await expect(asideMessageBox(page)).toHaveValue(asideDraftText("in short."));
-	await page.goBack();
-	await expect(asideUserMessages(page)).toContainText("About ships");
-	await expect(asideMessageBox(page)).toHaveValue("");
-	await expect(question(page)).toHaveCount(0);
-});
-
-test("the browser's history keeps a new aside while the URL has none, and asks before it leaves the page", async ({
-	page,
-	api,
-}) => {
-	const id = await openConversation(page, api);
-	await showAside(page, 0, "About ships");
-	await closeAside(page);
-	await expect(asidePane(page)).toHaveCount(0);
-	await page.goBack();
-	await expect(asideUserMessages(page)).toContainText("About ships");
-	// Takes the place of the aside in the history, between two entries without.
-	await ask(page, 0, "in", "short.");
-	await expect(page).toHaveURL(`/c/${id}`);
-	await asideMessageBox(page).fill("What is this?");
-
-	for (const move of [() => page.goForward(), () => page.goBack()]) {
+	for (const [move, url] of [
+		[() => page.goBack(), shipsUrl],
+		[() => page.goBack(), `/c/${id}`],
+		[() => page.goForward(), shipsUrl],
+		[() => page.goBack(), `/c/${id}`],
+	] as const) {
 		await move();
-		await expect(page).toHaveURL(`/c/${id}`);
+		await expect(page).toHaveURL(url);
 		await expect(question(page)).toHaveCount(0);
-		await expect(asideMessageBox(page)).toHaveValue("What is this?");
+		await expect(box).toHaveValue("What is this?");
 	}
-	await page.goBack();
-	await expect(page).toHaveURL(`/c/${id}`);
-	await expect(question(page)).toHaveCount(0);
-	await expect(asideMessageBox(page)).toHaveValue("What is this?");
 
 	await page.goBack();
 	await expect(question(page)).toContainText(
@@ -259,41 +217,49 @@ test("the browser's history keeps a new aside while the URL has none, and asks b
 	);
 	await answer(page, "Keep editing");
 	await expect(page).toHaveURL(`/c/${id}`);
-	await expect(asideMessageBox(page)).toHaveValue("What is this?");
+	await expect(box).toHaveValue("What is this?");
+	await expect(box).toBeFocused();
 	await page.goBack();
 	await answer(page, "Discard changes");
 	await expect(page).toHaveURL("/settings/general");
+	await expect(askDialog(page)).toHaveCount(0);
+	await page.goForward();
+	await expect(assistantMessages(page)).toHaveCount(2);
+	await expect(askDialog(page)).toHaveCount(0);
 });
 
-test("a new aside takes the focus after the last one was discarded for it", async ({
+test("Ask asks about an edit in the pane before its dialog opens, and not when the question is sent", async ({
 	page,
 	api,
+	llm,
 }) => {
-	await openConversation(page, api);
-	await ask(page, 0, "in", "short.");
-	const box = asideMessageBox(page);
-	await expect(box).toBeFocused();
-	await page.keyboard.type("!");
-	const changed = `${asideDraftText("in short.")}!`;
-	await expect(box).toHaveValue(changed);
-
+	const id = await openConversation(page, api);
+	await showAside(page, 0, "About ships");
+	const editor = await edit(asideUserMessages(page), "Changed");
 	await ask(page, 1, "at", "length.");
+	await expect(question(page)).toContainText(
+		"Your changes to the edited message in the aside have not been saved.",
+	);
 	await answer(page, "Keep editing");
-	await expect(box).toHaveValue(changed);
+	await expect(editor).toHaveValue("Changed");
+	await expect(askDialog(page)).toHaveCount(0);
 
 	await ask(page, 1, "at", "length.");
 	await answer(page, "Discard changes");
+	const box = askMessageBox(page);
 	await expect(box).toHaveValue(asideDraftText("at length."));
 	await expect(box).toBeFocused();
 	await page.keyboard.type("?");
 	await expect(box).toHaveValue(`${asideDraftText("at length.")}?`);
+	await expect(editor).toHaveCount(0);
 
-	// Unchanged, the last one is replaced at once.
-	await page.keyboard.press("Backspace");
-	await ask(page, 0, "in", "short.");
-	await expect(box).toHaveValue(asideDraftText("in short."));
-	await expect(box).toBeFocused();
+	llm.reply("A new aside's answer");
+	await askDialog(page).getByRole("button", { name: "Send" }).click();
+	await expect(asideAssistantMessages(page)).toContainText(
+		"A new aside's answer",
+	);
 	await expect(question(page)).toHaveCount(0);
+	await waitForConversation(api, id);
 });
 
 test("another message's editor takes the focus after an edit was discarded for it", async ({
@@ -323,9 +289,9 @@ test("sending a new aside or an edit in it does not ask", async ({
 	const id = await openConversation(page, api);
 	const editor = await edit(userMessages(page).nth(1), "Changed");
 	await ask(page, 0, "in", "short.");
-	await asideMessageBox(page).fill("What is this?");
+	await askMessageBox(page).fill("What is this?");
 	llm.reply("A new aside's answer");
-	await asidePane(page).getByRole("button", { name: "Send" }).click();
+	await askDialog(page).getByRole("button", { name: "Send" }).click();
 	await expect(asideAssistantMessages(page)).toContainText(
 		"A new aside's answer",
 	);

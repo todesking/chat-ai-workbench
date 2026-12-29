@@ -11,12 +11,13 @@ export function takeFocus(element: HTMLElement): boolean {
 	return true;
 }
 
-// The same for a page's composer as the page opens. Not on touch screens, where
-// it would open the soft keyboard, nor when the user has gone to another field
-// while the page was loading.
+// The same, but not on touch screens, where it would open the soft keyboard.
+export function takeFocusWithoutKeyboard(element: HTMLElement): boolean {
+	return !window.matchMedia(NO_HOVER_QUERY).matches && takeFocus(element);
+}
+
+// The same for a page's composer as the page opens. Not when the user has gone
+// to another field while the page was loading.
 export function takeFocusOnOpening(element: HTMLElement): boolean {
-	if (window.matchMedia(NO_HOVER_QUERY).matches || inChosenField()) {
-		return false;
-	}
-	return takeFocus(element);
+	return !inChosenField() && takeFocusWithoutKeyboard(element);
 }

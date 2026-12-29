@@ -11,8 +11,10 @@ import { expect, test } from "../src/fixtures.ts";
 import { nextFrames } from "../src/selection.ts";
 import {
 	animationsFinished,
-	asideMessageBox,
+	asideAssistantMessages,
 	askButton,
+	askDialog,
+	askMessageBox,
 	assistantMessages,
 	expectFocusedAtEnd,
 	messageBox,
@@ -202,7 +204,7 @@ test.describe("on a touch screen", () => {
 		isMobile: true,
 	});
 
-	test("focuses the composer of no page opened, but that of a new aside", async ({
+	test("focuses the composer of no page opened, but that of a new aside's dialog", async ({
 		page,
 		api,
 		llm,
@@ -242,7 +244,14 @@ test.describe("on a touch screen", () => {
 				);
 			await expect(askButton(page)).toBeVisible();
 			await askButton(page).tap();
-			await expectFocusedAtEnd(asideMessageBox(page));
+			await expectFocusedAtEnd(askMessageBox(page));
+
+			// Sent, it leaves the reply in view without the soft keyboard.
+			llm.reply("Aside answer");
+			await askDialog(page).getByRole("button", { name: "Send" }).tap();
+			await expect(asideAssistantMessages(page)).toContainText("Aside answer");
+			await nextFrames(page);
+			await expect(page.locator("textarea:focus, input:focus")).toHaveCount(0);
 		});
 	});
 });

@@ -14,8 +14,8 @@ import { dragSelect } from "../src/selection.ts";
 import {
 	asideAssistantMessages,
 	asideDraftText,
-	asideMessageBox,
 	askButton,
+	askMessageBox,
 	assistantMessages,
 	mainThread,
 	send,
@@ -171,7 +171,7 @@ test("quotes the whole block of a selection in a diagram", async ({
 	const diagram = await openDiagram(page, api, llm);
 	await dragSelect(page, diagram, "Start", "Finish");
 	await askButton(page).click();
-	await expect(asideMessageBox(page)).toHaveValue(asideDraftText(FLOWCHART));
+	await expect(askMessageBox(page)).toHaveValue(asideDraftText(FLOWCHART));
 });
 
 function mermaid(...lines: string[]): string {

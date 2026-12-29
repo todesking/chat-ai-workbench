@@ -302,27 +302,21 @@ describe("Composer", () => {
 			expect(sessionStorage.length).toBe(0);
 		});
 
-		it("shows the draft of another key and keeps the text when a key is set", async () => {
+		it("shows the draft of another key", async () => {
 			updateDraft(OTHER_KEY, { text: "second" });
-			const composer = (draftKey: string | undefined) => (
+			const composer = (draftKey: string) => (
 				<Composer
 					submitKey="enter"
 					onSubmit={vi.fn(async () => {})}
 					draftKey={draftKey}
 				/>
 			);
-			const { rerender } = render(composer(undefined));
+			const { rerender } = render(composer(KEY));
 			await userEvent.type(message(), "unsaved");
-			rerender(composer(KEY));
-			expect(message()).toHaveValue("unsaved");
-			expect(readDraft(KEY)).toBeUndefined();
-			await userEvent.type(message(), "!");
-			expect(readDraft(KEY)?.text).toBe("unsaved!");
-
 			rerender(composer(OTHER_KEY));
 			expect(message()).toHaveValue("second");
 			rerender(composer(KEY));
-			expect(message()).toHaveValue("unsaved!");
+			expect(message()).toHaveValue("unsaved");
 		});
 
 		it("keeps working when sessionStorage throws", async () => {

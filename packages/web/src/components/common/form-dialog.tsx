@@ -5,7 +5,6 @@ import {
 	type ReactNode,
 	type RefObject,
 	useContext,
-	useLayoutEffect,
 	useRef,
 } from "react";
 import { Button } from "../ui/button.tsx";
@@ -19,6 +18,7 @@ import {
 } from "../ui/dialog.tsx";
 import { SubmitError } from "./submit-error.tsx";
 import {
+	type Changes,
 	type UnsavedChanges,
 	useConfirmDiscard,
 	useUnsavedChanges,
@@ -50,15 +50,9 @@ type FormProps = Pick<FrameProps, "size" | "onOpenChange" | "children"> & {
 	failureTitle: string | null;
 };
 
-// What the form tells the dialog around it, which asks before it closes.
-type OpenForm = {
-	changes: UnsavedChanges;
-	// The field the focus was in last.
-	field: RefObject<HTMLElement | null>;
-};
-
 type Frame = {
-	form: RefObject<OpenForm | null>;
+	// The changes in the dialog, which asks about them before it closes.
+	changes: RefObject<UnsavedChanges | null>;
 	// Closes the dialog at the user's wish.
 	close: () => void;
 };
@@ -66,8 +60,9 @@ type Frame = {
 const FrameContext = createContext<Frame | null>(null);
 
 // The open dialog around a `DialogForm`, for one that shows something else
-// before its form; others use `FormDialog`. Keep the form mounted from then on:
-// one that is gone does not close the dialog.
+// before its form, or around other input that calls `useDialogInput`; others use
+// `FormDialog`. Keep the form mounted from then on: one that is gone does not
+// close the dialog.
 export function DialogFrame({
 	title,
 	description,
@@ -75,20 +70,34 @@ export function DialogFrame({
 	onOpenChange,
 	children,
 }: FrameProps) {
-	const form = useRef<OpenForm | null>(null);
+	const changes = useRef<UnsavedChanges | null>(null);
+	// The field the focus was in last.
+	const field = useRef<HTMLElement | null>(null);
 	const confirmDiscard = useConfirmDiscard();
 
 	const close = () => {
-		if (!form.current?.changes.current.unsaved) {
+		if (!changes.current?.current.unsaved) {
 			onOpenChange(false);
 			return;
 		}
-		const { changes, field } = form.current;
 		// Gets the focus back, instead of the button pressed, when the user goes
 		// on editing.
 		field.current?.focus({ preventScroll: true });
 		// The form closes the dialog when its changes are discarded.
-		void confirmDiscard([changes]);
+		void confirmDiscard([changes.current]);
+	};
+
+	const trackField = ({ currentTarget, target }: FocusEvent) => {
+		if (
+			target instanceof HTMLElement &&
+			target !== currentTarget &&
+			// Not in a list opened from a field, which is in a portal.
+			currentTarget.contains(target) &&
+			target.closest("[data-slot=dialog-footer], [data-slot=dialog-close]") ===
+				null
+		) {
+			field.current = target;
+		}
 	};
 
 	return (
@@ -104,15 +113,25 @@ export function DialogFrame({
 				)}
 				// A stray click would lose the input.
 				onInteractOutside={(event) => event.preventDefault()}
+				onFocus={trackField}
 			>
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
-				<FrameContext value={{ form, close }}>{children}</FrameContext>
+				<FrameContext value={{ changes, close }}>{children}</FrameContext>
 			</DialogContent>
 		</Dialog>
 	);
+}
+
+// Has the `DialogFrame` around it ask about these changes before it closes, and
+// gives a function to close it so.
+export function useDialogInput(changes: Changes): () => void {
+	const frame = useContext(FrameContext);
+	if (frame === null) throw new Error("No DialogFrame");
+	useUnsavedChanges(changes, frame.changes);
+	return frame.close;
 }
 
 export function DialogForm({
@@ -131,34 +150,13 @@ export function DialogForm({
 		failureTitle,
 		onClose: () => onOpenChange(false),
 	});
-	const frame = useContext(FrameContext);
-	if (frame === null) throw new Error("No DialogFrame");
-	const { form, close } = frame;
-	const field = useRef<HTMLElement>(null);
-	const changes = useUnsavedChanges({
+	const close = useDialogInput({
 		// What is being submitted is not lost with the dialog.
 		unsaved: unsaved && !pending,
 		target,
 		// Also for a navigation that would leave the dialog open.
 		onDiscard: () => onOpenChange(false),
 	});
-	useLayoutEffect(() => {
-		form.current = { changes, field };
-		return () => {
-			form.current = null;
-		};
-	}, [form, changes]);
-
-	const trackField = ({ currentTarget, target }: FocusEvent) => {
-		if (
-			target instanceof HTMLElement &&
-			// Not in a list opened from a field, which is in a portal.
-			currentTarget.contains(target) &&
-			target.closest("[data-slot=dialog-footer]") === null
-		) {
-			field.current = target;
-		}
-	};
 
 	const large = size === "large";
 	const placement = large ? "mr-auto" : undefined;
@@ -180,7 +178,6 @@ export function DialogForm({
 				event.stopPropagation();
 				if (!submitDisabled) void submit();
 			}}
-			onFocus={trackField}
 		>
 			{large ? (
 				<div className="-mx-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-1">

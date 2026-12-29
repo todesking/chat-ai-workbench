@@ -6,13 +6,14 @@ import { conversationQuery } from "../../api/queries.ts";
 import type { Message } from "../../api/types.ts";
 import { toAnotherPage } from "../../components/common/unsaved-changes.tsx";
 import { useMounted } from "../../lib/use-mounted.ts";
-import { useAside, useShownAside } from "./aside/use-aside.ts";
+import { useAside } from "./aside/use-aside.ts";
 import { userMessageBody } from "./chat-api.ts";
 import { conversationDraftKey } from "./composer/composer-draft.ts";
 import { withoutFocus } from "./conversation-search.ts";
 import { hasStreamingReply, runningGeneration } from "./conversation-status.ts";
 import {
 	type AsideGroup,
+	asideBranch,
 	asideGroupsByReply,
 	childrenByParent,
 	visiblePath,
@@ -31,7 +32,7 @@ function streamingGenerations(path: readonly Message[]): string[] {
 
 // The state of a conversation page and the operations on it: the main
 // thread, shown from the active leaf (or `messageId`, the `?m=` focus), and
-// the aside pane, shown from `asideId` (`?aside=`) or a new aside's draft.
+// the aside pane, shown from `asideId` (`?aside=`).
 export function useConversationChat(
 	conversationId: string,
 	{ messageId, asideId }: { messageId?: string; asideId?: string } = {},
@@ -62,7 +63,10 @@ export function useConversationChat(
 	// `MessageView` depends on getting the same array until the messages change.
 	const asides = useMemo(() => asideGroupsByReply(messages), [messages]);
 
-	const shownAside = useShownAside(messages, asideId);
+	const shownAside = useMemo(
+		() => (asideId === undefined ? undefined : asideBranch(messages, asideId)),
+		[messages, asideId],
+	);
 
 	const refresh = () => {
 		void invalidateChanged(queryClient, {
@@ -73,7 +77,10 @@ export function useConversationChat(
 	};
 
 	const live = useGenerationStreams(
-		[...streamingGenerations(path), ...streamingGenerations(shownAside.path)],
+		[
+			...streamingGenerations(path),
+			...streamingGenerations(shownAside?.path ?? []),
+		],
 		refresh,
 	);
 	const shared: ThreadConversation = {
@@ -133,7 +140,9 @@ export function useConversationChat(
 		onRefresh: refresh,
 	});
 
-	const { pane, openAside, showAside, closeAside } = useAside(shownAside, {
+	const { pane, newAside, openAside, showAside, closeAside } = useAside({
+		asideId,
+		branch: shownAside,
 		conversation: shared,
 		queue,
 		byId,
@@ -147,6 +156,7 @@ export function useConversationChat(
 		children,
 		main,
 		pane,
+		newAside,
 		liveOf: (message: Message) =>
 			message.generation === null ? undefined : live[message.generation.id],
 		parentOf: (message: Message) =>

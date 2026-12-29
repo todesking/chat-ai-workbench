@@ -10,9 +10,9 @@ import { expect, test } from "../src/fixtures.ts";
 import { dragSelect } from "../src/selection.ts";
 import {
 	asideDraftText,
-	asideMessageBox,
 	asidePane,
 	askButton,
+	askMessageBox,
 	assistantMessages,
 	mainThread,
 } from "../src/ui.ts";
@@ -89,12 +89,12 @@ test("marks image links with an icon that is not part of the text", async ({
 	await dragSelect(page, mainThread(page), "the picture", "after");
 	await askButton(page).click();
 	const quote = `the picture ${IMAGE} after`;
-	await expect(asideMessageBox(page)).toHaveValue(asideDraftText(quote));
+	await expect(askMessageBox(page)).toHaveValue(asideDraftText(quote));
 
 	llm.reply("It is the harbour.");
-	await asideMessageBox(page).press("End");
-	await asideMessageBox(page).pressSequentially("Which one?");
-	await asideMessageBox(page).press("ControlOrMeta+Enter");
+	await askMessageBox(page).press("End");
+	await askMessageBox(page).pressSequentially("Which one?");
+	await askMessageBox(page).press("ControlOrMeta+Enter");
 	await expect(asidePane(page)).toContainText("It is the harbour.");
 	const mark = reply.locator("mark");
 	await expect(mark).toHaveText("the picture harbour view after");

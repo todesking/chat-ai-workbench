@@ -21,6 +21,8 @@ import {
 	animationsFinished,
 	asideAssistantMessages,
 	asidePane,
+	askButton,
+	askDialog,
 	assistantMessages,
 	composer,
 	mainThread,
@@ -556,6 +558,75 @@ test("stays at the end of a reply streaming in the aside pane", async ({
 		page.getByRole("complementary", { name: "Aside" }),
 	).toBeVisible();
 });
+
+for (const [place, replyOf] of [
+	["the main thread", assistantMessages],
+	["the aside itself", asideAssistantMessages],
+] as const) {
+	test(`shows the end of an aside sent from ${place} in place of one scrolled up`, async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const lines = (prefix: string) =>
+			Array.from({ length: 40 }, (_, i) => `${prefix} line ${i + 1}.`);
+		const conversation = await createConversation(api, { title: "Asides" });
+		llm.reply(lines("Main").join("\n\n"));
+		const posted = await sendMessage(api, conversation.id, null, "Question");
+		await waitForConversation(api, conversation.id);
+		llm.reply(lines("Aside").join("\n\n"));
+		const aside = await sendAside(
+			api,
+			conversation.id,
+			postedMessage(posted, "assistant").id,
+			"Main line 40.",
+			"Tell me more",
+		);
+		await waitForConversation(api, conversation.id);
+		await page.goto(
+			`/c/${conversation.id}?aside=${postedMessage(aside, "assistant").id}`,
+		);
+		const pane = asidePane(page);
+		await expect(asideAssistantMessages(page)).toContainText("line 40.");
+		await expectAtEnd(pane);
+		await wheel(page, pane, -10_000);
+		await expect.poll(() => pane.evaluate((e) => e.scrollTop)).toBe(0);
+
+		// Together with the question, higher than the pane.
+		await replyOf(page).evaluate((element) => {
+			const paragraphs = element.querySelectorAll("p");
+			const first = paragraphs[0];
+			const last = paragraphs[29];
+			if (first === undefined || last === undefined) {
+				throw new Error("Not rendered");
+			}
+			document
+				.getSelection()
+				?.setBaseAndExtent(first, 0, last, last.childNodes.length);
+		});
+		await askButton(page).click();
+		const stream = llm.replyStream();
+		await askDialog(page).getByRole("button", { name: "Send" }).click();
+		await stream.request;
+		const reply = asideAssistantMessages(page);
+		for (const part of ["First", "Second"]) {
+			await stream.send(`${lines(part).join("\n\n")}\n\n`);
+			await expect(reply).toContainText(`${part} line 40.`);
+			await expectAtEnd(pane);
+			await expect(reply.getByText(`${part} line 40.`)).toBeInViewport();
+		}
+
+		// Scrolled up in the new aside, it is left there.
+		await wheel(page, pane, -300);
+		await expect.poll(() => distanceFromEnd(pane)).toBeGreaterThan(200);
+		const top = await settledScrollTop(pane);
+		await stream.send("Last line.");
+		await expect(reply).toContainText("Last line.");
+		expect(await settledScrollTop(pane)).toBe(top);
+		await stream.finish();
+		await expect(reply).toHaveAttribute("aria-busy", "false");
+	});
+}
 
 test.describe("on a narrow screen", () => {
 	test.use({ viewport: { width: 600, height: 900 } });
