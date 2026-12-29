@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
 	documentTypeLabel,
+	documentTypeOptions,
 	formatChars,
 	hasNoText,
 	textPreview,
 } from "./project-documents.ts";
+
+describe("documentTypeOptions", () => {
+	it("adds the types other than Markdown and Text once", () => {
+		const labels = (...mediaTypes: string[]) =>
+			documentTypeOptions(mediaTypes).map((option) => option.label);
+		expect(labels("text/plain", "text/markdown")).toEqual(["Markdown", "Text"]);
+		expect(labels("application/json", "application/json")).toEqual([
+			"Markdown",
+			"Text",
+			"JSON",
+		]);
+	});
+});
 
 describe("documentTypeLabel", () => {
 	it("names known types and shows others as they are", () => {

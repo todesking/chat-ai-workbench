@@ -14,6 +14,16 @@ export function documentTypeLabel(mediaType: string): string {
 	return TYPE_LABELS.get(essence) ?? essence;
 }
 
+// The types to choose from for a text document: Markdown, Text and the others
+// given, such as the document's own.
+export function documentTypeOptions(
+	mediaTypes: readonly string[],
+): { value: string; label: string }[] {
+	return [...new Set(["text/markdown", "text/plain", ...mediaTypes])].map(
+		(value) => ({ value, label: documentTypeLabel(value) }),
+	);
+}
+
 export function formatChars(chars: number): string {
 	return `${chars.toLocaleString("en-US")} ${chars === 1 ? "char" : "chars"}`;
 }

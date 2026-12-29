@@ -164,6 +164,9 @@ describe("project documents", () => {
 			tab.getByRole("button", { name: "New text document" }),
 		);
 		const dialog = screen.getByRole("dialog", { name: "New text document" });
+		expect(dialog).toHaveAccessibleDescription(
+			/ending in \.md makes it Markdown, any other name Text/,
+		);
 		await userEvent.click(
 			within(dialog).getByRole("button", { name: "Create" }),
 		);

@@ -57,6 +57,21 @@ function patches(api: ReturnType<typeof mockApi>) {
 		.map((r) => ({ path: r.path, body: r.body }));
 }
 
+const typeField = () => screen.getByRole("combobox", { name: "Type" });
+
+async function openTypes(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(typeField());
+	return screen.getAllByRole("option").map((option) => option.textContent);
+}
+
+async function chooseType(
+	user: ReturnType<typeof userEvent.setup>,
+	name: string,
+) {
+	await user.click(typeField());
+	await user.click(screen.getByRole("option", { name }));
+}
+
 describe("project document page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -184,6 +199,127 @@ describe("project document page", () => {
 		await user.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() => expect(patches(api)).toHaveLength(1));
 		expect(patches(api)[0]?.body).toEqual({ text: "Hello!" });
+	});
+
+	it("changes the type alone, unless it is put back", async () => {
+		let current = memo();
+		const api = mockApi([
+			...routes(() => current),
+			[
+				"PATCH",
+				/^\/api\/projects\/pr1\/documents\/d1$/,
+				({ body }) => {
+					current = {
+						...current,
+						mediaType: member(body, "mediaType") ?? current.mediaType,
+					};
+					const { text: _, ...rest } = current;
+					return rest;
+				},
+			],
+		]);
+		await renderApp("/p/pr1/documents/d1");
+		const user = userEvent.setup();
+		const save = await screen.findByRole("button", { name: "Save" });
+		expect(typeField()).toHaveTextContent("Markdown");
+		expect(screen.getByText("5 chars")).toBeInTheDocument();
+		expect(await openTypes(user)).toEqual(["Markdown", "Text"]);
+		await user.click(screen.getByRole("option", { name: "Text" }));
+		expect(typeField()).toHaveTextContent("Text");
+		expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+		expect(save).toBeEnabled();
+
+		await chooseType(user, "Markdown");
+		expect(screen.queryByText(/Unsaved changes/)).toBeNull();
+		expect(save).toBeDisabled();
+
+		await chooseType(user, "Text");
+		await user.click(save);
+		await waitFor(() =>
+			expect(screen.queryByText(/Unsaved changes/)).toBeNull(),
+		);
+		expect(patches(api).map((p) => p.body)).toEqual([
+			{ mediaType: "text/plain" },
+		]);
+		expect(typeField()).toHaveTextContent("Text");
+		expect(save).toBeDisabled();
+	});
+
+	it("offers a type other than Markdown and Text while the document has it", async () => {
+		let current = memo({ mediaType: "application/json" });
+		const saving = deferred();
+		const api = mockApi([
+			...routes(() => current),
+			[
+				"PATCH",
+				/^\/api\/projects\/pr1\/documents\/d1$/,
+				async ({ body }) => {
+					if (patches(api).length === 1) await saving.promise;
+					current = {
+						...current,
+						mediaType: member(body, "mediaType") ?? current.mediaType,
+					};
+					const { text: _, ...rest } = current;
+					return rest;
+				},
+			],
+		]);
+		await renderApp("/p/pr1/documents/d1");
+		const user = userEvent.setup();
+		const save = await screen.findByRole("button", { name: "Save" });
+		expect(typeField()).toHaveTextContent("JSON");
+		expect(await openTypes(user)).toEqual(["Markdown", "Text", "JSON"]);
+		await user.click(screen.getByRole("option", { name: "Markdown" }));
+		await user.click(save);
+		await screen.findByRole("button", { name: "Saving…" });
+
+		// Put back while saving: an edit of the document's type to come.
+		await chooseType(user, "JSON");
+		saving.resolve();
+		await waitFor(() => expect(save).toBeEnabled());
+		expect(typeField()).toHaveTextContent("JSON");
+		await chooseType(user, "Markdown");
+		expect(save).toBeDisabled();
+		expect(await openTypes(user)).toEqual(["Markdown", "Text"]);
+		expect(patches(api).map((p) => p.body)).toEqual([
+			{ mediaType: "text/markdown" },
+		]);
+	});
+
+	it("follows changes to the type while editing the text, and the other way round", async () => {
+		let current = memo();
+		mockApi(routes(() => current));
+		await renderApp("/p/pr1/documents/d1");
+		const user = userEvent.setup();
+		const text = await screen.findByRole("textbox", { name: "Text" });
+		const refetch = () =>
+			appEvents().onEvent({ type: "project", projectId: "pr1" });
+		await user.type(text, "!");
+		current = { ...current, mediaType: "text/csv" };
+		refetch();
+		await waitFor(() => expect(typeField()).toHaveTextContent("CSV"));
+		expect(text).toHaveValue("Hello!");
+
+		await user.type(text, "{Backspace}");
+		await chooseType(user, "Text");
+		current = { ...current, text: "Elsewhere" };
+		refetch();
+		await waitFor(() => expect(text).toHaveValue("Elsewhere"));
+		expect(typeField()).toHaveTextContent("Text");
+		expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+	});
+
+	it("asks before leaving with an unsaved type", async () => {
+		mockApi(routes(() => memo()));
+		const { router } = await renderApp("/p/pr1/documents/d1");
+		const user = userEvent.setup();
+		const back = await screen.findByRole("link", { name: "Back to Research" });
+		await chooseType(user, "Text");
+		await user.click(back);
+		expect(
+			await screen.findByRole("dialog", { name: "Discard unsaved changes?" }),
+		).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/p/pr1/documents/d1");
 	});
 
 	it("compares the text regardless of the kind of line breaks", async () => {
@@ -476,6 +612,8 @@ describe("project document page", () => {
 		expect(text).toHaveValue("Page text.");
 		expect(text).toHaveAttribute("readonly");
 		expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull();
+		expect(screen.queryByRole("combobox")).toBeNull();
+		expect(screen.getByText("PDF · 10 chars")).toBeInTheDocument();
 		const original = screen.getByRole("link", { name: "Open original file" });
 		expect(original).toHaveAttribute("href", "/api/blobs/f2");
 		expect(original).toHaveAttribute("target", "_blank");

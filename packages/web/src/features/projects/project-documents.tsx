@@ -136,7 +136,7 @@ function NewDocumentDialog({
 	return (
 		<NameDialog
 			title="New text document"
-			description="Create an empty Markdown document and open it for editing."
+			description="Create an empty document and open it for editing. A name ending in .md makes it Markdown, any other name Text."
 			target="the new document"
 			maxLength={PROJECT_DOCUMENT_NAME_MAX_LENGTH}
 			failureTitle={(name) => `Could not create the document "${name}"`}
