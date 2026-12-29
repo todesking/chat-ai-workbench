@@ -739,8 +739,8 @@ test.describe("the header of a conversation opened from the search", () => {
 						expect(clear.right).toBeLessThanOrEqual(box.right);
 						expect(clear.bottom).toBeLessThanOrEqual(box.bottom);
 					}
-					// One line without a search, and the border.
-					expect(heights).toEqual([65]);
+					// One line without a search.
+					expect(heights).toEqual([52]);
 				}
 			}
 		});
