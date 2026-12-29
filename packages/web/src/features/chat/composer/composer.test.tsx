@@ -26,6 +26,7 @@ import {
 	readDraft,
 	updateDraft,
 } from "./composer-draft.ts";
+import { takeFocus } from "./take-focus.ts";
 
 const KEY = HOME_DRAFT_KEY;
 const OTHER_KEY = projectDraftKey("p1");
@@ -196,7 +197,7 @@ describe("Composer", () => {
 				submitKey="enter"
 				onSubmit={vi.fn(async () => {})}
 				initialText={"> quote\n\nWhy?"}
-				autoFocus
+				autoFocus={takeFocus}
 			/>,
 		);
 		const textbox = screen.getByRole("textbox", { name: "Message" });

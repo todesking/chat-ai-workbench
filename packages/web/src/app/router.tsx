@@ -14,6 +14,7 @@ import { validateConversationSearch } from "../features/chat/conversation-search
 import { HomePage } from "../features/chat/home-page.tsx";
 import { validateProjectSearch } from "../features/projects/project-search.ts";
 import { validateSearchPageSearch } from "../features/search/search-links.ts";
+import { forgetChosenField } from "../lib/chosen-field.ts";
 import { AppLayout } from "./app-layout.tsx";
 import { NotFoundPage } from "./not-found.tsx";
 import { SettingsLayout } from "./settings-layout.tsx";
@@ -183,7 +184,7 @@ export function createAppRouter(
 	queryClient: QueryClient,
 	options: { history?: Parameters<typeof createRouter>[0]["history"] } = {},
 ) {
-	return createRouter({
+	const router = createRouter({
 		routeTree,
 		context: { queryClient },
 		defaultPreload: "intent",
@@ -192,6 +193,10 @@ export function createAppRouter(
 		scrollToTopSelectors: [`#${MAIN_ID}`],
 		...options,
 	});
+	router.subscribe("onBeforeNavigate", ({ pathChanged }) => {
+		if (pathChanged) forgetChosenField();
+	});
+	return router;
 }
 
 declare module "@tanstack/react-router" {

@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 // Locators for the parts of the app that most specs use.
 
@@ -209,4 +209,21 @@ export async function animationsFinished(locator: Locator): Promise<void> {
 			element.getAnimations({ subtree: true }).map((a) => a.finished),
 		);
 	});
+}
+
+// Expects a text box to have the focus with the caret at the end.
+export async function expectFocusedAtEnd(box: Locator): Promise<void> {
+	await expect(box).toBeFocused();
+	const caret = await box.evaluate((element) =>
+		element instanceof HTMLTextAreaElement
+			? {
+					start: element.selectionStart,
+					end: element.selectionEnd,
+					length: element.value.length,
+				}
+			: null,
+	);
+	expect(caret).not.toBeNull();
+	expect(caret?.start).toBe(caret?.length);
+	expect(caret?.end).toBe(caret?.length);
 }

@@ -6,6 +6,7 @@ import { useUnsavedChanges } from "../../../components/common/unsaved-changes.ts
 import { Button } from "../../../components/ui/button.tsx";
 import { isEmptyPatch } from "../../settings/settings-patch.ts";
 import { asideComposerText } from "../chat-api.ts";
+import { takeFocus } from "../composer/take-focus.ts";
 import { ThreadComposer } from "../composer/thread-composer.tsx";
 import {
 	type ComposerInput,
@@ -58,7 +59,7 @@ export function AsideInputProvider({
 function AsideComposer(props: {
 	thread: Thread;
 	submitKey: SubmitKey;
-	autoFocus: boolean;
+	autoFocus: typeof takeFocus | undefined;
 }) {
 	const input = useContext(AsideInputContext);
 	if (input === null) throw new Error("No AsideInputProvider");
@@ -145,7 +146,7 @@ export function AsidePane({
 					key={pane.session}
 					thread={thread}
 					submitKey={context.submitKey}
-					autoFocus={pane.kind === "draft"}
+					autoFocus={pane.kind === "draft" ? takeFocus : undefined}
 				/>
 			</div>
 		</div>
