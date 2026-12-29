@@ -81,6 +81,9 @@ export function AsidePane({
 		thread.leafLive?.content,
 		thread.generatingId !== null,
 		fresh,
+		undefined,
+		undefined,
+		pane.createdId,
 	);
 	// Written on this pane's box, so the replies in it stick above its own
 	// composer.

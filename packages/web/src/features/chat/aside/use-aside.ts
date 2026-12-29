@@ -53,6 +53,8 @@ export type AsidePane = {
 		isLostBy: (navigation: Navigation) => boolean;
 		changes: RefObject<UnsavedChanges | null>;
 	};
+	// The leaf of the aside, while it is the one that was just created.
+	createdId: string | undefined;
 	// For the pane's composer when it is shown.
 	focusCreated: (textarea: HTMLElement) => boolean;
 };
@@ -87,6 +89,7 @@ export function useAside({
 }: AsideOptions) {
 	const [session, setSession] = useState(0);
 	const [asked, setAsked] = useState<AsideSource | null>(null);
+	const [createdId, setCreatedId] = useState<string>();
 	const showLeaf = (leafId: string | undefined, replace = false) =>
 		setSearch((search) => withAside(search, leafId), replace);
 
@@ -169,6 +172,8 @@ export function useAside({
 						isLostBy: isInputLostBy,
 						changes: inputChanges,
 					},
+					// The URL is about it only some time after its creation.
+					createdId: asideId === createdId ? createdId : undefined,
 					focusCreated,
 				};
 
@@ -180,6 +185,7 @@ export function useAside({
 			setAsked(null);
 			reset();
 			created.current = true;
+			setCreatedId(leafId);
 			void showLeaf(leafId, true);
 		},
 		onClose: () => setAsked(null),

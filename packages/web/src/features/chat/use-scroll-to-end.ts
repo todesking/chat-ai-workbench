@@ -163,6 +163,9 @@ export function keepMessageInPlace(article: HTMLElement): void {
 // of the end when the thread is opened. Another one given before the user's
 // first input in the thread takes its place.
 //
+// `created`, a new thread that has taken the place of the one shown, is
+// scrolled to its end as when messages are added: it may have as many.
+//
 // Until the messages are `fresh` for the first time, as a cached conversation
 // may miss the latest ones, new messages leave a restored position or a search
 // hit being kept.
@@ -173,6 +176,7 @@ export function useScrollToEnd(
 	fresh: boolean,
 	restore?: ThreadPosition,
 	openAt?: string,
+	created?: string,
 ) {
 	const end = useRef<HTMLDivElement | null>(null);
 	const follow = useRef<Follow>({
@@ -189,6 +193,7 @@ export function useScrollToEnd(
 		settling: true,
 	});
 	const lastCount = useRef(0);
+	const lastCreated = useRef<string | undefined>(undefined);
 	const restored = useRef<ThreadPosition | undefined>(undefined);
 	const openedAt = useRef<string | undefined>(undefined);
 
@@ -241,7 +246,9 @@ export function useScrollToEnd(
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: contentVersion only triggers the effect
 	useLayoutEffect(() => {
-		const added = messageCount !== lastCount.current;
+		const replaced = created !== undefined && created !== lastCreated.current;
+		if (replaced) lastCreated.current = created;
+		const added = messageCount !== lastCount.current || replaced;
 		lastCount.current = messageCount;
 		const state = follow.current;
 		state.generating = generating;
@@ -285,7 +292,7 @@ export function useScrollToEnd(
 		} else if (added || state.pinned) {
 			scrollToEnd(state, scroller);
 		}
-	}, [messageCount, contentVersion, generating, restore, openAt]);
+	}, [messageCount, contentVersion, generating, restore, openAt, created]);
 
 	// After the effect above, as the messages a refetch adds come with its end.
 	useLayoutEffect(() => {
