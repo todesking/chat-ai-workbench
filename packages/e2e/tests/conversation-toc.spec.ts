@@ -286,6 +286,9 @@ test.describe("the table of contents", () => {
 		await send(page, "Write more");
 		await stream.request;
 		const message = assistantMessages(page).last();
+		// The thread goes to its end as the sent message and the reply are added,
+		// which may be after the request.
+		await expect(message).toHaveAttribute("aria-busy", "true");
 		const section = (n: number) =>
 			`## New ${n}\n\nText ${n}, ${"with enough words to wrap over a few lines of the thread ".repeat(4)}\n\n`;
 		const entry = (name: string) =>
