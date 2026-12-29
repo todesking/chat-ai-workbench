@@ -697,6 +697,107 @@ async function expectFocusedAtEnd(box: Locator): Promise<void> {
 	expect(caret?.end).toBe(caret?.length);
 }
 
+test.describe("on a touch screen", () => {
+	test.use({
+		hasTouch: true,
+		// For the code block's copy button.
+		permissions: ["clipboard-read", "clipboard-write"],
+	});
+
+	// Selects `word` in the reply with Ask shown, as a long press leaves it
+	// (the headless shell selects nothing on one).
+	async function selectWord(page: Page, message: Locator, word: string) {
+		await textPoint(message, word, "start", { center: true });
+		await message.getByText(word).evaluate((element, word) => {
+			const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+				const start = node.textContent?.indexOf(word) ?? -1;
+				if (start === -1) continue;
+				document
+					.getSelection()
+					?.setBaseAndExtent(node, start, node, start + word.length);
+				return;
+			}
+			throw new Error(`Text not found: ${word}`);
+		}, word);
+		await expect(askButton(page)).toBeVisible();
+		await animationsFinished(askPopover(page));
+		expect(await selectedText(page)).toBe(word);
+	}
+
+	test("clears the selection with a tap elsewhere, but not with a scroll or a tap on it", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { message } = await openReply(page, api, llm);
+		// Keeps Chromium from clearing the selection by itself, as Safari on iOS
+		// does not.
+		await page.evaluate(() =>
+			document.addEventListener("mousedown", (event) => event.preventDefault()),
+		);
+
+		await test.step("a tap on other text", async () => {
+			await selectWord(page, message, "several");
+			const other = await textPoint(message, "Plain", "start");
+			await page.touchscreen.tap(other.x, other.y);
+			await expect(askButton(page)).toHaveCount(0);
+			expect(await selectedText(page)).toBe("");
+		});
+
+		await test.step("a tap on a button, which still works", async () => {
+			await selectWord(page, message, "Dollar");
+			await message.getByRole("button", { name: "Copy code" }).tap();
+			await expect(
+				message.getByRole("button", { name: "Copied" }),
+			).toBeVisible();
+			await expect(askButton(page)).toHaveCount(0);
+			expect(await selectedText(page)).toBe("");
+		});
+
+		await test.step("a tap on the selection", async () => {
+			await selectWord(page, message, "several");
+			const word = await textPoint(message, "several", "end");
+			await page.touchscreen.tap(word.x, word.y);
+			await nextFrames(page);
+			expect(await selectedText(page)).toBe("several");
+			await expect(askButton(page)).toBeVisible();
+		});
+
+		await test.step("a scroll", async () => {
+			const main = mainThread(page);
+			const scrollTop = () => main.evaluate((e) => e.scrollTop);
+			const top = await scrollTop();
+			const { x, y } = await textPoint(message, "Plain", "start");
+			const cdp = await page.context().newCDPSession(page);
+			await cdp.send("Input.dispatchTouchEvent", {
+				type: "touchStart",
+				touchPoints: [{ x, y }],
+			});
+			for (const dy of [20, 60, 100]) {
+				await cdp.send("Input.dispatchTouchEvent", {
+					type: "touchMove",
+					touchPoints: [{ x, y: y + dy }],
+				});
+			}
+			await cdp.send("Input.dispatchTouchEvent", {
+				type: "touchEnd",
+				touchPoints: [],
+			});
+			await expect.poll(scrollTop).toBeLessThan(top - 40);
+			expect(await selectedText(page)).toBe("several");
+			await expect(askButton(page)).toBeVisible();
+		});
+
+		await test.step("a tap on Ask", async () => {
+			await askButton(page).tap();
+			await expect(asideMessageBox(page)).toHaveValue(
+				asideDraftText("several"),
+			);
+		});
+	});
+});
+
 test.describe("on a narrow screen", () => {
 	test.use({ viewport: { width: 800, height: 900 } });
 

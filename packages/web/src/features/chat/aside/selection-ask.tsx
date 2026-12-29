@@ -9,6 +9,14 @@ import {
 	PopoverContent,
 } from "../../../components/ui/popover.tsx";
 import { useAsideOpener } from "./aside-opener.ts";
+import { clearSelectionOnTap } from "./clear-selection-on-tap.ts";
+
+// How long the selection has to stay the same to be taken as finished while a
+// touch seems to be pressed.
+const SETTLED_MS = 300;
+// The same for a touch that has not changed it: longer than a long press takes
+// to select.
+const UNCHANGED_MS = 1000;
 
 type Anchor = {
 	getBoundingClientRect: () => DOMRect;
@@ -73,25 +81,42 @@ export function SelectionAsk() {
 		// True while a pointer is pressed, so that a selection being dragged
 		// out is not interrupted by the button; it is shown on release.
 		let selecting = false;
+		// Safari on iOS may tell nothing of the end of a touch that selects, so
+		// the button is then also shown once the selection has settled.
+		let touching = false;
+		let settling: number | undefined;
 		const update = () => setTarget(selectionTarget(document.getSelection()));
+		const updateAfter = (delay: number) => {
+			window.clearTimeout(settling);
+			settling = window.setTimeout(update, delay);
+		};
+		const endSelecting = () => {
+			selecting = false;
+			window.clearTimeout(settling);
+		};
+		const isInContent = (target: EventTarget | null) =>
+			target instanceof Node && contentRef.current?.contains(target) === true;
 		const onSelectionChange = () => {
-			if (!selecting) update();
+			if (!selecting) {
+				update();
+			} else if (touching) {
+				setTarget(null);
+				updateAfter(SETTLED_MS);
+			}
 		};
 		const onPointerDown = (event: PointerEvent) => {
 			if (event.button !== 0) return;
+			endSelecting();
 			// Pressing the button itself must not hide it.
-			if (
-				event.target instanceof Node &&
-				contentRef.current?.contains(event.target)
-			) {
-				return;
-			}
+			if (isInContent(event.target)) return;
 			selecting = true;
+			touching = event.pointerType === "touch";
 			setTarget(null);
+			if (touching) updateAfter(UNCHANGED_MS);
 		};
 		const onPointerEnd = () => {
 			if (!selecting) return;
-			selecting = false;
+			endSelecting();
 			update();
 		};
 		// There may be a selection already.
@@ -102,7 +127,10 @@ export function SelectionAsk() {
 		window.addEventListener("pointerup", onPointerEnd);
 		window.addEventListener("pointercancel", onPointerEnd);
 		window.addEventListener("blur", onPointerEnd);
+		const stopClearing = clearSelectionOnTap(isInContent);
 		return () => {
+			stopClearing();
+			window.clearTimeout(settling);
 			document.removeEventListener("selectionchange", onSelectionChange);
 			document.removeEventListener("pointerdown", onPointerDown);
 			window.removeEventListener("pointerup", onPointerEnd);
