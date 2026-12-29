@@ -34,13 +34,11 @@ export async function recordFrames(
 				frames: [],
 			};
 			window.e2eFrames = record;
-			// Reads after the frame's layout effects and paint.
-			const channel = new MessageChannel();
 			let started = () => {};
 			const firstRead = new Promise<void>((resolve) => {
 				started = resolve;
 			});
-			channel.port1.onmessage = () => {
+			const read = () => {
 				if (record.stopped) return;
 				const element = document.querySelector(selector);
 				if (element !== null) {
@@ -67,7 +65,17 @@ export async function recordFrames(
 				started();
 				requestAnimationFrame(next);
 			};
-			const next = () => channel.port2.postMessage(null);
+			// Reads right before the frame is painted: a new observer is called in
+			// the frame it is made in, after those of the page, which may still
+			// correct what the last task has changed. A task after the frame could
+			// read the changes of another one before they are corrected.
+			const next = () => {
+				const observer = new ResizeObserver(() => {
+					observer.disconnect();
+					read();
+				});
+				observer.observe(document.documentElement);
+			};
 			requestAnimationFrame(next);
 			await firstRead;
 		},
