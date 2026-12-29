@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createQueryClient } from "../api/query-client.ts";
+import { holdColorSchemeWhileHidden } from "../lib/hold-color-scheme.ts";
 import { createAppRouter } from "./router.tsx";
 import "../index.css";
 
@@ -10,6 +11,8 @@ const root = document.getElementById("root");
 if (!root) {
 	throw new Error("Root element not found");
 }
+
+holdColorSchemeWhileHidden();
 
 const queryClient = createQueryClient();
 const router = createAppRouter(queryClient);
