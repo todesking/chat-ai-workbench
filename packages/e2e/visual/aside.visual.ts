@@ -15,6 +15,8 @@ import {
 	asidePane,
 	asideUserMessages,
 	askButton,
+	askDialog,
+	askMessageBox,
 	assistantMessages,
 	mainThread,
 	userMessages,
@@ -149,6 +151,55 @@ scene(
 			around: [mainThread(page).locator("form")],
 			margin: 60,
 		});
+	},
+);
+
+scene(
+	"ask-dialog",
+	{
+		checks: [
+			"The dialog is whole and in the middle, over the dimmed page, with its title, its description and its close button apart from each other.",
+			"The composer in it looks like the one of the conversation: the text box over a row with the attach button, the preset, the settings and Send, with nothing cut off or overlapping.",
+			"In the image opened, the dialog is only as high as the quote and the question need.",
+			"In the image long, the names of both files are readable above the text, the end of the question is in view, and the reason of the failure is in red under the composer, within the dialog.",
+		],
+	},
+	async (context) => {
+		const { page, shot } = context;
+		const { message } = await openReply(context, paragraphs(12), {
+			title: "Ferries",
+		});
+		const ask = async (from: string, to: string) => {
+			await mainThread(page).evaluate((e) => e.scrollTo(0, 0));
+			await dragSelect(page, message, from, to);
+			await askButton(page).click();
+			await expect(askMessageBox(page)).toBeFocused();
+		};
+		await ask("Paragraph 1:", "the harbour");
+		await shot("opened");
+		await page.keyboard.press("Escape");
+		await expect(askDialog(page)).toHaveCount(0);
+
+		await ask("Paragraph 1:", "Paragraph 4: the ferries");
+		await askDialog(page)
+			.getByLabel("Files to attach")
+			.setInputFiles(
+				["timetable-of-the-winter.txt", "prices.txt"].map((name) => ({
+					name,
+					mimeType: "text/plain",
+					buffer: Buffer.from("Ferries"),
+				})),
+			);
+		await page.route("**/api/conversations/*/messages", (route) =>
+			route.fulfill({
+				status: 500,
+				json: { error: { code: "internal", message: "The disk is full." } },
+			}),
+		);
+		await askDialog(page).getByRole("button", { name: "Send" }).click();
+		await expect(askDialog(page).getByRole("alert")).toBeVisible();
+		await askMessageBox(page).focus();
+		await shot("long");
 	},
 );
 
