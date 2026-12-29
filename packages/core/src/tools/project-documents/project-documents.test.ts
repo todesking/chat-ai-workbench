@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Db, openMemoryDatabase } from "../../db/database.ts";
 import { createProject } from "../../db/projects.ts";
 import {
+	changeProjectDocumentType,
 	createTextProjectDocument,
 	uploadProjectDocument,
 } from "../../projects/documents.ts";
@@ -134,6 +135,17 @@ describe("read_project_document", () => {
 			body: { blobHash: expect.any(String), mediaType: "text/markdown" },
 		});
 		expect(ctx.blobText(result.body?.blobHash ?? "")).toBe("# Title\nbody");
+	});
+
+	it("returns the text as the media type the document was changed to", async () => {
+		const memo = addText("memo.txt", "# Title");
+		expect((await read({ documentId: memo.id })).body?.mediaType).toBe(
+			"text/plain",
+		);
+		changeProjectDocumentType(db, projectId, memo.id, "text/markdown");
+		expect((await read({ documentId: memo.id })).body?.mediaType).toBe(
+			"text/markdown",
+		);
 	});
 
 	it("returns the text of a PDF as text/plain", async () => {

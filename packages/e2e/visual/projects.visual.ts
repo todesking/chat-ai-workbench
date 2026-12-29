@@ -322,7 +322,9 @@ scene(
 		checks: [
 			"Save is centered in its button, whose padding does not look out of place next to the title and Open original file.",
 			"While saving, the button is dimmed and reads Saving…, on one line without other letters showing through.",
-			"The title, the link back, the buttons and the name field are at the same places before and while saving.",
+			"The title, the link back, the buttons and the fields are at the same places before and while saving.",
+			"The text document has a Type field reading Text under Name, as wide and high as it, with its arrow at the right end and even space around it; the line under it tells the length without the type.",
+			"The PDF has no Type field, and the line under Name tells that it is a PDF.",
 		],
 		views: ["light-wide", "dark-narrow"],
 	},
@@ -344,6 +346,7 @@ scene(
 				page.getByRole("link", { name: `Back to ${LONG_PROJECT}` }),
 				page.locator("button[type=submit]"),
 				input,
+				page.getByText(/\d chars/),
 			];
 			await shot(kind, { around });
 			await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -360,9 +363,10 @@ scene(
 	{
 		checks: [
 			"With the name just cleared, its field is not red, and Save is not dimmed.",
-			"After Save, Required is in red under the field, whose border is red.",
+			"After Save, Required is in red under the field, whose border is red, clear of the label of the Type field below, which is not red.",
+			"The Type field and the text field are as wide as the name field, with their labels aligned at the left.",
+			"The open list of types is within the screen, with Markdown and Text readable and Text marked as chosen.",
 		],
-		views: ["light-wide", "dark-narrow"],
 	},
 	async ({ api, page, shot }) => {
 		const { id } = await createProject(api, "Survey");
@@ -374,6 +378,9 @@ scene(
 		await page.getByRole("button", { name: "Save", exact: true }).click();
 		await expect(page.getByText("Required")).toBeVisible();
 		await shot("saved");
+		await page.getByRole("combobox", { name: "Type" }).click();
+		await expect(page.getByRole("option", { name: "Markdown" })).toBeVisible();
+		await shot("types");
 	},
 );
 

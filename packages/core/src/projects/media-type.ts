@@ -25,6 +25,11 @@ export function documentMediaType(
 	);
 }
 
+// The media type of a document created as text without one.
+export function defaultTextMediaType(name: string): string {
+	return /\.md$/i.test(name) ? "text/markdown" : "text/plain";
+}
+
 // The media type of a text document created or given as text. Throws
 // DocumentError unsupported_media_type for types other than text.
 export function textDocumentMediaType(mediaType: string): string {

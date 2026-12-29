@@ -165,7 +165,7 @@ const createDocumentRoute = createRoute({
 	tags,
 	summary: "Create a text document",
 	description:
-		"Fails with 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
+		"Without `mediaType`, the name tells the type: Markdown when it ends in `.md`, plain text otherwise. Fails with 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 	request: {
 		params: IdParamSchema,
 		body: jsonBody(CreateProjectDocumentBodySchema),
@@ -226,9 +226,9 @@ const updateDocumentRoute = createRoute({
 	method: "patch",
 	path: "/projects/{id}/documents/{documentId}",
 	tags,
-	summary: "Rename a document or replace the text of a text document",
+	summary: "Rename a document, or change the text or type of a text document",
 	description:
-		"Fails with 409 document_not_editable when `text` is given for a document that is not text (a PDF), changing nothing, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
+		"Changes all the given fields, or nothing when it fails. A new name does not change the type. Fails with 409 document_not_editable when `text` or `mediaType` is given for a document that is not text (a PDF), 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 	request: {
 		params: ProjectDocumentParamSchema,
 		body: jsonBody(UpdateProjectDocumentBodySchema),

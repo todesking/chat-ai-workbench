@@ -21,6 +21,7 @@ import {
 } from "../../components/common/load-error.tsx";
 import { Page, Placeholder } from "../../components/common/page.tsx";
 import { SaveButton } from "../../components/common/save-button.tsx";
+import { SelectField } from "../../components/common/select-field.tsx";
 import { TextLink } from "../../components/common/text-link.tsx";
 import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -28,6 +29,7 @@ import { Textarea } from "../../components/ui/textarea.tsx";
 import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
 import {
 	documentTypeLabel,
+	documentTypeOptions,
 	formatChars,
 	hasNoText,
 } from "../../lib/project-documents.ts";
@@ -63,7 +65,7 @@ function BackLink({ projectId }: { projectId: string }) {
 }
 
 // Only the edited fields; the others follow the fetched document.
-type Draft = { name?: string; text?: string };
+type Draft = { name?: string; mediaType?: string; text?: string };
 
 function DocumentEditor({
 	document: loaded,
@@ -84,13 +86,22 @@ function DocumentEditor({
 	const [submitted, setSubmitted] = useState(false);
 	const saved = {
 		name: document.name,
+		mediaType: document.mediaType,
 		text: normalizeLineBreaks(document.text),
 	};
 	const name = draft.name ?? saved.name;
+	const mediaType = draft.mediaType ?? saved.mediaType;
 	const text = draft.text ?? saved.text;
 	const changes: Draft = {};
 	if (draft.name !== undefined && draft.name.trim() !== document.name) {
 		changes.name = draft.name.trim();
+	}
+	if (
+		document.editable &&
+		draft.mediaType !== undefined &&
+		draft.mediaType !== saved.mediaType
+	) {
+		changes.mediaType = draft.mediaType;
 	}
 	if (
 		document.editable &&
@@ -144,6 +155,7 @@ function DocumentEditor({
 					setDraft((current) => {
 						const next = { ...current };
 						if (next.name === draft.name) delete next.name;
+						if (next.mediaType === draft.mediaType) delete next.mediaType;
 						if (next.text === draft.text) delete next.text;
 						return next;
 					});
@@ -206,8 +218,16 @@ function DocumentEditor({
 					value={name}
 					onChange={(value) => edit("name", value)}
 				/>
+				{document.editable && (
+					<SelectField
+						label="Type"
+						options={documentTypeOptions([saved.mediaType, mediaType])}
+						value={mediaType}
+						onChange={(value) => edit("mediaType", value)}
+					/>
+				)}
 				<p className="text-xs text-muted-foreground">
-					{documentTypeLabel(document.mediaType)} ·{" "}
+					{!document.editable && `${documentTypeLabel(document.mediaType)} · `}
 					{formatChars(document.chars)}
 					{unsaved && " · Unsaved changes"}
 				</p>

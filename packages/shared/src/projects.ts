@@ -119,7 +119,8 @@ export const CreateProjectDocumentBodySchema = z
 		name: DocumentNameSchema,
 		text: z.string(),
 		mediaType: z.string().min(1).optional().meta({
-			description: "A text media type (default: text/markdown)",
+			description:
+				"A text media type (default: `text/markdown` for a name ending in `.md`, in any case, and `text/plain` for others)",
 		}),
 	})
 	.meta({ id: "CreateProjectDocumentBody" });
@@ -141,6 +142,10 @@ export const UpdateProjectDocumentBodySchema = z
 		text: z.string().optional().meta({
 			description:
 				"The new text, for text documents only (409 document_not_editable for others)",
+		}),
+		mediaType: z.string().min(1).optional().meta({
+			description:
+				"The new media type, a text one, for text documents only (409 document_not_editable for others)",
 		}),
 	})
 	.meta({ id: "UpdateProjectDocumentBody" });
