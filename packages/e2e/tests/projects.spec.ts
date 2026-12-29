@@ -397,7 +397,8 @@ test("edits and uploads documents that chats in the project read", async ({
 		.fill("# Roses\n\nThe secret word is marigold.");
 	await save.click();
 	await expect(save).toBeDisabled();
-	await expect(page.getByText("Markdown · 37 chars")).toBeVisible();
+	await expect(page.getByText("37 chars", { exact: true })).toBeVisible();
+	await expect(page.getByRole("combobox", { name: "Type" })).toHaveText("Text");
 	const saved = await parseResponse(
 		api.api.projects[":id"].documents[":documentId"].$get({
 			param: { id: project.id, documentId },
@@ -454,6 +455,54 @@ test("edits and uploads documents that chats in the project read", async ({
 	await expect(
 		context.getByRole("list", { name: "Document tools" }),
 	).toContainText("read_project_document");
+});
+
+test("tells a new document's type by its name and changes it on its page", async ({
+	page,
+	api,
+}) => {
+	const { id } = await createProject(api, "Garden");
+	const documents = page.getByRole("table", { name: "Documents" });
+	const typeOf = (name: string) =>
+		documents
+			.getByRole("row")
+			.filter({ hasText: name })
+			.getByRole("cell")
+			.nth(1);
+	const type = page.getByRole("combobox", { name: "Type" });
+	const back = page.getByRole("link", { name: "Back to Garden" });
+	await page.goto(`/p/${id}?tab=documents`);
+	for (const [name, label] of [
+		["roses.md", "Markdown"],
+		["tulips.txt", "Text"],
+	] as const) {
+		await page.getByRole("button", { name: "New text document" }).click();
+		const create = page.getByRole("dialog", { name: "New text document" });
+		await create.getByRole("textbox", { name: "Name" }).fill(name);
+		await create.getByRole("button", { name: "Create" }).click();
+		await expect(page.getByRole("heading", { name })).toBeVisible();
+		await expect(type).toHaveText(label);
+		await back.click();
+		await expect(typeOf(name)).toHaveText(label);
+	}
+
+	await documents.getByRole("link", { name: "tulips.txt" }).click();
+	const save = page.getByRole("button", { name: "Save", exact: true });
+	await expect(save).toBeDisabled();
+	await type.focus();
+	await page.keyboard.press("Enter");
+	await expect(page.getByRole("option", { name: "Text" })).toBeFocused();
+	await page.keyboard.press("ArrowUp");
+	// The list moves the focus only after a timeout.
+	await expect(page.getByRole("option", { name: "Markdown" })).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(type).toHaveText("Markdown");
+	await expect(type).toBeFocused();
+	await save.click();
+	await expect(save).toBeDisabled();
+	await back.click();
+	await expect(typeOf("tulips.txt")).toHaveText("Markdown");
+	await expect(typeOf("roses.md")).toHaveText("Markdown");
 });
 
 // The server runs in a child process to see all it prints.
