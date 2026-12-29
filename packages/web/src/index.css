@@ -189,6 +189,19 @@
 	);
 }
 
+/* Scrolled into view above a soft keyboard (see lib/fit-above-keyboard.ts), it
+   is not left under the thread's sticky header or composer. */
+@utility scroll-clear-of-bars {
+	[data-above-keyboard] & {
+		scroll-margin-block: calc(
+				var(--thread-header-height, 0px) +
+				var(--spacing) *
+				2
+			)
+			calc(var(--composer-height, 0px) + var(--spacing) * 2);
+	}
+}
+
 /* Smaller Markdown for tool bodies, so that their headings do not read as
    part of the reply. Descendant selectors outweigh the Markdown components'
    own size and margin classes (but not their `first:` / `last:` ones). */
