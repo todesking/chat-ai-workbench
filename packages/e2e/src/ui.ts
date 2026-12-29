@@ -6,6 +6,11 @@ export function sidebar(page: Page): Locator {
 	return page.getByRole("region", { name: "Conversations" });
 }
 
+// What is dragged to change the width of the sidebar beside the page.
+export function sidebarEdge(page: Page): Locator {
+	return page.getByRole("separator", { name: "Edge of the sidebar" });
+}
+
 // The sidebar's projects section, with its links, the fold button
 // ("Projects") and "New project".
 export function projectsSection(page: Page): Locator {

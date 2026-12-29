@@ -7,13 +7,14 @@ import {
 	waitForConversation,
 } from "../src/api.ts";
 import { expect } from "../src/fixtures.ts";
-import { type SceneContext, scene } from "../src/scene.ts";
+import { openReply, type SceneContext, scene } from "../src/scene.ts";
 import {
 	chooseConversationAction,
 	conversationActions,
 	mainThread,
 	projectsSection,
 	sidebar,
+	sidebarEdge,
 } from "../src/ui.ts";
 
 const LONG_TITLE =
@@ -132,6 +133,52 @@ scene(
 		await shot("middle", area);
 		await list.evaluate((e) => e.scrollTo(0, e.scrollHeight));
 		await shot("end", area);
+	},
+);
+
+scene(
+	"width",
+	{
+		checks: [
+			"In the images `narrowest` and `widest`, the sidebar's parts (button, search box, projects, conversations, links) all reach from its left padding to the same, equal padding at its right.",
+			"In `narrowest`, the search box's placeholder, the headings and the links at the bottom are whole; long titles and names are cut off with an ellipsis within their rows.",
+			"In `widest`, the long titles show more of their text than in `narrowest`, and the page beside the sidebar is laid out in the rest of the window: its heading, messages and composer are whole and not covered.",
+			"In both, a thin line parts the sidebar from the page, without a mark on it.",
+			"In the images `hover` and `dragging`, the line between the sidebar and the page stands out from top to bottom by its color, and nothing else has changed: no text is selected or covered.",
+		],
+		views: ["light-wide", "dark-wide"],
+	},
+	async (context) => {
+		const { api, page, shot } = context;
+		const project = await createProject(api, LONG_PROJECT);
+		await createProject(api, "Garden");
+		await createConversation(api, { title: LONG_TITLE });
+		await createConversation(api, { title: "Short title" });
+		await createConversation(api, {
+			title: `Labelled: ${LONG_TITLE}`,
+			projectId: project.id,
+		});
+		await openReply(context, `${LONG_TITLE} `.repeat(8), { title: LONG_TITLE });
+		await expect(sidebar(page).getByRole("listitem")).toHaveCount(4);
+		const edge = sidebarEdge(page);
+		const dragTo = async (x: number) => {
+			await edge.hover();
+			await page.mouse.down();
+			await page.mouse.move(x, 450, { steps: 4 });
+		};
+		await dragTo(100);
+		await page.mouse.up();
+		await page.mouse.move(700, 450);
+		await expect(edge.locator("> div").first()).toHaveCSS("opacity", "0");
+		await shot("narrowest");
+		await edge.hover();
+		await shot("hover", { around: [edge], margin: 200 });
+		await dragTo(900);
+		await shot("dragging");
+		await page.mouse.up();
+		await page.mouse.move(700, 450);
+		await expect(edge.locator("> div").first()).toHaveCSS("opacity", "0");
+		await shot("widest");
 	},
 );
 

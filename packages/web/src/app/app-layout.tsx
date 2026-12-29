@@ -12,6 +12,7 @@ import { APP_NAME } from "../lib/document-title.ts";
 import { fitAboveKeyboard } from "../lib/fit-above-keyboard.ts";
 import { SIDEBAR_INLINE_QUERY, useMediaQuery } from "../lib/use-media-query.ts";
 import { ConfigBanner } from "./config-banner.tsx";
+import { ResizableSidebar } from "./resizable-sidebar.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useAppEvents } from "./use-app-events.ts";
 import {
@@ -39,7 +40,11 @@ export function AppLayout() {
 							    of it, in the providers above. */}
 							{!inline && <NarrowHeader />}
 							<div className="flex min-h-0 flex-1">
-								{inline && <Sidebar />}
+								{inline && (
+									<ResizableSidebar>
+										<Sidebar />
+									</ResizableSidebar>
+								)}
 								<main
 									ref={main}
 									id={MAIN_ID}
@@ -100,7 +105,7 @@ function NarrowHeader() {
 					<p className="flex h-12 shrink-0 items-center px-3 text-sm font-medium text-sidebar-foreground">
 						{APP_NAME}
 					</p>
-					<Sidebar className="min-h-0 w-full flex-1 border-r-0 pt-0" />
+					<Sidebar className="min-h-0 flex-1 border-r-0 pt-0" />
 				</SheetContent>
 			</Sheet>
 		</header>

@@ -99,7 +99,7 @@ export function Sidebar({ className }: { className?: string }) {
 	return (
 		<aside
 			className={cn(
-				"flex w-64 shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground",
+				"flex w-full shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground",
 				className,
 			)}
 		>
