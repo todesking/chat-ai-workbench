@@ -13,9 +13,9 @@ import { dragSelect, nextFrames } from "../src/selection.ts";
 import {
 	asideAssistantMessages,
 	asideDraftText,
-	asideMessageBox,
 	asidePane,
 	askButton,
+	askMessageBox,
 	assistantMessages,
 } from "../src/ui.ts";
 
@@ -119,7 +119,7 @@ test("quotes a citation whole in a selection across it", async ({
 	).toBeVisible();
 	await dragSelect(page, message, "fast.", "And");
 	await askButton(page).click();
-	await expect(asideMessageBox(page)).toHaveValue(
+	await expect(askMessageBox(page)).toHaveValue(
 		asideDraftText(`fast. ${MARKER} And`),
 	);
 });

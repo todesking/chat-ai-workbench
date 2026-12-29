@@ -11,7 +11,9 @@ import { expect, test } from "../src/fixtures.ts";
 import { nextFrames } from "../src/selection.ts";
 import {
 	animationsFinished,
+	asideAssistantMessages,
 	askButton,
+	askDialog,
 	askMessageBox,
 	assistantMessages,
 	expectFocusedAtEnd,
@@ -243,6 +245,13 @@ test.describe("on a touch screen", () => {
 			await expect(askButton(page)).toBeVisible();
 			await askButton(page).tap();
 			await expectFocusedAtEnd(askMessageBox(page));
+
+			// Sent, it leaves the reply in view without the soft keyboard.
+			llm.reply("Aside answer");
+			await askDialog(page).getByRole("button", { name: "Send" }).tap();
+			await expect(asideAssistantMessages(page)).toContainText("Aside answer");
+			await nextFrames(page);
+			await expect(page.locator("textarea:focus, input:focus")).toHaveCount(0);
 		});
 	});
 });
