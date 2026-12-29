@@ -23,7 +23,10 @@ import {
 	asideDraftText,
 	asideMessageBox,
 	asidePane,
+	asideUserMessages,
 	askButton,
+	askDialog,
+	askMessageBox,
 	assistantMessages,
 	expectFocusedAtEnd,
 	mainThread,
@@ -109,9 +112,12 @@ async function openReply(
 	return { conversation, replyId, message };
 }
 
+// Leaves the dialog closed again.
 async function askAndExpectQuote(page: Page, quote: string): Promise<void> {
 	await askButton(page).click();
-	await expect(asideMessageBox(page)).toHaveValue(asideDraftText(quote));
+	await expect(askMessageBox(page)).toHaveValue(asideDraftText(quote));
+	await page.keyboard.press("Escape");
+	await expect(askDialog(page)).toHaveCount(0);
 }
 
 function askPopover(page: Page): Locator {
@@ -415,7 +421,6 @@ test("shows Ask for a selection made with the keyboard", async ({
 	await expect(askButton(page)).toBeVisible();
 	await askAndExpectQuote(page, "bold words");
 
-	// The open pane has narrowed the main thread.
 	const again = await textPoint(message, "bold words", "start", {
 		center: true,
 	});
@@ -670,18 +675,6 @@ test("quotes the Markdown source of the selection", async ({
 	});
 });
 
-test("focuses the end of a new aside's composer", async ({
-	page,
-	api,
-	llm,
-}) => {
-	const { message } = await openReply(page, api, llm);
-	await dragSelect(page, message, "Closing", "words.");
-	await askButton(page).click();
-	await expect(asidePane(page)).toBeVisible();
-	await expectFocusedAtEnd(asideMessageBox(page));
-});
-
 test.describe("on a touch screen", () => {
 	test.use({
 		hasTouch: true,
@@ -776,29 +769,313 @@ test.describe("on a touch screen", () => {
 
 		await test.step("a tap on Ask", async () => {
 			await askButton(page).tap();
-			await expect(asideMessageBox(page)).toHaveValue(
-				asideDraftText("several"),
-			);
+			await expect(askMessageBox(page)).toHaveValue(asideDraftText("several"));
+			await expectFocusedAtEnd(askMessageBox(page));
 		});
 	});
 });
 
-test.describe("on a narrow screen", () => {
-	test.use({ viewport: { width: 800, height: 900 } });
+test.describe("the dialog", () => {
+	const QUOTE = "Closing paragraph with several plain words.";
+	const WIDE = { width: 1280, height: 900 };
+	const NARROW = { width: 800, height: 900 };
 
-	test("focuses the end of a new aside's composer in the sheet", async ({
+	async function openDialog(page: Page, message: Locator) {
+		await dragSelect(page, message, "Closing", "words.");
+		await askButton(page).click();
+		await expect(askMessageBox(page)).toHaveValue(asideDraftText(QUOTE));
+		await animationsFinished(askDialog(page));
+	}
+
+	function question(page: Page): Locator {
+		return page.getByRole("dialog", { name: "Discard unsaved changes?" });
+	}
+
+	const sendButton = (page: Page) =>
+		askDialog(page).getByRole("button", { name: "Send" });
+	const closeButton = (page: Page) =>
+		askDialog(page).getByRole("button", { name: "Close", exact: true });
+	const toast = (page: Page) => page.locator("[data-sonner-toast]");
+
+	// Holds the answers to what is sent until the returned function is called.
+	async function holdAnswers(page: Page): Promise<() => void> {
+		const release = Promise.withResolvers<void>();
+		await page.route("**/api/conversations/*/messages", async (route) => {
+			const response = await route.fetch();
+			await release.promise;
+			await route.fulfill({ response });
+		});
+		return release.resolve;
+	}
+
+	for (const [screen, viewport] of [
+		["wide", WIDE],
+		["narrow", NARROW],
+	] as const) {
+		test(`sends the question, which the pane shows with its reply on a ${screen} screen`, async ({
+			page,
+			api,
+			llm,
+		}) => {
+			await page.setViewportSize(viewport);
+			const { conversation, message, replyId } = await openReply(
+				page,
+				api,
+				llm,
+			);
+			await openDialog(page, message);
+			await expectFocusedAtEnd(askMessageBox(page));
+			await expect(asidePane(page)).toHaveCount(0);
+			await expect(page).toHaveURL(`/c/${conversation.id}`);
+
+			const stream = llm.replyStream();
+			await page.keyboard.type(", in short");
+			await sendButton(page).click();
+			await stream.request;
+			await stream.send("Part one,");
+			await expect(askDialog(page)).toHaveCount(0);
+			await expect(
+				page.getByRole(screen === "wide" ? "complementary" : "dialog", {
+					name: "Aside",
+					exact: true,
+				}),
+			).toBeVisible();
+			await expect(asideUserMessages(page)).toContainText(
+				"ここについて詳しく説明して, in short",
+			);
+			const reply = asideAssistantMessages(page);
+			await expect(reply).toContainText("Part one,");
+			await expect(reply).toHaveAttribute("aria-busy", "true");
+			await stream.send(" part two.");
+			await expect(reply).toContainText("Part one, part two.");
+			await stream.finish();
+			await expect(reply).toHaveAttribute("aria-busy", "false");
+
+			const { messages, activeLeafId } = await waitForConversation(
+				api,
+				conversation.id,
+			);
+			expect(activeLeafId).toBe(replyId);
+			const [root, leaf] = messages.slice(-2);
+			expect(root).toMatchObject({
+				parentId: replyId,
+				aside: { quote: QUOTE },
+			});
+			await expect(page).toHaveURL(`/c/${conversation.id}?aside=${leaf?.id}`);
+
+			// The next question goes on in the aside.
+			await expect(asideMessageBox(page)).toHaveValue("");
+			await expect(asideMessageBox(page)).toBeFocused();
+		});
+	}
+
+	test("sends the attached files and the changed settings", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversation, message } = await openReply(page, api, llm);
+		await openDialog(page, message);
+		await askMessageBox(page).fill("What is this?");
+		await askDialog(page)
+			.getByLabel("Files to attach")
+			.setInputFiles({
+				name: "notes.txt",
+				mimeType: "text/plain",
+				buffer: Buffer.from("My notes"),
+			});
+		await expect(
+			askDialog(page).getByRole("list", { name: "Attachments to send" }),
+		).toContainText("notes.txt");
+
+		await askDialog(page)
+			.getByRole("button", { name: "Generation settings" })
+			.click();
+		const settings = page.getByRole("dialog", { name: "Generation settings" });
+		await settings.getByLabel("System prompt").fill("Answer briefly.");
+		await settings.getByRole("button", { name: "Apply" }).click();
+		await expect(settings).toHaveCount(0);
+		await expect(askMessageBox(page)).toHaveValue("What is this?");
+		await askDialog(page)
+			.getByRole("button", { name: "View diff from the preset" })
+			.click();
+		const diff = page.getByRole("dialog", { name: /^Changes from preset/ });
+		await expect(diff).toContainText("Answer briefly.");
+		await animationsFinished(diff);
+		// Beside both: only the one on top closes.
+		await page.mouse.click(5, 5);
+		await expect(diff).toHaveCount(0);
+		await nextFrames(page);
+		await expect(askMessageBox(page)).toHaveValue("What is this?");
+
+		llm.reply("Aside answer");
+		await askMessageBox(page).focus();
+		await page.keyboard.press("ControlOrMeta+Enter");
+		await expect(asideAssistantMessages(page)).toContainText("Aside answer");
+		await expect(asideUserMessages(page)).toContainText("notes.txt");
+		const request = llm.requestsOf("reply").at(-1);
+		expect(request?.lastUserText).toContain("What is this?");
+		const body = JSON.stringify(request?.body);
+		expect(body).toContain("Answer briefly.");
+		expect(body).toContain("My notes");
+		const { messages } = await waitForConversation(api, conversation.id);
+		expect(messages.at(-2)?.content).toMatchObject([
+			{ type: "file", filename: "notes.txt" },
+			{ type: "text", text: "What is this?" },
+		]);
+	});
+
+	test("stays with what was written when sending fails", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversation, message } = await openReply(page, api, llm);
+		await openDialog(page, message);
+		await askMessageBox(page).fill("What is this?");
+		const url = "**/api/conversations/*/messages";
+		await page.route(url, (route) =>
+			route.fulfill({
+				status: 500,
+				json: { error: { code: "internal", message: "The disk is full." } },
+			}),
+		);
+		await sendButton(page).click();
+		await expect(askDialog(page).getByRole("alert")).toHaveText(
+			"The disk is full.",
+		);
+		await expect(askMessageBox(page)).toHaveValue("What is this?");
+		await expect(toast(page)).toHaveCount(0);
+		await expect(asidePane(page)).toHaveCount(0);
+		await expect(page).toHaveURL(`/c/${conversation.id}`);
+
+		await page.unroute(url);
+		llm.reply("Aside answer");
+		await sendButton(page).click();
+		await expect(asideAssistantMessages(page)).toContainText("Aside answer");
+		await expect(asideUserMessages(page)).toContainText("What is this?");
+	});
+
+	test("tells of the aside in a toast when closed before the answer", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversation, message } = await openReply(page, api, llm);
+		await openDialog(page, message);
+		await askMessageBox(page).fill("What is this?");
+		const release = await holdAnswers(page);
+		llm.reply("Aside answer");
+		await sendButton(page).click();
+		await expect(sendButton(page)).toBeDisabled();
+		await closeButton(page).click();
+		await expect(askDialog(page)).toHaveCount(0);
+		await expect(question(page)).toHaveCount(0);
+
+		release();
+		await expect(toast(page)).toContainText("Aside created");
+		await nextFrames(page);
+		await expect(asidePane(page)).toHaveCount(0);
+		await expect(page).toHaveURL(`/c/${conversation.id}`);
+		await toast(page).getByRole("link", { name: "Open" }).click();
+		await expect(asideUserMessages(page)).toContainText("What is this?");
+		await expect(asideAssistantMessages(page)).toContainText("Aside answer");
+		await expect(page).toHaveURL(/[?&]aside=/);
+	});
+
+	test("closes with its button and Escape, asking first once changed, but not with a press beside it", async ({
 		page,
 		api,
 		llm,
 	}) => {
 		const { message } = await openReply(page, api, llm);
-		await dragSelect(page, message, "Closing", "words.");
-		await askButton(page).click();
-		await expect(page.getByRole("dialog", { name: "Aside" })).toBeVisible();
-		await expect(asideMessageBox(page)).toHaveValue(
-			asideDraftText("Closing paragraph with several plain words."),
+		const closings = [
+			() => closeButton(page).click(),
+			() => page.keyboard.press("Escape"),
+		];
+
+		await test.step("unchanged", async () => {
+			for (const close of closings) {
+				await openDialog(page, message);
+				await page.mouse.click(5, 5);
+				await nextFrames(page);
+				await expect(askDialog(page)).toBeVisible();
+				await close();
+				await expect(askDialog(page)).toHaveCount(0);
+				await expect(question(page)).toHaveCount(0);
+			}
+		});
+
+		await test.step("changed", async () => {
+			for (const close of closings) {
+				await openDialog(page, message);
+				await page.keyboard.type("!");
+				const changed = `${asideDraftText(QUOTE)}!`;
+				await page.mouse.click(5, 5);
+				await nextFrames(page);
+				await expect(question(page)).toHaveCount(0);
+				await close();
+				await expect(question(page)).toContainText(
+					"Your changes to the new aside have not been saved.",
+				);
+				await question(page)
+					.getByRole("button", { name: "Keep editing" })
+					.click();
+				await expect(askMessageBox(page)).toHaveValue(changed);
+				await expect(askMessageBox(page)).toBeFocused();
+				await close();
+				await question(page)
+					.getByRole("button", { name: "Discard changes" })
+					.click();
+				await expect(askDialog(page)).toHaveCount(0);
+			}
+		});
+		await expect(asidePane(page)).toHaveCount(0);
+	});
+
+	test("keeps a long quote and many files within a small screen", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const line = "Words of a long paragraph to ask about, one after another.";
+		const { message } = await openReply(
+			page,
+			api,
+			llm,
+			`${Array.from({ length: 40 }, () => line).join("\n\n")}\n\n$$y$$`,
 		);
-		await expectFocusedAtEnd(asideMessageBox(page));
+		await page.setViewportSize({ width: 390, height: 600 });
+		await message.evaluate((element) => {
+			const paragraphs = element.querySelectorAll("p");
+			const last = paragraphs[30];
+			if (paragraphs[0] === undefined || last === undefined) return;
+			document
+				.getSelection()
+				?.setBaseAndExtent(paragraphs[0], 0, last, last.childNodes.length);
+		});
+		// To the start of the selection, where the button is.
+		await mainThread(page).evaluate((e) => e.scrollTo(0, 0));
+		await askButton(page).click();
+		await askDialog(page)
+			.getByLabel("Files to attach")
+			.setInputFiles(
+				Array.from({ length: 12 }, (_, i) => ({
+					name: `notes-of-the-day-${i}.txt`,
+					mimeType: "text/plain",
+					buffer: Buffer.from("My notes"),
+				})),
+			);
+		await expect(sendButton(page)).toBeEnabled();
+		await animationsFinished(askDialog(page));
+		const dialog = await boxOf(askDialog(page));
+		expect(dialog.x).toBeGreaterThanOrEqual(0);
+		expect(dialog.y).toBeGreaterThanOrEqual(0);
+		expect(dialog.x + dialog.width).toBeLessThanOrEqual(390);
+		expect(dialog.y + dialog.height).toBeLessThanOrEqual(600);
+		await expect(closeButton(page)).toBeInViewport({ ratio: 1 });
+		await sendButton(page).scrollIntoViewIfNeeded();
+		await expect(sendButton(page)).toBeInViewport({ ratio: 1 });
 	});
 });
 

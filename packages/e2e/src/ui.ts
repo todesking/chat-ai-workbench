@@ -207,7 +207,16 @@ export function askButton(page: Page): Locator {
 		.getByRole("button", { name: "Ask" });
 }
 
-// The initial text of a new aside's composer for `quote`.
+// The dialog that "Ask" opens, to write the question of a new aside.
+export function askDialog(page: Page): Locator {
+	return page.getByRole("dialog", { name: "New aside", exact: true });
+}
+
+export function askMessageBox(page: Page): Locator {
+	return askDialog(page).getByRole("textbox", { name: "Message", exact: true });
+}
+
+// The initial text of the dialog for `quote`.
 export function asideDraftText(quote: string): string {
 	const lines = quote.split("\n").map((line) => `> ${line}`);
 	return `${lines.join("\n")}\n\nここについて詳しく説明して`;

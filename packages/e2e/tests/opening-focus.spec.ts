@@ -11,8 +11,8 @@ import { expect, test } from "../src/fixtures.ts";
 import { nextFrames } from "../src/selection.ts";
 import {
 	animationsFinished,
-	asideMessageBox,
 	askButton,
+	askMessageBox,
 	assistantMessages,
 	expectFocusedAtEnd,
 	messageBox,
@@ -202,7 +202,7 @@ test.describe("on a touch screen", () => {
 		isMobile: true,
 	});
 
-	test("focuses the composer of no page opened, but that of a new aside", async ({
+	test("focuses the composer of no page opened, but that of a new aside's dialog", async ({
 		page,
 		api,
 		llm,
@@ -242,7 +242,7 @@ test.describe("on a touch screen", () => {
 				);
 			await expect(askButton(page)).toBeVisible();
 			await askButton(page).tap();
-			await expectFocusedAtEnd(asideMessageBox(page));
+			await expectFocusedAtEnd(askMessageBox(page));
 		});
 	});
 });
