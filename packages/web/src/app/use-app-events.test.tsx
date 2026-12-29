@@ -1,11 +1,20 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subscribeAppEvents } from "../api/app-event-stream.ts";
+import type { ConversationDetail } from "../api/types.ts";
+import { conversation, message } from "../test-fixtures.ts";
+import { streams } from "../test-generation-streams.ts";
 import { appEvents, mockApi, Reply, renderApp } from "../test-utils.tsx";
 import {
 	RECONNECT_INITIAL_DELAY_MS,
 	RECONNECT_MAX_DELAY_MS,
 } from "./use-app-events.ts";
+import { TITLE_WAIT_MS } from "./use-awaits-reply-or-title.ts";
+
+vi.mock(
+	"../api/generation-stream.ts",
+	() => import("../test-generation-streams.ts"),
+);
 
 let visibility: DocumentVisibilityState;
 
@@ -18,6 +27,7 @@ const subscriptions = () => vi.mocked(subscribeAppEvents).mock.calls.length;
 
 describe("useAppEvents", () => {
 	beforeEach(() => {
+		streams.reset();
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		visibility = "visible";
 		vi.spyOn(document, "visibilityState", "get").mockImplementation(
@@ -181,5 +191,151 @@ describe("useAppEvents", () => {
 		setVisibility("hidden");
 		await vi.advanceTimersByTimeAsync(RECONNECT_MAX_DELAY_MS);
 		expect(subscriptions()).toBe(9);
+	});
+
+	describe("on a conversation's page that gets hidden", () => {
+		const UNTITLED_TAB = "New conversation - Chat AI Workbench";
+
+		function chat(
+			id: string,
+			title: string | null,
+			status: "running" | "complete",
+		): ConversationDetail {
+			return conversation.detail(id, {
+				title,
+				running: status === "running",
+				messages: [
+					message.user(`${id}-u`),
+					message.reply(`${id}-a`, {
+						parentId: `${id}-u`,
+						generation: { id: `${id}-g`, status },
+					}),
+				],
+			});
+		}
+
+		// Serves the conversations, which a test replaces as the server would.
+		async function openChat(...chats: ConversationDetail[]) {
+			const served = new Map(chats.map((detail) => [detail.id, detail]));
+			mockApi([
+				[
+					"GET",
+					/^\/api\/conversations\/(c\d)$/,
+					({ params }) => served.get(params[0] ?? ""),
+				],
+			]);
+			const app = await renderApp(`/c/${chats[0]?.id}`);
+			await screen.findAllByRole("article");
+			return { ...app, serve: (d: ConversationDetail) => served.set(d.id, d) };
+		}
+
+		function finishReply(id: string) {
+			act(() =>
+				streams.emit(`${id}-g`, {
+					type: "finished",
+					finishReason: "stop",
+					usage: null,
+					content: [{ type: "text", text: "Done" }],
+				}),
+			);
+			return waitFor(() => expect(streams.has(`${id}-g`)).toBe(false));
+		}
+
+		const hide = () => act(() => setVisibility("hidden"));
+		const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+		it("stays connected until the title is shown in the browser tab", async () => {
+			const { serve } = await openChat(chat("c1", null, "running"));
+			const { onEvent, unsubscribe } = appEvents();
+			hide();
+			await pass(TITLE_WAIT_MS * 2);
+			expect(unsubscribe).not.toHaveBeenCalled();
+
+			serve(chat("c1", null, "complete"));
+			await finishReply("c1");
+			await pass(TITLE_WAIT_MS / 2);
+			expect(unsubscribe).not.toHaveBeenCalled();
+			expect(document.title).toBe(UNTITLED_TAB);
+
+			serve(chat("c1", "Generated title", "complete"));
+			onEvent({ type: "conversation", id: "c1", detail: true });
+			await waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(1));
+			expect(document.title).toBe("Generated title - Chat AI Workbench");
+			expect(subscriptions()).toBe(1);
+		});
+
+		it("disconnects when no title comes within the wait after the reply", async () => {
+			const { serve } = await openChat(chat("c1", null, "running"));
+			const { unsubscribe } = appEvents();
+			serve(chat("c1", null, "complete"));
+			await finishReply("c1");
+			// The wait starts with the reply's end, not with hiding the page.
+			await pass(TITLE_WAIT_MS / 2);
+			hide();
+			await pass(TITLE_WAIT_MS / 2 - 5_000);
+			expect(unsubscribe).not.toHaveBeenCalled();
+			await pass(5_000);
+			expect(unsubscribe).toHaveBeenCalledTimes(1);
+			expect(document.title).toBe(UNTITLED_TAB);
+		});
+
+		it("disconnects at the end of a reply in a conversation with a title", async () => {
+			const { serve } = await openChat(chat("c1", "Title", "running"));
+			const { unsubscribe } = appEvents();
+			hide();
+			expect(unsubscribe).not.toHaveBeenCalled();
+			serve(chat("c1", "Title", "complete"));
+			await finishReply("c1");
+			await waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(1));
+		});
+
+		it.each([null, "Title"])(
+			"disconnects at once when no reply is running (title: %s)",
+			async (title) => {
+				await openChat(chat("c1", title, "complete"));
+				const { unsubscribe } = appEvents();
+				hide();
+				expect(unsubscribe).toHaveBeenCalledTimes(1);
+			},
+		);
+
+		it("disconnects at once after leaving the conversation that awaits its title", async () => {
+			const { router } = await openChat(
+				chat("c1", null, "running"),
+				chat("c2", null, "complete"),
+			);
+			const { unsubscribe } = appEvents();
+			await act(() =>
+				router.navigate({
+					to: "/c/$conversationId",
+					params: { conversationId: "c2" },
+				}),
+			);
+			await waitFor(() => expect(streams.has("c1-g")).toBe(false));
+			await screen.findAllByRole("article");
+			hide();
+			expect(unsubscribe).toHaveBeenCalledTimes(1);
+		});
+
+		it("connects again while hidden once a reply starts", async () => {
+			const { queryClient, serve } = await openChat(
+				chat("c1", null, "complete"),
+			);
+			hide();
+			expect(subscriptions()).toBe(1);
+			serve(chat("c1", null, "running"));
+			await act(() => queryClient.invalidateQueries());
+			await waitFor(() => expect(subscriptions()).toBe(2));
+			expect(appEvents().unsubscribe).not.toHaveBeenCalled();
+		});
+
+		it("subscribes anew when shown again, also if it stayed connected", async () => {
+			await openChat(chat("c1", null, "running"));
+			const { unsubscribe } = appEvents();
+			hide();
+			act(() => setVisibility("visible"));
+			expect(unsubscribe).toHaveBeenCalledTimes(1);
+			expect(subscriptions()).toBe(2);
+		});
 	});
 });
