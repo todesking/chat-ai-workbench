@@ -169,9 +169,11 @@ describe("ToolCall of a search the provider ran", () => {
 		render(view(found({ status: "failed" }, true), false));
 		expect(row()).toHaveTextContent(/^web_searchError$/);
 		await userEvent.click(row());
-		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
-			'"status": "failed"',
-		);
+		expect(
+			within(screen.getByRole("region", { name: "Output" })).getByRole("row", {
+				name: "status failed",
+			}),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Search results")).toBeNull();
 	});
 
@@ -195,10 +197,14 @@ describe("ToolCall of a search the provider ran", () => {
 		expect(
 			screen.getByRole("heading", { name: "Search results" }),
 		).toBeInTheDocument();
+		// The first list; the output has one too.
+		const [sources] = screen.getAllByRole("list");
+		if (sources === undefined) throw new Error("No list");
+		const list = within(sources);
 		expect(
-			screen.getAllByRole("listitem").map((item) => item.textContent),
+			list.getAllByRole("listitem").map((item) => item.textContent),
 		).toEqual(urls);
-		const links = screen.getAllByRole("link");
+		const links = list.getAllByRole("link");
 		expect(links.map((link) => link.getAttribute("href"))).toEqual(
 			urls.slice(0, 2),
 		);
@@ -212,9 +218,12 @@ describe("ToolCall of a search the provider ran", () => {
 			),
 		).toBeInTheDocument();
 		expect(screen.getByRole("region", { name: "Input" })).toBeInTheDocument();
-		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
-			'"queries"',
-		);
+		const output = within(screen.getByRole("region", { name: "Output" }));
+		expect(
+			output.getByRole("rowheader", { name: "queries" }),
+		).toBeInTheDocument();
+		expect(output.getByRole("listitem")).toHaveTextContent(/^node\.js$/);
+		expect(output.getAllByRole("link")).toHaveLength(2);
 	});
 
 	it("does not say so of a call the app ran", async () => {

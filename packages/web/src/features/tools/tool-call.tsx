@@ -7,7 +7,6 @@ import { blobTextQuery } from "../../api/queries.ts";
 import type { TokenEstimate } from "../../api/types.ts";
 import { JsonView } from "../../components/common/json-view.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
-import { TextLink } from "../../components/common/text-link.tsx";
 import { LazyMarkdown } from "../../components/markdown/lazy.ts";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -15,6 +14,7 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "../../components/ui/collapsible.tsx";
+import { OutputView } from "./output-view.tsx";
 import { TokenCount, WithTokens } from "./token-count.tsx";
 import { sumTokens } from "./token-estimate.ts";
 import {
@@ -27,6 +27,7 @@ import {
 	toolSummary,
 	webSearchSources,
 } from "./tool-parts.ts";
+import { UrlLink } from "./url-link.tsx";
 
 export function ToolStatusLabel({
 	status,
@@ -128,15 +129,7 @@ function SourceList({ urls }: { urls: readonly string[] }) {
 				// A recorded result never changes.
 				// biome-ignore lint/suspicious/noArrayIndexKey: see above
 				<li key={index} className="wrap-anywhere">
-					{isHttpUrl(url) ? (
-						<TextLink>
-							<a href={url} target="_blank" rel="noreferrer">
-								{url}
-							</a>
-						</TextLink>
-					) : (
-						url
-					)}
+					{isHttpUrl(url) ? <UrlLink url={url} /> : url}
 				</li>
 			))}
 		</ul>
@@ -262,7 +255,7 @@ export function ToolCall({
 				</Section>
 				{result !== undefined && (
 					<Section heading="Output" tokens={tokens?.result}>
-						<JsonView label="Output" value={result.output} />
+						<OutputView label="Output" value={result.output} />
 					</Section>
 				)}
 				{result?.body !== undefined && (
