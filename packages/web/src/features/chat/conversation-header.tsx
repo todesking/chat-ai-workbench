@@ -4,7 +4,7 @@ import {
 	Activity,
 	ChevronRight,
 	FolderClosed,
-	ListTree,
+	List,
 	Search,
 } from "lucide-react";
 import type { ComponentType, Ref } from "react";
@@ -84,7 +84,8 @@ export type ConversationMenuType = ComponentType<{
 	conversation: ConversationDetail;
 }>;
 
-// The sticky header of the main thread. Where the thread is narrow, the
+// The sticky header of the main thread, which fades out into it below (no higher
+// than the space `scroll-below-header` leaves). Where the thread is narrow, the
 // search goes to a line of its own, to leave the first one to the title.
 export function ConversationHeader({
 	ref,
@@ -115,7 +116,7 @@ export function ConversationHeader({
 	return (
 		<header
 			ref={ref}
-			className="@container sticky top-0 z-10 border-b bg-background px-6 pt-6 pb-3"
+			className="@container sticky top-0 z-10 bg-background px-6 py-3 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-background after:to-transparent"
 		>
 			<div className="flex flex-wrap items-center gap-x-4 gap-y-2 @max-md:gap-x-2">
 				<div className="flex min-w-0 flex-1 items-center gap-2 @max-md:gap-1">
@@ -150,7 +151,7 @@ export function ConversationHeader({
 							aria-pressed={tocPressed}
 							onClick={onToggleToc}
 						>
-							<ListTree />
+							<List />
 						</Button>
 					</IconTooltip>
 					<GenerationsLink conversationId={conversation.id} />
