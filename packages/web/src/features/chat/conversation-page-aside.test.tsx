@@ -1546,6 +1546,29 @@ describe("Ask on selections", () => {
 		}
 	});
 
+	it("goes with the selection when a touch taps elsewhere", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+		fireEvent.pointerDown(reply, TOUCH);
+		selectText(reply, "Reply");
+		fireEvent.pointerUp(reply, TOUCH);
+		const ask = await screen.findByRole("button", { name: "Ask" });
+
+		// A tap on the button keeps the selection.
+		fireEvent.pointerDown(ask, TOUCH);
+		fireEvent.pointerUp(ask, TOUCH);
+		expect(document.getSelection()?.toString()).toBe("Reply");
+		expect(askButton()).toBeEnabled();
+
+		const other = await findReply(mainThread, "a1");
+		fireEvent.pointerDown(other, TOUCH);
+		fireEvent.pointerUp(other, TOUCH);
+		expect(document.getSelection()?.isCollapsed).toBe(true);
+		await settle();
+		expect(askButton()).toBeNull();
+	});
+
 	it("is disabled for selections longer than the quote limit", async () => {
 		const long = "word ".repeat(2001).trim();
 		mockApi(asideApi(withReply(base(), "a2", long)).routes);

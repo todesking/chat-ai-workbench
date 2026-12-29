@@ -9,6 +9,7 @@ import {
 	PopoverContent,
 } from "../../../components/ui/popover.tsx";
 import { useAsideOpener } from "./aside-opener.ts";
+import { clearSelectionOnTap } from "./clear-selection-on-tap.ts";
 
 // How long the selection has to stay the same to be taken as finished while a
 // touch seems to be pressed.
@@ -126,7 +127,9 @@ export function SelectionAsk() {
 		window.addEventListener("pointerup", onPointerEnd);
 		window.addEventListener("pointercancel", onPointerEnd);
 		window.addEventListener("blur", onPointerEnd);
+		const stopClearing = clearSelectionOnTap(isInContent);
 		return () => {
+			stopClearing();
 			window.clearTimeout(settling);
 			document.removeEventListener("selectionchange", onSelectionChange);
 			document.removeEventListener("pointerdown", onPointerDown);
