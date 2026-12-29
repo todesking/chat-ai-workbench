@@ -97,7 +97,10 @@ async function expectSameText(page: Page, field: Locator): Promise<void> {
 		await nextFrames(page);
 		const { field: own, layer } = await geometry(field);
 		expect(own).toEqual(before.field);
-		expect(layer).toEqual(own);
+		// Each is rounded in its own way.
+		for (const [index, value] of own.entries()) {
+			expect(Math.abs(value - (layer[index] ?? 0))).toBeLessThanOrEqual(1);
+		}
 	}).toPass();
 	const draw = async (css: string) => {
 		const style = await page.addStyleTag({
@@ -124,6 +127,98 @@ async function expectSameText(page: Page, field: Locator): Promise<void> {
 		MOVED,
 	);
 	expect(await mostDifferent(page, [byLayer, byField])).toBeLessThan(MOVED);
+}
+
+// Lines that end close to the box's edge at some width or other.
+const WRAPPING = [
+	"# Title",
+	"日本語の文章は単語の間に空白が無いのでどの文字の間でも折り返せるという性質を持っている".repeat(
+		6,
+	),
+	...Array.from(
+		{ length: 40 },
+		(_, index) =>
+			`- item ${index} ${"some words of different lengths that wrap around the box somewhere ".repeat(1 + (index % 4))}${"x".repeat(index)}`,
+	),
+	"",
+];
+
+// The lines the layer does not have at the height where the textarea has them,
+// as an empty list or the first of them. A copy of the textarea with the text
+// before a line tells the line's height.
+function firstMovedLine(field: Locator): Promise<string[]> {
+	return field.evaluate(async (element) => {
+		for (let i = 0; i < 2; i++) {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		}
+		const content = element.nextElementSibling?.firstElementChild;
+		const copy = element.cloneNode();
+		if (
+			!(element instanceof HTMLTextAreaElement) ||
+			!(copy instanceof HTMLTextAreaElement) ||
+			!(content instanceof HTMLElement)
+		) {
+			throw new Error("No layer");
+		}
+		const lines = element.value.split("\n");
+		// With the scrollbar of the textarea, if there is one.
+		copy.style.cssText =
+			"position: absolute; min-height: 0; height: 10px; overflow-y: scroll; visibility: hidden";
+		element.after(copy);
+		// Some of them, as one that wraps elsewhere moves those after it.
+		const measured = lines.map((_, index) => {
+			if (index % 10 !== 0 && index !== lines.length - 1) return undefined;
+			copy.value = lines.slice(0, index + 1).join("\n");
+			return copy.scrollHeight;
+		});
+		copy.remove();
+		const { paddingBottom } = getComputedStyle(content);
+		const top = content.getBoundingClientRect().top;
+		const scale =
+			content.getBoundingClientRect().height / content.offsetHeight || 1;
+		const drawn = Array.from(
+			content.children,
+			(line) =>
+				(line.getBoundingClientRect().bottom - top) / scale +
+				Number.parseFloat(paddingBottom),
+		);
+		if (drawn.length !== lines.length) return ["another number of lines"];
+		const moved = drawn.findIndex(
+			(bottom, index) => Math.abs(bottom - (measured[index] ?? bottom)) > 2,
+		);
+		if (moved === -1) return [];
+		return [
+			`${lines[moved]?.slice(0, 10)}: ${drawn[moved]}, not ${measured[moved]}, in ${getComputedStyle(element).width}`,
+		];
+	});
+}
+
+const ZOOMS = [1, 1.1, 1.25, 0.9];
+
+// What zooming the browser does to the page: widths that are no whole numbers.
+async function zoomTo(page: Page, zoom: number, width: number): Promise<void> {
+	await page.evaluate(
+		({ zoom, width }) => {
+			document.documentElement.style.zoom = `${zoom}`;
+			document.body.style.width = `${width}px`;
+		},
+		{ zoom, width },
+	);
+}
+
+async function linesMovedAtAnyWidth(
+	page: Page,
+	field: Locator,
+): Promise<Record<string, string[]>> {
+	const moved: Record<string, string[]> = {};
+	for (const zoom of ZOOMS) {
+		for (let width = 500; width < 1300; width += 42) {
+			await zoomTo(page, zoom, width / 1.1);
+			const lines = await firstMovedLine(field);
+			if (lines.length > 0) moved[`${width} at ${zoom}`] = lines;
+		}
+	}
+	return moved;
 }
 
 for (const [name, size] of [
@@ -174,6 +269,60 @@ for (const [name, size] of [
 	});
 }
 
+test("wraps the instructions as the textarea does at any width", async ({
+	page,
+	api,
+}) => {
+	const { id } = await createProject(api, "Garden");
+	const field = await openInstructions(page, id);
+	await field.fill(WRAPPING.join("\n"));
+	await expect(layerOf(field)).toBeVisible();
+	expect(await linesMovedAtAnyWidth(page, field)).toEqual({});
+});
+
+test("wraps the system prompt as the textarea does at any width", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const dialog = await openComposerSettings(page);
+	await animationsFinished(dialog);
+	const field = dialog.getByLabel("System prompt");
+	await field.fill(WRAPPING.join("\n"));
+	await expect(layerOf(field)).toBeVisible();
+	const moved: Record<string, string[]> = {};
+	for (const zoom of ZOOMS) {
+		await zoomTo(page, zoom, 1000);
+		for (let width = 360; width < 800; width += 42) {
+			await page.setViewportSize({ width, height: 900 });
+			const lines = await firstMovedLine(field);
+			if (lines.length > 0) moved[`${width} at ${zoom}`] = lines;
+		}
+	}
+	expect(moved).toEqual({});
+});
+
+test("draws the text where the textarea has it when zoomed", async ({
+	page,
+	api,
+}) => {
+	const { id } = await createProject(api, "Garden");
+	const field = await openInstructions(page, id);
+	await field.fill(WRAPPING.join("\n"));
+	await expect(layerOf(field)).toBeVisible();
+	for (const [zoom, width] of [
+		[1.1, 930 / 1.1],
+		[0.9, 700.3],
+	] as const) {
+		await zoomTo(page, zoom, width);
+		for (const top of [700, 100_000]) {
+			await field.evaluate((element, top) => {
+				element.scrollTop = top;
+			}, top);
+			await expectSameText(page, field);
+		}
+	}
+});
+
 test("draws the text beside a scrollbar that takes up space", async ({
 	playwright,
 	browserName,
@@ -187,7 +336,7 @@ test("draws the text beside a scrollbar that takes up space", async ({
 	const { id } = await createProject(api, "Garden");
 	const field = await openInstructions(page, id);
 	await page.addStyleTag({
-		content: "textarea::-webkit-scrollbar { width: 15px; }",
+		content: "::-webkit-scrollbar { width: 15px; }",
 	});
 	await field.fill("# Title");
 	await expect(layerOf(field)).toBeVisible();
@@ -198,6 +347,8 @@ test("draws the text beside a scrollbar that takes up space", async ({
 	await field.fill(TEXT.repeat(3));
 	expect(await textWidth()).toBe(width - 17);
 	await expectSameText(page, field);
+	await field.fill(WRAPPING.join("\n"));
+	expect(await linesMovedAtAnyWidth(page, field)).toEqual({});
 	await browser.close();
 });
 
