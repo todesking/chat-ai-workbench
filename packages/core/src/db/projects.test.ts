@@ -441,9 +441,7 @@ describe("projects in the trash", () => {
 			.run();
 	});
 
-	it("are deleted for good with a conversation of a chain of 1500 messages", {
-		timeout: 15_000,
-	}, () => {
+	it("are deleted for good with a conversation of a chain of 1500 messages", () => {
 		const project = createProject(db, { name: "p" });
 		const { id } = createConversation(db, { projectId: project.id });
 		let parentId: string | null = null;
