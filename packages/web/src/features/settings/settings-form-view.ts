@@ -77,6 +77,9 @@ export function isCompactThresholdLow(text: string): boolean {
 	);
 }
 
+// Marks what only some providers can use.
+export const PROVIDER_SPECIFIC = "Provider-specific";
+
 export type ToolInfo = {
 	name: string;
 	description: string;
