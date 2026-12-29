@@ -206,3 +206,53 @@ scene(
 		await context.shot("", { of: message });
 	},
 );
+
+const LONG_CODE = [
+	"```ts",
+	"// Adds the usage of the steps.",
+	'const message = "The ferries leave the harbour in the morning and in the afternoon, and their number changes with the wind.";',
+	`const digest = "${"0123456789abcdef".repeat(8)}";`,
+	"```",
+].join("\n");
+
+scene(
+	"code-wrap",
+	{
+		checks: [
+			"In each code block the language and the buttons are on one heading row, with nothing cut off or overlapping.",
+			"In the image wrapped, the wrap button of the first block has a background that tells it is pressed, unlike that of the second block.",
+			"In the image wrapped, the first block shows its long lines whole on several lines within its edges, and the second still cuts them at its edge.",
+			"The first block, in an aside's mark, keeps its frame around the whole block, with the button of the aside in its heading.",
+		],
+	},
+	async (context) => {
+		const { page } = context;
+		const { message } = await openReply(
+			context,
+			`${LONG_CODE}\n\n${LONG_CODE}`,
+			{
+				prepare: async ({ conversationId, replyId }) => {
+					context.llm.reply("An answer.");
+					await sendAside(
+						context.api,
+						conversationId,
+						replyId,
+						"Adds the usage",
+						"What is it?",
+					);
+				},
+			},
+		);
+		await expect(
+			message.getByRole("button", { name: "Aside: Adds the usage" }),
+		).toBeVisible();
+		await context.shot("unwrapped", { of: message, zoom: true });
+		const wrap = message.getByRole("button", { name: "Wrap lines" }).first();
+		await wrap.click();
+		await expect(wrap).toHaveAttribute("aria-pressed", "true");
+		// Leaves only the pressed look, without that of the pointer and focus.
+		await wrap.blur();
+		await page.mouse.move(0, 0);
+		await context.shot("wrapped", { of: message, zoom: true });
+	},
+);
