@@ -12,14 +12,16 @@ import { isTextMediaType, PDF_MEDIA_TYPE } from "../media-type.ts";
 import { countCodePoints, splitText } from "../text-range.ts";
 import { decodeUtf8 } from "../utf8.ts";
 import { DocumentError } from "./errors.ts";
-import { documentMediaType, textDocumentMediaType } from "./media-type.ts";
+import {
+	defaultTextMediaType,
+	documentMediaType,
+	textDocumentMediaType,
+} from "./media-type.ts";
 
 export const TEXT_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const PDF_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 // The length of the chunks the extracted text is searched in, in code points.
 export const DOCUMENT_CHUNK_CHARS = 2000;
-
-const DEFAULT_TEXT_MEDIA_TYPE = "text/markdown";
 
 const encoder = new TextEncoder();
 
@@ -175,7 +177,7 @@ export type CreateTextProjectDocumentInput = {
 	projectId: string;
 	name: string;
 	text: string;
-	// A text media type (default: text/markdown).
+	// A text media type (default: by the name, see defaultTextMediaType).
 	mediaType?: string;
 	now?: number;
 };
@@ -188,7 +190,7 @@ export function createTextProjectDocument(
 	input: CreateTextProjectDocumentInput,
 ): ProjectDocument {
 	const mediaType = textDocumentMediaType(
-		input.mediaType ?? DEFAULT_TEXT_MEDIA_TYPE,
+		input.mediaType ?? defaultTextMediaType(input.name),
 	);
 	return insertDocument(
 		db,

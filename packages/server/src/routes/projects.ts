@@ -165,7 +165,7 @@ const createDocumentRoute = createRoute({
 	tags,
 	summary: "Create a text document",
 	description:
-		"Fails with 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
+		"Without `mediaType`, the name tells the type: Markdown when it ends in `.md`, plain text otherwise. Fails with 415 unsupported_media_type when `mediaType` is not a text type, 413 document_too_large beyond 5 MB of UTF-8 and 409 project_deleted for a project in the trash.",
 	request: {
 		params: IdParamSchema,
 		body: jsonBody(CreateProjectDocumentBodySchema),

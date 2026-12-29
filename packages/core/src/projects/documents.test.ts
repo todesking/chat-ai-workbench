@@ -305,17 +305,33 @@ describe("chunks", () => {
 });
 
 describe("createTextProjectDocument", () => {
-	it("creates a Markdown document by default", () => {
+	it.each([
+		["a.md", "text/markdown"],
+		["A.MD", "text/markdown"],
+		["a.txt", "text/plain"],
+		["Memo", "text/plain"],
+		["md", "text/plain"],
+		["a.md.txt", "text/plain"],
+	])("creates %s as %s by default", (name, mediaType) => {
 		const document = createTextProjectDocument(db, {
 			projectId,
-			name: "Memo",
+			name,
 			text: "\uFEFFmemo",
 		});
-		expect(document).toMatchObject({
-			name: "Memo",
-			mediaType: "text/markdown",
-			textChars: 4,
-		});
+		expect(document).toMatchObject({ name, mediaType, textChars: 4 });
+		expect(getBlob(db, document.fileHash)?.mediaType).toBe(
+			`${mediaType}; charset=utf-8`,
+		);
+	});
+
+	it("takes the given media type over the name", () => {
+		const create = (name: string, mediaType: string) =>
+			createTextProjectDocument(db, { projectId, name, text: "x", mediaType })
+				.mediaType;
+		expect(create("a.md", "text/plain")).toBe("text/plain");
+		expect(create("a.txt", "Text/Markdown; charset=utf-8")).toBe(
+			"text/markdown",
+		);
 	});
 
 	it("refuses media types other than text, and text over 5 MB", () => {
