@@ -583,21 +583,31 @@ describe("navigation between the list and the details", () => {
 		).toHaveAttribute("href", "/generations");
 	});
 
-	it("links from the conversation header to its generations", async () => {
-		mockApi([
+	it("is opened from the panel of the conversation header with its generations", async () => {
+		const api = mockApi([
+			listRoute(() => page([summary()])),
 			[
 				"GET",
 				/^\/api\/conversations\/c1$/,
 				() => conversation.detail("c1", { title: "Trip plans" }),
 			],
 		]);
-		await renderApp("/c/c1");
+		const { router } = await renderApp("/c/c1");
 		const header = (
 			await screen.findByRole("heading", { name: "Trip plans" })
 		).closest("header");
 		if (header === null) throw new Error("no header");
-		const link = within(header).getByRole("link", { name: "Generations" });
+		const button = within(header).getByRole("button", { name: "Generations" });
+		expect(button).toHaveTextContent(/^$/);
+		await userEvent.click(button);
+		const link = within(await screen.findByRole("dialog")).getByRole("link", {
+			name: "Open in page",
+		});
 		expect(link).toHaveAttribute("href", "/generations?conversationId=c1");
-		expect(link).toHaveTextContent(/^$/);
+		await userEvent.click(link);
+		expect(await screen.findByRole("list", { name: "Filters" })).toBeVisible();
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(router.state.location.href).toBe("/generations?conversationId=c1");
+		expect(lastQuery(api.requests)).toEqual({ conversationId: "c1" });
 	});
 });

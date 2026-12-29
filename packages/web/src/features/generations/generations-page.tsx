@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import {
 	type GenerationListChange,
 	updateGenerationListSearch,
@@ -12,14 +11,12 @@ import {
 	providersQuery,
 } from "../../api/queries.ts";
 import type { GenerationSummary } from "../../api/types.ts";
-import { LoadError } from "../../components/common/load-error.tsx";
-import { LoadMoreButton } from "../../components/common/load-more-button.tsx";
-import { Page, Placeholder } from "../../components/common/page.tsx";
+import { Page } from "../../components/common/page.tsx";
 import { UNTITLED } from "../../lib/conversation-title.ts";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { usePagedQuery } from "../../lib/use-paged-query.ts";
 import { GenerationFilters } from "./generation-filters.tsx";
-import { GenerationTable } from "./generation-table.tsx";
+import { GenerationList } from "./generation-list.tsx";
 
 const route = getRouteApi("/generations");
 
@@ -53,10 +50,9 @@ export function GenerationsPage() {
 	const search = route.useSearch({ select: validateGenerationListSearch });
 	const navigate = route.useNavigate();
 	const list = usePagedQuery(generationListQuery(search));
-	const generations = list.items;
 	const conversationTitle = useConversationTitle(
 		search.conversationId,
-		generations,
+		list.items,
 	);
 	const providers = useQuery(providersQuery);
 	const providerName = (id: string) => providerLabel(id, providers.data);
@@ -64,29 +60,6 @@ export function GenerationsPage() {
 		void navigate({
 			search: (previous) => updateGenerationListSearch(previous, update),
 		});
-
-	let body: ReactNode;
-	if (list.isPending) body = <Placeholder>Loading…</Placeholder>;
-	else if (generations === undefined) body = null;
-	else if (generations.length === 0) {
-		body = <Placeholder>No generations.</Placeholder>;
-	} else {
-		body = (
-			<GenerationTable
-				generations={generations}
-				search={search}
-				providerName={providerName}
-				onFilter={change}
-				onOpen={(generationId) =>
-					void navigate({
-						to: "/generations/$generationId",
-						params: { generationId },
-						state: { generationListSearch: search },
-					})
-				}
-			/>
-		);
-	}
 
 	return (
 		<Page
@@ -100,9 +73,18 @@ export function GenerationsPage() {
 				providerName={providerName}
 				onChange={change}
 			/>
-			{body}
-			<LoadError message="Could not load the generations" error={list.error} />
-			<LoadMoreButton list={list} className="self-center" />
+			<GenerationList
+				list={list}
+				filters={{ search, onChange: change }}
+				providerName={providerName}
+				onOpen={(generationId) =>
+					void navigate({
+						to: "/generations/$generationId",
+						params: { generationId },
+						state: { generationListSearch: search },
+					})
+				}
+			/>
 		</Page>
 	);
 }

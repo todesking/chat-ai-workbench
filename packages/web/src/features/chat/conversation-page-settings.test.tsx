@@ -780,6 +780,9 @@ describe("generation settings in a conversation", () => {
 			"href",
 			"/generations/g-a2",
 		);
+		expect(
+			sheet.queryByRole("button", { name: "Back to the list" }),
+		).toBeNull();
 		const usage = await sheet.findByRole("region", { name: "Usage" });
 		expect(usage).toHaveTextContent("Total tokens12");
 		expect(sheet.getByRole("link", { name: "Open message" })).toHaveAttribute(

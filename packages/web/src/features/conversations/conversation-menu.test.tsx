@@ -227,7 +227,7 @@ describe("ConversationMenu", () => {
 		expect(
 			await shown.findByRole("heading", { name: "Ferries" }),
 		).toBeInTheDocument();
-		expect(shown.getByRole("link", { name: "Generations" })).toBeVisible();
+		expect(shown.getByRole("button", { name: "Generations" })).toBeVisible();
 		expect(screen.queryByRole("button", { name: NAME })).toBeNull();
 	});
 
