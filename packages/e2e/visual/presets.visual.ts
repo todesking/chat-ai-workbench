@@ -5,6 +5,27 @@ import { DEFAULT_PRESET_ID, e2eConfig, PROVIDER } from "../src/server.ts";
 
 const PRESET = "Careful answers";
 
+const SYSTEM_PROMPT = `# Careful answers
+
+Answer in **short** sentences, and cite the _documents_ by name.
+
+- Use \`web_fetch\` for the links in the question
+- Give times as local time, see [the notes](https://example.com/notes/on/times)
+
+## Tone
+
+日本語の質問には日本語で答える。**結論**を先に書き、\`コード\`には説明を付ける。
+
+\`\`\`json
+{ "answer": "text", "sources": [] }
+\`\`\`
+
+1. Read the question twice
+2. Say what is not known
+
+> Never guess.
+`;
+
 function presetsConfig(llmURL: string): Config {
 	const settings = { provider: PROVIDER, model: "fake-model" };
 	return {
@@ -159,6 +180,103 @@ scene(
 		await page.getByRole("option", { name: PROVIDER }).click();
 		await expect(dialog.getByText("the provider chosen before")).toBeVisible();
 		await shot("kept", { around, margin: 40 });
+	},
+);
+
+scene(
+	"system-prompt",
+	{
+		checks: [
+			"In every image but plain, headings, bullets and inline code of the System prompt are in colors of their own, readable on the background, and ordinary text has the color of the other fields' text.",
+			"All of the text has the same size and weight, without bold or italic letters, and no letter is doubled, blurred or cut off but at the box's edges.",
+			"In scrolled the box starts in the middle of the text, which stays within its border.",
+			"In selected the selection covers whole words and lines exactly, and the text in it is readable and keeps its colors.",
+			"In composing, 日本語 after Tone is in the ordinary color and underlined (the yellow behind it is the headless browser's own), as is the rest of its line without the underline, and the other lines keep their colors.",
+			"In error the System prompt has a red border with a ring like that of Extra body, and its text keeps its colors.",
+			"In disabled the text and the box are dimmed.",
+			"In plain, where the highlighter did not load, the whole text is in the ordinary color, at the same places as in top.",
+		],
+		config: (llmURL) => {
+			const config = presetsConfig(llmURL);
+			const [first, ...others] = config.presets ?? [];
+			if (first === undefined) throw new Error("No preset");
+			return {
+				...config,
+				presets: [
+					{ ...first, settings: { ...first.settings, system: SYSTEM_PROMPT } },
+					...others,
+				],
+			};
+		},
+	},
+	async ({ page, shot }) => {
+		const dialog = page.getByRole("dialog", { name: `Edit ${PRESET}` });
+		const prompt = dialog.getByLabel("System prompt");
+		const open = async () => {
+			await page.goto("/settings/presets");
+			await page
+				.getByRole("listitem", { name: PRESET })
+				.getByRole("button", { name: "Edit" })
+				.click();
+			await expect(prompt).toBeVisible();
+		};
+		const layer = dialog.locator("[data-slot=textarea-layer]");
+		const around = [prompt];
+		const view = { around, margin: 32, zoom: true };
+		await open();
+		await expect(layer.locator("span").first()).toBeVisible();
+		await shot("top", view);
+
+		await prompt.evaluate((element) => {
+			element.scrollTop = 130;
+		});
+		await shot("scrolled", view);
+
+		await prompt.evaluate((element: HTMLTextAreaElement) => {
+			element.focus();
+			element.setSelectionRange(
+				element.value.indexOf("short"),
+				element.value.indexOf("- Give"),
+			);
+			element.scrollTop = 0;
+		});
+		await shot("selected", view);
+
+		await prompt.evaluate((element: HTMLTextAreaElement) => {
+			const end = element.value.indexOf("Tone") + "Tone".length;
+			element.setSelectionRange(end, end);
+		});
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send("Input.imeSetComposition", {
+			text: "日本語",
+			selectionStart: 3,
+			selectionEnd: 3,
+		});
+		await expect(prompt).toHaveValue(/Tone日本語/);
+		await shot("composing", view);
+		await cdp.send("Input.insertText", { text: "" });
+
+		// No text the user can enter is refused, so only its look is shown.
+		await prompt.evaluate((element: HTMLTextAreaElement) => {
+			element.blur();
+			element.setAttribute("aria-invalid", "true");
+		});
+		await dialog.getByLabel("Extra body").fill("{");
+		const { width, height } = page.viewportSize() ?? { width: 1280, height: 0 };
+		await page.setViewportSize({ width, height: 3600 });
+		await shot("error", { of: dialog });
+		await page.setViewportSize({ width, height });
+		await prompt.scrollIntoViewIfNeeded();
+
+		await prompt.evaluate((element: HTMLTextAreaElement) => {
+			element.removeAttribute("aria-invalid");
+			element.disabled = true;
+		});
+		await shot("disabled", view);
+
+		await page.route(/assets\/engine-javascript-/, (route) => route.abort());
+		await open();
+		await shot("plain", view);
 	},
 );
 
