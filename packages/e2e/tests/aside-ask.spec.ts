@@ -25,6 +25,7 @@ import {
 	asidePane,
 	askButton,
 	assistantMessages,
+	expectFocusedAtEnd,
 	mainThread,
 	messageBox,
 } from "../src/ui.ts";
@@ -680,22 +681,6 @@ test("focuses the end of a new aside's composer", async ({
 	await expect(asidePane(page)).toBeVisible();
 	await expectFocusedAtEnd(asideMessageBox(page));
 });
-
-async function expectFocusedAtEnd(box: Locator): Promise<void> {
-	await expect(box).toBeFocused();
-	const caret = await box.evaluate((element) =>
-		element instanceof HTMLTextAreaElement
-			? {
-					start: element.selectionStart,
-					end: element.selectionEnd,
-					length: element.value.length,
-				}
-			: null,
-	);
-	expect(caret).not.toBeNull();
-	expect(caret?.start).toBe(caret?.length);
-	expect(caret?.end).toBe(caret?.length);
-}
 
 test.describe("on a touch screen", () => {
 	test.use({
