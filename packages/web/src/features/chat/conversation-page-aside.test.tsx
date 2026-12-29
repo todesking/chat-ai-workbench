@@ -797,6 +797,29 @@ describe("while a post is being answered", () => {
 		expect(screen.queryByRole("complementary", { name: "Aside" })).toBeNull();
 	});
 
+	it("keeps the aside of the URL shown in place of a draft being sent", async () => {
+		const { router, posted, answer } = await setup("/c/c1", [
+			message.user("y1", {
+				parentId: "a2",
+				createdAt: 9,
+				aside: { quote: "Reply" },
+			}),
+			message.reply("ya1", { parentId: "y1", createdAt: 10 }),
+		]);
+		await ask("a2", "Reply");
+		await sendIn(await findPane(), " Why?");
+		await posted();
+		await act(async () => router.history.push("/c/c1?aside=xa1"));
+		await waitFor(() =>
+			expect(within(asidePane()).getByText("Reply xa1")).toBeInTheDocument(),
+		);
+		await userEvent.type(textbox(asidePane()), "Not sent yet");
+		await answer();
+		expect(router.state.location.search).toEqual({ aside: "xa1" });
+		expect(within(asidePane()).getByText("Reply xa1")).toBeInTheDocument();
+		expect(textbox(asidePane())).toHaveValue("Not sent yet");
+	});
+
 	it("keeps another version of the aside with its unsent text", async () => {
 		const { router, posted, answer } = await setup("/c/c1?aside=xb1", [
 			message.user("xu3", { parentId: "xb1", text: "More", createdAt: 9 }),

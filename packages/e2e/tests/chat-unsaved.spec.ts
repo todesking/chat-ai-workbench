@@ -185,23 +185,73 @@ test("the browser's history keeps an edit in an aside while another is shown, an
 	await expect(editor).toHaveCount(0);
 });
 
-test("the browser's history keeps a new aside in the pane, and asks before it leaves the page", async ({
+test("the browser's history replaces a new aside with the one of the URL, and asks first", async ({
 	page,
 	api,
 }) => {
 	const id = await openConversation(page, api);
 	await showAside(page, 0, "About ships");
+	const shipsUrl = page.url();
 	await showAside(page, 1, "About tides");
 	await ask(page, 0, "in", "short.");
+	await expect(asideMessageBox(page)).toHaveValue(asideDraftText("in short."));
+	await expect(page).toHaveURL(`/c/${id}`);
 	await asideMessageBox(page).fill("What is this?");
 
 	await page.goBack();
-	await expect(page).toHaveURL(/[?&]aside=/);
-	await expect(asideMessageBox(page)).toHaveValue("What is this?");
-	await page.goBack();
+	await expect(question(page)).toContainText(
+		"Your changes to the new aside have not been saved.",
+	);
+	await answer(page, "Keep editing");
 	await expect(page).toHaveURL(`/c/${id}`);
 	await expect(asideMessageBox(page)).toHaveValue("What is this?");
+	await expect(asideMessageBox(page)).toBeFocused();
+
+	await page.goBack();
+	await answer(page, "Discard changes");
+	await expect(page).toHaveURL(shipsUrl);
+	await expect(asideUserMessages(page)).toContainText("About ships");
+	await expect(asideMessageBox(page)).toHaveValue("");
+
+	// What was discarded does not come back.
+	await page.goForward();
+	await expect(page).toHaveURL(`/c/${id}`);
+	await expect(asidePane(page)).toHaveCount(0);
+
+	// Unchanged, it is replaced at once.
+	await ask(page, 0, "in", "short.");
+	await expect(asideMessageBox(page)).toHaveValue(asideDraftText("in short."));
+	await page.goBack();
+	await expect(asideUserMessages(page)).toContainText("About ships");
+	await expect(asideMessageBox(page)).toHaveValue("");
 	await expect(question(page)).toHaveCount(0);
+});
+
+test("the browser's history keeps a new aside while the URL has none, and asks before it leaves the page", async ({
+	page,
+	api,
+}) => {
+	const id = await openConversation(page, api);
+	await showAside(page, 0, "About ships");
+	await closeAside(page);
+	await expect(asidePane(page)).toHaveCount(0);
+	await page.goBack();
+	await expect(asideUserMessages(page)).toContainText("About ships");
+	// Takes the place of the aside in the history, between two entries without.
+	await ask(page, 0, "in", "short.");
+	await expect(page).toHaveURL(`/c/${id}`);
+	await asideMessageBox(page).fill("What is this?");
+
+	for (const move of [() => page.goForward(), () => page.goBack()]) {
+		await move();
+		await expect(page).toHaveURL(`/c/${id}`);
+		await expect(question(page)).toHaveCount(0);
+		await expect(asideMessageBox(page)).toHaveValue("What is this?");
+	}
+	await page.goBack();
+	await expect(page).toHaveURL(`/c/${id}`);
+	await expect(question(page)).toHaveCount(0);
+	await expect(asideMessageBox(page)).toHaveValue("What is this?");
 
 	await page.goBack();
 	await expect(question(page)).toContainText(

@@ -20,8 +20,9 @@ import {
 	useThread,
 } from "../use-thread.ts";
 
-// A new aside not sent yet: the reply it asks about and the quote.
-type AsideDraft = { sourceId: string; quote: string };
+// A new aside not sent yet: the reply it asks about and the quote. `createdId`
+// is set once it is sent, until the URL is about it.
+type AsideDraft = { sourceId: string; quote: string; createdId?: string };
 
 export type AsidePane = {
 	kind: "draft" | "branch";
@@ -51,6 +52,21 @@ export function useShownAside(
 ) {
 	const [draft, setDraft] = useState<AsideDraft | null>(null);
 	const [session, setSession] = useState(0);
+	const [seenId, setSeenId] = useState(asideId);
+	if (asideId !== seenId) {
+		setSeenId(asideId);
+		// Only a change of `asideId` replaces the draft: one opened over an aside
+		// is shown before the URL drops that aside.
+		if (
+			draft !== null &&
+			asideId !== undefined &&
+			asideBranch(messages, asideId) !== undefined
+		) {
+			setDraft(null);
+			// The input goes on in the aside created from the draft.
+			if (asideId !== draft.createdId) setSession((n) => n + 1);
+		}
+	}
 	const branch = useMemo(
 		() =>
 			draft !== null || asideId === undefined
@@ -115,10 +131,12 @@ export function useAside(
 	const isEditLostBy = (navigation: Navigation) =>
 		toAnotherPage(navigation) || nextRootId(navigation) === undefined;
 
-	// A new aside stays in the pane whatever aside the URL is about.
-	const isInputLostBy = (navigation: Navigation) =>
-		toAnotherPage(navigation) ||
-		(draft === null && nextRootId(navigation) !== branch?.root.id);
+	// A new aside stays in the pane until the URL is about another one.
+	const isInputLostBy = (navigation: Navigation) => {
+		if (toAnotherPage(navigation)) return true;
+		const rootId = nextRootId(navigation);
+		return draft === null ? rootId !== branch?.root.id : rootId !== undefined;
+	};
 
 	const leaf = path.at(-1);
 	const position = draft?.sourceId ?? leaf?.id;
@@ -151,9 +169,11 @@ export function useAside(
 		// since the active leaf does not move inside asides.
 		onPosted: async (result) => {
 			const newLeaf = leafAfterPost(result);
+			const sent = draft && { ...draft, createdId: newLeaf };
+			setDraft((current) => (current === draft ? sent : current));
 			if (newLeaf !== undefined) await showLeaf(newLeaf, true);
 			// Not a draft opened meanwhile.
-			setDraft((current) => (current === draft ? null : current));
+			setDraft((current) => (current === sent ? null : current));
 		},
 		onSwitch: (leafId) => void showLeaf(leafId, true),
 		onRefresh,
@@ -181,7 +201,8 @@ export function useAside(
 			? null
 			: {
 					kind: draft === null ? "branch" : "draft",
-					...source,
+					sourceId: source.sourceId,
+					quote: source.quote,
 					session,
 					outerId: isInAside(byId, source.sourceId)
 						? source.sourceId

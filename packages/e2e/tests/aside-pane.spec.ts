@@ -396,6 +396,33 @@ test.describe("on a narrow screen", () => {
 		return page.getByRole("dialog", { name: "Aside", exact: true });
 	}
 
+	// Records on <html> whether the sheet has been closed or replaced.
+	async function recordSheetClosing(page: Page) {
+		await sheet(page).evaluate((element) => {
+			const root = element.ownerDocument.documentElement;
+			root.dataset.sheetClosed = "false";
+			new MutationObserver(() => {
+				if (
+					!element.isConnected ||
+					element.getAttribute("data-state") === "closed"
+				) {
+					root.dataset.sheetClosed = "true";
+				}
+			}).observe(element.ownerDocument.body, {
+				subtree: true,
+				childList: true,
+				attributes: true,
+			});
+		});
+	}
+
+	async function expectSheetKept(page: Page) {
+		await expect(page.locator("html")).toHaveAttribute(
+			"data-sheet-closed",
+			"false",
+		);
+	}
+
 	test("shows the aside in a sheet that only its close button closes", async ({
 		page,
 		api,
@@ -513,23 +540,7 @@ test.describe("on a narrow screen", () => {
 	}) => {
 		const { conversation, asideReplyId } = await seedAside(api, llm);
 		await openAside(page, conversation.id, asideReplyId);
-		// Records on <html> whether the sheet has been closed or replaced.
-		await sheet(page).evaluate((element) => {
-			const root = element.ownerDocument.documentElement;
-			root.dataset.sheetClosed = "false";
-			new MutationObserver(() => {
-				if (
-					!element.isConnected ||
-					element.getAttribute("data-state") === "closed"
-				) {
-					root.dataset.sheetClosed = "true";
-				}
-			}).observe(element.ownerDocument.body, {
-				subtree: true,
-				childList: true,
-				attributes: true,
-			});
-		});
+		await recordSheetClosing(page);
 
 		await dragSelect(
 			page,
@@ -543,9 +554,38 @@ test.describe("on a narrow screen", () => {
 		);
 		await expect(asideMessageBox(page)).toBeFocused();
 		await expect(asideUserMessages(page)).toHaveCount(0);
-		await expect(page.locator("html")).toHaveAttribute(
-			"data-sheet-closed",
-			"false",
+		await expectSheetKept(page);
+	});
+
+	test("keeps the sheet when the browser's history replaces a new aside in it", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { conversation, asideReplyId } = await seedAside(api, llm);
+		llm.reply("Nested answer to ask about.");
+		await sendAside(api, conversation.id, asideReplyId, "words", "Which?");
+		await waitForConversation(api, conversation.id);
+		await openAside(page, conversation.id, asideReplyId);
+		await asidePane(page).getByRole("button", { name: "1 aside" }).click();
+		await page.getByRole("menuitem").click();
+		await expect(asideUserMessages(page)).toContainText("Which?");
+		await recordSheetClosing(page);
+
+		await dragSelect(
+			page,
+			asideAssistantMessages(page).first(),
+			"answer",
+			"about.",
 		);
+		await askButton(page).click();
+		await expect(asideMessageBox(page)).toHaveValue(
+			asideDraftText("answer to ask about."),
+		);
+		await expect(page).not.toHaveURL(/[?&]aside=/);
+		await page.goBack();
+		await expect(asideUserMessages(page)).toContainText("Tell me more");
+		await expect(asideMessageBox(page)).toHaveValue("");
+		await expectSheetKept(page);
 	});
 });
