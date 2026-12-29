@@ -18,7 +18,7 @@ describe("wrapping the lines of a code block", () => {
 			<Markdown source={"```ts\nconst a = 1;\n```"} />,
 		);
 		const pre = container.querySelector("pre");
-		const [button] = wrapButtons();
+		const button = screen.getByRole("button", { name: "Wrap lines" });
 		expect(button).toHaveAttribute("aria-pressed", "false");
 		expect(pre).toHaveClass("overflow-x-auto");
 		expect(pre).not.toHaveClass("whitespace-pre-wrap");
@@ -39,9 +39,12 @@ describe("wrapping the lines of a code block", () => {
 		const { container } = render(
 			<Markdown source={"```\none\n```\n\n```\ntwo\n```"} />,
 		);
-		const [first, second] = wrapButtons();
+		const [first, second] = screen.getAllByRole("button", {
+			name: "Wrap lines",
+		});
 		const [firstPre, secondPre] = container.querySelectorAll("pre");
 
+		if (second === undefined) throw new Error("No second button");
 		await user.click(second);
 		expect(first).toHaveAttribute("aria-pressed", "false");
 		expect(firstPre).not.toHaveClass("whitespace-pre-wrap");
