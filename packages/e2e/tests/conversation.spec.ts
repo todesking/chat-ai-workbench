@@ -241,7 +241,8 @@ test("names the browser tab after the title that comes while the page is hidden"
 		document.dispatchEvent(new Event("visibilitychange"));
 	});
 	await reply.finish();
-	await title.request;
+	// Else the refetch at the reply's end could bring the title.
+	await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
 	await title.send("Trip to Kyoto");
 	await title.finish();
 	await expect(page).toHaveTitle("Trip to Kyoto - Chat AI Workbench");
