@@ -6,7 +6,7 @@ import { useAppMutation } from "../../api/use-app-mutation.ts";
 import { Field } from "../../components/common/field.tsx";
 import { SaveButton } from "../../components/common/save-button.tsx";
 import { useUnsavedChanges } from "../../components/common/unsaved-changes.tsx";
-import { Textarea } from "../../components/ui/textarea.tsx";
+import { MarkdownTextarea } from "../../components/markdown/markdown-textarea.tsx";
 import { normalizeLineBreaks } from "../../lib/line-breaks.ts";
 
 // Blank instructions are saved as none.
@@ -80,7 +80,7 @@ export function ProjectSystemPrompt({
 				hint="Added to the system prompt of every reply in the project, including existing conversations."
 			>
 				{(control) => (
-					<Textarea
+					<MarkdownTextarea
 						{...control}
 						className="max-h-96 min-h-48"
 						value={draft ?? saved}
