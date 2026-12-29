@@ -204,6 +204,25 @@ export function createTextProjectDocument(
 	);
 }
 
+// Throws DocumentError document_not_editable unless the document is text, and
+// RepositoryError not_found, project_deleted.
+function requireTextDocument(
+	db: Db,
+	projectId: string,
+	id: string,
+	changed: string,
+): ProjectDocument {
+	checkProjectEditable(db, projectId);
+	const document = requireProjectDocument(db, projectId, id);
+	if (!isTextMediaType(document.mediaType)) {
+		throw new DocumentError(
+			"document_not_editable",
+			`The ${changed} of a ${document.mediaType} document cannot be changed`,
+		);
+	}
+	return document;
+}
+
 // Replaces the text of a text document, with its chunks; the old blob is no
 // longer referenced by it. Throws DocumentError document_not_editable for a
 // PDF, document_too_large, and RepositoryError not_found, project_deleted.
@@ -215,14 +234,7 @@ export function updateProjectDocumentText(
 	now?: number,
 ): ProjectDocument {
 	return db.transaction(() => {
-		checkProjectEditable(db, projectId);
-		const document = requireProjectDocument(db, projectId, id);
-		if (!isTextMediaType(document.mediaType)) {
-			throw new DocumentError(
-				"document_not_editable",
-				`The text of a ${document.mediaType} document cannot be changed`,
-			);
-		}
+		const document = requireTextDocument(db, projectId, id, "text");
 		const value = textContentOf(text, document.mediaType);
 		const updated = updateProjectDocument(db, projectId, id, {
 			...storeContent(db, value),
@@ -230,6 +242,26 @@ export function updateProjectDocumentText(
 		});
 		replaceDocumentChunks(db, id, value.chunks);
 		return updated;
+	});
+}
+
+// Changes the media type of a text document to another text media type. Its
+// blob keeps the type it was stored with: the document's own is the one that
+// counts. Throws DocumentError document_not_editable for a PDF,
+// unsupported_media_type, and RepositoryError not_found, project_deleted.
+export function changeProjectDocumentType(
+	db: Db,
+	projectId: string,
+	id: string,
+	mediaType: string,
+	now?: number,
+): ProjectDocument {
+	return db.transaction(() => {
+		requireTextDocument(db, projectId, id, "type");
+		return updateProjectDocument(db, projectId, id, {
+			mediaType: textDocumentMediaType(mediaType),
+			...(now === undefined ? {} : { now }),
+		});
 	});
 }
 

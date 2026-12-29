@@ -1,5 +1,6 @@
 import type { AppEvent, ImportConversationBody } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getBlob } from "../db/blobs.ts";
 import {
 	createConversation,
 	getConversation,
@@ -386,6 +387,41 @@ describe("Projects", () => {
 		});
 	});
 
+	it("reports a changed type, keeping the blobs", () => {
+		const document = newDocument();
+		expect(
+			operations.projects.updateDocument(id, document.id, {
+				mediaType: "text/markdown",
+			}),
+		).toEqual({ ...document, mediaType: "text/markdown", updatedAt: NOW });
+		expect(published()).toEqual({
+			log: [project(id)],
+			stored: [projectRow({ documents: ["Memo: old"] })],
+		});
+	});
+
+	it("changes the name, the text and the type together", () => {
+		const document = newDocument();
+		const updated = operations.projects.updateDocument(id, document.id, {
+			name: "Note",
+			text: "new",
+			mediaType: "text/markdown",
+		});
+		expect(updated).toMatchObject({
+			name: "Note",
+			mediaType: "text/markdown",
+			textChars: 3,
+			updatedAt: NOW,
+		});
+		expect(getBlob(db, updated.fileHash)?.mediaType).toBe(
+			"text/markdown; charset=utf-8",
+		);
+		expect(published()).toEqual({
+			log: [project(id), CLEANUP],
+			stored: [projectRow({ documents: ["Note: new"] })],
+		});
+	});
+
 	it("deletes unused blobs after reporting a deleted document", () => {
 		const document = newDocument();
 		operations.projects.deleteDocument(id, document.id);
@@ -411,15 +447,45 @@ describe("Projects", () => {
 		expect(log).toEqual([]);
 	});
 
-	it("changes neither the name nor the text when the name cannot be changed", () => {
+	it("changes nothing when the type cannot be changed", async () => {
+		const memo = newDocument();
+		const pdf = await uploadProjectDocument(db, {
+			projectId: id,
+			name: "paper.pdf",
+			bytes: pdfBytes({ pages: [["Hello"]] }),
+		});
+		const change = (document: { id: string }, mediaType: string) => () =>
+			operations.projects.updateDocument(id, document.id, {
+				name: "Note",
+				mediaType,
+			});
+		expect(change(pdf, "text/plain")).toThrow(
+			withCode("document_not_editable"),
+		);
+		expect(change(memo, "image/png")).toThrow(
+			withCode("unsupported_media_type"),
+		);
+		expect(() =>
+			operations.projects.updateDocument(id, memo.id, {
+				text: "new",
+				mediaType: "image/png",
+			}),
+		).toThrow(withCode("unsupported_media_type"));
+		expect(listProjectDocuments(db, id)).toEqual([memo, pdf]);
+		expect(getProjectDocumentText(db, id, memo.id).text).toBe("old");
+		expect(log).toEqual([]);
+	});
+
+	it("changes neither the name, the text nor the type when the name cannot be changed", () => {
 		const document = newDocument();
 		const chunks = listDocumentChunks(db, document.id);
-		// Lets the text be written.
+		// Lets the text and the type be written.
 		failOn("UPDATE OF name ON project_documents");
 		expect(() =>
 			operations.projects.updateDocument(id, document.id, {
 				name: "Note",
 				text: "new",
+				mediaType: "text/markdown",
 			}),
 		).toThrow("write failed");
 		expect(listProjectDocuments(db, id)).toEqual([document]);

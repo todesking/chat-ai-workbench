@@ -143,6 +143,10 @@ export const UpdateProjectDocumentBodySchema = z
 			description:
 				"The new text, for text documents only (409 document_not_editable for others)",
 		}),
+		mediaType: z.string().min(1).optional().meta({
+			description:
+				"The new media type, a text one, for text documents only (409 document_not_editable for others)",
+		}),
 	})
 	.meta({ id: "UpdateProjectDocumentBody" });
 

@@ -12,7 +12,10 @@ import { generations } from "../db/schema.ts";
 import { getLlmCallsWithContext } from "../db/test-helpers.ts";
 import type { Conversations } from "../operations/conversations.ts";
 import { runnerWithOperations } from "../operations/test-helpers.ts";
-import { createTextProjectDocument } from "../projects/documents.ts";
+import {
+	changeProjectDocumentType,
+	createTextProjectDocument,
+} from "../projects/documents.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { defineTool } from "../tools/types.ts";
 import type { GenerationRunner } from "./runner.ts";
@@ -199,6 +202,21 @@ describe("the project context of replies", () => {
 			documents: [],
 			tools: [],
 		});
+	});
+
+	it("lists the documents with the types they were changed to", async () => {
+		const notes = addDocument("Notes", "text");
+		changeProjectDocumentType(db, projectId, notes.id, "text/markdown");
+		const { id } = post(conversation());
+		const stream = await llm.next();
+		expect(stream.request.settings.system).toContain(
+			catalog([`- ${notes.id}: Notes (text/markdown, 4 chars)`]),
+		);
+		stream.finish();
+		await runner.wait(id);
+		expect(getGeneration(db, id)?.projectContext?.documents).toEqual([
+			{ id: notes.id, name: "Notes", mediaType: "text/markdown", chars: 4 },
+		]);
 	});
 
 	it("leaves out blank instructions", async () => {

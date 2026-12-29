@@ -780,6 +780,46 @@ describe("text documents", () => {
 		expect(await blob.text()).toBe("new text");
 	});
 
+	it("tells the type of a document by its name unless it is given", async () => {
+		const project = await newProject();
+		const typeOf = async (body: Record<string, unknown>) =>
+			(await newDocument(project.id, { text: "x", ...body })).mediaType;
+		expect(await typeOf({ name: " Notes.MD " })).toBe("text/markdown");
+		expect(await typeOf({ name: "notes.txt" })).toBe("text/plain");
+		expect(await typeOf({ name: "Notes" })).toBe("text/plain");
+		expect(await typeOf({ name: "a.md", mediaType: "text/csv" })).toBe(
+			"text/csv",
+		);
+	});
+
+	it("changes the type of a document, alone or with the other fields", async () => {
+		const project = await newProject();
+		const document = await newDocument(project.id);
+		await events.received();
+		const path = `/api/projects/${project.id}/documents/${document.id}`;
+		const patch = (body: Record<string, unknown>) =>
+			expectJson(t.json("PATCH", path, body), 200, ProjectDocumentSchema);
+		const typed = await patch({ mediaType: "text/plain" });
+		expect(typed).toEqual({
+			...document,
+			mediaType: "text/plain",
+			updatedAt: expect.any(Number),
+		});
+		expect(await events.received()).toEqual([projectEvent(project.id)]);
+		expect(
+			await patch({
+				name: "data",
+				text: "{}",
+				mediaType: "application/json",
+			}),
+		).toMatchObject({
+			name: "data",
+			mediaType: "application/json",
+			chars: 2,
+			editable: true,
+		});
+	});
+
 	it("refuses media types other than text and empty names", async () => {
 		const project = await newProject();
 		await events.received();
@@ -809,6 +849,19 @@ describe("text documents", () => {
 			400,
 			"validation_error",
 		);
+		const path = `/api/projects/${project.id}/documents/${document.id}`;
+		await expectError(
+			t.json("PATCH", path, {
+				name: "renamed.md",
+				text: "changed",
+				mediaType: "application/pdf",
+			}),
+			415,
+			"unsupported_media_type",
+		);
+		expect(
+			await expectJson(t.request(path), 200, ProjectDocumentDetailSchema),
+		).toEqual({ ...document, text: "# Notes" });
 		expect(await events.received()).toEqual([]);
 	});
 
@@ -910,7 +963,7 @@ describe("POST /api/projects/{id}/documents/upload", () => {
 		expect(document.name).toBe("a".repeat(254));
 	});
 
-	it("uploads a PDF, whose text cannot be changed", async () => {
+	it("uploads a PDF, whose text and type cannot be changed", async () => {
 		const project = await newProject();
 		await events.received();
 		const pdf = pdfBytes({ pages: [["Quarterly report"], ["Second page"]] });
@@ -946,6 +999,14 @@ describe("POST /api/projects/{id}/documents/upload", () => {
 			t.json("PATCH", `/api/projects/${project.id}/documents/${document.id}`, {
 				name: "renamed.pdf",
 				text: "changed",
+			}),
+			409,
+			"document_not_editable",
+		);
+		await expectError(
+			t.json("PATCH", `/api/projects/${project.id}/documents/${document.id}`, {
+				name: "renamed.pdf",
+				mediaType: "text/plain",
 			}),
 			409,
 			"document_not_editable",

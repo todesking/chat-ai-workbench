@@ -17,6 +17,7 @@ import type { Project, ProjectDocument } from "../db/schema.ts";
 import type { GenerationRunner } from "../generation/runner.ts";
 import {
 	type CreateTextProjectDocumentInput,
+	changeProjectDocumentType,
 	createTextProjectDocument,
 	renameProjectDocument,
 	type UploadProjectDocumentInput,
@@ -117,18 +118,32 @@ export class Projects {
 		return document;
 	}
 
-	// Changes both the name and the text, or neither when one of them fails.
+	// Changes all that is given, or nothing when one of the changes fails.
 	updateDocument(
 		projectId: string,
 		id: string,
-		{ name, text }: { name?: string; text?: string },
+		{
+			name,
+			text,
+			mediaType,
+		}: { name?: string; text?: string; mediaType?: string },
 	): ProjectDocument {
 		const now = this.#now();
 		const document = this.#db.transaction(() => {
-			let updated =
-				text === undefined
-					? undefined
-					: updateProjectDocumentText(this.#db, projectId, id, text, now);
+			let updated: ProjectDocument | undefined;
+			// Before the text, whose blob is stored with the document's type.
+			if (mediaType !== undefined) {
+				updated = changeProjectDocumentType(
+					this.#db,
+					projectId,
+					id,
+					mediaType,
+					now,
+				);
+			}
+			if (text !== undefined) {
+				updated = updateProjectDocumentText(this.#db, projectId, id, text, now);
+			}
 			if (name !== undefined) {
 				updated = renameProjectDocument(this.#db, projectId, id, name, now);
 			}

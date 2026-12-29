@@ -10,6 +10,7 @@ import {
 } from "../db/projects.ts";
 import { pdfBytes } from "../tools/web-fetch/fixtures.ts";
 import {
+	changeProjectDocumentType,
 	createTextProjectDocument,
 	DOCUMENT_CHUNK_CHARS,
 	getProjectDocumentText,
@@ -254,6 +255,9 @@ describe("documents of a project in the trash", () => {
 		expect(() =>
 			renameProjectDocument(db, projectId, memo.id, "Renamed"),
 		).toThrow(projectDeleted);
+		expect(() =>
+			changeProjectDocumentType(db, projectId, memo.id, "text/markdown"),
+		).toThrow(projectDeleted);
 
 		expect(listProjectDocuments(db, projectId)).toEqual([memo, pdf]);
 		expect(getProjectDocumentText(db, projectId, memo.id).text).toBe("text");
@@ -425,8 +429,68 @@ describe("updateProjectDocumentText", () => {
 	});
 });
 
+describe("changeProjectDocumentType", () => {
+	it("changes the type only, not even the blob's", () => {
+		const created = createTextProjectDocument(db, {
+			projectId,
+			name: "a.txt",
+			text: "some text",
+			now: 5,
+		});
+		const before = chunks(created.id);
+		expect(
+			changeProjectDocumentType(
+				db,
+				projectId,
+				created.id,
+				"Text/Markdown; charset=utf-8",
+				7,
+			),
+		).toEqual({ ...created, mediaType: "text/markdown", updatedAt: 7 });
+		expect(getProjectDocumentText(db, projectId, created.id).text).toBe(
+			"some text",
+		);
+		expect(chunks(created.id)).toEqual(before);
+		expect(blobCount()).toBe(1);
+	});
+
+	it("refuses types other than text, and any for a PDF", async () => {
+		const memo = createTextProjectDocument(db, {
+			projectId,
+			name: "Memo",
+			text: "text",
+		});
+		const pdf = await upload("paper.pdf", pdfBytes({ pages: [["text"]] }));
+		const change = (id: string, mediaType: string) => () =>
+			changeProjectDocumentType(db, projectId, id, mediaType);
+		for (const mediaType of ["application/pdf", "image/png", "markdown"]) {
+			expect(change(memo.id, mediaType)).toThrow(
+				documentError("unsupported_media_type"),
+			);
+		}
+		for (const mediaType of ["text/plain", "application/pdf"]) {
+			expect(change(pdf.id, mediaType)).toThrow(
+				documentError("document_not_editable"),
+			);
+		}
+		expect(listProjectDocuments(db, projectId)).toEqual([memo, pdf]);
+	});
+
+	it("throws not_found for a document of another project", () => {
+		const other = createProject(db, { name: "Other" }).id;
+		const created = createTextProjectDocument(db, {
+			projectId: other,
+			name: "Memo",
+			text: "text",
+		});
+		expect(() =>
+			changeProjectDocumentType(db, projectId, created.id, "text/markdown"),
+		).toThrow(expect.objectContaining({ code: "not_found" }));
+	});
+});
+
 describe("renameProjectDocument", () => {
-	it("changes the name only", () => {
+	it("changes the name only, also to one of another type", () => {
 		const created = createTextProjectDocument(db, {
 			projectId,
 			name: "Memo",
@@ -434,7 +498,7 @@ describe("renameProjectDocument", () => {
 			now: 5,
 		});
 		expect(
-			renameProjectDocument(db, projectId, created.id, "Renamed", 7),
-		).toEqual({ ...created, name: "Renamed", updatedAt: 7 });
+			renameProjectDocument(db, projectId, created.id, "Renamed.md", 7),
+		).toEqual({ ...created, name: "Renamed.md", updatedAt: 7 });
 	});
 });
