@@ -10,7 +10,7 @@ import { providerModelsQuery, providersQuery } from "../../api/queries.ts";
 import type { Provider } from "../../api/types.ts";
 import { CodeField, Field, TextField } from "../../components/common/field.tsx";
 import { SelectField } from "../../components/common/select-field.tsx";
-import { Textarea } from "../../components/ui/textarea.tsx";
+import { MarkdownTextarea } from "../../components/markdown/markdown-textarea.tsx";
 import { providerLabel } from "../../lib/provider-names.ts";
 import { ModelCombobox } from "./model-combobox.tsx";
 import type { ModelOption } from "./model-filter.ts";
@@ -298,7 +298,7 @@ export function GenerationSettingsEditor({
 			<ModelFields form={form} errors={errors} onChange={onChange} />
 			<Field label="System prompt" error={errors.system}>
 				{(control) => (
-					<Textarea
+					<MarkdownTextarea
 						{...control}
 						className="max-h-64 min-h-24"
 						value={form.system}

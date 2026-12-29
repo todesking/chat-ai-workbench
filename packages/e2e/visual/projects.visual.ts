@@ -19,6 +19,25 @@ const LONG_TITLE =
 const LONG_FILE =
 	"2026-12-01-interview-transcripts-with-the-harbour-master-final-version.md";
 
+const INSTRUCTIONS = `# East African coast survey
+
+Answer in **short** sentences, and cite the _documents_ the answer is based on.
+
+- Give times as local time, never as \`UTC\`
+- See [the timetable](https://example.com/ferries/timetable/of/the/rainy/season)
+
+## 用語
+
+港や航路の名前は、報告書の表記に揃える。初めて出てきた\`略語\`には、**正式な名前**を添える。
+
+\`\`\`json
+{ "port": "Zanzibar", "ferries": 4 }
+\`\`\`
+
+> The interviews are not to be quoted by name.
+
+`;
+
 const SAVE_ERROR = {
 	status: 500,
 	json: {
@@ -171,6 +190,46 @@ scene(
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toBeVisible();
 		await shot("unsaved", { around: [dialog] });
+	},
+);
+
+scene(
+	"instructions-in-colors",
+	{
+		checks: [
+			"Headings, bullets, inline code and the quote are in colors of their own, readable on the background, and ordinary text has the color of the project's name.",
+			"All of the text has the same size and weight, and no letter is doubled, blurred or cut off but at the box's edges.",
+			"In scrolled the box starts in the middle of the text, which stays within its border and clear of it at the sides.",
+			"In selected the selection covers whole lines exactly, and the text in it is readable and keeps its colors; the box has a focus ring.",
+		],
+	},
+	async ({ api, page, shot }) => {
+		const { id } = await createProject(api, "Survey");
+		await page.goto(`/p/${id}?tab=system-prompt`);
+		const instructions = page.getByLabel("Instructions");
+		await instructions.fill(INSTRUCTIONS.repeat(2));
+		await instructions.blur();
+		await expect(
+			page.locator("[data-slot=textarea-layer] span").first(),
+		).toBeVisible();
+		await instructions.scrollIntoViewIfNeeded();
+		await instructions.evaluate((element) => {
+			element.scrollTop = 0;
+		});
+		await shot("top");
+		await instructions.evaluate((element) => {
+			element.scrollTop = 190;
+		});
+		await shot("scrolled", { around: [instructions], zoom: true });
+		await instructions.evaluate((element: HTMLTextAreaElement) => {
+			element.focus();
+			element.setSelectionRange(
+				element.value.indexOf("- Give"),
+				element.value.indexOf("> The"),
+			);
+			element.scrollTop = 60;
+		});
+		await shot("selected", { around: [instructions], zoom: true });
 	},
 );
 
