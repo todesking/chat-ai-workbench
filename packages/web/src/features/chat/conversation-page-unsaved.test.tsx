@@ -593,7 +593,15 @@ describe("an edit in an aside", () => {
 });
 
 describe("a new aside", () => {
-	const WAYS = [closePane, listedAside, newAsideAsked, homePage];
+	const anotherAside: Way = {
+		way: "the URL changes to another aside",
+		leave: ({ router }) => goTo(router, "/c/c1?aside=za1"),
+		done: () => {
+			shown("z1")();
+			expect(composerOf(asidePane())).toHaveValue("");
+		},
+	};
+	const WAYS = [closePane, listedAside, newAsideAsked, anotherAside, homePage];
 
 	async function openDraft(options?: Options) {
 		const app = await setup("/c/c1", options);
@@ -659,23 +667,61 @@ describe("a new aside", () => {
 		closePane.done();
 	});
 
-	it("stays while the URL changes to another aside", async () => {
+	it("stays while the URL has no aside of the conversation", async () => {
 		const { router } = await openDraft();
 		await userEvent.type(composerOf(asidePane()), " more");
-		await goTo(router, "/c/c1?aside=za1");
-		await waitFor(() =>
-			expect(router.state.location.search).toEqual({ aside: "za1" }),
-		);
-		await goTo(router, "/c/c1");
-		await waitFor(() => expect(router.state.location.search).toEqual({}));
-		expect(question()).toBeNull();
-		expect(composerOf(asidePane())).toHaveValue(
-			"> Reply a1\n\nここについて詳しく説明して more",
-		);
+		const searches: Record<string, string>[] = [
+			{ aside: "gone" },
+			{ aside: "a2" },
+			{},
+		];
+		for (const search of searches) {
+			await goTo(router, `/c/c1?${new URLSearchParams(search)}`);
+			await waitFor(() => expect(router.state.location.search).toEqual(search));
+			expect(question()).toBeNull();
+			expect(composerOf(asidePane())).toHaveValue(
+				"> Reply a1\n\nここについて詳しく説明して more",
+			);
+		}
 	});
 
+	it("gives way to the unsent message of the URL's aside, and is not there again", async () => {
+		const app = await setup("/c/c1?aside=za1");
+		await screen.findByRole("complementary", { name: "Aside" });
+		await userEvent.type(composerOf(asidePane()), "Unsent");
+		await ask("a1");
+		await waitFor(newAside("a1"));
+		await userEvent.type(composerOf(asidePane()), " more");
+		await goTo(app.router, "/c/c1?aside=za1");
+		await answerUnsaved("Discard changes");
+		await waitFor(shown("z1"));
+		expect(composerOf(asidePane())).toHaveValue("Unsent");
+		await goTo(app.router, "/c/c1");
+		await waitFor(() => expect(queryPane()).toBeNull());
+		expect(question()).toBeNull();
+	});
+
+	it.each([
+		["the main thread", "a2"],
+		["the aside", "xa1"],
+	])(
+		"is shown in place of the open aside when asked for on %s",
+		async (_, id) => {
+			const { router } = await setup("/c/c1?aside=xa2");
+			await screen.findByRole("complementary", { name: "Aside" });
+			await ask(id);
+			await waitFor(() => expect(router.state.location.search).toEqual({}));
+			newAside(id)();
+			await goTo(router, "/c/c1?aside=xa2");
+			await waitFor(shown("xu2"));
+			expect(question()).toBeNull();
+		},
+	);
+
 	it("is not asked about when it is sent, nor its unsent text once created", async () => {
-		const { router } = await openDraft({
+		const gate = deferred();
+		const { router, posts } = await openDraft({
+			posts: gate.promise,
 			created: [
 				message.user("y1", {
 					parentId: "a1",
@@ -685,12 +731,20 @@ describe("a new aside", () => {
 				message.reply("ya1", { parentId: "y1", createdAt: 21 }),
 			],
 		});
-		await userEvent.type(composerOf(asidePane()), " more");
+		const composer = composerOf(asidePane());
+		await userEvent.type(composer, " more");
 		await click(asidePane(), "Send");
+		await waitFor(() => expect(posts()).toHaveLength(1));
+		expect(composer).toHaveValue(
+			"> Reply a1\n\nここについて詳しく説明して more",
+		);
+		gate.resolve();
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ aside: "ya1" }),
 		);
-		await waitFor(() => expect(composerOf(asidePane())).toHaveValue(""));
+		await waitFor(() => expect(composer).toHaveValue(""));
+		// Else the input would have started over.
+		expect(composerOf(asidePane())).toBe(composer);
 		expect(question()).toBeNull();
 		await userEvent.type(composerOf(asidePane()), "Unsent");
 		await click(asidePane(), "Close aside");
