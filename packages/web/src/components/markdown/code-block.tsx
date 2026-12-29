@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import type { Element, Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
-import { CheckIcon, CopyIcon, MessagesSquare } from "lucide-react";
+import { CheckIcon, CopyIcon, MessagesSquare, WrapText } from "lucide-react";
 import {
 	memo,
 	type ReactNode,
@@ -122,6 +122,7 @@ export const CodeBlock = memo(function CodeBlock({
 	// Shown instead of the code (a drawn diagram).
 	body?: ReactNode;
 }) {
+	const [wrapped, setWrapped] = useState(false);
 	const lang = resolveLanguage(language);
 	const instance = useHighlighter(lang);
 	const deferredCode = useDeferredValue(code);
@@ -150,12 +151,30 @@ export const CodeBlock = memo(function CodeBlock({
 							<MessagesSquare />
 						</Button>
 					)}
+					{body == null && (
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="Wrap lines"
+							aria-pressed={wrapped}
+							// The primitive's `muted` hardly shows on the code's background.
+							className="aria-pressed:bg-accent"
+							onClick={() => setWrapped(!wrapped)}
+						>
+							<WrapText />
+						</Button>
+					)}
 					<CopyButton text={code} />
 				</div>
 			</div>
 			{notice}
 			{body ?? (
-				<pre className="shiki overflow-x-auto p-3 font-mono text-sm leading-relaxed">
+				<pre
+					className={cn(
+						"shiki p-3 font-mono text-sm leading-relaxed",
+						wrapped ? "wrap-anywhere whitespace-pre-wrap" : "overflow-x-auto",
+					)}
+				>
 					<code data-language={lang}>{highlighted ?? code}</code>
 				</pre>
 			)}
