@@ -1290,6 +1290,13 @@ describe("when the width changes", () => {
 	});
 });
 
+const TOUCH = {
+	button: 0,
+	pointerId: 2,
+	pointerType: "touch",
+	isPrimary: true,
+};
+
 describe("Ask on selections", () => {
 	beforeEach(() => {
 		streams.reset();
@@ -1485,6 +1492,58 @@ describe("Ask on selections", () => {
 				within(asidePane()).getByRole("textbox", { name: "Message" }),
 			).toHaveValue("> Reply\n\nここについて詳しく説明して"),
 		);
+	});
+
+	it("is shown once the selection settles when the end of a touch goes unnoticed", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+
+		fireEvent.pointerDown(reply, TOUCH);
+		selectText(reply, "Reply");
+		await settle();
+		expect(askButton()).toBeNull();
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+
+		// Hidden again while the selection is changed with its handles.
+		selectText(reply, "Reply a2");
+		await waitFor(() => expect(askButton()).toBeNull());
+		await userEvent.click(await screen.findByRole("button", { name: "Ask" }));
+		await waitFor(() =>
+			expect(
+				within(asidePane()).getByRole("textbox", { name: "Message" }),
+			).toHaveValue("> Reply a2\n\nここについて詳しく説明して"),
+		);
+	});
+
+	it("comes back after an unnoticed touch that left the selection as it was", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+		selectText(reply, "Reply");
+		await screen.findByRole("button", { name: "Ask" });
+
+		fireEvent.pointerDown(reply, TOUCH);
+		await waitFor(() => expect(askButton()).toBeNull());
+		expect(await screen.findByRole("button", { name: "Ask" })).toBeEnabled();
+	});
+
+	it("stays hidden while a mouse is pressed, however long the selection rests", async () => {
+		mockApi(asideApi(base()).routes);
+		await renderApp("/c/c1");
+		const reply = await findReply(mainThread, "a2");
+
+		vi.useFakeTimers();
+		try {
+			fireEvent.pointerDown(reply, { button: 0, pointerType: "mouse" });
+			selectText(reply, "Reply");
+			await act(() => vi.advanceTimersByTimeAsync(5_000));
+			expect(askButton()).toBeNull();
+			fireEvent.pointerUp(reply, { button: 0, pointerType: "mouse" });
+			expect(askButton()).toBeEnabled();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("is disabled for selections longer than the quote limit", async () => {
