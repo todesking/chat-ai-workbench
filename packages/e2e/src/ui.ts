@@ -162,6 +162,13 @@ export async function openGenerationDetails(
 	return page.getByRole("dialog", { name: "Generation details" });
 }
 
+// Opens the generations of the open conversation in the side panel and returns
+// it.
+export async function openGenerationsPanel(page: Page): Promise<Locator> {
+	await mainThread(page).getByRole("button", { name: "Generations" }).click();
+	return page.getByRole("dialog", { name: "Generations", exact: true });
+}
+
 // The aside pane: beside the main thread on wide screens, a sheet over it
 // otherwise.
 export function asidePane(page: Page): Locator {

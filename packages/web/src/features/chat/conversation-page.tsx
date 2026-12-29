@@ -23,7 +23,7 @@ import {
 } from "./conversation-header.tsx";
 import { validateConversationSearch } from "./conversation-search.ts";
 import { ConversationTocPanel } from "./conversation-toc-panel.tsx";
-import { LazyGenerationDetailsSheet } from "./lazy.ts";
+import { LazyGenerationDetailsSheet, LazyGenerationsSheet } from "./lazy.ts";
 import { findMessageArticle } from "./message-elements.ts";
 import { ThreadInputs } from "./thread-inputs.tsx";
 import { type ThreadContext, ThreadMessages } from "./thread-messages.tsx";
@@ -76,7 +76,10 @@ export function ConversationPage({
 	searchQuery?: string;
 	menu: ConversationMenuType;
 }) {
-	const [detailsId, setDetailsId] = useState<string | null>(null);
+	const [sheet, setSheet] = useState<
+		{ type: "generations" } | { type: "details"; generationId: string } | null
+	>(null);
+	const closeSheet = () => setSheet(null);
 
 	const chat = useConversationChat(conversationId, { messageId, asideId });
 	const { conversation, main, pane } = chat;
@@ -158,7 +161,8 @@ export function ConversationPage({
 		parentOf: chat.parentOf,
 		asideGroupsOf: chat.asideGroupsOf,
 		onShowAside: chat.showAside,
-		onShowDetails: setDetailsId,
+		onShowDetails: (generationId) =>
+			setSheet({ type: "details", generationId }),
 	};
 
 	return (
@@ -183,6 +187,7 @@ export function ConversationPage({
 									searchQuery={searchQuery}
 									tocPressed={tocPanel.pressed}
 									onToggleToc={tocPanel.toggle}
+									onShowGenerations={() => setSheet({ type: "generations" })}
 									menu={menu}
 								/>
 								<div className="flex flex-1 flex-col gap-6 px-6 pt-4 pb-6">
@@ -220,16 +225,20 @@ export function ConversationPage({
 						</AsideInputProvider>
 					)}
 					<SelectionAsk />
-					{detailsId !== null && (
-						<Suspense fallback={null}>
+					<Suspense fallback={null}>
+						{sheet?.type === "details" && (
 							<LazyGenerationDetailsSheet
-								generationId={detailsId}
-								onOpenChange={(open) => {
-									if (!open) setDetailsId(null);
-								}}
+								generationId={sheet.generationId}
+								onClose={closeSheet}
 							/>
-						</Suspense>
-					)}
+						)}
+						{sheet?.type === "generations" && (
+							<LazyGenerationsSheet
+								conversationId={conversationId}
+								onClose={closeSheet}
+							/>
+						)}
+					</Suspense>
 				</div>
 			</div>
 		</AsideOpenerContext>

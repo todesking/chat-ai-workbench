@@ -140,7 +140,7 @@ for (const [screen, width] of [
 		const name = crumb.getByText(project.name);
 		const title = header.getByRole("heading", { level: 1 });
 		const toc = header.getByRole("button", { name: "Table of contents" });
-		const generations = header.getByRole("link", { name: "Generations" });
+		const generations = header.getByRole("button", { name: "Generations" });
 		for (const cut of [name, title]) {
 			expect(
 				await cut.evaluate((e) => e.scrollWidth - e.clientWidth),
@@ -637,7 +637,7 @@ test("shows a regenerated title when its conversation is not open", async ({
 	});
 
 	await test.step("listed among the generations", async () => {
-		await page.getByRole("link", { name: "Generations" }).first().click();
+		await page.getByRole("link", { name: "Generations" }).click();
 		const rows = page.getByRole("row").filter({ hasText: "Best first" });
 		await expect(
 			rows.filter({ has: page.getByRole("cell", { name: /^title$/i }) }),

@@ -63,22 +63,6 @@ function ImportSource({
 	);
 }
 
-function GenerationsLink({ conversationId }: { conversationId: string }) {
-	return (
-		<IconTooltip label="Generations">
-			<Button asChild variant="ghost" size="icon-sm">
-				<Link
-					to="/generations"
-					search={{ conversationId }}
-					aria-label="Generations"
-				>
-					<Activity />
-				</Link>
-			</Button>
-		</IconTooltip>
-	);
-}
-
 // Shows the operations on the conversation, given from outside the feature.
 export type ConversationMenuType = ComponentType<{
 	conversation: ConversationDetail;
@@ -93,6 +77,7 @@ export function ConversationHeader({
 	searchQuery,
 	tocPressed,
 	onToggleToc,
+	onShowGenerations,
 	menu: Menu,
 }: {
 	ref: Ref<HTMLElement>;
@@ -101,6 +86,7 @@ export function ConversationHeader({
 	searchQuery: string | undefined;
 	tocPressed: boolean;
 	onToggleToc: () => void;
+	onShowGenerations: () => void;
 	menu: ConversationMenuType;
 }) {
 	const navigate = useNavigate();
@@ -154,7 +140,16 @@ export function ConversationHeader({
 							<List />
 						</Button>
 					</IconTooltip>
-					<GenerationsLink conversationId={conversation.id} />
+					<IconTooltip label="Generations">
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Generations"
+							onClick={onShowGenerations}
+						>
+							<Activity />
+						</Button>
+					</IconTooltip>
 					<Menu conversation={conversation} />
 				</div>
 			</div>

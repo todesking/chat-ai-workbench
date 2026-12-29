@@ -19,7 +19,9 @@ import {
 	assistantMessages,
 	chooseModel,
 	chooseRegenerate,
+	mainThread,
 	openGenerationDetails,
+	openGenerationsPanel,
 } from "../src/ui.ts";
 
 // The value of a field (`dt` / `dd` pair) of the generation overview.
@@ -809,6 +811,7 @@ async function seedReplies(api: ApiClient, llm: FakeLlm, count: number) {
 				(m) => m.role === "assistant" && m.parentId === userId,
 			)?.id ?? null;
 	}
+	return conversation;
 }
 
 const LIST_SCROLL_TOP = 400;
@@ -981,4 +984,117 @@ test("keeps the list's scroll position and pages after loading more", async ({
 		await expect.poll(() => main.evaluate((e) => e.scrollTop)).toBe(top);
 		await expect(rows.nth(55)).toBeInViewport();
 	}
+});
+
+test.describe("the panel of a conversation's generations", () => {
+	const LONG_MODEL =
+		"vendor/a-model-with-an-extremely-long-name-2026-12-01-preview";
+
+	test("opens over the conversation and leaves it in place", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const { id } = await seedReplies(api, llm, 30);
+		await page.goto(`/c/${id}`);
+		const thread = mainThread(page);
+		await expect(thread.getByText("Answer 29")).toBeInViewport();
+		await thread.evaluate((e) => {
+			e.scrollTop = 500;
+		});
+		const place = () =>
+			page.evaluate(() => [window.location.href, window.history.length]);
+		const before = await place();
+
+		const panel = await openGenerationsPanel(page);
+		// The replies and the title.
+		const rows = panel.locator("tbody").getByRole("row");
+		await expect(rows).toHaveCount(31);
+		await animationsFinished(panel);
+		await expect(
+			panel.getByRole("columnheader").filter({ visible: true }),
+		).toHaveText(["Started", "Status", "Model", "Duration"]);
+
+		// The list keeps its place while a generation is shown instead of it.
+		const row = rows.nth(25);
+		await row.evaluate((e) => e.scrollIntoView({ block: "center" }));
+		const top = (await row.boundingBox())?.y;
+		await row.getByRole("cell").nth(1).click();
+		const details = page.getByRole("dialog", { name: "Generation details" });
+		await expect(field(details, "Status")).toHaveText("Complete");
+		await expect(page.getByRole("dialog")).toHaveCount(1);
+		const back = details.getByRole("button", { name: "Back to the list" });
+		await expect(back).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect(rows).toHaveCount(31);
+		await expect(row.getByRole("link")).toBeFocused();
+		expect((await row.boundingBox())?.y).toBe(top);
+
+		// The link opens it as well.
+		await page.keyboard.press("Enter");
+		await expect(field(details, "Status")).toHaveText("Complete");
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(
+			thread.getByRole("button", { name: "Generations" }),
+		).toBeFocused();
+		expect(await place()).toEqual(before);
+		expect(await thread.evaluate((e) => e.scrollTop)).toBe(500);
+	});
+
+	test("does not stick out of a narrow screen", async ({ page, api, llm }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		const { id } = await createConversation(api, { title: "Narrow" });
+		llm.reply("The ferries leave at seven in the morning. ".repeat(6));
+		await sendMessage(api, id, null, "Question", { model: LONG_MODEL });
+		await waitForConversation(api, id);
+		await page.goto(`/c/${id}`);
+		const panel = await openGenerationsPanel(page);
+		const table = panel.getByRole("table", { name: "Generations" });
+		await expect(table).toBeVisible();
+		await animationsFinished(panel);
+
+		// By how much anything in the panel is wider than its container, which
+		// would scroll.
+		const overflow = (scope: Locator) =>
+			scope.evaluate((element) =>
+				Math.max(
+					...[element, ...element.querySelectorAll("*")]
+						.filter((e) =>
+							["auto", "scroll"].includes(getComputedStyle(e).overflowX),
+						)
+						.map((e) => e.scrollWidth - e.clientWidth),
+				),
+			);
+		const box = await panel.boundingBox();
+		expect([box?.x, box?.width]).toEqual([0, 390]);
+		expect(await overflow(panel)).toBeLessThanOrEqual(0);
+
+		// Room for the model, whose long name is cut off.
+		await page.setViewportSize({ width: 1280, height: 844 });
+		const model = panel.getByText(LONG_MODEL, { exact: true });
+		await expect(model).toBeVisible();
+		expect(await overflow(panel)).toBeLessThanOrEqual(0);
+		expect(
+			await model.evaluate((e) => e.scrollWidth - e.clientWidth),
+		).toBeGreaterThan(0);
+	});
+
+	test("opens the filtered list in a page", async ({ page, api, llm }) => {
+		await openAnswered(page, api, llm, { title: "Other" });
+		const { conversation } = await openAnswered(page, api, llm, {
+			title: "Logs",
+		});
+		const panel = await openGenerationsPanel(page);
+		await expect(panel.locator("tbody").getByRole("row")).toHaveCount(1);
+		await panel.getByRole("link", { name: "Open in page" }).click();
+		await expect(page).toHaveURL(
+			`/generations?conversationId=${conversation.id}`,
+		);
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(
+			page.getByRole("list", { name: "Filters" }).getByRole("listitem"),
+		).toHaveText(["Conversation:Logs"]);
+		await expect(generationRows(page)).toHaveCount(1);
+	});
 });

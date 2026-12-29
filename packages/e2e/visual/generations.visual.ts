@@ -18,7 +18,11 @@ import {
 	MODEL,
 	PROVIDER,
 } from "../src/server.ts";
-import { assistantMessages, openGenerationDetails } from "../src/ui.ts";
+import {
+	assistantMessages,
+	openGenerationDetails,
+	openGenerationsPanel,
+} from "../src/ui.ts";
 
 const LONG_PRESET = "Careful answers with sources and a long preset name";
 const LONG_MODEL =
@@ -248,6 +252,55 @@ scene(
 			).toBeVisible();
 			await shot("large");
 		}
+	},
+);
+
+scene(
+	"conversation-list",
+	{
+		checks: [
+			"The panel is at the right of the dimmed conversation on the wide screen, which can be read beside it, and fills the narrow one.",
+			"Open in page is under the title and its description, clear of the table and of the close button.",
+			"The columns are Started, Status, Model and Duration on the wide screen, and Started and Status on the narrow one, aligned with their headings and within the panel.",
+			"Every row is one line high; the long model name is cut off with an ellipsis, the provider's name in parentheses beside it is whole, and neither looks like a button.",
+			"The statuses are told apart by their colors: Running in gray, Complete in the color of the text, Failed in red and Aborted in the color of warnings.",
+			"In the details, Back to the list and Open in page are beside each other, whole and alike in size, under the generation's ID.",
+			"All text is readable against what is behind it, in both color schemes.",
+		],
+		config: longConfig,
+	},
+	async ({ api, llm, page, shot }) => {
+		const { id } = await createConversation(api);
+		llm.title("Ferries in the rainy season");
+		llm.reply("The ferries leave at seven in the morning.");
+		await sendMessage(api, id, null, "When do the ferries leave?");
+		await waitForConversation(api, id, (c) => c.title !== null);
+		llm.replyError(400, LONG_ERROR);
+		await sendMessage(api, id, null, "And in summer?", { model: MODEL });
+		await waitForConversation(api, id);
+		const aborted = llm.replyStream();
+		const posted = await sendMessage(api, id, null, "What do they cost?");
+		await aborted.send("The fares are");
+		await api.api.generations[":id"].abort.$post({
+			param: { id: generationIdOf(posted) },
+		});
+		await waitForConversation(api, id);
+		const running = llm.replyStream();
+		await sendMessage(api, id, null, "How strong are the winds?", {
+			model: MODEL,
+		});
+		await running.send("The winds are");
+
+		await page.goto(`/c/${id}`);
+		await expect(assistantMessages(page)).toContainText("The winds are");
+		const panel = await openGenerationsPanel(page);
+		const rows = panel.locator("tbody").getByRole("row");
+		await expect(rows).toHaveCount(5);
+		await shot();
+		await rows.last().click();
+		const details = page.getByRole("dialog", { name: "Generation details" });
+		await expect(details.getByRole("tab", { name: "Steps" })).toBeVisible();
+		await shot("details");
 	},
 );
 

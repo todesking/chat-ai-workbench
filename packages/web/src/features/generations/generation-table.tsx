@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, Trash2 } from "lucide-react";
+import type { MouseEvent } from "react";
 import type { GenerationListSearch } from "../../api/generation-list.ts";
 import type { GenerationSummary } from "../../api/types.ts";
 import { Button } from "../../components/ui/button.tsx";
@@ -42,6 +43,8 @@ import { rowClick } from "./row-click.ts";
 const COLUMN = {
 	purpose: "hidden @2xl:table-cell",
 	model: "hidden w-1/2 max-w-0 @md:table-cell @4xl:w-7/20",
+	// Without the conversations, it takes their share too.
+	modelAlone: "hidden w-full max-w-0 @md:table-cell @4xl:w-3/5",
 	conversation: "w-full max-w-0 @md:w-1/2 @4xl:w-1/4",
 	tokens: "hidden @4xl:table-cell",
 	duration: "hidden @xl:table-cell",
@@ -76,6 +79,18 @@ function ModelFilterItems({
 	);
 }
 
+// Goes in a flex row. Each may take half of the room, and what the other leaves.
+function ModelName({ model, provider }: { model: string; provider: string }) {
+	return (
+		<>
+			<span className="max-w-fit flex-1 truncate">{model}</span>{" "}
+			<span className="max-w-fit flex-1 truncate text-muted-foreground">
+				({provider})
+			</span>
+		</>
+	);
+}
+
 function ModelMenu({
 	generation: g,
 	providerName,
@@ -95,11 +110,7 @@ function ModelMenu({
 					className="max-w-full min-w-0"
 					title={`${providerName} / ${g.model}`}
 				>
-					{/* Each may take half of the room, and what the other leaves. */}
-					<span className="max-w-fit flex-1 truncate">{g.model}</span>{" "}
-					<span className="max-w-fit flex-1 truncate text-muted-foreground">
-						({providerName})
-					</span>
+					<ModelName model={g.model} provider={providerName} />
 					<ChevronDown />
 				</Button>
 			</DropdownMenuTrigger>
@@ -192,20 +203,35 @@ function ConversationMenu({
 	);
 }
 
-export function GenerationTable({
-	generations,
-	search,
-	providerName,
-	onOpen,
-	onFilter,
-}: {
+export type GenerationTableProps = {
 	generations: GenerationSummary[];
-	search: GenerationListSearch;
+	// The filters of the list's page. Without them, the generations are those of
+	// one conversation, which is not shown, and links too open them by `onOpen`.
+	filters?: {
+		search: GenerationListSearch;
+		onChange: (change: FilterChange) => void;
+	};
 	// How a provider ID is shown.
 	providerName: (id: string) => string;
 	onOpen: (id: string) => void;
-	onFilter: (change: FilterChange) => void;
-}) {
+};
+
+export function GenerationTable({
+	generations,
+	filters,
+	providerName,
+	onOpen,
+}: GenerationTableProps) {
+	const modelColumn = filters ? COLUMN.model : COLUMN.modelAlone;
+	// Leaves the clicks that open a link elsewhere, as in a new tab, to the
+	// browser.
+	const openInstead = (event: MouseEvent, id: string) => {
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+			return;
+		}
+		event.preventDefault();
+		onOpen(id);
+	};
 	return (
 		<div className="@container">
 			<Table aria-label="Generations">
@@ -214,8 +240,12 @@ export function GenerationTable({
 						<TableHead>Started</TableHead>
 						<TableHead>Status</TableHead>
 						<TableHead className={COLUMN.purpose}>Purpose</TableHead>
-						<TableHead className={COLUMN.model}>Model</TableHead>
-						<TableHead className={COLUMN.conversation}>Conversation</TableHead>
+						<TableHead className={modelColumn}>Model</TableHead>
+						{filters && (
+							<TableHead className={COLUMN.conversation}>
+								Conversation
+							</TableHead>
+						)}
 						<TableHead className={COLUMN.tokens}>Tokens</TableHead>
 						<TableHead className={COLUMN.duration}>Duration</TableHead>
 						<TableHead className={COLUMN.attempts}>Attempts</TableHead>
@@ -228,6 +258,7 @@ export function GenerationTable({
 						// first cell.
 						<TableRow
 							key={g.id}
+							data-generation-id={g.id}
 							className="cursor-pointer"
 							onClick={rowClick(() => onOpen(g.id))}
 						>
@@ -235,7 +266,10 @@ export function GenerationTable({
 								<Link
 									to="/generations/$generationId"
 									params={{ generationId: g.id }}
-									state={{ generationListSearch: search }}
+									state={{ generationListSearch: filters?.search }}
+									onClick={
+										filters ? undefined : (event) => openInstead(event, g.id)
+									}
 									className="underline-offset-4 hover:underline"
 									title={formatTimestamp(g.startedAt)}
 								>
@@ -248,20 +282,36 @@ export function GenerationTable({
 							<TableCell className={COLUMN.purpose}>
 								{PURPOSE_LABELS[g.purpose]}
 							</TableCell>
-							<TableCell className={cn(COLUMN.model, "pr-1 pl-0")}>
-								<ModelMenu
-									generation={g}
-									providerName={providerName(g.provider)}
-									onFilter={onFilter}
-								/>
-							</TableCell>
-							<TableCell className={cn(COLUMN.conversation, "pr-1 pl-0")}>
-								<ConversationMenu
-									generation={g}
-									providerName={providerName(g.provider)}
-									onFilter={onFilter}
-								/>
-							</TableCell>
+							{filters ? (
+								<>
+									<TableCell className={cn(modelColumn, "pr-1 pl-0")}>
+										<ModelMenu
+											generation={g}
+											providerName={providerName(g.provider)}
+											onFilter={filters.onChange}
+										/>
+									</TableCell>
+									<TableCell className={cn(COLUMN.conversation, "pr-1 pl-0")}>
+										<ConversationMenu
+											generation={g}
+											providerName={providerName(g.provider)}
+											onFilter={filters.onChange}
+										/>
+									</TableCell>
+								</>
+							) : (
+								<TableCell
+									className={modelColumn}
+									title={`${providerName(g.provider)} / ${g.model}`}
+								>
+									<div className="flex gap-1">
+										<ModelName
+											model={g.model}
+											provider={providerName(g.provider)}
+										/>
+									</div>
+								</TableCell>
+							)}
 							<TableCell className={COLUMN.tokens}>
 								{formatInOutTokens(g.usage)}
 							</TableCell>

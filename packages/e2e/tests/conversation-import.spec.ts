@@ -119,7 +119,7 @@ test.describe("the source of a conversation on a narrow screen", () => {
 			for (const above of [
 				header.getByRole("heading", { level: 1 }),
 				header.getByRole("button", { name: "Table of contents" }),
-				header.getByRole("link", { name: "Generations" }),
+				header.getByRole("button", { name: "Generations" }),
 				header.getByRole("button", { name: "Conversation actions" }),
 			]) {
 				expect((await rect(above)).bottom).toBeLessThanOrEqual(text.y);
