@@ -49,15 +49,17 @@ function SheetContent({
 	children,
 	side = "right",
 	showCloseButton = true,
+	overlayProps,
 	onEscapeKeyDown,
 	...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
 	side?: "top" | "right" | "bottom" | "left";
 	showCloseButton?: boolean;
+	overlayProps?: React.ComponentProps<typeof SheetOverlay>;
 }) {
 	return (
 		<SheetPortal>
-			<SheetOverlay />
+			<SheetOverlay {...overlayProps} />
 			<ModalContent
 				data-slot="sheet-content"
 				data-side={side}
