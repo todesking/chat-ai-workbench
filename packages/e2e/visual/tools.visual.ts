@@ -430,6 +430,7 @@ scene(
 	"web-search-settings",
 	{
 		checks: [
+			"In the dialog a small gray badge, Provider-specific, is beside the name of web_search and of no other tool.",
 			"While web_search is off, a muted line under its description tells the types of the providers that have it.",
 			"Once it is on, that line is in the color of warnings and tells that generations will fail with the chosen provider.",
 			"On the settings page the types are told in a muted line between the description of web_search and its options.",

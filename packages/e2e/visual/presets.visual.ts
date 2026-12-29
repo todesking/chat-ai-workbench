@@ -87,6 +87,7 @@ scene(
 			"Options of the provider has four selects (textVerbosity, reasoningSummary, reasoningContext and serviceTier), each with its label above and its description under it, in two columns on the wide screen and in one on the narrow one.",
 			"Leave out old tool results above (tokens) and Compact history above (tokens) are fields between Max steps and the options of the provider, in this order, each with its description under it and as wide as Max steps.",
 			"The description of Compact history above (tokens) goes on with a warning about a value below 20,000, in another color than the description, with the same color as the warning under Reasoning.",
+			"A small gray badge, Provider-specific, is beside the name of web_search and beside Compact history above (tokens), level with the name or whole on the line under it, and beside no other tool or field.",
 			"No text is cut off or runs into another field.",
 			"In the image of the whole dialog, Provider options shows only the user option as JSON.",
 			"In twice, Provider options has a red border and a red text naming textVerbosity under it.",
@@ -141,7 +142,7 @@ scene(
 		await expect(dialog.getByLabel("textVerbosity")).toHaveText("low");
 		await expect(dialog.getByText("Not in the model's list")).toBeVisible();
 		const { width } = page.viewportSize() ?? { width: 1280 };
-		await page.setViewportSize({ width, height: 3000 });
+		await page.setViewportSize({ width, height: 3400 });
 		await shot("", { of: dialog });
 
 		const json = dialog.getByLabel("Provider options");

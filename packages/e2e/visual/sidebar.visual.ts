@@ -44,7 +44,7 @@ scene(
 	"list",
 	{
 		checks: [
-			"A thin line parts the projects from the conversations, and another one the conversations from the links at the bottom, with even space above and below each; the links' icons and labels are aligned.",
+			"A thin line parts the projects from the conversations, and another one the conversations from the links at the bottom, with even, small space above and below each; the links' icons and labels are aligned.",
 			"The search box has a magnifying glass at its left and, with text in it, a clear button at its right; neither covers the text.",
 			"Each date heading is muted, closer to the conversations under it than to those above it.",
 			"The spinner of a running reply and the blue and red dots of unseen replies are before the titles, told apart and aligned with each other.",
@@ -52,6 +52,8 @@ scene(
 			"The labels of conversations in a project are set off from the titles by their background.",
 			"The open conversation and its project are highlighted; the Projects heading is not.",
 			"The plus of the Projects heading is at its right end, level with its text, and the heading's arrow is in line with the icons of the projects below.",
+			"In the images `start`, `middle` and `end`, the conversations fade smoothly into the sidebar's background at the top and bottom of their list where it goes on, and the lines above and below it are whole.",
+			"In `start` the first date heading, and in `end` the last conversation, are not faded.",
 		],
 	},
 	async (context) => {
@@ -111,8 +113,25 @@ scene(
 		).toHaveAttribute("aria-current", "location");
 		// Chromium shows the clear button while the box is focused or hovered.
 		await searchBox(page).hover();
-		await shot("", isNarrow(context) ? {} : { around: [box], margin: 0 });
+		const area = isNarrow(context) ? {} : { around: [box], margin: 0 };
+		await shot("", area);
 		await reply.finish();
+
+		for (let i = 1; i <= 20; i++) {
+			await importConversation(api, {
+				title: `${i}: ${LONG_TITLE}`,
+				at: new Date(2023, 4, i, 12).getTime(),
+				messages: [{ key: "question", role: "user", content: "Question" }],
+			});
+		}
+		const list = sidebar(page);
+		await expect(list.getByRole("listitem")).toHaveCount(27);
+		await shot("start", area);
+		// Leaves rows cut through at both ends.
+		await list.evaluate((e) => e.scrollTo(0, 150));
+		await shot("middle", area);
+		await list.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+		await shot("end", area);
 	},
 );
 
@@ -178,9 +197,9 @@ scene(
 			"In the other images only the row under the pointer (in `focus`, the one with the focus) has a menu button, at its right end and in the middle of its height.",
 			"The row with the button has a background from end to end, also in the images `-button`, where the pointer is on the button.",
 			"No text shows under or between the three dots: long text fades smoothly into the row's background before them, starting at the same place as in the image `idle`.",
-			"The background is even: no edge or change of color shows where the text fades or around the button (but for the button's own background), on the open conversation's row too.",
+			"The background is even: no edge or change of color shows where the text fades or around the button, on the open conversation's row too.",
 			"The short title is whole beside the button.",
-			"In the images `-button`, the button under the pointer has a background of its own, about as high as the row and told apart from the row's.",
+			"In the images `-button`, the button under the pointer has no background of its own: the row looks as in the image without `-button`.",
 			"In the image `focus`, the button has a ring that is whole, not cut off at the row's edges.",
 		],
 	},

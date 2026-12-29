@@ -91,7 +91,7 @@ scene(
 	"reading",
 	{
 		checks: [
-			"The header is over the thread, with nothing of the reply showing through it, and its title and buttons are on one line.",
+			"The header is over the thread, with nothing of the reply showing through it, and its title and buttons are on one line; the reply fades out right below it, without a line.",
 			"The reply's last row and the composer are over the thread, and no text, code or formula shows through them, between them or under the composer.",
 			"The code block, and the formula in its image, are cut off cleanly at the top of the last row.",
 			"The open Regenerate menu is over the row and the text, whole.",
@@ -123,9 +123,9 @@ scene(
 	"header",
 	{
 		checks: [
-			"A thin line parts the header from the thread, at its top and when scrolled, and nothing of the thread shows above it.",
-			"The first message is clear of the line, not touching it.",
-			"The three icons at the right are close together as a group, apart from the title, and level with it.",
+			"No line parts the header from the thread: when scrolled, the text fades smoothly into the background right below the header, and nothing of the thread shows in the header or above it.",
+			"At the top of the thread the first message is clear of the header, and none of it is faded.",
+			"The three icons at the right are close together as a group, apart from the title, and level with it; the first is a plain list.",
 			"In a project, a muted folder icon comes before the project's name, level with it, and the icon is whole where the name is cut off.",
 		],
 	},
@@ -158,8 +158,13 @@ scene(
 			await wheel(page, mainThread(page), -10_000);
 			await settledScrollTop(mainThread(page));
 			await shot(name);
-			await wheel(page, mainThread(page), 150);
-			await settledScrollTop(mainThread(page));
+			// Leaves a line of text cut through by the header's bottom edge.
+			await header.evaluate((e) => {
+				const text = e.closest("section")?.querySelectorAll("article p")[2];
+				const top = text?.getBoundingClientRect().top ?? 0;
+				const { bottom } = e.getBoundingClientRect();
+				e.closest("section")?.scrollBy(0, top + 8 - bottom);
+			});
 			await shot(`${name === "" ? "" : `${name}-`}scrolled`);
 		}
 	},
