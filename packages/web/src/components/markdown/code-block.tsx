@@ -11,39 +11,12 @@ import {
 	useState,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import type { HighlighterCore } from "shiki/core";
 import { writeClipboardText } from "../../lib/clipboard.ts";
 import { errorToast } from "../../lib/error-toast.ts";
 import { Button } from "../ui/button.tsx";
-import {
-	highlightToHast,
-	loadHighlighter,
-	resolveLanguage,
-} from "./highlighter.ts";
+import { highlightToHast, resolveLanguage } from "./highlighter.ts";
 import { MARK_ID_ATTRIBUTE } from "./source-marks.ts";
-
-function useHighlighter(lang: string | undefined): HighlighterCore | undefined {
-	const [state, setState] = useState<{
-		lang: string;
-		instance: HighlighterCore;
-	}>();
-	useEffect(() => {
-		if (lang === undefined) return;
-		let cancelled = false;
-		loadHighlighter(lang).then(
-			(instance) => {
-				if (!cancelled) setState({ lang, instance });
-			},
-			() => {},
-		);
-		return () => {
-			cancelled = true;
-		};
-	}, [lang]);
-	return state !== undefined && state.lang === lang
-		? state.instance
-		: undefined;
-}
+import { useHighlighter } from "./use-highlighter.ts";
 
 // Renders the <code> element of Shiki's <pre> so the surrounding markup stays ours.
 function renderHighlighted(root: Root): ReactNode {
