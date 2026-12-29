@@ -9,6 +9,7 @@ import {
 import { expect, test } from "../src/fixtures.ts";
 import { nextFrames, selectedText } from "../src/selection.ts";
 import {
+	animationsFinished,
 	asidePane,
 	assistantMessages,
 	mainThread,
@@ -240,7 +241,9 @@ test("the kept width does not change the sheet of a narrow screen", async ({
 }) => {
 	const widthInSheet = async () => {
 		await page.getByRole("button", { name: "Open sidebar" }).click();
-		await expect(page.getByRole("dialog", { name: "Sidebar" })).toBeVisible();
+		const sheet = page.getByRole("dialog", { name: "Sidebar" });
+		await expect(sheet).toBeVisible();
+		await animationsFinished(sheet);
 		await expect(sidebarEdge(page)).toHaveCount(0);
 		return sidebarWidth(page);
 	};
