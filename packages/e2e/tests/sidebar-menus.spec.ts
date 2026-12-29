@@ -186,9 +186,16 @@ for (const { kind, section, list } of [
 			);
 			await expectButton(long, { shown: true });
 			expect(await boxes()).toEqual(before);
+			// Only the row is highlighted, until the menu is open.
+			await animationsFinished(button);
+			await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 			await page.mouse.down();
 			await page.mouse.up();
 			await expect(page.getByRole("menu")).toBeVisible();
+			await expect(button).not.toHaveCSS(
+				"background-color",
+				"rgba(0, 0, 0, 0)",
+			);
 			await expect(page).toHaveURL(/\/$/);
 		});
 
