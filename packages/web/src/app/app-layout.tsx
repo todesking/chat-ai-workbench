@@ -9,6 +9,7 @@ import { TooltipProvider } from "../components/ui/tooltip.tsx";
 import { ConversationActionsProvider } from "../features/conversations/conversation-actions.tsx";
 import { ProjectActionsProvider } from "../features/projects/project-actions.tsx";
 import { APP_NAME } from "../lib/document-title.ts";
+import { fitAboveKeyboard } from "../lib/fit-above-keyboard.ts";
 import { SIDEBAR_INLINE_QUERY, useMediaQuery } from "../lib/use-media-query.ts";
 import { ConfigBanner } from "./config-banner.tsx";
 import { Sidebar } from "./sidebar.tsx";
@@ -28,7 +29,10 @@ export function AppLayout() {
 			<UnsavedChangesProvider>
 				<ProjectActionsProvider>
 					<ConversationActionsProvider>
-						<div className="flex h-dvh flex-col overflow-hidden">
+						<div
+							ref={fitAboveKeyboard}
+							className="flex h-dvh flex-col overflow-hidden"
+						>
 							<ConfigBanner />
 							{/* The sidebar is another element, made anew, once the width
 							    passes the limit. Keep dialogs and input worth keeping out

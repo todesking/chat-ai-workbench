@@ -51,7 +51,7 @@ export function MessageEditor({
 	return (
 		<form
 			className={cn(
-				"flex w-full flex-col gap-2 rounded-lg border border-input bg-background p-2",
+				"flex w-full scroll-clear-of-bars flex-col gap-2 rounded-lg border border-input bg-background p-2",
 				form.dragging && "ring-2 ring-ring",
 			)}
 			{...form.formProps}
