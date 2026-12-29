@@ -222,6 +222,31 @@ test("names the browser tab after the conversation shown", async ({
 	await expect(page).toHaveTitle("Chat AI Workbench");
 });
 
+test("names the browser tab after the title that comes while the page is hidden", async ({
+	page,
+	llm,
+}) => {
+	const reply = llm.replyStream();
+	const title = llm.titleStream();
+	await page.goto("/");
+	await messageBox(page).fill("Where to go?");
+	await page.getByRole("button", { name: "Send" }).click();
+	await expect(page).toHaveTitle("New conversation - Chat AI Workbench");
+	await reply.send("To Kyoto");
+	await expect(page.getByText("To Kyoto")).toBeVisible();
+
+	// The headless browser never hides a page by itself.
+	await page.evaluate(() => {
+		Object.defineProperty(document, "visibilityState", { value: "hidden" });
+		document.dispatchEvent(new Event("visibilitychange"));
+	});
+	await reply.finish();
+	await title.request;
+	await title.send("Trip to Kyoto");
+	await title.finish();
+	await expect(page).toHaveTitle("Trip to Kyoto - Chat AI Workbench");
+});
+
 test("does not keep fetching a conversation that got no title", async ({
 	page,
 	api,
