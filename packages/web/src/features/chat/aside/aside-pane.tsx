@@ -4,9 +4,6 @@ import type { SubmitKey } from "../../../api/types.ts";
 import { IconTooltip } from "../../../components/common/icon-tooltip.tsx";
 import { useUnsavedChanges } from "../../../components/common/unsaved-changes.tsx";
 import { Button } from "../../../components/ui/button.tsx";
-import { isEmptyPatch } from "../../settings/settings-patch.ts";
-import { asideComposerText } from "../chat-api.ts";
-import { takeFocus } from "../composer/take-focus.ts";
 import { ThreadComposer } from "../composer/thread-composer.tsx";
 import {
 	type ComposerInput,
@@ -36,18 +33,12 @@ export function AsideInputProvider({
 		// sheet in again whenever another aside is opened in it.
 		session: pane.session,
 		draftKey: pane.thread.draftKey,
-		initialText:
-			pane.kind === "draft" ? asideComposerText(pane.quote) : undefined,
 	});
 	useUnsavedChanges(
 		{
-			unsaved:
-				!input.submitting &&
-				(pane.kind === "draft"
-					? input.changed || !isEmptyPatch(pane.thread.settingsPatch)
-					: // The rest is kept in the draft.
-						input.attachments.uploading),
-			target: pane.inputLoss.target,
+			// The rest is kept in the draft.
+			unsaved: input.attachments.uploading && !input.submitting,
+			target: "the attachments being uploaded in the aside",
 			isLostBy: pane.inputLoss.isLostBy,
 		},
 		pane.inputLoss.changes,
@@ -59,7 +50,7 @@ export function AsideInputProvider({
 function AsideComposer(props: {
 	thread: Thread;
 	submitKey: SubmitKey;
-	autoFocus: typeof takeFocus | undefined;
+	autoFocus: AsidePaneState["focusCreated"];
 }) {
 	const input = useContext(AsideInputContext);
 	if (input === null) throw new Error("No AsideInputProvider");
@@ -146,7 +137,7 @@ export function AsidePane({
 					key={pane.session}
 					thread={thread}
 					submitKey={context.submitKey}
-					autoFocus={pane.kind === "draft" ? takeFocus : undefined}
+					autoFocus={pane.focusCreated}
 				/>
 			</div>
 		</div>

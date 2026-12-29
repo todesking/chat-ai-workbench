@@ -1,4 +1,4 @@
-import { type RefObject, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useRef, useState } from "react";
 import type { Message } from "../../../api/types.ts";
 import {
 	type Navigation,
@@ -6,13 +6,18 @@ import {
 	type UnsavedChanges,
 	useConfirmDiscard,
 } from "../../../components/common/unsaved-changes.tsx";
-import { asideRootBody, leafAfterPost, userMessageBody } from "../chat-api.ts";
+import { leafAfterPost, userMessageBody } from "../chat-api.ts";
 import { asideDraftKey } from "../composer/composer-draft.ts";
+import { takeFocusWithoutKeyboard } from "../composer/take-focus.ts";
 import {
 	validateConversationSearch,
 	withAside,
 } from "../conversation-search.ts";
-import { asideBranch, isInAside } from "../conversation-tree.ts";
+import {
+	type AsideBranch,
+	asideBranch,
+	isInAside,
+} from "../conversation-tree.ts";
 import type { ConversationQueue } from "../use-branch-switch.ts";
 import {
 	type Thread,
@@ -20,72 +25,42 @@ import {
 	useThread,
 } from "../use-thread.ts";
 
-// A new aside not sent yet: the reply it asks about and the quote. `createdId`
-// is set once it is sent, until the URL is about it.
-type AsideDraft = { sourceId: string; quote: string; createdId?: string };
+const NO_MESSAGES: Message[] = [];
+
+// What a new aside is about: the reply (`sourceId`) and the quote.
+type AsideSource = { sourceId: string; quote: string };
+
+// A new aside being written, for `AskDialog`.
+export type NewAside = AsideSource & {
+	conversationId: string;
+	queue: ConversationQueue;
+	onCreated: (leafId: string) => void;
+	onClose: () => void;
+};
 
 export type AsidePane = {
-	kind: "draft" | "branch";
 	// The reply the aside was opened from.
 	sourceId: string;
 	quote: string;
-	// Changes whenever another aside or a new draft is opened in the pane.
+	// Changes whenever an aside is opened in the pane.
 	session: number;
 	// Set when the aside was opened from inside another aside.
 	outerId: string | undefined;
 	thread: Thread;
-	// For the component that has the unsent message: what of it is lost, and by
-	// which navigations.
+	// For the component that has the unsent message: which navigations lose what
+	// is not kept of it.
 	inputLoss: {
-		target: string;
 		isLostBy: (navigation: Navigation) => boolean;
 		changes: RefObject<UnsavedChanges | null>;
 	};
+	// For the pane's composer when it is shown.
+	focusCreated: (textarea: HTMLElement) => boolean;
 };
 
-// What the aside pane shows: a new aside's draft, or else the branch through
-// `asideId` (`?aside=`). Apart from `useAside`, which needs the streams of
-// the replies on that branch.
-export function useShownAside(
-	messages: readonly Message[],
-	asideId: string | undefined,
-) {
-	const [draft, setDraft] = useState<AsideDraft | null>(null);
-	const [session, setSession] = useState(0);
-	const [seenId, setSeenId] = useState(asideId);
-	if (asideId !== seenId) {
-		setSeenId(asideId);
-		// Only a change of `asideId` replaces the draft: one opened over an aside
-		// is shown before the URL drops that aside.
-		if (
-			draft !== null &&
-			asideId !== undefined &&
-			asideBranch(messages, asideId) !== undefined
-		) {
-			setDraft(null);
-			// The input goes on in the aside created from the draft.
-			if (asideId !== draft.createdId) setSession((n) => n + 1);
-		}
-	}
-	const branch = useMemo(
-		() =>
-			draft !== null || asideId === undefined
-				? undefined
-				: asideBranch(messages, asideId),
-		[messages, asideId, draft],
-	);
-	return {
-		asideId,
-		draft,
-		setDraft,
-		session,
-		nextSession: () => setSession((n) => n + 1),
-		branch,
-		path: branch?.path ?? [],
-	};
-}
-
 type AsideOptions = {
+	// `?aside=` and the branch through it, if there is one.
+	asideId: string | undefined;
+	branch: AsideBranch<Message> | undefined;
 	conversation: ThreadConversation;
 	queue: ConversationQueue;
 	byId: ReadonlyMap<string, Message>;
@@ -98,20 +73,20 @@ type AsideOptions = {
 	onRefresh: () => void;
 };
 
-// The aside pane (null when it is closed) and the operations that open and
-// close it.
-export function useAside(
-	{
-		asideId,
-		draft,
-		setDraft,
-		session,
-		nextSession,
-		branch,
-		path,
-	}: ReturnType<typeof useShownAside>,
-	{ conversation, queue, byId, loaded, setSearch, onRefresh }: AsideOptions,
-) {
+// The aside pane (null when it is closed), the new aside being written (null
+// when there is none) and the operations that open and close them.
+export function useAside({
+	asideId,
+	branch,
+	conversation,
+	queue,
+	byId,
+	loaded,
+	setSearch,
+	onRefresh,
+}: AsideOptions) {
+	const [session, setSession] = useState(0);
+	const [asked, setAsked] = useState<AsideSource | null>(null);
 	const showLeaf = (leafId: string | undefined, replace = false) =>
 		setSearch((search) => withAside(search, leafId), replace);
 
@@ -131,49 +106,40 @@ export function useAside(
 	const isEditLostBy = (navigation: Navigation) =>
 		toAnotherPage(navigation) || nextRootId(navigation) === undefined;
 
-	// A new aside stays in the pane until the URL is about another one.
-	const isInputLostBy = (navigation: Navigation) => {
-		if (toAnotherPage(navigation)) return true;
-		const rootId = nextRootId(navigation);
-		return draft === null ? rootId !== branch?.root.id : rootId !== undefined;
-	};
+	const isInputLostBy = (navigation: Navigation) =>
+		toAnotherPage(navigation) || nextRootId(navigation) !== branch?.root.id;
 
+	// Set from the creation of an aside until its composer has the focus.
+	const created = useRef(false);
+	const focusCreated = useCallback((textarea: HTMLElement) => {
+		if (!created.current || !takeFocusWithoutKeyboard(textarea)) return false;
+		created.current = false;
+		return true;
+	}, []);
+
+	const path = branch?.path ?? NO_MESSAGES;
 	const leaf = path.at(-1);
-	const position = draft?.sourceId ?? leaf?.id;
-	const target =
-		draft !== null
-			? `${session}:draft`
-			: branch === undefined
-				? null
-				: `${session}:${branch.root.id}`;
 	const thread = useThread({
 		conversation,
 		queue,
 		path,
-		target,
-		// A new aside is not saved.
+		target: branch === undefined ? null : `${session}:${branch.root.id}`,
 		draftKey:
-			draft !== null || branch === undefined
+			branch === undefined
 				? undefined
 				: asideDraftKey(conversation.id, branch.root.id),
-		position: position ?? null,
-		enabled: loaded && position !== undefined,
+		position: leaf?.id ?? null,
+		enabled: loaded && leaf !== undefined,
 		editTarget: "the edited message in the aside",
 		isEditLostBy,
 		rootInput: inputChanges,
 		sendBody: (input, generate) =>
-			draft !== null
-				? asideRootBody(draft.sourceId, draft.quote, input, generate)
-				: userMessageBody(leaf?.id ?? null, input, generate),
+			userMessageBody(leaf?.id ?? null, input, generate),
 		// The pane follows the new branch; the main thread stays as it is,
 		// since the active leaf does not move inside asides.
 		onPosted: async (result) => {
 			const newLeaf = leafAfterPost(result);
-			const sent = draft && { ...draft, createdId: newLeaf };
-			setDraft((current) => (current === draft ? sent : current));
 			if (newLeaf !== undefined) await showLeaf(newLeaf, true);
-			// Not a draft opened meanwhile.
-			setDraft((current) => (current === sent ? null : current));
 		},
 		onSwitch: (leafId) => void showLeaf(leafId, true),
 		onRefresh,
@@ -184,61 +150,59 @@ export function useAside(
 	// To be called together with the change of what is shown: the input and the
 	// settings start over from what the pane shows then.
 	const reset = () => {
-		nextSession();
+		setSession((n) => n + 1);
+		created.current = false;
 		thread.stopEdit();
 	};
 
-	const source =
-		draft ??
-		(branch === undefined || branch.root.parentId === null
-			? undefined
-			: {
-					sourceId: branch.root.parentId,
-					quote: branch.root.aside?.quote ?? "",
-				});
+	const sourceId = branch?.root.parentId ?? null;
 	const pane: AsidePane | null =
-		source === undefined
+		branch === undefined || sourceId === null
 			? null
 			: {
-					kind: draft === null ? "branch" : "draft",
-					sourceId: source.sourceId,
-					quote: source.quote,
+					sourceId,
+					quote: branch.root.aside?.quote ?? "",
 					session,
-					outerId: isInAside(byId, source.sourceId)
-						? source.sourceId
-						: undefined,
+					outerId: isInAside(byId, sourceId) ? sourceId : undefined,
 					thread,
 					inputLoss: {
-						target:
-							draft === null
-								? "the attachments being uploaded in the aside"
-								: "the new aside",
 						isLostBy: isInputLostBy,
 						changes: inputChanges,
 					},
+					focusCreated,
 				};
+
+	const newAside: NewAside | null = asked && {
+		...asked,
+		conversationId: conversation.id,
+		queue,
+		onCreated: (leafId) => {
+			setAsked(null);
+			reset();
+			created.current = true;
+			void showLeaf(leafId, true);
+		},
+		onClose: () => setAsked(null),
+	};
 
 	return {
 		pane,
-		// Opens a new aside about `quote` in the reply `sourceId` as a draft;
-		// the aside is created when its first message is sent.
+		newAside,
+		// Starts a new aside about `quote` in the reply `sourceId`. The pane shows
+		// it, in place of the one open, once it is created; what that loses is
+		// asked about now, so that nothing stops the pane then.
 		openAside: async (sourceId: string, quote: string) => {
-			if (!(await confirmReset())) return;
-			reset();
-			setDraft({ sourceId, quote });
-			if (asideId !== undefined) void showLeaf(undefined, true);
+			if (await confirmReset()) setAsked({ sourceId, quote });
 		},
 		// Shows the branch of an aside through `messageId` in the pane.
 		showAside: async (messageId: string) => {
 			if (!(await confirmReset())) return;
 			reset();
-			setDraft(null);
 			void showLeaf(messageId);
 		},
 		closeAside: async () => {
 			if (!(await confirmReset())) return;
 			reset();
-			setDraft(null);
 			if (asideId !== undefined) void showLeaf(undefined);
 		},
 	};

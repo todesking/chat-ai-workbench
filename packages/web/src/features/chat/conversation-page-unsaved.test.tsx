@@ -209,8 +209,11 @@ const shown = (id: string) => () =>
 	expect(
 		asidePane().querySelector(`article[data-message-id="${id}"]`),
 	).not.toBeNull();
+const askDialog = () => screen.getByRole("dialog", { name: "New aside" });
+const queryAskDialog = () =>
+	screen.queryByRole("dialog", { name: "New aside" });
 const newAside = (id: string) => () =>
-	expect(composerOf(asidePane())).toHaveValue(
+	expect(composerOf(askDialog())).toHaveValue(
 		`> Reply ${id}\n\nここについて詳しく説明して`,
 	);
 
@@ -230,9 +233,9 @@ async function expectAsked(
 ) {
 	const { href } = app.router.state.location;
 	await leave(app);
-	expect(await screen.findByRole("dialog")).toHaveTextContent(
-		`Your changes to ${target} have not been saved.`,
-	);
+	expect(
+		await screen.findByRole("dialog", { name: UNSAVED_QUESTION }),
+	).toHaveTextContent(`Your changes to ${target} have not been saved.`);
 	await answerUnsaved("Keep editing");
 	expect(app.router.state.location.href).toBe(href);
 	expectKept();
@@ -360,6 +363,7 @@ describe("an edit on the main thread", () => {
 		await waitFor(shown("x1"));
 		await ask("a2");
 		await waitFor(newAside("a2"));
+		await userEvent.keyboard("{Escape}");
 		await click(asidePane(), "Close aside");
 		await goTo(router, "/c/c1?aside=za1");
 		await waitFor(shown("z1"));
@@ -593,148 +597,162 @@ describe("an edit in an aside", () => {
 });
 
 describe("a new aside", () => {
-	const anotherAside: Way = {
-		way: "the URL changes to another aside",
-		leave: ({ router }) => goTo(router, "/c/c1?aside=za1"),
-		done: () => {
-			shown("z1")();
-			expect(composerOf(asidePane())).toHaveValue("");
+	const closed = () => expect(queryAskDialog()).toBeNull();
+	const WAYS: Way[] = [
+		{
+			way: "the dialog is closed",
+			leave: () => click(askDialog(), "Close"),
+			done: closed,
 		},
-	};
-	const WAYS = [closePane, listedAside, newAsideAsked, anotherAside, homePage];
+		{
+			way: "Escape is pressed",
+			leave: () => userEvent.keyboard("{Escape}"),
+			done: closed,
+		},
+		{
+			...homePage,
+			done: () => {
+				homePage.done();
+				closed();
+			},
+		},
+	];
+	const CREATED = [
+		message.user("y1", {
+			parentId: "a1",
+			createdAt: 20,
+			aside: { quote: "Reply a1" },
+		}),
+		message.reply("ya1", { parentId: "y1", createdAt: 21 }),
+	];
 
-	async function openDraft(options?: Options) {
-		const app = await setup("/c/c1", options);
+	async function openAsk(options?: Options, path = "/c/c1") {
+		const app = await setup(path, options);
 		await ask("a1");
 		await waitFor(newAside("a1"));
-		return app;
+		return { ...app, composer: composerOf(askDialog()) };
 	}
 
 	it.each(WAYS)("is asked about before $way", async (way) => {
-		const app = await openDraft();
-		await userEvent.type(composerOf(asidePane()), " more");
+		const app = await openAsk();
+		await userEvent.type(app.composer, " more");
 		await expectAsked(app, way, "the new aside", () =>
-			expect(composerOf(asidePane())).toHaveValue(
+			expect(app.composer).toHaveValue(
 				"> Reply a1\n\nここについて詳しく説明して more",
 			),
 		);
 	});
 
 	it.each(WAYS)("is not asked about before $way if unchanged", async (way) => {
-		const app = await openDraft();
-		await userEvent.type(composerOf(asidePane()), "!{Backspace}");
+		const app = await openAsk();
+		await userEvent.type(app.composer, "!{Backspace}");
 		await expectNotAsked(app, way);
+	});
+
+	it("gets the focus back to go on", async () => {
+		const { composer } = await openAsk();
+		await userEvent.type(composer, " more");
+		await click(askDialog(), "Close");
+		await answerUnsaved("Keep editing");
+		await waitFor(() => expect(composer).toHaveFocus());
 	});
 
 	it("is asked about for its files, also while one is uploaded", async () => {
 		const gate = deferred();
-		await openDraft({ uploads: gate.promise });
+		await openAsk({ uploads: gate.promise });
 		await userEvent.upload(
-			within(asidePane()).getByLabelText("Files to attach"),
+			within(askDialog()).getByLabelText("Files to attach"),
 			notes,
 		);
-		await click(asidePane(), "Close aside");
+		await click(askDialog(), "Close");
 		await answerUnsaved("Keep editing");
 		gate.resolve();
 		await waitFor(() =>
 			expect(screen.queryByLabelText("Uploading")).toBeNull(),
 		);
-		await click(asidePane(), "Close aside");
+		await click(askDialog(), "Close");
 		await answerUnsaved("Keep editing");
-		await click(asidePane(), "Remove notes.txt");
-		await click(asidePane(), "Close aside");
+		await click(askDialog(), "Remove notes.txt");
+		await click(askDialog(), "Close");
 		expect(question()).toBeNull();
-		closePane.done();
+		closed();
 	});
 
 	it("is asked about for its settings", async () => {
-		await openDraft();
+		await openAsk();
 		const choose = async (name: string) => {
 			await userEvent.click(
-				await within(asidePane()).findByRole("button", { name: "Preset" }),
+				await within(askDialog()).findByRole("button", { name: "Preset" }),
 			);
 			await userEvent.click(await screen.findByRole("menuitem", { name }));
 		};
 		await choose("Two");
-		await click(asidePane(), "Close aside");
+		await click(askDialog(), "Close");
 		await answerUnsaved("Keep editing");
 		expect(
-			within(asidePane()).getByRole("button", { name: "Preset" }),
+			within(askDialog()).getByRole("button", { name: "Preset" }),
 		).toHaveTextContent("Two");
 		await choose("One");
-		await click(asidePane(), "Close aside");
+		await click(askDialog(), "Close");
 		expect(question()).toBeNull();
-		closePane.done();
+		closed();
 	});
 
-	it("stays while the URL has no aside of the conversation", async () => {
-		const { router } = await openDraft();
-		await userEvent.type(composerOf(asidePane()), " more");
-		const searches: Record<string, string>[] = [
-			{ aside: "gone" },
-			{ aside: "a2" },
-			{},
-		];
-		for (const search of searches) {
-			await goTo(router, `/c/c1?${new URLSearchParams(search)}`);
-			await waitFor(() => expect(router.state.location.search).toEqual(search));
+	it("stays while the URL changes to asides of the conversation and back", async () => {
+		const { router, composer } = await openAsk();
+		await userEvent.type(composer, " more");
+		for (const path of ["/c/c1?aside=za1", "/c/c1?aside=xa1", "/c/c1"]) {
+			await goTo(router, path);
+			await waitFor(() => expect(router.state.location.href).toBe(path));
 			expect(question()).toBeNull();
-			expect(composerOf(asidePane())).toHaveValue(
+			expect(composer).toBeInTheDocument();
+			expect(composer).toHaveValue(
 				"> Reply a1\n\nここについて詳しく説明して more",
 			);
 		}
 	});
 
-	it("gives way to the unsent message of the URL's aside, and is not there again", async () => {
-		const app = await setup("/c/c1?aside=za1");
+	it("leaves the open aside and its unsent message until it is created", async () => {
+		const { router } = await setup("/c/c1?aside=xa2");
 		await screen.findByRole("complementary", { name: "Aside" });
 		await userEvent.type(composerOf(asidePane()), "Unsent");
-		await ask("a1");
-		await waitFor(newAside("a1"));
-		await userEvent.type(composerOf(asidePane()), " more");
-		await goTo(app.router, "/c/c1?aside=za1");
-		await answerUnsaved("Discard changes");
-		await waitFor(shown("z1"));
-		expect(composerOf(asidePane())).toHaveValue("Unsent");
-		await goTo(app.router, "/c/c1");
-		await waitFor(() => expect(queryPane()).toBeNull());
-		expect(question()).toBeNull();
+		const editor = await edit("xu2");
+		for (const id of ["a2", "xa1"]) {
+			await ask(id);
+			await waitFor(newAside(id));
+			await userEvent.keyboard("{Escape}");
+			closed();
+			expect(router.state.location.search).toEqual({ aside: "xa2" });
+			shown("xu2")();
+			expect(editor).toBeInTheDocument();
+			expect(composerOf(asidePane())).toHaveValue("Unsent");
+		}
 	});
 
-	it.each([
-		["the main thread", "a2"],
-		["the aside", "xa1"],
-	])(
-		"is shown in place of the open aside when asked for on %s",
-		async (_, id) => {
-			const { router } = await setup("/c/c1?aside=xa2");
-			await screen.findByRole("complementary", { name: "Aside" });
-			await ask(id);
-			await waitFor(() => expect(router.state.location.search).toEqual({}));
-			newAside(id)();
-			await goTo(router, "/c/c1?aside=xa2");
-			await waitFor(shown("xu2"));
-			expect(question()).toBeNull();
-		},
-	);
+	it("closes an unchanged editor in the pane once it is shown there", async () => {
+		const { router } = await setup("/c/c1?aside=xa2", { created: CREATED });
+		await screen.findByRole("complementary", { name: "Aside" });
+		await edit("xu2");
+		await ask("a1");
+		await click(askDialog(), "Send");
+		await waitFor(shown("y1"));
+		await goTo(router, "/c/c1?aside=xa2");
+		await waitFor(shown("xu2"));
+		expect(editorIn(asidePane())).toBeNull();
+	});
 
 	it("is not asked about when it is sent, nor its unsent text once created", async () => {
 		const gate = deferred();
-		const { router, posts } = await openDraft({
+		const { router, posts, composer } = await openAsk({
 			posts: gate.promise,
-			created: [
-				message.user("y1", {
-					parentId: "a1",
-					createdAt: 20,
-					aside: { quote: "Reply" },
-				}),
-				message.reply("ya1", { parentId: "y1", createdAt: 21 }),
-			],
+			created: CREATED,
 		});
-		const composer = composerOf(asidePane());
 		await userEvent.type(composer, " more");
-		await click(asidePane(), "Send");
+		await click(askDialog(), "Send");
 		await waitFor(() => expect(posts()).toHaveLength(1));
+		const unload = new Event("beforeunload", { cancelable: true });
+		window.dispatchEvent(unload);
+		expect(unload.defaultPrevented).toBe(false);
 		expect(composer).toHaveValue(
 			"> Reply a1\n\nここについて詳しく説明して more",
 		);
@@ -742,14 +760,61 @@ describe("a new aside", () => {
 		await waitFor(() =>
 			expect(router.state.location.search).toEqual({ aside: "ya1" }),
 		);
-		await waitFor(() => expect(composer).toHaveValue(""));
-		// Else the input would have started over.
-		expect(composerOf(asidePane())).toBe(composer);
+		closed();
 		expect(question()).toBeNull();
 		await userEvent.type(composerOf(asidePane()), "Unsent");
 		await click(asidePane(), "Close aside");
 		expect(question()).toBeNull();
 		closePane.done();
+	});
+
+	const REFUSED = new Reply(400, {
+		error: { code: "bad_request", message: "Refused" },
+	});
+
+	it("tells of a failure in the dialog, which keeps what was written", async () => {
+		const { composer, router } = await openAsk({ created: REFUSED });
+		await userEvent.type(composer, " more");
+		await userEvent.upload(
+			within(askDialog()).getByLabelText("Files to attach"),
+			notes,
+		);
+		const send = within(askDialog()).getByRole("button", { name: "Send" });
+		await waitFor(() => expect(send).toBeEnabled());
+		await userEvent.click(send);
+		expect(await within(askDialog()).findByRole("alert")).toHaveTextContent(
+			"Refused",
+		);
+		expect(screen.queryByText("Could not send the message")).toBeNull();
+		expect(composer).toHaveValue(
+			"> Reply a1\n\nここについて詳しく説明して more",
+		);
+		expect(askDialog()).toHaveTextContent("notes.txt");
+		expect(send).toBeEnabled();
+		expect(router.state.location.search).toEqual({});
+		await click(askDialog(), "Close");
+		await answerUnsaved("Discard changes");
+		closed();
+	});
+
+	it("tells of a failure in a toast once the dialog is closed", async () => {
+		const gate = deferred();
+		const { posts, composer } = await openAsk({
+			posts: gate.promise,
+			created: REFUSED,
+		});
+		await userEvent.type(composer, " more");
+		await click(askDialog(), "Send");
+		await waitFor(() => expect(posts()).toHaveLength(1));
+		await click(askDialog(), "Close");
+		expect(question()).toBeNull();
+		closed();
+		gate.resolve();
+		expect(
+			await screen.findByText("Could not send the message"),
+		).toBeInTheDocument();
+		expect(screen.getByText("Refused")).toBeInTheDocument();
+		closed();
 	});
 });
 
@@ -763,14 +828,6 @@ describe("deleting the open conversation", () => {
 
 	const CHANGES: { change: string; make: () => Promise<unknown> }[] = [
 		{ change: "an edited message", make: () => edit("u2", " changed") },
-		{
-			change: "a new aside",
-			make: async () => {
-				await ask("a1");
-				await waitFor(newAside("a1"));
-				await userEvent.type(composerOf(asidePane()), " more");
-			},
-		},
 		{
 			change: "a file being uploaded",
 			make: async () => {

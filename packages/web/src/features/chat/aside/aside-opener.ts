@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-// Opens a new aside about `quote` in the reply `sourceId` (provided by the
+// Starts a new aside about `quote` in the reply `sourceId` (provided by the
 // conversation page).
 export type AsideOpener = (sourceId: string, quote: string) => void;
 

@@ -1,9 +1,16 @@
 import { errorMessage } from "../../../api/client.ts";
 import type { SubmitKey } from "../../../api/types.ts";
+import type { MessageInput } from "../chat-api.ts";
 import type { Thread } from "../use-thread.ts";
 import { Composer, type ComposerInputProps } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 import type { takeFocus } from "./take-focus.ts";
+
+// What the composer needs of a thread; the last ones only once it has messages.
+type ComposerThread = {
+	send: (input: MessageInput) => Promise<unknown>;
+} & Pick<Thread, "effective" | "settingsPatch" | "setSettingsPatch"> &
+	Partial<Pick<Thread, "generatingId" | "stopping" | "stop">>;
 
 // The composer of a thread with the settings the next message is generated
 // with.
@@ -13,7 +20,7 @@ export function ThreadComposer({
 	autoFocus,
 	...input
 }: {
-	thread: Thread;
+	thread: ComposerThread;
 	submitKey: SubmitKey;
 	autoFocus?: typeof takeFocus;
 } & ComposerInputProps) {
@@ -33,7 +40,7 @@ export function ThreadComposer({
 					onPatchChange={thread.setSettingsPatch}
 				/>
 			}
-			generating={thread.generatingId !== null}
+			generating={thread.generatingId != null}
 			stopping={thread.stopping}
 			onStop={thread.stop}
 			autoFocus={autoFocus}

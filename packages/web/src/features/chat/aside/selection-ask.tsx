@@ -69,9 +69,9 @@ function formatCount(count: number): string {
 	return count.toLocaleString("en-US");
 }
 
-// The "Ask" button shown next to a selection in a reply. It opens a new aside
-// about the selected Markdown source. Not lazy-loaded: a load finishing during a
-// drag would show the button in the middle of it.
+// The "Ask" button shown next to a selection in a reply. It starts a new
+// aside about the selected Markdown source. Not lazy-loaded: a load finishing
+// during a drag would show the button in the middle of it.
 export function SelectionAsk() {
 	const openAside = useAsideOpener();
 	const [target, setTarget] = useState<Target | null>(null);

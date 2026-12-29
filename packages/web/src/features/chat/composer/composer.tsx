@@ -27,8 +27,8 @@ type ComposerFormProps = {
 	generating?: boolean;
 	stopping?: boolean;
 	disabled?: boolean;
-	// Called with the text box on mount, to focus it (`takeFocus` or
-	// `takeFocusOnOpening`). The caret is put at the end if it did.
+	// Called with the text box on mount, to focus it (as with
+	// `takeFocus`). The caret is put at the end if it did.
 	autoFocus?: (textarea: HTMLElement) => boolean;
 	// Controls shown at the start of the bottom row.
 	toolbar?: ReactNode;
