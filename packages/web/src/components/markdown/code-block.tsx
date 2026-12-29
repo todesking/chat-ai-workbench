@@ -157,6 +157,8 @@ export const CodeBlock = memo(function CodeBlock({
 							size="icon-xs"
 							aria-label="Wrap lines"
 							aria-pressed={wrapped}
+							// The primitive's `muted` hardly shows on the code's background.
+							className="aria-pressed:bg-accent"
 							onClick={() => setWrapped(!wrapped)}
 						>
 							<WrapText />
