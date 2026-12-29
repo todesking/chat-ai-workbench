@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useModalShown } from "../../../components/ui/modal-content.tsx";
 import {
 	Sheet,
@@ -40,22 +40,53 @@ export function AsideFrame({
 			</aside>
 		);
 	}
+	return <AsideSheet onClose={onClose}>{children}</AsideSheet>;
+}
+
+// Whether a menu, a popover or a dialog is open besides `sheet`. Tooltips,
+// which have other states, do not count.
+function isLayerOpen(sheet: HTMLElement | null): boolean {
+	const layers = document.querySelectorAll(
+		":is([role=dialog], [role=menu], [role=listbox])[data-state=open]",
+	);
+	return Array.from(layers).some((layer) => layer !== sheet);
+}
+
+function AsideSheet({
+	onClose,
+	children,
+}: {
+	onClose: () => void;
+	children: ReactNode;
+}) {
+	const contentRef = useRef<HTMLDivElement>(null);
+	// Whether the last press on the backdrop was for the sheet and not to
+	// dismiss what was open over it, which is gone by the click.
+	const pressedRef = useRef(false);
 	return (
-		<Sheet
-			open
-			onOpenChange={(open) => {
-				if (!open) onClose();
-			}}
-		>
-			{/* Closed with its close button only: Escape is for the composer and
-			    editors in it, and a stray click would lose a draft. */}
+		<Sheet open>
+			{/* Escape is for the composer and editors in the sheet. Clicks on the
+			    backdrop are handled here rather than by Radix, which would also
+			    close the sheet for a press on the Ask button or one that dismisses
+			    a popover. */}
 			<SheetContent
+				ref={contentRef}
 				showCloseButton={false}
 				aria-describedby={undefined}
 				onEscapeKeyDown={(event) => event.preventDefault()}
 				onInteractOutside={(event) => event.preventDefault()}
 				onOpenAutoFocus={(event) => event.preventDefault()}
 				onCloseAutoFocus={(event) => event.preventDefault()}
+				overlayProps={{
+					onPointerDown: () => {
+						pressedRef.current = !isLayerOpen(contentRef.current);
+					},
+					onClick: (event) => {
+						// Not where the sheet is still sliding to.
+						const left = contentRef.current?.offsetLeft ?? 0;
+						if (pressedRef.current && event.clientX < left) onClose();
+					},
+				}}
 				// The header, the composer and the replies' last rows paint the
 				// page's background over the text scrolling under them.
 				className="w-full gap-0 overflow-y-auto bg-background p-0 text-foreground sm:max-w-xl"
