@@ -48,7 +48,7 @@ describe("web_fetch options", () => {
 	});
 });
 
-describe("web_fetch", { timeout: 15_000 }, () => {
+describe("web_fetch", () => {
 	it("extracts the article of an HTML page as Markdown and keeps the raw HTML", async () => {
 		const page = articleHtml();
 		const fetch = routes({
