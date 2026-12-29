@@ -20,6 +20,7 @@ import { navigateAsSent } from "../use-opening-reply.ts";
 import { Composer } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
 import { ComposerSettingsDialogs } from "./composer-settings-dialogs.tsx";
+import { takeFocusOnOpening } from "./take-focus.ts";
 import { useDraftSettings } from "./use-draft-settings.ts";
 
 type CreatedConversation = Awaited<ReturnType<typeof createConversation>>;
@@ -122,7 +123,7 @@ export function NewChatComposer({
 			<Composer
 				submitKey={submitKey}
 				onSubmit={(input) => start.mutateAsync(input)}
-				autoFocus
+				autoFocus={takeFocusOnOpening}
 				draftKey={draftKey}
 				toolbar={
 					<ComposerSettings

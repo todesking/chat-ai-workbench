@@ -12,7 +12,6 @@ import { Textarea } from "../../../components/ui/textarea.tsx";
 import type { MessageInput } from "../chat-api.ts";
 import { AttachButton, PendingAttachmentList } from "./attachments.tsx";
 import { submitKeyDescription, submitKeyHint } from "./submit-key.ts";
-import { takeFocus } from "./take-focus.ts";
 import {
 	type ComposerInput,
 	type ComposerInputOptions,
@@ -28,8 +27,9 @@ type ComposerFormProps = {
 	generating?: boolean;
 	stopping?: boolean;
 	disabled?: boolean;
-	// Focuses the text box on mount with the caret at the end.
-	autoFocus?: boolean;
+	// Called with the text box on mount, to focus it (`takeFocus` or
+	// `takeFocusOnOpening`). The caret is put at the end if it did.
+	autoFocus?: (textarea: HTMLElement) => boolean;
 	// Controls shown at the start of the bottom row.
 	toolbar?: ReactNode;
 };
@@ -71,7 +71,7 @@ function ComposerForm({
 	generating = false,
 	stopping = false,
 	disabled = false,
-	autoFocus = false,
+	autoFocus,
 	toolbar,
 }: ComposerFormProps & { input: ComposerInput }) {
 	const { attachments, submitting } = input;
@@ -79,8 +79,7 @@ function ComposerForm({
 
 	useEffect(() => {
 		const element = textarea.current;
-		if (!autoFocus || element === null) return;
-		if (!takeFocus(element)) return;
+		if (element === null || !autoFocus?.(element)) return;
 		element.setSelectionRange(element.value.length, element.value.length);
 	}, [autoFocus]);
 	const form = useMessageForm({

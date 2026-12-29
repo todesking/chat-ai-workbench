@@ -3,6 +3,7 @@ import type { SubmitKey } from "../../../api/types.ts";
 import type { Thread } from "../use-thread.ts";
 import { Composer, type ComposerInputProps } from "./composer.tsx";
 import { ComposerSettings } from "./composer-settings.tsx";
+import type { takeFocus } from "./take-focus.ts";
 
 // The composer of a thread with the settings the next message is generated
 // with.
@@ -14,7 +15,7 @@ export function ThreadComposer({
 }: {
 	thread: Thread;
 	submitKey: SubmitKey;
-	autoFocus?: boolean;
+	autoFocus?: typeof takeFocus;
 } & ComposerInputProps) {
 	const { effective } = thread;
 	return (

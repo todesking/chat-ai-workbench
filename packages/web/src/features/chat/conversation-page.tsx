@@ -15,6 +15,7 @@ import { AsideFrame } from "./aside/aside-frame.tsx";
 import { AsideOpenerContext } from "./aside/aside-opener.ts";
 import { AsideInputProvider, AsidePane } from "./aside/aside-pane.tsx";
 import { SelectionAsk } from "./aside/selection-ask.tsx";
+import { takeFocusOnOpening } from "./composer/take-focus.ts";
 import { ThreadComposer } from "./composer/thread-composer.tsx";
 import {
 	ConversationHeader,
@@ -195,7 +196,7 @@ export function ConversationPage({
 									<ThreadComposer
 										thread={main}
 										submitKey={submitKey}
-										autoFocus
+										autoFocus={takeFocusOnOpening}
 										draftKey={main.draftKey}
 									/>
 								</div>
