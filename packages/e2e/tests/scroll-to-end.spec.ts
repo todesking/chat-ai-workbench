@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
 	type ApiClient,
 	createConversation,
+	importConversation,
 	postedMessage,
 	sendAside,
 	sendMessage,
@@ -21,6 +22,7 @@ import {
 	animationsFinished,
 	asideAssistantMessages,
 	asidePane,
+	asideUserMessages,
 	askButton,
 	askDialog,
 	assistantMessages,
@@ -627,6 +629,240 @@ for (const [place, replyOf] of [
 		await expect(reply).toHaveAttribute("aria-busy", "false");
 	});
 }
+
+// 40 paragraphs, together higher than the aside pane.
+function lines(prefix: string): string {
+	return Array.from({ length: 40 }, (_, i) => `${prefix} line ${i + 1}.`).join(
+		"\n\n",
+	);
+}
+
+test.describe("another aside opened in place of one scrolled up", () => {
+	// Two asides of the main reply and one nested in the first, each a question
+	// and a reply.
+	async function seedAsides(api: ApiClient) {
+		return importConversation(api, {
+			title: "Asides",
+			activeLeafKey: "main",
+			messages: [
+				{ key: "question", role: "user", content: "Question" },
+				{
+					key: "main",
+					role: "assistant",
+					content: "About the first part, the second part and the third part.",
+				},
+				{
+					key: "first-question",
+					role: "user",
+					content: "Tell me more",
+					aside: { quote: "first part" },
+				},
+				{ key: "first", role: "assistant", content: lines("First") },
+				{
+					key: "nested-question",
+					role: "user",
+					content: "Which?",
+					aside: { quote: "First line 3" },
+				},
+				{ key: "nested", role: "assistant", content: lines("Nested") },
+				{
+					key: "second-question",
+					parentKey: "main",
+					role: "user",
+					content: "And this?",
+					aside: { quote: "second part" },
+				},
+				{ key: "second", role: "assistant", content: lines("Second") },
+			],
+		});
+	}
+
+	async function openFirst(
+		page: Page,
+		{ conversationId, messageIds }: Awaited<ReturnType<typeof seedAsides>>,
+	) {
+		await page.goto(`/c/${conversationId}?aside=${messageIds.first}`);
+		await expectShownAtEnd(page, "First");
+	}
+
+	async function expectShownAtEnd(page: Page, prefix: string) {
+		await expect(asideAssistantMessages(page)).toHaveCount(1);
+		const last = asideAssistantMessages(page).getByText(`${prefix} line 40.`);
+		await expect(last).toBeInViewport();
+		await expectAtEnd(asidePane(page));
+	}
+
+	async function scrollToStart(page: Page) {
+		const pane = asidePane(page);
+		await wheel(page, pane, -10_000);
+		await expect.poll(() => settledScrollTop(pane)).toBe(0);
+	}
+
+	const mark = (scope: Locator, quote: string) =>
+		scope.getByRole("button", { name: `Aside: ${quote}` });
+
+	test("is shown from its end with the marks, the history and the way back to the outer aside", async ({
+		page,
+		api,
+	}) => {
+		await openFirst(page, await seedAsides(api));
+		await scrollToStart(page);
+
+		await test.step("a mark on the main thread", async () => {
+			await mark(mainThread(page), "second part").click();
+			await expectShownAtEnd(page, "Second");
+		});
+		await test.step("back in the history", async () => {
+			await scrollToStart(page);
+			await page.goBack();
+			await expectShownAtEnd(page, "First");
+		});
+		await test.step("forward in the history", async () => {
+			await scrollToStart(page);
+			await page.goForward();
+			await expectShownAtEnd(page, "Second");
+		});
+		await page.goBack();
+		await expectShownAtEnd(page, "First");
+		await test.step("a mark in the aside", async () => {
+			await scrollToStart(page);
+			await mark(asidePane(page), "First line 3").click();
+			await expectShownAtEnd(page, "Nested");
+		});
+		await test.step("back to the outer aside", async () => {
+			await scrollToStart(page);
+			await asidePane(page)
+				.getByRole("button", { name: "Back to the outer aside" })
+				.click();
+			await expectShownAtEnd(page, "First");
+		});
+	});
+
+	test("is shown from its end with the link of the toast that tells of it", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		await openFirst(page, await seedAsides(api));
+		await assistantMessages(page)
+			.first()
+			.evaluate((element) => {
+				const text = element.querySelector("p");
+				if (text === null) throw new Error("Not rendered");
+				document.getSelection()?.selectAllChildren(text);
+			});
+		await askButton(page).click();
+		const answer = Promise.withResolvers<void>();
+		await page.route("**/api/conversations/*/messages", async (route) => {
+			const response = await route.fetch();
+			await answer.promise;
+			await route.fulfill({ response });
+		});
+		llm.reply(lines("Asked"));
+		const send = askDialog(page).getByRole("button", { name: "Send" });
+		await send.click();
+		await expect(send).toBeDisabled();
+		await askDialog(page).getByRole("button", { name: "Close" }).click();
+		await expect(askDialog(page)).toHaveCount(0);
+		await scrollToStart(page);
+		answer.resolve();
+		await page.getByRole("link", { name: "Open", exact: true }).click();
+		await expectShownAtEnd(page, "Asked");
+	});
+
+	test("is followed while its reply is generated, until scrolled up", async ({
+		page,
+		api,
+		llm,
+	}) => {
+		const seeded = await seedAsides(api);
+		const stream = llm.replyStream();
+		await sendAside(
+			api,
+			seeded.conversationId,
+			seeded.messageIds.main ?? "",
+			"third part",
+			// Higher than the pane before the text of the reply arrives.
+			lines("Question"),
+		);
+		await stream.send(`${lines("Early")}\n\n`);
+		await openFirst(page, seeded);
+		await scrollToStart(page);
+
+		await mark(mainThread(page), "third part").click();
+		const pane = asidePane(page);
+		const reply = asideAssistantMessages(page);
+		await expectShownAtEnd(page, "Early");
+		await stream.send(`${lines("Late")}\n\n`);
+		await expectShownAtEnd(page, "Late");
+
+		await wheel(page, pane, -300);
+		await expect.poll(() => distanceFromEnd(pane)).toBeGreaterThan(200);
+		const top = await settledScrollTop(pane);
+		await stream.send("Last line.");
+		await expect(reply).toContainText("Last line.");
+		expect(await settledScrollTop(pane)).toBe(top);
+		await stream.finish();
+		await expect(reply).toHaveAttribute("aria-busy", "false");
+	});
+});
+
+test("keeps the aside pane where it is when switching to another version in it", async ({
+	page,
+	api,
+}) => {
+	const aside = { quote: "a part" };
+	const { conversationId, messageIds } = await importConversation(api, {
+		title: "Versions",
+		activeLeafKey: "main",
+		messages: [
+			{ key: "question", role: "user", content: "Question" },
+			{ key: "main", role: "assistant", content: "About a part." },
+			{ key: "old", role: "user", content: "Old question", aside },
+			{ key: "old-reply", role: "assistant", content: lines("Old") },
+			{
+				key: "new",
+				parentKey: "main",
+				role: "user",
+				content: "New question",
+				aside,
+			},
+			{ key: "first-reply", role: "assistant", content: lines("First") },
+			{
+				key: "second-reply",
+				parentKey: "new",
+				role: "assistant",
+				content: lines("Second"),
+			},
+		],
+	});
+	await page.goto(`/c/${conversationId}?aside=${messageIds["second-reply"]}`);
+	const pane = asidePane(page);
+	const reply = asideAssistantMessages(page);
+	await expect(reply).toContainText("Second line 40.");
+	await expectAtEnd(pane);
+	await wheel(page, pane, -10_000);
+	await expect.poll(() => settledScrollTop(pane)).toBe(0);
+	// The buttons of the question are still in view.
+	await wheel(page, pane, 40);
+	await expect.poll(() => settledScrollTop(pane)).toBe(40);
+
+	const previous = { name: "Previous version" };
+	await reply.getByRole("button", previous).click();
+	await expect(reply).toContainText("First line 40.");
+	expect(await settledScrollTop(pane)).toBe(40);
+
+	const question = asideUserMessages(page);
+	await question.getByRole("button", previous).click();
+	await expect(question).toContainText("Old question");
+	await expect(reply).toContainText("Old line 40.");
+	expect(await settledScrollTop(pane)).toBe(40);
+
+	// The mark opens the newest version.
+	await mainThread(page).getByRole("button", { name: "Aside: a part" }).click();
+	await expect(question).toContainText("New question");
+	await expectAtEnd(pane);
+});
 
 test.describe("on a narrow screen", () => {
 	test.use({ viewport: { width: 600, height: 900 } });
