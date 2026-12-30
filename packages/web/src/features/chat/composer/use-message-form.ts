@@ -5,7 +5,6 @@ import type {
 	SubmitEvent,
 } from "react";
 import type { SubmitKey } from "../../../api/types.ts";
-import { isImeKeyEvent } from "../../../lib/ime.ts";
 import type { MessageInput } from "../chat-api.ts";
 import { isSubmitKey } from "./submit-key.ts";
 import { pastedFiles, useFileDrop } from "./use-attachments.ts";
@@ -76,12 +75,11 @@ export function useMessageForm({
 				if (!disabled && !submitting) attachments.add(files);
 			},
 			onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-				const { nativeEvent } = event;
 				if (event.key === "Escape") {
-					if (onEscape === undefined || isImeKeyEvent(nativeEvent)) return;
+					if (onEscape === undefined) return;
 					event.preventDefault();
 					onEscape();
-				} else if (isSubmitKey(nativeEvent, submitKey)) {
+				} else if (isSubmitKey(event.nativeEvent, submitKey)) {
 					event.preventDefault();
 					void submit();
 				}

@@ -60,7 +60,7 @@ describe.each(layers)("Escape in a $name", ({ Layer }) => {
 		render(<Layer onClose={onClose} onEscapeKeyDown={onEscapeKeyDown} />);
 		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape", ...init });
 		expect(onClose).not.toHaveBeenCalled();
-		expect(onEscapeKeyDown).toHaveBeenCalledOnce();
+		expect(onEscapeKeyDown).not.toHaveBeenCalled();
 	});
 
 	it("closes it otherwise", () => {

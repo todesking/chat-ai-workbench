@@ -3,6 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, vi } from "vitest";
 import { subscribeAppEvents } from "./api/app-event-stream.ts";
+import { stopComposingEscape } from "./lib/ime.ts";
 import { SIDEBAR_INLINE_QUERY } from "./lib/use-media-query.ts";
 
 // jsdom has no EventSource. Tests reach the handlers with `appEvents` from
@@ -24,6 +25,8 @@ afterEach(() => {
 });
 
 if (typeof window !== "undefined") {
+	// As main.tsx does.
+	stopComposingEscape();
 	// jsdom implements none of these; the router scrolls on navigation, the
 	// chat scrolls to new messages, toasts capture the pointer, the toaster
 	// follows prefers-color-scheme and command lists observe their size.

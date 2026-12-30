@@ -2,7 +2,6 @@ import { cn } from "cn";
 import { XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
 import type * as React from "react";
-import { keepOpenWhileComposing } from "../../lib/ime.ts";
 import { Button } from "./button.tsx";
 import { ModalContent } from "./modal-content.tsx";
 
@@ -50,7 +49,6 @@ function SheetContent({
 	side = "right",
 	showCloseButton = true,
 	overlayProps,
-	onEscapeKeyDown,
 	...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
 	side?: "top" | "right" | "bottom" | "left";
@@ -70,7 +68,6 @@ function SheetContent({
 					className,
 				)}
 				{...props}
-				onEscapeKeyDown={keepOpenWhileComposing(onEscapeKeyDown)}
 			>
 				{children}
 				{showCloseButton && (

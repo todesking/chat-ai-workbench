@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import type * as React from "react";
-import { keepOpenWhileComposing } from "../../lib/ime.ts";
 
 function Popover({
 	...props
@@ -21,7 +20,6 @@ function PopoverContent({
 	sideOffset = 4,
 	collisionPadding = 8,
 	width = "default",
-	onEscapeKeyDown,
 	...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content> & {
 	// "trigger" makes the popover as wide as its trigger (for comboboxes).
@@ -40,7 +38,6 @@ function PopoverContent({
 					className,
 				)}
 				{...props}
-				onEscapeKeyDown={keepOpenWhileComposing(onEscapeKeyDown)}
 			/>
 		</PopoverPrimitive.Portal>
 	);
