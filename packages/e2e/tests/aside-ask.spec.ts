@@ -748,23 +748,19 @@ test.describe("on a touch screen", () => {
 			const top = await scrollTop();
 			const { x, y } = await textPoint(message, "Plain", "start");
 			const cdp = await page.context().newCDPSession(page);
-			await cdp.send("Input.dispatchTouchEvent", {
-				type: "touchStart",
-				touchPoints: [{ x, y }],
-			});
-			for (const dy of [20, 60, 100]) {
-				await cdp.send("Input.dispatchTouchEvent", {
-					type: "touchMove",
-					touchPoints: [{ x, y: y + dy }],
-				});
-			}
-			await cdp.send("Input.dispatchTouchEvent", {
-				type: "touchEnd",
-				touchPoints: [],
+			// Lifts the finger only once it rests: a fling would go on for a
+			// distance that varies, at times taking the selection out of view with
+			// Ask.
+			await cdp.send("Input.synthesizeScrollGesture", {
+				x,
+				y,
+				yDistance: 100,
+				preventFling: true,
+				gestureSourceType: "touch",
 			});
 			await expect.poll(scrollTop).toBeLessThan(top - 40);
 			expect(await selectedText(page)).toBe("several");
-			await expect(askButton(page)).toBeVisible();
+			await expect(askButton(page)).toBeInViewport({ ratio: 1 });
 		});
 
 		await test.step("a tap on Ask", async () => {
