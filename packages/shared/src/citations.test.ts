@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	citeMarker,
 	findCitationMarkers,
 	openCitationMarkerStart,
 	parseCitationMarker,
@@ -98,6 +99,40 @@ describe("parseCitationMarker", () => {
 			locator: "L1-L2",
 		});
 		expect(parseCitationMarker("cite")).toBeNull();
+	});
+});
+
+describe("citeMarker", () => {
+	it("makes the marker of one source", () => {
+		expect(citeMarker(["turn0search3"])).toBe(marker("cite", "turn0search3"));
+	});
+
+	it("makes one marker of several sources", () => {
+		expect(citeMarker(["turn0search3", "turn1url0"])).toBe(
+			marker("cite", "turn0search3", "turn1url0"),
+		);
+	});
+
+	it.each([
+		[["turn0search3"]],
+		[["turn2file5", "turn2file1", "block_5-a"]],
+		// Alone, it is an id rather than a locator.
+		[["L8"]],
+	])("is read back as %j", (sourceIds) => {
+		const text = `Before ${citeMarker(sourceIds)} after`;
+		expect(findCitationMarkers(text)).toMatchObject([
+			{ family: "cite", sourceIds, locator: null },
+		]);
+	});
+
+	it.each([
+		["no ids", []],
+		["an empty id", [""]],
+		["an id with a space", ["turn0 search3"]],
+		["an id with a delimiter", [`a${D}b`]],
+		["a last id that looks like a locator", ["turn0file0", "L8-L13"]],
+	])("rejects %s", (_, sourceIds) => {
+		expect(() => citeMarker(sourceIds)).toThrow("Cannot be cited");
 	});
 });
 
