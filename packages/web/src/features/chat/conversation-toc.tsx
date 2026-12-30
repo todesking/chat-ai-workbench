@@ -103,7 +103,7 @@ export function ConversationToc({
 		<nav
 			ref={scroller}
 			aria-label="Table of contents"
-			className={cn("overflow-y-auto p-2", className)}
+			className={cn("overflow-y-auto overscroll-y-contain p-2", className)}
 		>
 			{items.length === 0 ? (
 				<p className="px-2 py-1 text-xs text-muted-foreground">
