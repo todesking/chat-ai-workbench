@@ -53,8 +53,10 @@ export type AsidePane = {
 		isLostBy: (navigation: Navigation) => boolean;
 		changes: RefObject<UnsavedChanges | null>;
 	};
-	// The leaf of the aside, while it is the one that was just created.
-	createdId: string | undefined;
+	// Changes whenever the pane comes to show another aside, also through the
+	// browser's history or a link, but not another version of the first question
+	// that was switched to or sent in the pane.
+	opened: number;
 	// For the pane's composer when it is shown.
 	focusCreated: (textarea: HTMLElement) => boolean;
 };
@@ -89,9 +91,22 @@ export function useAside({
 }: AsideOptions) {
 	const [session, setSession] = useState(0);
 	const [asked, setAsked] = useState<AsideSource | null>(null);
-	const [createdId, setCreatedId] = useState<string>();
 	const showLeaf = (leafId: string | undefined, replace = false) =>
 		setSearch((search) => withAside(search, leafId), replace);
+
+	const rootId = branch?.root.id;
+	const [shown, setShown] = useState({ rootId, opened: 0 });
+	// The leaf that a switch or a post in the pane leads to.
+	const [nextLeafId, setNextLeafId] = useState<string>();
+	if (shown.rootId !== rootId) {
+		const opened = asideId === nextLeafId ? shown.opened : shown.opened + 1;
+		setShown({ rootId, opened });
+		setNextLeafId(undefined);
+	}
+	const showNextLeaf = (leafId: string) => {
+		setNextLeafId(leafId);
+		return showLeaf(leafId, true);
+	};
 
 	const inputChanges = useRef<UnsavedChanges | null>(null);
 	const confirmDiscard = useConfirmDiscard();
@@ -110,7 +125,7 @@ export function useAside({
 		toAnotherPage(navigation) || nextRootId(navigation) === undefined;
 
 	const isInputLostBy = (navigation: Navigation) =>
-		toAnotherPage(navigation) || nextRootId(navigation) !== branch?.root.id;
+		toAnotherPage(navigation) || nextRootId(navigation) !== rootId;
 
 	// Set from the creation of an aside until its composer has the focus.
 	const created = useRef(false);
@@ -142,9 +157,9 @@ export function useAside({
 		// since the active leaf does not move inside asides.
 		onPosted: async (result) => {
 			const newLeaf = leafAfterPost(result);
-			if (newLeaf !== undefined) await showLeaf(newLeaf, true);
+			if (newLeaf !== undefined) await showNextLeaf(newLeaf);
 		},
-		onSwitch: (leafId) => void showLeaf(leafId, true),
+		onSwitch: (leafId) => void showNextLeaf(leafId),
 		onRefresh,
 	});
 
@@ -155,6 +170,7 @@ export function useAside({
 	const reset = () => {
 		setSession((n) => n + 1);
 		created.current = false;
+		setNextLeafId(undefined);
 		thread.stopEdit();
 	};
 
@@ -172,8 +188,7 @@ export function useAside({
 						isLostBy: isInputLostBy,
 						changes: inputChanges,
 					},
-					// The URL is about it only some time after its creation.
-					createdId: asideId === createdId ? createdId : undefined,
+					opened: shown.opened,
 					focusCreated,
 				};
 
@@ -185,7 +200,6 @@ export function useAside({
 			setAsked(null);
 			reset();
 			created.current = true;
-			setCreatedId(leafId);
 			void showLeaf(leafId, true);
 		},
 		onClose: () => setAsked(null),

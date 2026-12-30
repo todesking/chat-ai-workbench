@@ -72,10 +72,10 @@ type Props = {
 	fresh?: boolean;
 	restore?: ThreadPosition;
 	openAt?: string;
-	created?: string;
+	opened?: number;
 };
 
-function Thread({ content, fresh = true, restore, openAt, created }: Props) {
+function Thread({ content, fresh = true, restore, openAt, opened }: Props) {
 	const ids = Object.keys(heights);
 	const end = useScrollToEnd(
 		ids.length,
@@ -84,7 +84,7 @@ function Thread({ content, fresh = true, restore, openAt, created }: Props) {
 		fresh,
 		restore,
 		openAt,
-		created,
+		opened,
 	);
 	return (
 		<section style={{ overflowY: "auto" }}>
@@ -213,25 +213,38 @@ describe("messages added to an opened thread", () => {
 	});
 });
 
-describe("a created thread with as many messages as the one it replaces", () => {
-	it("is shown at its end and followed, once", () => {
-		const thread = open({});
+describe("another thread opened in place of the one shown", () => {
+	const replace = () => {
+		heights = { q3: 1000, a3: 100, q4: 100, a4: 100 };
+	};
+
+	it("is shown at its end and followed, once, with as many messages", () => {
+		const thread = open({ opened: 1 });
 		const scrollUp = () => {
 			top = 300;
 			thread.scrollEvent();
 		};
 		scrollUp();
-		heights = { q3: 1000, a3: 100, q4: 100, a4: 100 };
-		thread.update({ created: "a4" });
+		replace();
+		thread.update({ opened: 2 });
 		expect(top).toBe(900);
 		heights.a4 = 600;
-		thread.update({ created: "a4", content: "more" });
+		thread.update({ opened: 2, content: "more" });
 		expect(top).toBe(1400);
 
-		// Shown again, as another thread is.
 		scrollUp();
-		thread.update({});
-		thread.update({ created: "a4" });
+		thread.update({ opened: 2, content: "still more" });
 		expect(top).toBe(300);
+	});
+
+	it("does not take over a position being kept", () => {
+		const thread = open({ opened: 1, fresh: false });
+		const hit = thread.scroller.querySelectorAll("article")[1];
+		if (hit === undefined) throw new Error("No message");
+		keepMessageInPlace(hit);
+		// Also shown in the other one.
+		heights = { q3: 1000, a1: 1000 };
+		thread.update({ opened: 2, fresh: false });
+		expect(top).toBe(contentHeight() - view);
 	});
 });

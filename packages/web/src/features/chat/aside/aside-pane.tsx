@@ -83,7 +83,7 @@ export function AsidePane({
 		fresh,
 		undefined,
 		undefined,
-		pane.createdId,
+		pane.opened,
 	);
 	// Written on this pane's box, so the replies in it stick above its own
 	// composer.
