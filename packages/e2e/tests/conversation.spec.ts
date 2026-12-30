@@ -180,6 +180,44 @@ for (const [screen, width] of [
 	});
 }
 
+test("a reply fades out above its last row, but not at its end", async ({
+	page,
+	api,
+}) => {
+	const { conversationId } = await importConversation(api, {
+		title: "Ferries",
+		messages: [
+			{ key: "question", role: "user", content: "When do they leave?" },
+			{
+				key: "answer",
+				role: "assistant",
+				content: `${"The ferries leave in the morning.\n\n".repeat(40)}The end.`,
+			},
+		],
+	});
+	await page.goto(`/c/${conversationId}`);
+	const main = mainThread(page);
+	const row = main.locator(".sticky-above-composer");
+	await expect(row).toBeVisible();
+	const fade = await row.evaluate((e) => {
+		const { bottom, height } = getComputedStyle(e, "::before");
+		return {
+			bottom: Number.parseFloat(bottom),
+			height: Number.parseFloat(height),
+			rowHeight: e.getBoundingClientRect().height,
+		};
+	});
+	expect(fade.bottom).toBeCloseTo(fade.rowHeight, 1);
+	expect(fade.height).toBe(16);
+
+	await wheel(page, main, 10_000);
+	await settledScrollTop(main);
+	const end = await main.getByText("The end.").boundingBox();
+	const rowBox = await row.boundingBox();
+	if (end === null || rowBox === null) throw new Error("Not visible");
+	expect(rowBox.y - end.y - end.height).toBeGreaterThanOrEqual(fade.height);
+});
+
 for (const width of [1280, 390]) {
 	test(`the thread fades out below its header on a screen ${width}px wide`, async ({
 		page,

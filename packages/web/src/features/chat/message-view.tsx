@@ -352,8 +352,10 @@ function AssistantMessage({
 					onShowDetails={() => onShowDetails(generation.id)}
 				/>
 			)}
-			{/* Kept above the composer while the reply is in view. */}
-			<div className="sticky-above-composer z-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-background py-1">
+			{/* Kept above the composer while the reply is in view, which fades out
+			    into it. The fade is as high as the space above the row, so that it
+			    covers nothing at the reply's end. */}
+			<div className="sticky-above-composer z-1 mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-background py-1 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-linear-to-t before:from-background before:to-transparent">
 				<p className="text-xs wrap-anywhere text-muted-foreground">
 					<ReplyOutcome status={status} />
 					{[model, tokens]
