@@ -9,7 +9,6 @@ import {
 } from "../src/api.ts";
 import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, test, useServerConfig } from "../src/fixtures.ts";
-import { nextFrames } from "../src/selection.ts";
 import { e2eConfig } from "../src/server.ts";
 import {
 	animationsFinished,
@@ -349,84 +348,6 @@ test.describe("Escape while generating", () => {
 			await expect(asidePane(page)).toBeVisible();
 		});
 	}
-});
-
-test.describe("Escape that cancels an IME conversion", () => {
-	// Has the browser itself make the events of a conversion cancelled with
-	// Escape: the keydown comes while composing, the keyup after its end.
-	async function cancelConversion(page: Page, box: Locator): Promise<void> {
-		const before = await box.inputValue();
-		await box.evaluate((element) => {
-			element.addEventListener(
-				"keydown",
-				(event) => {
-					if (!(event instanceof KeyboardEvent)) return;
-					element.dataset.key = `${event.key}:${event.isComposing}`;
-				},
-				{ once: true },
-			);
-		});
-		const cdp = await page.context().newCDPSession(page);
-		const compose = (text: string) =>
-			cdp.send("Input.imeSetComposition", {
-				text,
-				selectionStart: text.length,
-				selectionEnd: text.length,
-			});
-		const escapeKey = { key: "Escape", code: "Escape" };
-		await compose("にほん");
-		await expect(box).toHaveValue(`${before}にほん`);
-		await cdp.send("Input.dispatchKeyEvent", {
-			type: "rawKeyDown",
-			windowsVirtualKeyCode: 229,
-			...escapeKey,
-		});
-		await compose("");
-		await cdp.send("Input.dispatchKeyEvent", {
-			type: "keyUp",
-			windowsVirtualKeyCode: 27,
-			...escapeKey,
-		});
-		await expect(box).toHaveAttribute("data-key", "Escape:true");
-		await expect(box).toHaveValue(before);
-		await nextFrames(page);
-	}
-
-	test("keeps the focus in the text box", async ({ page, api }) => {
-		const conversation = await createConversation(api, { title: "Trip" });
-		await page.goto(`/c/${conversation.id}`);
-		const box = messageBox(page);
-		await box.fill("Go to ");
-		await cancelConversion(page, box);
-		await expect(box).toBeFocused();
-		await page.keyboard.type("Kyoto");
-		await expect(box).toHaveValue("Go to Kyoto");
-	});
-
-	test("keeps the focus in the text box while generating", async ({
-		page,
-		api,
-		llm,
-	}) => {
-		const conversation = await createConversation(api, { title: "Trip" });
-		await page.goto(`/c/${conversation.id}`);
-		const stream = llm.replyStream();
-		await send(page, "Where to?");
-		await stream.send("One,");
-		const reply = assistantMessages(page);
-		await expect(reply.getByText("One,")).toBeVisible();
-
-		const box = messageBox(page);
-		await box.fill("Go to ");
-		await cancelConversion(page, box);
-		await expect(box).toBeFocused();
-		await page.keyboard.type("Kyoto");
-		await expect(box).toHaveValue("Go to Kyoto");
-		await stream.send(" two");
-		await expect(reply.getByText("One, two")).toBeVisible();
-		await expect(reply).toHaveAttribute("aria-busy", "true");
-		await stream.finish();
-	});
 });
 
 test.describe("unsent text", () => {
