@@ -161,6 +161,16 @@
 		@apply border-border outline-ring/50;
 	}
 
+	/* Only the panes in the window scroll: Safari would pull the whole window
+	   where a pane has nothing to scroll. Not sideways, which would turn off going
+	   back by a swipe. Only in WebKit, which alone knows this font: in Chromium
+	   the panes would no longer bounce at their ends either. */
+	@supports (font: -apple-system-body) {
+		html {
+			overscroll-behavior-y: none;
+		}
+	}
+
 	body {
 		@apply bg-background font-sans text-foreground antialiased;
 	}

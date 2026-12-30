@@ -123,6 +123,8 @@ test("the sidebar's lists and the page keep the scrolling started in them", asyn
 	]) {
 		await expect(scroller).toHaveCSS("overscroll-behavior-y", "contain");
 	}
+	// Else the panes do not bounce at their ends in Chromium.
+	await expect(page.locator("html")).toHaveCSS("overscroll-behavior", "auto");
 });
 
 // Chromium on macOS ignores these keys in a text field whose pane contains its
