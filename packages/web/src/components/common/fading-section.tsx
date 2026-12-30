@@ -30,7 +30,8 @@ function useScrolledOut(
 // A scrolling part of the sidebar, whose content fades into the background at
 // the top and the bottom while it goes on there. With `stickyHeadings`, the
 // content has headings that stick to the top: they are as high as `top-5`, and
-// above the fade (`z-2`), which starts below them.
+// above the fade (`z-2`), which starts below them. It reaches over the sidebar's
+// padding (`p-3`), so that its scroll bar is at the sidebar's edge.
 export function FadingSection({
 	label,
 	stickyHeadings = false,
@@ -48,15 +49,15 @@ export function FadingSection({
 	const moreAbove = useScrolledOut(scroller, start);
 	const moreBelow = useScrolledOut(scroller, end);
 	const fade =
-		"pointer-events-none absolute inset-x-0 h-6 from-sidebar to-transparent transition-opacity";
+		"pointer-events-none absolute left-0 h-6 from-sidebar to-transparent transition-opacity";
 	return (
-		<div className={cn("relative flex min-h-0 flex-col", className)}>
+		<div className={cn("relative -mr-3 flex min-h-0 flex-col", className)}>
 			{/* The scroll padding keeps a row the focus moves to out of the fades. */}
 			<section
 				ref={scroller}
 				aria-label={label}
 				className={cn(
-					"isolate min-h-0 flex-1 scroll-pb-6 overflow-y-auto contain-scrolling",
+					"isolate min-h-0 flex-1 scroll-pb-6 overflow-y-auto contain-scrolling pr-3",
 					stickyHeadings ? "scroll-pt-11" : "scroll-pt-6",
 				)}
 			>
@@ -73,7 +74,7 @@ export function FadingSection({
 							data-fade="top"
 							className={cn(
 								fade,
-								"top-0 bg-linear-to-b",
+								"top-0 right-0 bg-linear-to-b",
 								!moreAbove && "opacity-0",
 							)}
 						/>
@@ -88,7 +89,7 @@ export function FadingSection({
 				data-fade="bottom"
 				className={cn(
 					fade,
-					"bottom-0 bg-linear-to-t",
+					"right-3 bottom-0 bg-linear-to-t",
 					!moreBelow && "opacity-0",
 				)}
 			/>

@@ -384,9 +384,23 @@ for (const width of [1280, 390]) {
 		expect(top).toMatchObject({
 			x: box.x,
 			y: heading.y + heading.height,
-			width: box.width,
+			width: heading.width,
 		});
-		expect(bottom).toMatchObject({ x: box.x, width: box.width });
+		expect(bottom).toMatchObject({ x: box.x, width: heading.width });
+
+		// The list, and so its scroll bar, reaches the sidebar's edge; the rows
+		// end where the search box does.
+		const edge = await page
+			.getByRole("complementary")
+			.first()
+			.evaluate(
+				(e) =>
+					e.getBoundingClientRect().right -
+					Number.parseFloat(getComputedStyle(e).borderRightWidth),
+			);
+		const search = await boxOf(page.getByRole("search"));
+		expect(box.x + box.width).toBeCloseTo(edge, 1);
+		expect(heading.width).toBeCloseTo(search.width, 1);
 		expect(bottom.y + bottom.height).toBe(box.y + box.height);
 
 		await list.evaluate((e) => e.scrollTo(0, 200));
@@ -433,7 +447,10 @@ test("the projects fade out where the list goes on", async ({ page, api }) => {
 	const box = await boxOf(scroller);
 	expect(box.height).toBe(192);
 	const [top, bottom] = [await boxOf(fades.nth(0)), await boxOf(fades.nth(1))];
-	expect(top.y).toBe(box.y);
+	const search = await boxOf(page.getByRole("search"));
+	expect(box.width).toBe(search.width + 12);
+	expect(top).toMatchObject({ y: box.y, width: search.width });
+	expect(bottom.width).toBe(search.width);
 	expect(bottom.y + bottom.height).toBe(box.y + box.height);
 
 	await scroller.evaluate((e) => e.scrollTo(0, 50));

@@ -136,7 +136,7 @@ test("a double click on the sidebar's edge brings the default width back", async
 	expect(await sidebarWidth(page)).toBe(256);
 });
 
-test("the sidebar's edge is held within 4px of its line, clear of the rows", async ({
+test("the sidebar's edge is held from its line outwards, clear of the list's scroll bar", async ({
 	page,
 	api,
 }) => {
@@ -145,11 +145,12 @@ test("the sidebar's edge is held within 4px of its line, clear of the rows", asy
 	const row = sidebar(page).getByRole("listitem");
 	await expect(row).toBeVisible();
 	const edge = await sidebarEdge(page).boundingBox();
-	expect(edge).toEqual({ x: 252, y: 0, width: 8, height: 720 });
+	expect(edge).toEqual({ x: 255, y: 0, width: 8, height: 720 });
 	const list = await sidebar(page).boundingBox();
-	expect((list?.x ?? 0) + (list?.width ?? 0)).toBeLessThanOrEqual(252);
+	expect((list?.x ?? 0) + (list?.width ?? 0)).toBe(255);
 	await expect(sidebarEdge(page)).toHaveCSS("cursor", "col-resize");
 	const line = sidebarEdge(page).locator("> div").first();
+	expect(await line.boundingBox()).toMatchObject({ x: 255, width: 2 });
 	await expect(line).toHaveCSS("opacity", "0");
 	await sidebarEdge(page).hover();
 	await expect(line).toHaveCSS("opacity", "1");
