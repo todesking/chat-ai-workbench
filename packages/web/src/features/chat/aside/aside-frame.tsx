@@ -34,7 +34,7 @@ export function AsideFrame({
 		return (
 			<aside
 				aria-label="Aside"
-				className="min-w-0 flex-1 overflow-y-auto border-l"
+				className="min-w-0 flex-1 overflow-y-auto contain-scrolling border-l"
 			>
 				{children}
 			</aside>
@@ -89,7 +89,7 @@ function AsideSheet({
 				}}
 				// The header, the composer and the replies' last rows paint the
 				// page's background over the text scrolling under them.
-				className="w-full gap-0 overflow-y-auto bg-background p-0 text-foreground sm:max-w-xl"
+				className="w-full gap-0 overflow-y-auto contain-scrolling bg-background p-0 text-foreground sm:max-w-xl"
 			>
 				<SheetTitle className="sr-only">Aside</SheetTitle>
 				{children}

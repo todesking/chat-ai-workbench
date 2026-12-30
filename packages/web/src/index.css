@@ -173,6 +173,18 @@
 	}
 }
 
+/* For the panes that scroll. A browser chooses what to scroll when the scrolling
+   starts: at a pane's end that would be nothing or the window, which then keeps
+   the scrolling when it turns back. Containing it makes that the pane. Not while
+   Home or End takes effect (see lib/caret-keys.ts). */
+@utility contain-scrolling {
+	overscroll-behavior-y: contain;
+
+	[data-caret-key] & {
+		overscroll-behavior-y: auto;
+	}
+}
+
 /* Sticks to the top edge of the conversation composer (see useHeightProperty). */
 @utility sticky-above-composer {
 	position: sticky;

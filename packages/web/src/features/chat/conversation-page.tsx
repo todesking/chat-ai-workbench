@@ -179,7 +179,7 @@ export function ConversationPage({
 						<section
 							ref={mainColumn}
 							aria-label="Main thread"
-							className="min-w-0 flex-1 overflow-y-auto"
+							className="min-w-0 flex-1 overflow-y-auto contain-scrolling"
 						>
 							<div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
 								<ConversationHeader

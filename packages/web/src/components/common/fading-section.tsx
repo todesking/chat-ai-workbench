@@ -51,18 +51,12 @@ export function FadingSection({
 		"pointer-events-none absolute inset-x-0 h-6 from-sidebar to-transparent transition-opacity";
 	return (
 		<div className={cn("relative flex min-h-0 flex-col", className)}>
-			{/* The scroll padding keeps a row the focus moves to out of the fades.
-
-			    A browser chooses what to scroll when the scrolling starts: at the
-			    list's end that would be nothing or the window, which then keeps the
-			    scrolling when it turns back. Containing it makes that the list. Do
-			    not do so around a text field, where Chromium on macOS then ignores
-			    Home and End. */}
+			{/* The scroll padding keeps a row the focus moves to out of the fades. */}
 			<section
 				ref={scroller}
 				aria-label={label}
 				className={cn(
-					"isolate min-h-0 flex-1 scroll-pb-6 overflow-y-auto overscroll-y-contain",
+					"isolate min-h-0 flex-1 scroll-pb-6 overflow-y-auto contain-scrolling",
 					stickyHeadings ? "scroll-pt-11" : "scroll-pt-6",
 				)}
 			>
