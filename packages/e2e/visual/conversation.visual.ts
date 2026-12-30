@@ -93,7 +93,8 @@ scene(
 		checks: [
 			"The header is over the thread, with nothing of the reply showing through it, and its title and buttons are on one line; the reply fades out right below it, without a line.",
 			"The reply's last row and the composer are over the thread, and no text, code or formula shows through them, between them or under the composer.",
-			"The code block, and the formula in its image, are cut off cleanly at the top of the last row.",
+			"The code block, and the formula in its image, fade out smoothly right above the last row, without a line.",
+			"In the image `end`, the end of the reply is clear of the last row, and none of it is faded.",
 			"The open Regenerate menu is over the row and the text, whole.",
 		],
 		views: ["light-wide", "dark-narrow"],
@@ -116,6 +117,9 @@ scene(
 		await message.getByRole("button", { name: "Regenerate" }).click();
 		await expect(page.getByRole("menu")).toBeVisible();
 		await shot("menu", { around: [page.getByRole("menu")], margin: 100 });
+		await page.keyboard.press("Escape");
+		await mainThread(page).evaluate((e) => e.scrollTo(0, e.scrollHeight));
+		await shot("end");
 	},
 );
 

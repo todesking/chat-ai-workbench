@@ -57,12 +57,13 @@ function ResizeHandle({
 	};
 
 	return (
+		// From the sidebar's border outwards, clear of its lists' scroll bars.
 		// biome-ignore lint/a11y/useSemanticElements: an <hr> cannot have children
 		<div
 			role="separator"
 			aria-orientation="vertical"
 			aria-label="Edge of the sidebar"
-			className="group absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize no-hover:hidden"
+			className="group absolute inset-y-0 -right-1.75 z-20 w-2 cursor-col-resize no-hover:hidden"
 			// Keeps the drag from selecting text and from taking the focus.
 			onMouseDown={(event) => event.preventDefault()}
 			onPointerDown={start}
@@ -75,7 +76,7 @@ function ResizeHandle({
 		>
 			<div
 				className={cn(
-					"absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-ring opacity-0 transition-opacity group-hover:opacity-100",
+					"absolute inset-y-0 left-px w-0.5 -translate-x-1/2 bg-ring opacity-0 transition-opacity group-hover:opacity-100",
 					dragging && "opacity-100",
 				)}
 			/>

@@ -15,12 +15,12 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { healthQuery } from "../api/queries.ts";
+import { FadingSection } from "../components/common/fading-section.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { ConversationList } from "../features/conversations/conversation-list.tsx";
 import { SidebarProjects } from "../features/projects/sidebar-projects.tsx";
 import { validateSearchPageSearch } from "../features/search/search-links.ts";
-import { FadingSection } from "./fading-section.tsx";
 
 function NavLink({
 	to,
@@ -109,27 +109,27 @@ export function Sidebar({ className }: { className?: string }) {
 					New chat
 				</Link>
 			</Button>
-			<SidebarSearch />
-			<SidebarProjects />
-			<hr className="-my-2 border-sidebar-border" />
-			<FadingSection label="Conversations">
-				<ConversationList />
-			</FadingSection>
-			<hr className="-my-2 border-sidebar-border" />
-			<nav aria-label="Pages" className="flex flex-col gap-1">
-				<NavLink to="/generations">
-					<Activity className="size-4" />
-					Generations
-				</NavLink>
-				<NavLink to="/settings">
-					<Settings className="size-4" />
-					Settings
-				</NavLink>
-				<NavLink to="/trash">
-					<Trash2 className="size-4" />
-					Trash
-				</NavLink>
-			</nav>
+			<div className="flex min-h-0 flex-1 flex-col gap-2">
+				<SidebarSearch />
+				<SidebarProjects />
+				<FadingSection label="Conversations" stickyHeadings className="flex-1">
+					<ConversationList />
+				</FadingSection>
+				<nav aria-label="Pages" className="flex flex-col gap-1">
+					<NavLink to="/generations">
+						<Activity className="size-4" />
+						Generations
+					</NavLink>
+					<NavLink to="/settings">
+						<Settings className="size-4" />
+						Settings
+					</NavLink>
+					<NavLink to="/trash">
+						<Trash2 className="size-4" />
+						Trash
+					</NavLink>
+				</nav>
+			</div>
 			<ServerStatus />
 		</aside>
 	);

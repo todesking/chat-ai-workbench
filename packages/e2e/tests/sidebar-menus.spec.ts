@@ -1,5 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
-import { createConversation, createProject } from "../src/api.ts";
+import {
+	createConversation,
+	createProject,
+	importConversation,
+} from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
 import { nextFrames } from "../src/selection.ts";
 import { animationsFinished, projectsSection, sidebar } from "../src/ui.ts";
@@ -299,7 +303,7 @@ test("the Projects heading fills the row beside New project", async ({
 });
 
 for (const width of [1280, 390]) {
-	test(`lines part the sidebar's lists on a screen ${width}px wide`, async ({
+	test(`space parts the sidebar's lists on a screen ${width}px wide`, async ({
 		page,
 		api,
 	}) => {
@@ -315,16 +319,13 @@ for (const width of [1280, 390]) {
 		}
 		const conversations = sidebar(page);
 		await expect(conversations.getByRole("link")).toHaveCount(25);
-		const lines = page.getByRole("complementary").first().locator("hr");
-		await expect(lines).toHaveCount(2);
 
 		const boxes = () =>
 			Promise.all(
 				[
+					page.getByRole("search"),
 					projectsSection(page),
-					lines.nth(0),
 					conversations,
-					lines.nth(1),
 					page.getByRole("navigation", { name: "Pages" }),
 				].map(boxOf),
 			);
@@ -332,15 +333,7 @@ for (const width of [1280, 390]) {
 		const gaps = before
 			.slice(1)
 			.map((box, i) => box.y - (before[i]?.y ?? 0) - (before[i]?.height ?? 0));
-		expect(gaps).toEqual([8, 8, 8, 8]);
-		expect(before[1]).toMatchObject({ height: 1, width: before[0]?.width });
-		expect(before[3]).toMatchObject({ height: 1, width: before[0]?.width });
-
-		// Without a line between them, the parts are further apart.
-		const search = await boxOf(page.getByRole("search"));
-		const status = await boxOf(page.getByText("Server connected"));
-		expect((before[0]?.y ?? 0) - search.y - search.height).toBe(16);
-		expect(status.y - (before[4]?.y ?? 0) - (before[4]?.height ?? 0)).toBe(16);
+		expect(gaps).toEqual([8, 8, 8]);
 
 		// Only the conversations scroll.
 		await conversations.getByRole("link").last().scrollIntoViewIfNeeded();
@@ -364,7 +357,7 @@ for (const width of [1280, 390]) {
 			await animationsFinished(page.getByRole("dialog", { name: "Sidebar" }));
 		}
 		const list = sidebar(page);
-		const fades = list.locator("xpath=following-sibling::*");
+		const fades = list.locator("xpath=..").locator("[data-fade]");
 		const expectFades = async (above: boolean, below: boolean) => {
 			await expect(fades.nth(0)).toHaveCSS("opacity", above ? "1" : "0");
 			await expect(fades.nth(1)).toHaveCSS("opacity", below ? "1" : "0");
@@ -386,8 +379,28 @@ for (const width of [1280, 390]) {
 			await boxOf(fades.nth(0)),
 			await boxOf(fades.nth(1)),
 		];
-		expect(top).toMatchObject({ x: box.x, y: box.y, width: box.width });
-		expect(bottom).toMatchObject({ x: box.x, width: box.width });
+		const heading = await boxOf(list.getByRole("heading"));
+		expect(heading.y).toBe(box.y);
+		expect(top).toMatchObject({
+			x: box.x,
+			y: heading.y + heading.height,
+			width: heading.width,
+		});
+		expect(bottom).toMatchObject({ x: box.x, width: heading.width });
+
+		// The list, and so its scroll bar, reaches the sidebar's edge; the rows
+		// end where the search box does.
+		const edge = await page
+			.getByRole("complementary")
+			.first()
+			.evaluate(
+				(e) =>
+					e.getBoundingClientRect().right -
+					Number.parseFloat(getComputedStyle(e).borderRightWidth),
+			);
+		const search = await boxOf(page.getByRole("search"));
+		expect(box.x + box.width).toBeCloseTo(edge, 1);
+		expect(heading.width).toBeCloseTo(search.width, 1);
 		expect(bottom.y + bottom.height).toBe(box.y + box.height);
 
 		await list.evaluate((e) => e.scrollTo(0, 200));
@@ -413,6 +426,78 @@ for (const width of [1280, 390]) {
 		expect(row.y + row.height).toBeLessThanOrEqual(bottom.y);
 	});
 }
+
+test("the projects fade out where the list goes on", async ({ page, api }) => {
+	await createProject(api, "Project 1");
+	await page.goto("/");
+	const section = projectsSection(page);
+	const fades = section.locator("[data-fade]");
+	const expectFades = async (above: boolean, below: boolean) => {
+		await expect(fades.nth(0)).toHaveCSS("opacity", above ? "1" : "0");
+		await expect(fades.nth(1)).toHaveCSS("opacity", below ? "1" : "0");
+	};
+	await expect(section.getByRole("link")).toHaveCount(1);
+	await nextFrames(page);
+	await expectFades(false, false);
+
+	for (let i = 2; i <= 10; i++) await createProject(api, `Project ${i}`);
+	await expect(section.getByRole("link")).toHaveCount(10);
+	await expectFades(false, true);
+	const scroller = section.locator("section");
+	const box = await boxOf(scroller);
+	expect(box.height).toBe(192);
+	const [top, bottom] = [await boxOf(fades.nth(0)), await boxOf(fades.nth(1))];
+	const search = await boxOf(page.getByRole("search"));
+	expect(box.width).toBe(search.width + 12);
+	expect(top).toMatchObject({ y: box.y, width: search.width });
+	expect(bottom.width).toBe(search.width);
+	expect(bottom.y + bottom.height).toBe(box.y + box.height);
+
+	await scroller.evaluate((e) => e.scrollTo(0, 50));
+	await expectFades(true, true);
+	await scroller.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+	await expectFades(true, false);
+});
+
+test("the date of the conversations in view stays at the top of their list", async ({
+	page,
+	api,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 700 });
+	for (const year of [2024, 2023]) {
+		for (let i = 1; i <= 20; i++) {
+			await importConversation(api, {
+				title: `${year}: ${i}`,
+				at: new Date(year, 4, 10, 12, i).getTime(),
+				messages: [{ key: "question", role: "user", content: "Question" }],
+			});
+		}
+	}
+	await page.goto("/");
+	const list = sidebar(page);
+	const headings = list.getByRole("heading");
+	await expect(headings).toHaveCount(2);
+	await expect(list.getByRole("link")).toHaveCount(40);
+	const box = await boxOf(list);
+	const [first, second] = [headings.nth(0), headings.nth(1)];
+
+	await list.evaluate((e) => e.scrollTo(0, 200));
+	expect((await boxOf(first)).y).toBe(box.y);
+	// Nothing of the rows under it can be reached.
+	const covered = await first.evaluate((e) => {
+		const { x, y, width, height } = e.getBoundingClientRect();
+		return document.elementFromPoint(x + width / 2, y + height / 2) === e;
+	});
+	expect(covered).toBe(true);
+
+	// The next date pushes the one before it out.
+	const { y } = await boxOf(second);
+	await list.evaluate((e, by) => e.scrollBy(0, by), y - box.y - 10);
+	expect((await boxOf(second)).y).toBeCloseTo(box.y + 10, 0);
+	expect((await boxOf(first)).y).toBeLessThan(box.y);
+	await list.evaluate((e) => e.scrollBy(0, 100));
+	expect((await boxOf(second)).y).toBe(box.y);
+});
 
 test.describe("on a touch screen", () => {
 	test.use({

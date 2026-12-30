@@ -48,7 +48,7 @@ export function AppLayout() {
 								<main
 									ref={main}
 									id={MAIN_ID}
-									className="min-w-0 flex-1 overflow-y-auto"
+									className="min-w-0 flex-1 overflow-y-auto contain-scrolling"
 								>
 									<Outlet />
 								</main>

@@ -161,6 +161,16 @@
 		@apply border-border outline-ring/50;
 	}
 
+	/* Only the panes in the window scroll: Safari would pull the whole window
+	   where a pane has nothing to scroll. Not sideways, which would turn off going
+	   back by a swipe. Only in WebKit, which alone knows this font: in Chromium
+	   the panes would no longer bounce at their ends either. */
+	@supports (font: -apple-system-body) {
+		html {
+			overscroll-behavior-y: none;
+		}
+	}
+
 	body {
 		@apply bg-background font-sans text-foreground antialiased;
 	}
@@ -170,6 +180,18 @@
 	::highlight(search-match) {
 		background-color: var(--search-match);
 		color: var(--foreground);
+	}
+}
+
+/* For the panes that scroll. A browser chooses what to scroll when the scrolling
+   starts: at a pane's end that would be nothing or the window, which then keeps
+   the scrolling when it turns back. Containing it makes that the pane. Not while
+   Home or End takes effect (see lib/caret-keys.ts). */
+@utility contain-scrolling {
+	overscroll-behavior-y: contain;
+
+	[data-caret-key] & {
+		overscroll-behavior-y: auto;
 	}
 }
 
