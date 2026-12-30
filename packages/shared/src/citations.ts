@@ -43,6 +43,17 @@ export function parseCitationMarker(body: string): MarkerFields | null {
 	return { family, fields, sourceIds, locator: hasLocator ? last : null };
 }
 
+// The `cite` marker of one or more sources, which `findCitationMarkers` reads
+// back as the same ids. Throws for what it would not: no ids, an invalid id, or
+// a last one that looks like a locator.
+export function citeMarker(sourceIds: readonly string[]): string {
+	const body = [CITE_FAMILY, ...sourceIds].join(CITATION_DELIMITER);
+	if (parseCitationMarker(body)?.sourceIds.length !== sourceIds.length) {
+		throw new Error(`Cannot be cited: ${JSON.stringify(sourceIds)}`);
+	}
+	return `${CITATION_START}${body}${CITATION_STOP}`;
+}
+
 // The markers of a text in order. Sequences that do not follow the grammar
 // (unclosed, empty family, line breaks inside, ...) are not markers.
 export function findCitationMarkers(text: string): CitationMarker[] {
