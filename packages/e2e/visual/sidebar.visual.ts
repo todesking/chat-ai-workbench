@@ -45,7 +45,7 @@ scene(
 	"list",
 	{
 		checks: [
-			"A thin line parts the projects from the conversations, and another one the conversations from the links at the bottom, with even, small space above and below each; the links' icons and labels are aligned.",
+			"Space alone, without a line, parts the projects from the conversations, and the conversations from the links at the bottom; the links' icons and labels are aligned.",
 			"The search box has a magnifying glass at its left and, with text in it, a clear button at its right; neither covers the text.",
 			"Each date heading is muted, closer to the conversations under it than to those above it.",
 			"The spinner of a running reply and the blue and red dots of unseen replies are before the titles, told apart and aligned with each other.",
@@ -53,7 +53,8 @@ scene(
 			"The labels of conversations in a project are set off from the titles by their background.",
 			"The open conversation and its project are highlighted; the Projects heading is not.",
 			"The plus of the Projects heading is at its right end, level with its text, and the heading's arrow is in line with the icons of the projects below.",
-			"In the images `start`, `middle` and `end`, the conversations fade smoothly into the sidebar's background at the top and bottom of their list where it goes on, and the lines above and below it are whole.",
+			"In the images `start`, `middle` and `end`, the conversations and the projects fade smoothly into the sidebar's background at the top and bottom of their lists where they go on.",
+			"In `middle`, a date heading is whole at the top of the conversations, with no text showing through it, and the rows fade out right below it.",
 			"In `start` the first date heading, and in `end` the last conversation, are not faded.",
 		],
 	},
@@ -125,11 +126,15 @@ scene(
 				messages: [{ key: "question", role: "user", content: "Question" }],
 			});
 		}
+		for (let i = 1; i <= 8; i++) await createProject(api, `Project ${i}`);
 		const list = sidebar(page);
 		await expect(list.getByRole("listitem")).toHaveCount(27);
+		const projects = projectsSection(page).locator("section");
+		await expect(projects.getByRole("listitem")).toHaveCount(10);
 		await shot("start", area);
 		// Leaves rows cut through at both ends.
 		await list.evaluate((e) => e.scrollTo(0, 150));
+		await projects.evaluate((e) => e.scrollTo(0, 50));
 		await shot("middle", area);
 		await list.evaluate((e) => e.scrollTo(0, e.scrollHeight));
 		await shot("end", area);

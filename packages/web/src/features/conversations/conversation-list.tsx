@@ -148,7 +148,7 @@ export function ConversationList() {
 		<div className="flex flex-col gap-3">
 			{groupByDate(items, now).map((group) => (
 				<section key={group.label} aria-label={group.label}>
-					<h2 className="px-2 pb-1 text-xs font-medium text-muted-foreground">
+					<h2 className="sticky top-0 z-2 bg-sidebar px-2 pb-1 text-xs font-medium text-muted-foreground">
 						{group.label}
 					</h2>
 					<ul className="flex flex-col gap-0.5">

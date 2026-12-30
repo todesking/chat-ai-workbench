@@ -5,6 +5,7 @@ import { ChevronRight, FolderClosed, Plus } from "lucide-react";
 import { useState } from "react";
 import { projectListQuery } from "../../api/queries.ts";
 import type { Project } from "../../api/types.ts";
+import { FadingSection } from "../../components/common/fading-section.tsx";
 import { IconTooltip } from "../../components/common/icon-tooltip.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
 import { MenuRow } from "../../components/common/menu-row.tsx";
@@ -84,15 +85,17 @@ function ProjectList() {
 	return (
 		<>
 			{loadError}
-			<ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
-				{projects.data.map((project) => (
-					<ProjectItem
-						key={project.id}
-						project={project}
-						open={project.id === openId}
-					/>
-				))}
-			</ul>
+			<FadingSection className="max-h-48">
+				<ul className="flex flex-col gap-0.5">
+					{projects.data.map((project) => (
+						<ProjectItem
+							key={project.id}
+							project={project}
+							open={project.id === openId}
+						/>
+					))}
+				</ul>
+			</FadingSection>
 		</>
 	);
 }
