@@ -20,3 +20,18 @@ export function keepOpenWhileComposing(
 		onEscapeKeyDown?.(event);
 	};
 }
+
+// Keeps an Escape that cancels a conversion from every other listener, so that
+// it closes and stops nothing. Vivaldi also takes the focus out of a text field
+// on an Escape that gets through the page, even one with its default prevented.
+export function stopComposingEscape(): void {
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			if (event.key === "Escape" && isImeKeyEvent(event)) {
+				event.stopImmediatePropagation();
+			}
+		},
+		{ capture: true },
+	);
+}

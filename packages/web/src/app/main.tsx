@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createQueryClient } from "../api/query-client.ts";
 import { holdColorSchemeWhileHidden } from "../lib/hold-color-scheme.ts";
+import { stopComposingEscape } from "../lib/ime.ts";
 import { createAppRouter } from "./router.tsx";
 import "../index.css";
 
@@ -13,6 +14,7 @@ if (!root) {
 }
 
 holdColorSchemeWhileHidden();
+stopComposingEscape();
 
 const queryClient = createQueryClient();
 const router = createAppRouter(queryClient);
