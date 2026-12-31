@@ -226,7 +226,7 @@ scene(
 		checks: [
 			"The body is in a frame of its own, with its text and headings smaller and closer together than those of the reply below, so that it is not taken for the reply.",
 			"In the body the inline code, the code block and the table have about the size of the text around them.",
-			"The body starts with a line that reads Citation Marker: and the ID of the source.",
+			"The body starts with a line that reads Citation Marker: and a small chip with the name of the site, not with an ID or boxes in place of characters.",
 			"Headings, bold text, the link, the list and the quote of the body can be told apart.",
 			"The body looks at one with the JSON of Input and the table of Output above it: the same width, corners and about the same size of text.",
 			"All of it is readable against what is behind it, in both color schemes, and nothing sticks out of its frame.",
@@ -254,6 +254,36 @@ scene(
 	},
 );
 
+scene(
+	"plain-body",
+	{
+		checks: [
+			"The body is monospaced text on a shaded ground, as wide as the frame of Output above it.",
+			"Its first line reads Citation Marker: and the ID of the source, without boxes in place of characters, and an empty line follows it.",
+			"The text of the page keeps its lines, and nothing sticks out of the frame.",
+		],
+		config: withSettings({ tools: { web_fetch: {} } }),
+		views: ["light-wide", "dark-narrow"],
+	},
+	async (context) => {
+		const { llm, shot, site } = context;
+		site.page(
+			"/fares.txt",
+			`Fares of the ferries\n\nFast ferry   35 dollars\nNight ferry  20 dollars\n\n${ARTICLE_TEXT}\n`,
+			"text/plain; charset=utf-8",
+		);
+		llm.replyToolCalls([fetchCall(site.url("/fares.txt"))]);
+		llm.reply("A group pays 35 dollars each.");
+		const reply = await openAnswered(context, "What do the ferries cost?");
+		await activityGroup(reply).click();
+		await reply.getByRole("button", { name: /^web_fetch / }).click();
+		await expect(reply.getByRole("region", { name: "Body" })).toContainText(
+			"Night ferry",
+		);
+		await shot("", { of: reply });
+	},
+);
+
 const KAGI_SEARCH_URL = "https://kagi.com/api/v1/search";
 
 scene(
@@ -263,6 +293,7 @@ scene(
 			"The rows of the calls read Search: and the query, cut off with an ellipsis when it is long; a short query is whole.",
 			"The number of results, Cached and the status are whole. A wide row is one line; a narrow one has the status at the right of the first line, and the number of results and Cached on the line below.",
 			"In the body the results are numbered, each with its title, citation marker, URL, date and snippet starting on lines of their own.",
+			"Each citation marker is a small chip with the name of the site of the URL below it.",
 			"The titles stand out from the snippets, the URLs are links, and long URLs wrap within the frame.",
 			"Asterisks, brackets and underscores in titles and snippets are shown as they are, without backslashes, emphasis or links.",
 		],
@@ -487,7 +518,7 @@ const OUTPUTS: readonly {
 					documentId: "5e0c7a52-3c1f-4d0e-9a55-0f6f3f1f2f10",
 					name: "2026-12-01-interview-transcripts-with-the-harbour-master-final-version.md",
 					offset: 18_250,
-					snippet: `…${ARTICLE_TEXT}`,
+					snippet: `…${ARTICLE_TEXT.repeat(2)}`,
 					citationMarker: citeMarker(["turn0file0"]),
 				},
 				{
