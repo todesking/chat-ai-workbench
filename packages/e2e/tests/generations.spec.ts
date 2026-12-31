@@ -419,6 +419,7 @@ test("shows what the first LLM call of a reply and of a title generation gave th
 		"Project name",
 		"Project instructions",
 		"Project documents",
+		"Citations",
 	]);
 	await expect(system).toContainText("Garden");
 	await expect(system).toContainText("Answer like a gardener.");
