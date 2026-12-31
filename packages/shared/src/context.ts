@@ -12,6 +12,7 @@ export const SystemSectionSourceSchema = z.enum([
 	"project_name",
 	"project_instructions",
 	"project_documents",
+	"citations",
 	"app",
 ]);
 export type SystemSectionSource = z.infer<typeof SystemSectionSourceSchema>;

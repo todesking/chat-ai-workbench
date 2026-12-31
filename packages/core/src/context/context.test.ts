@@ -13,6 +13,7 @@ import {
 	buildModelContext,
 	type ContextInputMessage,
 } from "./build.ts";
+import { CITATION_INSTRUCTIONS } from "./citation-instructions.ts";
 import { projectSystemPrompt } from "./project-system.ts";
 import {
 	type ContextPartReader,
@@ -32,6 +33,10 @@ const toolResult: ToolResultPart = {
 	output: { url: "https://example.com" },
 	body: { blobHash: HASH, mediaType: "text/markdown" },
 	raw: { blobHash: HASH, mediaType: "text/html" },
+};
+
+const citedToolResult: ToolResultPart = {
+	...toolResult,
 	sources: [{ sourceId: "turn0url0", url: "https://example.com" }],
 };
 
@@ -97,6 +102,7 @@ function input(overrides: Partial<BuildContextInput> = {}): BuildContextInput {
 		supportsCompaction: true,
 		hasHostedTool: () => false,
 		findTool: (name) => (name === tool.name ? tool : undefined),
+		givesSources: () => false,
 		toolsInExtraBody: false,
 		output: [],
 		...overrides,
@@ -276,6 +282,81 @@ describe("buildModelContext", () => {
 	it("leaves blank sections out", () => {
 		expect(build({ system: "  \n" }).system).toEqual([]);
 		expect(build({ system: undefined }).system).toEqual([]);
+	});
+
+	describe("citation instructions", () => {
+		const citations = { source: "citations", text: CITATION_INSTRUCTIONS };
+		const settings = { source: "settings", text: "Be brief." };
+		const givesSources = (name: string) => name === tool.name;
+		const cited = messages.map((message) => ({
+			...message,
+			content: message.content.map((part) =>
+				part === toolResult ? citedToolResult : part,
+			),
+		}));
+
+		it("come last when a tool that gives sources is enabled", () => {
+			const context = build({
+				projectContext: project,
+				tools: [tool],
+				givesSources,
+			});
+			expect(context.system.map(({ source }) => source)).toEqual([
+				"settings",
+				"project_name",
+				"project_instructions",
+				"project_documents",
+				"citations",
+			]);
+			expect(context.system.at(-1)).toEqual(citations);
+			expect(build({ system: undefined, tools: [tool], givesSources })).toEqual(
+				expect.objectContaining({ system: [citations] }),
+			);
+		});
+
+		it("are there when a tool result sent from the history has sources", () => {
+			expect(build({ messages: cited }).system).toEqual([settings, citations]);
+		});
+
+		it("are left out without either", () => {
+			expect(build({ tools: [tool] }).system).toEqual([settings]);
+			// The definitions of tools called earlier do not count.
+			expect(build({ givesSources }).system).toEqual([settings]);
+			const compacted = cited.map((message) =>
+				message.id === "m3"
+					? {
+							...message,
+							role: "assistant" as const,
+							content: [{ type: "compaction" as const, providerMetadata: {} }],
+							provider: "p",
+						}
+					: message,
+			);
+			expect(build({ messages: compacted }).system).toEqual([settings]);
+		});
+
+		it("are left out for a title", () => {
+			expect(
+				build({
+					purpose: "title",
+					messages: cited,
+					tools: [tool],
+					givesSources,
+				}).system,
+			).toEqual([settings]);
+		});
+
+		it("do not depend on the output so far", () => {
+			const compaction: ContentPart = {
+				type: "compaction",
+				providerMetadata: {},
+			};
+			expect(build({ messages: cited, output: [compaction] }).system).toEqual([
+				settings,
+				citations,
+			]);
+			expect(build({ output: [citedToolResult] }).system).toEqual([settings]);
+		});
 	});
 
 	it("adds the generation's output as a last assistant message", () => {
@@ -637,7 +718,7 @@ describe("renderModelContext", () => {
 					treatment: { type: "elided", placeholder: "[Fetched page]" },
 				},
 			]),
-			reader(),
+			{ ...reader(), messagePart: () => citedToolResult },
 		);
 		expect(rendered.messages[1]?.content).toEqual([
 			{

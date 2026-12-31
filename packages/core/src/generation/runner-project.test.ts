@@ -7,6 +7,7 @@ import {
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
+import { CITATION_INSTRUCTIONS } from "../context/citation-instructions.ts";
 import { getBlob } from "../db/blobs.ts";
 import { createConversation, updateConversation } from "../db/conversations.ts";
 import { type Db, openMemoryDatabase } from "../db/database.ts";
@@ -160,6 +161,7 @@ describe("the project context of replies", () => {
 				NAME,
 				INSTRUCTIONS,
 				catalog([`- ${notes.id}: Notes (text/plain, 10 chars)`]),
+				CITATION_INSTRUCTIONS,
 			].join("\n\n"),
 		);
 		const expected: ProjectContext = {
@@ -186,6 +188,7 @@ describe("the project context of replies", () => {
 				source: "project_documents",
 				text: catalog([`- ${notes.id}: Notes (text/plain, 10 chars)`]),
 			},
+			{ source: "citations", text: CITATION_INSTRUCTIONS },
 		]);
 		// The snapshot keeps the settings' own system prompt.
 		expect(generation?.settings.system).toBe("Be brief.");
@@ -230,9 +233,11 @@ describe("the project context of replies", () => {
 		const { id } = post(conversation(), { patch: { system: null } });
 		const stream = await llm.next();
 		expect(stream.request.settings.system).toBe(
-			[NAME, catalog([`- ${notes.id}: Notes (text/plain, 4 chars)`])].join(
-				"\n\n",
-			),
+			[
+				NAME,
+				catalog([`- ${notes.id}: Notes (text/plain, 4 chars)`]),
+				CITATION_INSTRUCTIONS,
+			].join("\n\n"),
 		);
 		stream.finish();
 		await runner.wait(id);
@@ -338,6 +343,7 @@ describe("the project context of replies", () => {
 				NAME,
 				INSTRUCTIONS,
 				catalog([`- ${notes.id}: Notes (text/plain, 4 chars)`]),
+				CITATION_INSTRUCTIONS,
 			].join("\n\n"),
 		);
 		expect(stream.request.tools?.map((tool) => tool.name)).toEqual([

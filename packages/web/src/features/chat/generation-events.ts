@@ -3,6 +3,7 @@ import type {
 	GenerationEvent,
 	GenerationStatus,
 	GenerationUsage,
+	SourcePart,
 	ToolCallPart,
 	ToolResultPart,
 } from "@caw/shared";
@@ -64,7 +65,7 @@ function appendDelta(
 function placePart(
 	state: LiveGeneration,
 	index: number,
-	part: ToolPart | CompactionPart,
+	part: ToolPart | SourcePart | CompactionPart,
 ): LiveGeneration {
 	const known = state.partIndex[index];
 	const position = known ?? Math.min(index, state.content.length);

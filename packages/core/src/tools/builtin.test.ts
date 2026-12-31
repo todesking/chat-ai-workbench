@@ -16,6 +16,16 @@ describe("defaultToolRegistry", () => {
 		]);
 	});
 
+	it("tells which tools give sources to cite", () => {
+		expect(
+			defaultToolRegistry
+				.list()
+				.flatMap((tool) =>
+					tool.kind === "app" && tool.givesSources ? [tool.name] : [],
+				),
+		).toEqual(["web_fetch", "kagi_search"]);
+	});
+
 	it("provides web_fetch with its LLM definition", () => {
 		expect(defaultToolRegistry.llmTools({ web_fetch: {} })).toEqual([
 			{

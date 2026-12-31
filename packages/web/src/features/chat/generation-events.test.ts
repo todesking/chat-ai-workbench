@@ -111,6 +111,29 @@ describe("applyGenerationEvent", () => {
 		]);
 	});
 
+	it("goes on with a text after a source placed in the middle of it", () => {
+		const source = {
+			type: "source" as const,
+			sourceId: "turn0url0",
+			title: "Example",
+		};
+		const state = run([
+			started,
+			{ type: "part-start", index: 0, partType: "text" },
+			{ type: "delta", index: 0, text: "A claim." },
+			{ type: "part", index: 1, part: source },
+			{ type: "delta", index: 0, text: " More" },
+			{ type: "part-end", index: 0 },
+			{ type: "part-start", index: 2, partType: "text" },
+			{ type: "delta", index: 2, text: "Next" },
+		]);
+		expect(state.content).toEqual([
+			{ type: "text", text: "A claim. More" },
+			source,
+			{ type: "text", text: "Next" },
+		]);
+	});
+
 	it("resets on a replayed started event", () => {
 		const partial = run([
 			started,

@@ -51,6 +51,12 @@ describe("GenerationEventSchema", () => {
 		expect(events.map((event) => event.type)).toEqual(GENERATION_EVENT_TYPES);
 	});
 
+	it("accepts a source as a part", () => {
+		const part = { type: "source", sourceId: "turn0url0", title: "A" };
+		const event = { seq: 1, type: "part", index: 1, part };
+		expect(GenerationEventSchema.parse(event)).toEqual(event);
+	});
+
 	it("rejects unknown types, missing fields and a missing seq", () => {
 		expect(GenerationEventSchema.safeParse({ seq: 1, type: "x" }).success).toBe(
 			false,

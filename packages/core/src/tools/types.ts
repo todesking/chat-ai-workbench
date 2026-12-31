@@ -124,6 +124,8 @@ export type ToolDefinition<Input, Options> = {
 	description: string;
 	inputSchema: z.ZodType<Input>;
 	optionsSchema: z.ZodType<Options>;
+	// Whether its results come with `sources` for the model to cite.
+	givesSources?: boolean;
 	execute(
 		input: Input,
 		options: Options,
@@ -142,6 +144,7 @@ export type AppTool = {
 	description: string;
 	inputSchema: z.ZodType;
 	optionsSchema: z.ZodType;
+	givesSources: boolean;
 	// Validates the input and options and returns a function that runs the tool.
 	bind(input: unknown, options: unknown): ToolBindResult;
 };
@@ -168,6 +171,7 @@ export function defineTool<Input, Options>(
 		description: definition.description,
 		inputSchema: definition.inputSchema,
 		optionsSchema: definition.optionsSchema,
+		givesSources: definition.givesSources ?? false,
 		bind(input, options) {
 			const parsedOptions = definition.optionsSchema.safeParse(options);
 			if (!parsedOptions.success) {

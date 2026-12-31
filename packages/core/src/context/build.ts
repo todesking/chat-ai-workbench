@@ -10,6 +10,7 @@ import type {
 	ProjectContext,
 } from "@caw/shared";
 import { pairedToolCallIds, sentParts } from "../llm/messages.ts";
+import { CITATION_INSTRUCTIONS } from "./citation-instructions.ts";
 import { projectSystemSections } from "./project-system.ts";
 import { TITLE_REQUEST } from "./title-request.ts";
 
@@ -42,6 +43,8 @@ export type BuildContextInput = {
 	hasHostedTool: (name: string) => boolean;
 	// The definition of a tool the application runs, enabled or not.
 	findTool: (name: string) => ContextTool | undefined;
+	// Whether the results of the tool come with sources to cite.
+	givesSources: (name: string) => boolean;
 	// Whether the settings' `extraBody` sets the request's `tools`, replacing
 	// the definitions.
 	toolsInExtraBody: boolean;
@@ -144,13 +147,13 @@ function withCompacted(
 	);
 }
 
-// The names of the tools whose calls are sent, in the order they first occur,
-// without those the provider ran, which need no definition.
-function sentToolNames(
+// The parts of the input messages that are sent. `messages` starts with the
+// input messages' own.
+function sentInputParts(
 	inputs: readonly ContextInputMessage[],
 	messages: readonly ContextMessage[],
-): string[] {
-	const names = inputs.flatMap(({ role, content }, index) => {
+): ContentPart[] {
+	return inputs.flatMap(({ role, content }, index) => {
 		const parts = messages[index]?.parts;
 		const sent = sentParts(
 			role,
@@ -158,12 +161,18 @@ function sentToolNames(
 				parts?.[i]?.treatment === undefined ? part : undefined,
 			),
 		);
-		return content.flatMap((part, i) =>
-			sent[i] && part.type === "tool-call" && part.providerExecuted !== true
-				? [part.toolName]
-				: [],
-		);
+		return content.filter((_, i) => sent[i]);
 	});
+}
+
+// The names of the tools whose calls are sent, in the order they first occur,
+// without those the provider ran, which need no definition.
+function sentToolNames(sent: readonly ContentPart[]): string[] {
+	const names = sent.flatMap((part) =>
+		part.type === "tool-call" && part.providerExecuted !== true
+			? [part.toolName]
+			: [],
+	);
 	return [...new Set(names)];
 }
 
@@ -195,6 +204,13 @@ export function buildModelContext(input: BuildContextInput): ModelContext {
 		),
 	}));
 	const contents = input.messages.map(({ content }) => content);
+	// Decided without the output, as a system prompt that changed between the
+	// steps of a generation would make the provider's prompt cache useless.
+	const hasSources =
+		input.tools.some(({ name }) => input.givesSources(name)) ||
+		sentInputParts(input.messages, withCompacted(given, contents)).some(
+			(part) => part.type === "tool-result" && (part.sources ?? []).length > 0,
+		);
 	if (input.output.length > 0) {
 		given.push({
 			role: "assistant",
@@ -211,7 +227,7 @@ export function buildModelContext(input: BuildContextInput): ModelContext {
 	const historyTools =
 		input.tools.length > 0 || input.toolsInExtraBody
 			? []
-			: sentToolNames(input.messages, messages).map(
+			: sentToolNames(sentInputParts(input.messages, messages)).map(
 					(name) => input.findTool(name) ?? unknownTool(name),
 				);
 	if (isTitle) {
@@ -222,7 +238,12 @@ export function buildModelContext(input: BuildContextInput): ModelContext {
 	}
 	const tools = [...input.tools, ...historyTools].map((tool) => ({ ...tool }));
 	return {
-		system: projectSystemSections(input.system, input.projectContext),
+		system: [
+			...projectSystemSections(input.system, input.projectContext),
+			...(hasSources && !isTitle
+				? [{ source: "citations" as const, text: CITATION_INSTRUCTIONS }]
+				: []),
+		],
 		tools,
 		...(tools.length === 0
 			? {}

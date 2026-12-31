@@ -6,10 +6,12 @@ import {
 	importConversation,
 	postedMessage,
 	sendAside,
+	sendMessage,
 	waitForConversation,
 } from "../src/api.ts";
 import { expect, test } from "../src/fixtures.ts";
 import { dragSelect, nextFrames } from "../src/selection.ts";
+import { SITE_HOST } from "../src/tool-fetch.ts";
 import {
 	asideAssistantMessages,
 	asideDraftText,
@@ -107,6 +109,61 @@ test("shows citations as chips listing their sources", async ({
 	await expect(page.getByRole("list", { name: "Sources" })).toContainText(
 		"Source not found: turn9search9",
 	);
+});
+
+test("names the source of a tool result as soon as a reply cites it", async ({
+	page,
+	api,
+	llm,
+	site,
+}) => {
+	const tools = { tools: { web_fetch: {} } };
+	const url = site.url("/ferries");
+	site.page("/ferries", "The ferry leaves at seven.", "text/plain");
+	const conversation = await createConversation(api, { title: "Ferries" });
+	llm.replyToolCalls([{ name: "web_fetch", arguments: { url } }]);
+	const answering = llm.replyStream();
+	const posted = await sendMessage(api, conversation.id, null, "When?", tools);
+	await page.goto(`/c/${conversation.id}`);
+	const reply = assistantMessages(page).first();
+	const named = page.getByRole("button", { name: `Citation: ${SITE_HOST}` });
+	const chip = reply.locator(named);
+
+	await answering.send("At seven.\ue200cite\ue202turn0");
+	await expect(reply.getByText("At seven.")).toBeVisible();
+	await expect(chip).toHaveCount(0);
+	await answering.send("url0\ue201 Be early.");
+	await expect(chip).toBeVisible();
+	// The text goes on in the same paragraph.
+	const paragraph = reply.getByRole("paragraph").filter({ has: named });
+	await expect(paragraph).toContainText(/^At seven\..+Be early\.$/);
+	await expect(reply).toHaveAttribute("aria-busy", "true");
+
+	await answering.finish();
+	await expect(reply).toHaveAttribute("aria-busy", "false");
+	await expect(paragraph).toContainText(/^At seven\..+Be early\.$/);
+	await chip.click();
+	const link = page.getByRole("list", { name: "Sources" }).getByRole("link");
+	await expect(link).toHaveAttribute("href", url);
+	await page.keyboard.press("Escape");
+
+	// A later reply cites the same result without running the tool again.
+	llm.reply("Seven, as said.\ue200cite\ue202turn0url0\ue201");
+	await sendMessage(
+		api,
+		conversation.id,
+		postedMessage(posted, "assistant").id,
+		"Sure?",
+		tools,
+	);
+	await waitForConversation(
+		api,
+		conversation.id,
+		(c) => c.messages.length === 4,
+	);
+	await page.reload();
+	await expect(chip).toBeVisible();
+	await expect(assistantMessages(page).last().locator(named)).toBeVisible();
 });
 
 test("quotes a citation whole in a selection across it", async ({

@@ -75,7 +75,7 @@ scene(
 	"input",
 	{
 		checks: [
-			"The parts of the system prompt are apart, each under where it comes from: the settings, the project's name, its instructions and its documents.",
+			"The parts of the system prompt are apart, each under where it comes from: the settings, the project's name, its instructions, its documents and the instructions on citations.",
 			"Each tool has its name in a fixed-width font, its description and its input schema folded.",
 			"The messages are in frames of their own under User and Assistant, in the order they were sent.",
 			"What was not sent is in a dashed frame called Not sent with what it is, and looks fainter than the sent text once opened.",
