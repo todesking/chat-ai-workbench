@@ -21,6 +21,7 @@ import {
 import type { LlmStream } from "../llm/types.ts";
 import type { GenerationEventBuffer } from "./events.ts";
 import type { GenerationRecorder } from "./recorder.ts";
+import { maxSourceTurn } from "./source-ids.ts";
 import type { GenerationProgress, RecordedLlmCall } from "./types.ts";
 
 type StreamedPart = TextPart | ReasoningPart;
@@ -44,6 +45,7 @@ export class GenerationOutput implements GenerationProgress {
 	readonly #toolRuns: ToolRunRecord[] = [];
 	// The IDs of the tool calls in the input messages and the output.
 	readonly #toolCallIds = new Set<string>();
+	#nextSourceTurn = 0;
 	readonly #recorder: ChangeRecorder;
 	readonly #buffer: GenerationEventBuffer;
 
@@ -111,11 +113,19 @@ export class GenerationOutput implements GenerationProgress {
 			: undefined;
 	}
 
-	// Takes the IDs of the calls among the input's parts, for uniqueToolCallId.
-	reserveToolCallIds(parts: readonly ContentPart[]): void {
+	// Takes the IDs among the input's parts, for uniqueToolCallId and
+	// takeSourceTurn. Call it before anything is added to the output.
+	reserveInputIds(parts: readonly ContentPart[]): void {
 		for (const part of parts) {
 			if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);
 		}
+		this.#nextSourceTurn = maxSourceTurn(parts) + 1;
+	}
+
+	// The number that the IDs of a tool call's sources start with
+	// (`sourceIdOf`), a new one each time.
+	takeSourceTurn(): number {
+		return this.#nextSourceTurn++;
 	}
 
 	// The received ID, or a new one when another call has it: some servers

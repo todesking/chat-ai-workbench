@@ -133,6 +133,8 @@ export class GenerationExecution {
 				},
 			};
 		}
+		const input = this.#inputMessages();
+		this.#output.reserveInputIds(input.flatMap(({ content }) => content));
 		if (plan.prefetch !== undefined) {
 			const outcome = await prefetch(plan.prefetch, generation, toolTargets);
 			if (outcome !== undefined) return outcome;
@@ -146,8 +148,6 @@ export class GenerationExecution {
 				.llmTools({ [name]: {} })
 				.find((tool) => tool.hosted === undefined);
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
-		const input = this.#inputMessages();
-		this.#output.reserveToolCallIds(input.flatMap(({ content }) => content));
 		const reader = this.#partReader(input);
 		const threshold = plan.elideToolResultsThreshold;
 		const elide =

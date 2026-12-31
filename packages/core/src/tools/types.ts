@@ -2,6 +2,7 @@ import {
 	type JsonValue,
 	type SettingsIssue,
 	type ToolResultBlob,
+	type ToolResultSource,
 	zodIssues,
 } from "@caw/shared";
 import type * as z from "zod";
@@ -51,8 +52,13 @@ export type ToolCacheStore = {
 	set(tool: string, key: string, value: JsonValue): void;
 };
 
+export type SourceKind = "search" | "url" | "file";
+
 export type ToolContext = {
 	signal: AbortSignal;
+	// The ID of the call's source number `index` (from 0), which no other source
+	// of the conversation so far has.
+	sourceId(kind: SourceKind, index: number): string;
 	// Stores the bytes as a blob and returns its hash.
 	saveBlob(data: Uint8Array, mediaType: string): string | Promise<string>;
 	// Returns undefined for unknown hashes. The blob behind a hash in `cache`
@@ -107,6 +113,8 @@ export type ToolResult = {
 	body?: ToolResultBlob;
 	// Kept for the record only.
 	raw?: ToolResultBlob;
+	// The sources whose markers the output or the body has; for the record only.
+	sources?: ToolResultSource[];
 	isError?: boolean;
 };
 

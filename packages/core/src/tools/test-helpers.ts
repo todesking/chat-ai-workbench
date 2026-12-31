@@ -25,6 +25,7 @@ export function testToolContext(
 	const invalidatedApiKeys: string[] = [];
 	return {
 		signal: new AbortController().signal,
+		sourceId: (kind, index) => `turn0${kind}${index}`,
 		saveBlob(data, mediaType) {
 			const hash = createHash("sha256").update(data).digest("hex");
 			if (!blobs.has(hash)) blobs.set(hash, { data, mediaType });
