@@ -231,9 +231,10 @@ test("shows the images of a Markdown body as links that open a new tab", async (
 	await expandToolCall(reply);
 	const body = reply.getByRole("region", { name: "Body" });
 	// Rendered once the body is loaded.
-	await expect(body.getByRole("paragraph").first()).toContainText(
-		ARTICLE_SENTENCE,
+	await expect(body.getByRole("paragraph").first()).toHaveText(
+		"Citation Marker: turn0url0",
 	);
+	await expect(body.getByText(ARTICLE_SENTENCE)).toBeVisible();
 
 	const image = body.getByRole("link", { name: IMAGE_ALT });
 	const imageURL = site.url("/diagram.png");
@@ -269,9 +270,10 @@ test("renders a Markdown body opened in the generation details once it is loaded
 	await expect(body).toHaveCount(0);
 
 	blobs.resolve();
-	await expect(body.getByRole("paragraph").first()).toContainText(
-		ARTICLE_SENTENCE,
+	await expect(body.getByRole("paragraph").first()).toHaveText(
+		"Citation Marker: turn0url0",
 	);
+	await expect(body.getByText(ARTICLE_SENTENCE)).toBeVisible();
 	await expect(body.getByRole("link", { name: IMAGE_ALT })).toBeVisible();
 	await expect(loading).toHaveCount(0);
 });
@@ -502,7 +504,13 @@ test.describe("Kagi Search results", () => {
 		for (const [index, { url, title, snippet, ...rest }] of results.entries()) {
 			const item = items.nth(index);
 			const date = "time" in rest ? ["Date: 2026-12-01"] : [];
-			const lines = [title, `URL: ${url}`, ...date, snippet];
+			const lines = [
+				title,
+				`Citation Marker: turn0search${index}`,
+				`URL: ${url}`,
+				...date,
+				snippet,
+			];
 			expect((await item.textContent())?.trim().split("\n")).toEqual(lines);
 			await expect(item.locator("br")).toHaveCount(lines.length - 1);
 			await expect(item.locator("strong")).toHaveText([title]);
