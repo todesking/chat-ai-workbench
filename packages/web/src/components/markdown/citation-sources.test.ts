@@ -5,6 +5,7 @@ import {
 	resolveCitation,
 	sourceName,
 	textWithCitationLinks,
+	toolResultSources,
 } from "./citation-sources.ts";
 
 const cite = (...ids: string[]) =>
@@ -34,6 +35,13 @@ describe("sourceName", () => {
 		expect(
 			sourceName({ type: "source", sourceId: "d", url: "https://www.d.io/" }),
 		).toBe("d.io");
+	});
+});
+
+describe("toolResultSources", () => {
+	it("gives the sources by their ID, as the source parts of a message", () => {
+		const { type: _, ...source } = a;
+		expect(toolResultSources([source])).toEqual(new Map([["a", a]]));
 	});
 });
 

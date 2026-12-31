@@ -1,3 +1,4 @@
+import { citeMarker } from "@caw/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -242,7 +243,11 @@ describe("ToolCall body", () => {
 	});
 
 	// Expands a call whose body has the given media type and text.
-	async function openBody(mediaType: string, text: string) {
+	async function openBody(
+		mediaType: string,
+		text: string,
+		sources?: ToolResultPart["sources"],
+	) {
 		mockApi([
 			[
 				"GET",
@@ -250,7 +255,11 @@ describe("ToolCall body", () => {
 				() => new Response(text, { headers: { "Content-Type": mediaType } }),
 			],
 		]);
-		renderCall({ ...result({}), body: { blobHash: hash, mediaType } });
+		renderCall({
+			...result({}),
+			body: { blobHash: hash, mediaType },
+			...(sources === undefined ? {} : { sources }),
+		});
 		await userEvent.click(screen.getByRole("button", { name: /web_fetch/ }));
 		// The region is rendered once the body has loaded (Markdown is rendered
 		// by a lazy component, so wait for its content).
@@ -303,5 +312,31 @@ describe("ToolCall body", () => {
 		expect(pre?.textContent).toBe(text);
 		expect(within(body).queryByRole("heading")).toBeNull();
 		expect(within(body).queryByRole("link")).toBeNull();
+	});
+
+	const markerLine = `Citation Marker: ${citeMarker(["turn0url0"])}`;
+
+	it("names the source of a citation marker in a Markdown body", async () => {
+		const body = await openBody("text/markdown", `${markerLine}\n\nText`, [
+			{ sourceId: "turn0url0", url: "https://example.com/a", title: "Fares" },
+		]);
+		const chip = await within(body).findByRole("button", {
+			name: "Citation: example.com",
+		});
+		await userEvent.click(chip);
+		const sources = await screen.findByRole("list", { name: "Sources" });
+		expect(
+			within(sources).getByRole("link", { name: "Fares" }),
+		).toHaveAttribute("href", "https://example.com/a");
+		expect(sources).not.toHaveTextContent("Source not found");
+	});
+
+	it("shows the ID of the source of a citation marker in a plain text body", async () => {
+		const body = await openBody("text/plain", `${markerLine}\n\n# Text`, [
+			{ sourceId: "turn0url0", url: "https://example.com/a" },
+		]);
+		expect(body.querySelector("pre")?.textContent).toBe(
+			"Citation Marker: turn0url0\n\n# Text",
+		);
 	});
 });

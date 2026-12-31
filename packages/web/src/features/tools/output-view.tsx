@@ -30,13 +30,14 @@ function isTable(shape: OutputShape): boolean {
 // Stays on one line. Other texts wrap, but not to less than a readable width:
 // the table scrolls instead. Texts in other scripts may have wider characters.
 const SHORT_TEXT = /^[ -~]{0,20}$/;
+// Gets the widest column of a table, rather than names and IDs beside it.
+const LONG_TEXT_LENGTH = 150;
 
 function textClass(text: string, inColumn: boolean): string {
 	if (SHORT_TEXT.test(text)) return "whitespace-pre";
 	return cn(
 		"wrap-anywhere whitespace-pre-wrap",
-		// A table in columns seldom fits a narrow screen anyway.
-		inColumn ? "min-w-32" : "min-w-24",
+		inColumn && text.length > LONG_TEXT_LENGTH ? "min-w-48" : "min-w-24",
 	);
 }
 
@@ -153,7 +154,7 @@ function ShapeView({
 }
 
 // A tool's output as tables and lists, whatever the tool. Texts are shown as
-// they are, not as Markdown or HTML.
+// they are, but for citation markers, and not as Markdown or HTML.
 export function OutputView({
 	value,
 	label,

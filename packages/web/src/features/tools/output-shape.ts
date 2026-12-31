@@ -1,3 +1,4 @@
+import { withReadableMarkers } from "./readable-markers.ts";
 import { isHttpUrl } from "./tool-parts.ts";
 
 // How a JSON value is shown, decided by its form alone.
@@ -42,7 +43,7 @@ function stringShape(value: string): OutputShape {
 	// A text may start with a URL.
 	return isHttpUrl(value) && !/\s/.test(value)
 		? { kind: "url", url: value }
-		: { kind: "text", text: value };
+		: { kind: "text", text: withReadableMarkers(value) };
 }
 
 function fieldsShape(value: object, level: number): OutputShape {

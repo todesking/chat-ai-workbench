@@ -1,3 +1,4 @@
+import { citeMarker } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import { type OutputShape, outputShape } from "./output-shape.ts";
 
@@ -52,6 +53,12 @@ describe("outputShape", () => {
 					[null, null],
 				],
 			},
+		);
+	});
+
+	it("gives citation markers as the IDs of their sources", () => {
+		expect(outputShape({ citationMarker: citeMarker(["turn0file0"]) })).toEqual(
+			fields({ citationMarker: text("turn0file0") }),
 		);
 	});
 

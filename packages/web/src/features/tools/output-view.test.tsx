@@ -1,3 +1,4 @@
+import { citeMarker } from "@caw/shared";
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { OutputView } from "./output-view.tsx";
@@ -92,6 +93,22 @@ describe("OutputView", () => {
 		const cell = output.getByRole("cell");
 		expect(cell.textContent).toBe(text);
 		expect(cell.querySelector("img, b, strong")).toBeNull();
+	});
+
+	it("shows the IDs of the sources in place of citation markers", () => {
+		const output = renderOutput({
+			results: [0, 1].map((n) => ({
+				name: `${n}.md`,
+				citationMarker: citeMarker([`turn0file${n}`]),
+			})),
+		});
+		const [, results] = output.getAllByRole("table");
+		if (results === undefined) throw new Error("No table of results");
+		const table = within(results);
+		expect(table.getAllByRole("row").slice(1).map(cells)).toEqual([
+			["0.md", "turn0file0"],
+			["1.md", "turn0file1"],
+		]);
 	});
 
 	it("shows a text that is the whole output", () => {

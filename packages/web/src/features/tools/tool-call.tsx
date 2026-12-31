@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronRight, ExternalLink, LoaderCircle, Wrench } from "lucide-react";
-import { type ReactNode, Suspense, useState } from "react";
+import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { blobUrl } from "../../api/blob-url.ts";
 import { blobTextQuery } from "../../api/queries.ts";
 import type { TokenEstimate } from "../../api/types.ts";
 import { JsonView } from "../../components/common/json-view.tsx";
 import { LoadError } from "../../components/common/load-error.tsx";
+import { toolResultSources } from "../../components/markdown/citation-sources.ts";
 import { LazyMarkdown } from "../../components/markdown/lazy.ts";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -15,6 +16,7 @@ import {
 	CollapsibleTrigger,
 } from "../../components/ui/collapsible.tsx";
 import { OutputView } from "./output-view.tsx";
+import { withReadableMarkers } from "./readable-markers.ts";
 import { TokenCount, WithTokens } from "./token-count.tsx";
 import { sumTokens } from "./token-estimate.ts";
 import {
@@ -82,9 +84,21 @@ function Section({
 	);
 }
 
+const NO_SOURCES: NonNullable<ToolResultPart["sources"]> = [];
+
 // Fetched once the call is expanded (the content is mounted only when open).
-function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
+function BlobText({
+	hash,
+	mediaType,
+	sources = NO_SOURCES,
+}: {
+	hash: string;
+	mediaType: string;
+	// Of the citation markers in the text.
+	sources: ToolResultPart["sources"];
+}) {
 	const text = useQuery(blobTextQuery(hash));
+	const sourceMap = useMemo(() => toolResultSources(sources), [sources]);
 	if (text.isPending) {
 		return <p className="text-xs text-muted-foreground">Loading…</p>;
 	}
@@ -109,13 +123,14 @@ function BlobText({ hash, mediaType }: { hash: string; mediaType: string }) {
 							diagrams={false}
 							// Tool bodies escape plain brackets, such as `\[note 2\]`.
 							mathDelimiters={false}
+							sources={sourceMap}
 							className="markdown-compact"
 						/>
 					</Suspense>
 				</div>
 			) : (
 				<pre className="max-h-96 overflow-y-auto rounded-md bg-code-background p-3 font-mono text-xs break-words whitespace-pre-wrap">
-					{text.data}
+					{withReadableMarkers(text.data)}
 				</pre>
 			)}
 		</section>
@@ -263,6 +278,7 @@ export function ToolCall({
 						<BlobText
 							hash={result.body.blobHash}
 							mediaType={result.body.mediaType}
+							sources={result.sources}
 						/>
 					</Section>
 				)}
