@@ -383,6 +383,47 @@ describe("toModelMessages", () => {
 		expect(loaded).toEqual([bodyHash]);
 	});
 
+	it("sends the citation markers of a result but not its sources", async () => {
+		const marker = "\ue200cite\ue202turn0url0\ue201";
+		const messages = await toModelMessages(
+			[
+				user,
+				assistant(
+					call("a"),
+					result("a", {
+						output: { citationMarker: marker },
+						body: { blobHash: "b".repeat(64), mediaType: "text/markdown" },
+						sources: [
+							{
+								sourceId: "turn0url0",
+								url: "https://example.com/",
+								title: "Secret title",
+							},
+						],
+					}),
+				),
+			],
+			{
+				loadBlob: () =>
+					new TextEncoder().encode(`Citation Marker: ${marker}\n\nText`),
+			},
+		);
+		expect(messages[2]).toEqual({
+			role: "tool",
+			content: [
+				{
+					type: "tool-result",
+					toolCallId: "a",
+					toolName: "web_fetch",
+					output: {
+						type: "text",
+						value: `{"citationMarker":"${marker}"}\n\nCitation Marker: ${marker}\n\nText`,
+					},
+				},
+			],
+		});
+	});
+
 	it("sends error results as error text", async () => {
 		const messages = await toModelMessages([
 			user,

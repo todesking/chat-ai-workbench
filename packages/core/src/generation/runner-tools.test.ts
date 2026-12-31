@@ -1,5 +1,6 @@
 import {
 	type Config,
+	citeMarker,
 	type GenerationEvent,
 	type JsonObject,
 	JsonObjectSchema,
@@ -121,7 +122,32 @@ const failTool = defineTool({
 	},
 });
 
-const registry = createToolRegistry([echoTool, gateTool, failTool]);
+// Gives two sources, after the test opened the gate of `id` when it has one.
+const sourcesTool = defineTool({
+	name: "sources",
+	description: "Gives sources.",
+	inputSchema: z.strictObject({ id: z.string().optional() }),
+	optionsSchema: z.strictObject({}),
+	async execute({ id }, _options, ctx) {
+		if (id !== undefined) {
+			await new Promise((resolve) => gates.set(id, resolve));
+		}
+		return {
+			output: {},
+			sources: [0, 1].map((index) => ({
+				sourceId: ctx.sourceId("search", index),
+				title: `Source ${index}`,
+			})),
+		};
+	},
+});
+
+const registry = createToolRegistry([
+	echoTool,
+	gateTool,
+	failTool,
+	sourcesTool,
+]);
 
 let db: Db;
 let llm: MockLlm;
@@ -1026,6 +1052,126 @@ describe("tool call IDs", () => {
 			},
 		]);
 		expect(getGeneration(db, id)?.status).toBe("complete");
+	});
+});
+
+describe("source IDs", () => {
+	function sourceIds(content: MessageContent | undefined): string[][] {
+		return (content ?? []).flatMap((part) =>
+			part.type === "tool-result"
+				? [(part.sources ?? []).map(({ sourceId }) => sourceId)]
+				: [],
+		);
+	}
+
+	it("differ between parallel calls, steps and replies", async () => {
+		const settings = { tools: { sources: {} } };
+		const { id, assistantMessageId } = post(settings);
+		const first = await llm.next();
+		first.toolCall("call_a", "sources", { id: "a" });
+		first.toolCall("call_b", "sources", { id: "b" });
+		first.finish("tool-calls");
+		await settle();
+		// The numbers follow the order of the calls, not that of the results.
+		openGate("b");
+		await settle();
+		openGate("a");
+		const second = await llm.next();
+		second.toolCall("call_c", "sources", {});
+		second.finish("tool-calls");
+		const third = await llm.next();
+		third.text("Done");
+		third.finish();
+		await runner.wait(id);
+		expect(sourceIds(getMessage(db, assistantMessageId)?.content)).toEqual([
+			["turn0search0", "turn0search1"],
+			["turn1search0", "turn1search1"],
+			["turn2search0", "turn2search1"],
+		]);
+
+		const next = post(settings, assistantMessageId);
+		const fourth = await llm.next();
+		fourth.toolCall("call_d", "sources", {});
+		fourth.finish("tool-calls");
+		const fifth = await llm.next();
+		fifth.text("Done");
+		fifth.finish();
+		await runner.wait(next.id);
+		expect(sourceIds(getMessage(db, next.assistantMessageId)?.content)).toEqual(
+			[["turn3search0", "turn3search1"]],
+		);
+	});
+
+	it("go on from those of an imported reply", async () => {
+		const user = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("Q"),
+		});
+		const reply = addMessage(db, {
+			conversationId,
+			parentId: user.id,
+			role: "assistant",
+			content: [
+				{ type: "text", text: `A claim. ${citeMarker(["turn5search0"])}` },
+				{ type: "source", sourceId: "turn5search0", title: "Imported" },
+			],
+		});
+		const { id, assistantMessageId } = post(
+			{ tools: { sources: {} } },
+			reply.id,
+		);
+		const first = await llm.next();
+		first.toolCall("call_1", "sources", {});
+		first.finish("tool-calls");
+		const second = await llm.next();
+		second.text("Done");
+		second.finish();
+		await runner.wait(id);
+		expect(sourceIds(getMessage(db, assistantMessageId)?.content)).toEqual([
+			["turn6search0", "turn6search1"],
+		]);
+	});
+
+	it("start at 0 after results recorded without sources, sent as before", async () => {
+		const user = addMessage(db, {
+			conversationId,
+			parentId: null,
+			role: "user",
+			content: text("Q"),
+		});
+		const content: MessageContent = [
+			{ type: "tool-call", toolCallId: "old", toolName: "echo", input: {} },
+			{
+				type: "tool-result",
+				toolCallId: "old",
+				toolName: "echo",
+				isError: false,
+				output: { echo: "hi" },
+			},
+		];
+		const reply = addMessage(db, {
+			conversationId,
+			parentId: user.id,
+			role: "assistant",
+			content,
+		});
+		const { id, assistantMessageId } = post(
+			{ tools: { sources: {} } },
+			reply.id,
+		);
+		const first = await llm.next();
+		expect(first.request.messages[1]).toEqual({ role: "assistant", content });
+		first.toolCall("call_1", "sources", {});
+		first.finish("tool-calls");
+		const second = await llm.next();
+		second.text("Done");
+		second.finish();
+		await runner.wait(id);
+		expect(sourceIds(getMessage(db, assistantMessageId)?.content)).toEqual([
+			["turn0search0", "turn0search1"],
+		]);
 	});
 });
 

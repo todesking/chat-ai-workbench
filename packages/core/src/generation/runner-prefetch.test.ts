@@ -63,7 +63,7 @@ const webFetchTool = defineTool({
 		offset: z.number().int().optional(),
 	}),
 	optionsSchema: z.strictObject({ maxChars: z.number().int().default(100) }),
-	execute(input, options): Promise<ToolResult> {
+	execute(input, options, ctx): Promise<ToolResult> {
 		fetched.push(input.url);
 		if (input.url === "https://hang.example/") return new Promise(() => {});
 		const page = pages[input.url];
@@ -75,6 +75,7 @@ const webFetchTool = defineTool({
 		}
 		return Promise.resolve({
 			output: { url: input.url, text: page.slice(0, options.maxChars) },
+			sources: [{ sourceId: ctx.sourceId("url", 0), url: input.url }],
 		});
 	},
 });
@@ -139,13 +140,14 @@ function appCall(url: string): ToolCallPart {
 	};
 }
 
-function pageResult(url: string, page: string): ToolResultPart {
+function pageResult(url: string, page: string, turn = 0): ToolResultPart {
 	return {
 		type: "tool-result",
 		toolCallId: expect.stringMatching(/^app_/),
 		toolName: "web_fetch",
 		isError: false,
 		output: { url, text: page },
+		sources: [{ sourceId: `turn${turn}url0`, url }],
 	};
 }
 
@@ -252,7 +254,7 @@ describe("URL prefetch", () => {
 			appCall("https://a.example/"),
 			appCall("https://b.example/"),
 			pageResult("https://a.example/", "Page A"),
-			pageResult("https://b.example/", "Page B"),
+			pageResult("https://b.example/", "Page B", 1),
 		];
 		expect(stream.request.messages).toEqual([
 			{
@@ -381,6 +383,40 @@ describe("URL prefetch", () => {
 			elidedToolResults: 0,
 		});
 		expect(all[6]).toMatchObject({ type: "part-start", index: 4 });
+	});
+
+	it("gives the pages source IDs that the history does not have", async () => {
+		const settings = { prefetchUrls: { onError: "fail" } };
+		const first = post("Read https://a.example/", settings);
+		const firstStream = await llm.next();
+		firstStream.text("Summary");
+		firstStream.finish();
+		await runner.wait(first.id);
+
+		const { id } = post(
+			"Now https://b.example/ and https://a.example/",
+			settings,
+			first.assistantMessageId,
+		);
+		const stream = await llm.next();
+		const results = stream.request.messages.flatMap(({ content }) =>
+			content.filter((part) => part.type === "tool-result"),
+		);
+		expect(results).toEqual([
+			pageResult("https://a.example/", "Page A", 0),
+			pageResult("https://b.example/", "Page B", 1),
+			pageResult("https://a.example/", "Page A", 2),
+		]);
+		// The model's own calls go on from there.
+		stream.toolCall("call_1", "web_fetch", { url: "https://b.example/" });
+		stream.finish("tool-calls");
+		const second = await llm.next();
+		expect(second.request.messages.at(-1)?.content.at(-1)).toMatchObject({
+			sources: [{ sourceId: "turn3url0" }],
+		});
+		second.text("Done");
+		second.finish();
+		await runner.wait(id);
 	});
 
 	it("keeps the tools and options of the settings", async () => {

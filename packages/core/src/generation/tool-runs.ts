@@ -5,6 +5,7 @@ import { projectDocumentReader } from "../projects/reader.ts";
 import type { ToolExecutionContext } from "../tools/types.ts";
 import type { EnabledTools } from "./enabled-tools.ts";
 import type { GenerationOutput } from "./output.ts";
+import { sourceIdOf } from "./source-ids.ts";
 import type { ExecutionEnvironment } from "./types.ts";
 
 // A tool call part and its position in the output.
@@ -29,6 +30,7 @@ export async function runTools(
 	const ctx = toolExecutionContext(env, enabled, signal);
 	const runs = calls.map(({ part, position }) => ({
 		part,
+		sourceTurn: output.takeSourceTurn(),
 		seq: output.startToolRun({
 			call: llmCall,
 			toolCallId: part.toolCallId,
@@ -38,11 +40,14 @@ export async function runTools(
 		}),
 	}));
 	const running = Promise.all(
-		runs.map(async ({ part, seq }) => {
+		runs.map(async ({ part, sourceTurn, seq }) => {
 			const result = await enabled.registry.execute(
 				{ toolName: part.toolName, input: part.input },
 				enabled.options,
-				ctx,
+				{
+					...ctx,
+					sourceId: (kind, index) => sourceIdOf(sourceTurn, kind, index),
+				},
 			);
 			output.updateToolRun(seq, {
 				finishedAt: now(),
@@ -76,6 +81,7 @@ export async function runTools(
 			output: result.output,
 			...(result.body === undefined ? {} : { body: result.body }),
 			...(result.raw === undefined ? {} : { raw: result.raw }),
+			...(result.sources === undefined ? {} : { sources: result.sources }),
 		};
 		output.updateToolRun(seq, { resultPart: output.addPart(part) });
 		parts.push(part);
@@ -87,7 +93,7 @@ function toolExecutionContext(
 	{ db, providers, toolFetch, now }: ExecutionEnvironment,
 	{ projectContext }: EnabledTools,
 	signal: AbortSignal,
-): ToolExecutionContext {
+): Omit<ToolExecutionContext, "sourceId"> {
 	return {
 		signal,
 		saveBlob: (data, mediaType) => putBlob(db, { data, mediaType }),

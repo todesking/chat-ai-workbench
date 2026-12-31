@@ -1,3 +1,4 @@
+import { citeMarker } from "@caw/shared";
 import { describe, expect, it } from "vitest";
 import { testToolContext } from "../test-helpers.ts";
 import { articleHtml } from "./fixtures.ts";
@@ -92,7 +93,29 @@ describe("web_fetch cache", () => {
 			finalUrl: "https://example.com/new",
 			cached: true,
 		});
+		expect(second.sources).toMatchObject([{ url: "https://example.com/new" }]);
 		expect([...cacheEntries(ctx).keys()]).toEqual(["https://example.com/old"]);
+	});
+
+	it("gives a cached response the source ID of the call", async () => {
+		const fetch = routes({
+			"https://example.com/": html("text", "text/plain"),
+		});
+		const ctx = testToolContext({ fetch });
+		await run(ctx, "https://example.com/");
+		const second = await run(
+			{ ...ctx, sourceId: (kind, index) => `turn7${kind}${index}` },
+			"https://example.com/",
+		);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(second.output).toMatchObject({ cached: true });
+		expect(ctx.blobText(second.body?.blobHash ?? "")).toBe(
+			`Citation Marker: ${citeMarker(["turn7url0"])}\n\ntext`,
+		);
+		expect(second.sources).toEqual([
+			{ sourceId: "turn7url0", url: "https://example.com/" },
+		]);
+		expect(JSON.stringify([...cacheEntries(ctx)])).not.toContain("url0");
 	});
 
 	it("truncates a cached response with the maxChars of the call", async () => {

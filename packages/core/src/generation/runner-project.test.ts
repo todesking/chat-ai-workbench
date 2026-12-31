@@ -1,4 +1,9 @@
-import type { Config, JsonObject, ProjectContext } from "@caw/shared";
+import {
+	type Config,
+	citeMarker,
+	type JsonObject,
+	type ProjectContext,
+} from "@caw/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -389,9 +394,17 @@ describe("the project document tools", () => {
 							name: "Notes",
 							offset: 15,
 							snippet: "first line\nthe answer is 42",
+							citationMarker: citeMarker(["turn0file0"]),
 						},
 					],
 				},
+				sources: [
+					{
+						sourceId: "turn0file0",
+						title: "Notes",
+						snippet: "first line\nthe answer is 42",
+					},
+				],
 			},
 			{
 				type: "tool-result",
@@ -405,6 +418,7 @@ describe("the project document tools", () => {
 					totalChars: 27,
 				},
 				body: { blobHash: expect.any(String), mediaType: "text/plain" },
+				sources: [{ sourceId: "turn1file0", title: "Notes" }],
 			},
 			{
 				type: "tool-result",
@@ -417,7 +431,9 @@ describe("the project document tools", () => {
 		const body = results[1]?.type === "tool-result" ? results[1].body : null;
 		expect(
 			new TextDecoder().decode(getBlob(db, body?.blobHash ?? "")?.data),
-		).toBe("first line\nthe answer is 42");
+		).toBe(
+			`Citation Marker: ${citeMarker(["turn1file0"])}\n\nfirst line\nthe answer is 42`,
+		);
 		// Only the settings' tools have options.
 		expect(getGeneration(db, id)?.toolOptions).toEqual({ echo: {} });
 	});

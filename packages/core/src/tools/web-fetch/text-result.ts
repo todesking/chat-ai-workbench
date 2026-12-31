@@ -1,6 +1,12 @@
-import type { JsonObject, ToolResultBlob } from "@caw/shared";
+import type {
+	JsonObject,
+	JsonValue,
+	ToolResultBlob,
+	ToolResultSource,
+} from "@caw/shared";
 import { countCodePoints, textRange } from "../../text-range.ts";
 import { invalidOffsetMessage, withPartNotes } from "../partial-text.ts";
+import { parsePublishedAt, withMarkerLine } from "../sources.ts";
 import { saveTextBlob } from "../text-blob.ts";
 import type { ToolResult } from "../types.ts";
 import type { WebFetchCall } from "./call.ts";
@@ -11,12 +17,35 @@ import { WEB_FETCH_TOOL_NAME } from "./limits.ts";
 import type { PageResponse } from "./page.ts";
 
 type TextSource = {
+	// Where the page was in the end.
+	url: string;
 	// The HTTP status of a directly fetched page.
 	status?: number;
 	raw: ToolResultBlob;
 	fetchedAt: string;
 	cached: boolean;
 };
+
+function nonEmptyString(value: JsonValue | undefined): string | undefined {
+	return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function citableSource(
+	sourceId: string,
+	url: string,
+	output: JsonObject,
+): ToolResultSource {
+	const title = nonEmptyString(output.title);
+	const attribution = nonEmptyString(output.siteName);
+	const publishedAt = parsePublishedAt(nonEmptyString(output.publishedTime));
+	return {
+		sourceId,
+		url,
+		...(title === undefined ? {} : { title }),
+		...(attribution === undefined ? {} : { attribution }),
+		...(publishedAt === undefined ? {} : { publishedAt }),
+	};
+}
 
 // Cuts the text at the call's `offset` and `maxChars`, with notes on where it
 // continues, and completes `output`. `failureOutput` goes into an invalid
@@ -48,7 +77,12 @@ async function textResult(
 		WEB_FETCH_TOOL_NAME,
 		"url",
 	);
-	const blob = await saveTextBlob(ctx, bodyText, mediaType);
+	const sourceId = ctx.sourceId("url", 0);
+	const blob = await saveTextBlob(
+		ctx,
+		withMarkerLine(sourceId, bodyText),
+		mediaType,
+	);
 	Object.assign(output, {
 		fetchedAt: source.fetchedAt,
 		totalChars,
@@ -57,7 +91,12 @@ async function textResult(
 		truncated: nextOffset !== null,
 		cached: source.cached,
 	});
-	return { output, body: blob, raw };
+	return {
+		output,
+		body: blob,
+		raw,
+		sources: [citableSource(sourceId, source.url, output)],
+	};
 }
 
 export async function pageResult(
@@ -74,7 +113,7 @@ export async function pageResult(
 		source: "direct",
 	};
 	const body = await extractBody(page, output, signal);
-	return textResult(call, output, body, page);
+	return textResult(call, output, body, { ...page, url: finalUrl });
 }
 
 export async function kagiExtractResult(

@@ -32,6 +32,7 @@ const toolResult: ToolResultPart = {
 	output: { url: "https://example.com" },
 	body: { blobHash: HASH, mediaType: "text/markdown" },
 	raw: { blobHash: HASH, mediaType: "text/html" },
+	sources: [{ sourceId: "turn0url0", url: "https://example.com" }],
 };
 
 const messages: ContextInputMessage[] = [

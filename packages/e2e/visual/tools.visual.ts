@@ -1,4 +1,9 @@
-import type { Config, JsonObject, PresetSettings } from "@caw/shared";
+import {
+	type Config,
+	citeMarker,
+	type JsonObject,
+	type PresetSettings,
+} from "@caw/shared";
 import type { Locator } from "@playwright/test";
 import {
 	createConversation,
@@ -221,6 +226,7 @@ scene(
 		checks: [
 			"The body is in a frame of its own, with its text and headings smaller and closer together than those of the reply below, so that it is not taken for the reply.",
 			"In the body the inline code, the code block and the table have about the size of the text around them.",
+			"The body starts with a line that reads Citation Marker: and the ID of the source.",
 			"Headings, bold text, the link, the list and the quote of the body can be told apart.",
 			"The body looks at one with the JSON of Input and the table of Output above it: the same width, corners and about the same size of text.",
 			"All of it is readable against what is behind it, in both color schemes, and nothing sticks out of its frame.",
@@ -256,7 +262,7 @@ scene(
 		checks: [
 			"The rows of the calls read Search: and the query, cut off with an ellipsis when it is long; a short query is whole.",
 			"The number of results, Cached and the status are whole. A wide row is one line; a narrow one has the status at the right of the first line, and the number of results and Cached on the line below.",
-			"In the body the results are numbered, each with its title, URL, date and snippet starting on lines of their own.",
+			"In the body the results are numbered, each with its title, citation marker, URL, date and snippet starting on lines of their own.",
 			"The titles stand out from the snippets, the URLs are links, and long URLs wrap within the frame.",
 			"Asterisks, brackets and underscores in titles and snippets are shown as they are, without backslashes, emphasis or links.",
 		],
@@ -482,6 +488,7 @@ const OUTPUTS: readonly {
 					name: "2026-12-01-interview-transcripts-with-the-harbour-master-final-version.md",
 					offset: 18_250,
 					snippet: `…${ARTICLE_TEXT}`,
+					citationMarker: citeMarker(["turn0file0"]),
 				},
 				{
 					documentId: "b8f1f6de-0b63-4c39-8f0b-6d2f8f6b7c11",
@@ -489,6 +496,7 @@ const OUTPUTS: readonly {
 					offset: 0,
 					snippet:
 						"ザンジバルとダルエスサラームを結ぶ船は一日に四便ある。\n雨季には風が強く、欠航が増える。",
+					citationMarker: citeMarker(["turn0file1"]),
 				},
 			],
 		},
@@ -534,7 +542,8 @@ scene(
 			"URLs look like links, and other texts do not.",
 			"In fetch the members of fallbackFrom, and in error those of error, are a table inside the cell, and it is clear which name they belong to.",
 			"In search the related searches are a list with bullets.",
-			"In documents each document found is one row under the names documentId, name, offset and snippet, the snippet being the widest column in the wide views.",
+			"In documents each document found is one row under the names documentId, name, offset, snippet and citationMarker, the snippet being the widest column in the wide views.",
+			"In documents each citationMarker reads as the ID of a source, without boxes in place of characters.",
 			"A table too wide for a narrow screen, as in documents, is cut off at the frame's border, to be scrolled; fetch and search fit without that.",
 			"In error the second of the details has an empty cell under message.",
 			'In any, null, "", [] and {} are in muted monospaced text, apart from the texts; the tags and asterisks of markup are shown as written, on two lines; mixed and the value of north are JSON on a shaded ground.',

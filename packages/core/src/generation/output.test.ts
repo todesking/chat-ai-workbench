@@ -70,10 +70,19 @@ describe("GenerationOutput", () => {
 	});
 
 	it("replaces the IDs of tool calls that the input or the output has", () => {
-		output.reserveToolCallIds([toolCall("input")]);
+		output.reserveInputIds([toolCall("input")]);
 		output.addPart(toolCall("output"));
 		expect(output.uniqueToolCallId("new")).toBe("new");
 		expect(output.uniqueToolCallId("input")).toMatch(/^call_[0-9a-f]{32}$/);
 		expect(output.uniqueToolCallId("output")).toMatch(/^call_[0-9a-f]{32}$/);
+	});
+
+	it("numbers the sources of tool calls after those of the input", () => {
+		output.reserveInputIds([]);
+		expect([output.takeSourceTurn(), output.takeSourceTurn()]).toEqual([0, 1]);
+		output.reserveInputIds([
+			{ type: "source", sourceId: "turn5search0", title: "A" },
+		]);
+		expect([output.takeSourceTurn(), output.takeSourceTurn()]).toEqual([6, 7]);
 	});
 });

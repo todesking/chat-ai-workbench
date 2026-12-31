@@ -63,7 +63,7 @@ export function renderContextPart(
 	const resolved = resolveContextPart(part, reader);
 	if (resolved === undefined || treatment === undefined) return resolved;
 	if (resolved.type === "tool-result") {
-		const { body: _body, raw: _raw, ...rest } = resolved;
+		const { body: _body, raw: _raw, sources: _sources, ...rest } = resolved;
 		return { ...rest, output: treatment.placeholder };
 	}
 	return { type: "text", text: treatment.placeholder };
