@@ -981,6 +981,40 @@
 											],
 											"additionalProperties": false
 										},
+										"sources": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"sourceId": {
+														"type": "string",
+														"pattern": "^[A-Za-z0-9_-]+$"
+													},
+													"url": {
+														"type": "string"
+													},
+													"title": {
+														"type": "string"
+													},
+													"snippet": {
+														"type": "string"
+													},
+													"attribution": {
+														"type": "string"
+													},
+													"publishedAt": {
+														"type": "integer",
+														"minimum": -8640000000000000,
+														"maximum": 8640000000000000,
+														"description": "Unix time (ms)"
+													}
+												},
+												"required": [
+													"sourceId"
+												],
+												"additionalProperties": false
+											}
+										},
 										"providerExecuted": {
 											"type": "boolean",
 											"enum": [
@@ -1475,6 +1509,40 @@
 												"mediaType"
 											],
 											"additionalProperties": false
+										},
+										"sources": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"sourceId": {
+														"type": "string",
+														"pattern": "^[A-Za-z0-9_-]+$"
+													},
+													"url": {
+														"type": "string"
+													},
+													"title": {
+														"type": "string"
+													},
+													"snippet": {
+														"type": "string"
+													},
+													"attribution": {
+														"type": "string"
+													},
+													"publishedAt": {
+														"type": "integer",
+														"minimum": -8640000000000000,
+														"maximum": 8640000000000000,
+														"description": "Unix time (ms)"
+													}
+												},
+												"required": [
+													"sourceId"
+												],
+												"additionalProperties": false
+											}
 										},
 										"providerExecuted": {
 											"type": "boolean",
@@ -2227,6 +2295,40 @@
 											],
 											"additionalProperties": false
 										},
+										"sources": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"sourceId": {
+														"type": "string",
+														"pattern": "^[A-Za-z0-9_-]+$"
+													},
+													"url": {
+														"type": "string"
+													},
+													"title": {
+														"type": "string"
+													},
+													"snippet": {
+														"type": "string"
+													},
+													"attribution": {
+														"type": "string"
+													},
+													"publishedAt": {
+														"type": "integer",
+														"minimum": -8640000000000000,
+														"maximum": 8640000000000000,
+														"description": "Unix time (ms)"
+													}
+												},
+												"required": [
+													"sourceId"
+												],
+												"additionalProperties": false
+											}
+										},
 										"providerExecuted": {
 											"type": "boolean",
 											"enum": [
@@ -2817,6 +2919,40 @@
 														"mediaType"
 													],
 													"additionalProperties": false
+												},
+												"sources": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"sourceId": {
+																"type": "string",
+																"pattern": "^[A-Za-z0-9_-]+$"
+															},
+															"url": {
+																"type": "string"
+															},
+															"title": {
+																"type": "string"
+															},
+															"snippet": {
+																"type": "string"
+															},
+															"attribution": {
+																"type": "string"
+															},
+															"publishedAt": {
+																"type": "integer",
+																"minimum": -8640000000000000,
+																"maximum": 8640000000000000,
+																"description": "Unix time (ms)"
+															}
+														},
+														"required": [
+															"sourceId"
+														],
+														"additionalProperties": false
+													}
 												},
 												"providerExecuted": {
 													"type": "boolean",
@@ -4099,6 +4235,40 @@
 																				],
 																				"additionalProperties": false
 																			},
+																			"sources": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"sourceId": {
+																							"type": "string",
+																							"pattern": "^[A-Za-z0-9_-]+$"
+																						},
+																						"url": {
+																							"type": "string"
+																						},
+																						"title": {
+																							"type": "string"
+																						},
+																						"snippet": {
+																							"type": "string"
+																						},
+																						"attribution": {
+																							"type": "string"
+																						},
+																						"publishedAt": {
+																							"type": "integer",
+																							"minimum": -8640000000000000,
+																							"maximum": 8640000000000000,
+																							"description": "Unix time (ms)"
+																						}
+																					},
+																					"required": [
+																						"sourceId"
+																					],
+																					"additionalProperties": false
+																				}
+																			},
 																			"providerExecuted": {
 																				"type": "boolean",
 																				"enum": [
@@ -4436,6 +4606,40 @@
 																	"mediaType"
 																],
 																"additionalProperties": false
+															},
+															"sources": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"sourceId": {
+																			"type": "string",
+																			"pattern": "^[A-Za-z0-9_-]+$"
+																		},
+																		"url": {
+																			"type": "string"
+																		},
+																		"title": {
+																			"type": "string"
+																		},
+																		"snippet": {
+																			"type": "string"
+																		},
+																		"attribution": {
+																			"type": "string"
+																		},
+																		"publishedAt": {
+																			"type": "integer",
+																			"minimum": -8640000000000000,
+																			"maximum": 8640000000000000,
+																			"description": "Unix time (ms)"
+																		}
+																	},
+																	"required": [
+																		"sourceId"
+																	],
+																	"additionalProperties": false
+																}
 															},
 															"providerExecuted": {
 																"type": "boolean",
