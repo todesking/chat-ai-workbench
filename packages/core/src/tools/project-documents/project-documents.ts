@@ -47,6 +47,7 @@ export const searchProjectDocumentsTool = defineTool({
 			),
 	}),
 	optionsSchema: noOptions,
+	givesSources: true,
 	async execute(input, _options, ctx) {
 		const documents = readerOf(ctx);
 		let hits: ReturnType<ProjectDocumentReader["search"]>;
@@ -104,6 +105,7 @@ export const readProjectDocumentTool = defineTool({
 			),
 	}),
 	optionsSchema: noOptions,
+	givesSources: true,
 	async execute(input, _options, ctx) {
 		const { documentId, offset } = input;
 		const documents = readerOf(ctx);

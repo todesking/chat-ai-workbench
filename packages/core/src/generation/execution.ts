@@ -147,6 +147,10 @@ export class GenerationExecution {
 			this.#env.toolsWithProjectDocuments
 				.llmTools({ [name]: {} })
 				.find((tool) => tool.hosted === undefined);
+		const givesSources = (name: string) => {
+			const tool = enabled.registry.get(name);
+			return tool?.kind === "app" && tool.givesSources;
+		};
 		const maxSteps = generation.settings.maxSteps ?? DEFAULT_MAX_STEPS;
 		const reader = this.#partReader(input);
 		const threshold = plan.elideToolResultsThreshold;
@@ -175,6 +179,7 @@ export class GenerationExecution {
 				supportsCompaction: supportsCompaction(provider.type),
 				hasHostedTool: (name) => hasHostedTool(provider.type, name),
 				findTool,
+				givesSources,
 				toolsInExtraBody: Object.hasOwn(
 					generation.settings.extraBody ?? {},
 					"tools",

@@ -11,6 +11,7 @@ export const SYSTEM_SOURCE_LABELS: Record<SystemSource, string> = {
 	project_name: "Project name",
 	project_instructions: "Project instructions",
 	project_documents: "Project documents",
+	citations: "Citations",
 	app: "App",
 };
 

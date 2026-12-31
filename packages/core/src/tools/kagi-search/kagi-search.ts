@@ -527,6 +527,7 @@ export function createKagiSearchTool(
 			"Search the web with Kagi and return a numbered list of results with their titles, URLs and snippets. The results contain only snippets: to read a page, fetch its URL with web_fetch. Each call returns a fixed number of results; when more may be available, the result gives a nextOffset, and calling again with the same query and that offset returns the results that follow.",
 		inputSchema,
 		optionsSchema,
+		givesSources: true,
 		async execute(input, options, ctx) {
 			ctx.signal.throwIfAborted();
 			try {

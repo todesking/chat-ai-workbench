@@ -225,6 +225,7 @@ describe("GET /api/generations/:id/calls/:call/context", () => {
 					`- ${notes.id}: Notes (text/plain, 5 chars)`,
 				),
 			},
+			{ source: "citations", text: expect.stringContaining("<citations>") },
 		]);
 		expect(context.tools.map((tool) => tool.name)).toEqual([
 			"search_project_documents",

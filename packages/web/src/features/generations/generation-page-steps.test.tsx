@@ -99,6 +99,10 @@ describe("generation page", () => {
 							source: "project_documents",
 							text: "<project_documents>\n- d1: notes.md (text/markdown, 12 chars)\n</project_documents>",
 						},
+						{
+							source: "citations",
+							text: "<citations>\nCopy the markers\n</citations>",
+						},
 					],
 				}),
 			),
@@ -114,6 +118,7 @@ describe("generation page", () => {
 			"Project name",
 			"Project instructions",
 			"Project documents",
+			"Citations",
 		]);
 		expect(system).toHaveTextContent(
 			/Project name.*Research.*Project instructions.*Use metric units.*Project documents.*d1: notes\.md \(text\/markdown, 12 chars\)/,

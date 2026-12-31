@@ -68,6 +68,7 @@ export function createWebFetchTool(
 			"Fetch a web page by URL and return its main content as Markdown, with metadata such as the title and the final URL after redirects. Supports HTML, plain text, JSON (returned as is) and PDF (as the text of each page). Long text is truncated; the result then gives a nextOffset, and calling again with the same url and that offset returns the text that follows.",
 		inputSchema,
 		optionsSchema,
+		givesSources: true,
 		async execute(input, options, ctx) {
 			ctx.signal.throwIfAborted();
 			const { url, offset } = input;
