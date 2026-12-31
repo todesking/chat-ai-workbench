@@ -1,3 +1,4 @@
+import { citeMarker } from "@caw/shared";
 import type { Locator, Page } from "@playwright/test";
 import {
 	createConversation,
@@ -383,6 +384,54 @@ test("scrolls a wide output within itself at any width", async ({
 			await expect(last).toBeInViewport({ ratio: 1 });
 		}
 	}
+});
+
+const FOUND_DOCUMENTS: Call = {
+	toolName: "search_project_documents",
+	input: { query: "ferry" },
+	output: {
+		query: "ferry",
+		results: Array.from({ length: 2 }, (_, i) => ({
+			documentId: `5e0c7a52-3c1f-4d0e-9a55-0f6f3f1f2f1${i}`,
+			name: `2026-12-0${i}-${"interview-transcripts-".repeat(4)}final.md`,
+			offset: 18_250,
+			snippet: `…${LONG_QUERY}, ${LONG_QUERY}…`,
+			citationMarker: citeMarker([`turn0file${i}`]),
+		})),
+	},
+};
+
+test("gives the snippets of the documents found the widest column", async ({
+	page,
+	api,
+}) => {
+	const { conversationId } = await importCalls(api, [FOUND_DOCUMENTS]);
+	await page.setViewportSize(WIDE);
+	await page.goto(`/c/${conversationId}`);
+	const reply = assistantMessages(page).first();
+	await openActivity(reply);
+	await rows(reply).first().click();
+	const output = reply.getByRole("region", { name: "Output" });
+	await expect(output.getByText("turn0file1", { exact: true })).toBeVisible();
+	await animationsFinished(reply);
+	const widths = await output.getByRole("columnheader").evaluateAll((headers) =>
+		headers.map((header) => ({
+			name: header.textContent,
+			width: header.getBoundingClientRect().width,
+		})),
+	);
+	expect(widths).toHaveLength(5);
+	const others = widths.filter(({ name }) => name !== "snippet");
+	const snippet = widths.find(({ name }) => name === "snippet");
+	expect(snippet?.width).toBeGreaterThan(
+		1.25 * Math.max(...others.map(({ width }) => width)),
+	);
+	// It all fits without scrolling.
+	expect(
+		await output
+			.locator("[data-slot=table-container]")
+			.evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth)),
+	).toEqual([0, 0]);
 });
 
 // The radii of the top and the bottom corners, left then right.
