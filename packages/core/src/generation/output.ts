@@ -8,6 +8,7 @@ import type {
 	LlmPartType,
 	ProviderMetadata,
 	ReasoningPart,
+	SourcePart,
 	TextPart,
 	ToolCallPart,
 	ToolResultPart,
@@ -67,7 +68,9 @@ export class GenerationOutput implements GenerationProgress {
 	}
 
 	// Adds a complete part and returns its position.
-	addPart(part: ToolCallPart | ToolResultPart | CompactionPart): number {
+	addPart(
+		part: ToolCallPart | ToolResultPart | SourcePart | CompactionPart,
+	): number {
 		const index = this.#parts.length;
 		this.#parts.push(part);
 		if (part.type === "tool-call") this.#toolCallIds.add(part.toolCallId);

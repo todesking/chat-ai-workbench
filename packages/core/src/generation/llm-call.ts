@@ -1,15 +1,18 @@
-import type { ModelContext } from "@caw/shared";
+import { CITATION_STOP, type ModelContext } from "@caw/shared";
 import type { LlmRequest } from "../llm/types.ts";
+import { newlyCitedSources, type SourcesById } from "./cited-sources.ts";
 import type { GenerationOutput } from "./output.ts";
 import type { ExecutionEnvironment, Outcome } from "./types.ts";
 
 // Streams one LLM call into the output. Returns the outcome when the
 // generation ends here (abort or error), undefined when the call finished.
+// `inputSources` are what the text may cite besides the output's own sources.
 export async function runLlmCall(
 	{ streamLlm, now }: ExecutionEnvironment,
 	output: GenerationOutput,
 	context: ModelContext,
 	request: LlmRequest,
+	inputSources: SourcesById,
 ): Promise<Outcome | undefined> {
 	const call = output.startLlmCall({ startedAt: now(), context });
 	const stream = streamLlm(request);
@@ -27,7 +30,20 @@ export async function runLlmCall(
 				break;
 			case "delta": {
 				const position = positions.get(event.index);
-				if (position !== undefined) output.appendText(position, event.text);
+				if (position === undefined) break;
+				const part = output.parts[position];
+				if (part?.type === "text" && event.text.includes(CITATION_STOP)) {
+					// Before the text, so that no marker is shown without its source.
+					const text = part.text + event.text;
+					for (const source of newlyCitedSources(
+						text,
+						output.parts,
+						inputSources,
+					)) {
+						output.addPart(source);
+					}
+				}
+				output.appendText(position, event.text);
 				break;
 			}
 			case "part-end": {

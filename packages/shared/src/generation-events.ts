@@ -3,6 +3,7 @@ import {
 	CompactionPartSchema,
 	MessageContentSchema,
 	ProviderMetadataSchema,
+	SourcePartSchema,
 	ToolCallPartSchema,
 	ToolResultPartSchema,
 } from "./content.ts";
@@ -46,14 +47,16 @@ export const GenerationEventDataSchema = z.discriminatedUnion("type", [
 		index,
 		providerMetadata: ProviderMetadataSchema.optional(),
 	}),
-	// A part that is not streamed (tool calls and results, compactions),
-	// complete.
+	// A part that is not streamed (tool calls and results, sources, compactions),
+	// complete. A source comes before the `delta` that closes the first marker
+	// citing it, in the middle of a text part.
 	z.object({
 		type: z.literal("part"),
 		index,
 		part: z.discriminatedUnion("type", [
 			ToolCallPartSchema,
 			ToolResultPartSchema,
+			SourcePartSchema,
 			CompactionPartSchema,
 		]),
 	}),

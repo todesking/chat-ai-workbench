@@ -16,6 +16,7 @@ import { errorMessage } from "../error-message.ts";
 import { LlmConfigError } from "../llm/errors.ts";
 import { hasHostedTool, supportsCompaction } from "../llm/providers.ts";
 import type { LlmRequest, LoadBlob, LoadFile } from "../llm/types.ts";
+import { type SourcesById, sourcesById } from "./cited-sources.ts";
 import { startElision } from "./elision.ts";
 import { resolveEnabledTools } from "./enabled-tools.ts";
 import { runLlmCall } from "./llm-call.ts";
@@ -134,7 +135,11 @@ export class GenerationExecution {
 			};
 		}
 		const input = this.#inputMessages();
-		this.#output.reserveInputIds(input.flatMap(({ content }) => content));
+		const inputParts = input.flatMap(({ content }) => content);
+		this.#output.reserveInputIds(inputParts);
+		// A title cites nothing.
+		const inputSources: SourcesById =
+			generation.purpose === "reply" ? sourcesById(inputParts) : new Map();
 		if (plan.prefetch !== undefined) {
 			const outcome = await prefetch(plan.prefetch, generation, toolTargets);
 			if (outcome !== undefined) return outcome;
@@ -189,7 +194,7 @@ export class GenerationExecution {
 			const context = elide === undefined ? built : elide(built);
 			const rendered = renderModelContext(context, reader);
 			const outputStart = this.#output.parts.length;
-			const outcome = await runLlmCall(this.#env, this.#output, context, {
+			const request: LlmRequest = {
 				provider,
 				// The snapshot of the settings keeps the settings' own system
 				// prompt.
@@ -202,7 +207,14 @@ export class GenerationExecution {
 				...(rendered.tools.length === 0
 					? {}
 					: { tools: rendered.tools, toolChoice: rendered.toolChoice }),
-			});
+			};
+			const outcome = await runLlmCall(
+				this.#env,
+				this.#output,
+				context,
+				request,
+				inputSources,
+			);
 			if (outcome !== undefined) return outcome;
 			const calls = this.#output.parts.flatMap(
 				(part, position): PlacedCall[] =>
