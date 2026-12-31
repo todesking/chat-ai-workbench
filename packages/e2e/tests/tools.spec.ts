@@ -15,6 +15,7 @@ import type { FakeLlm } from "../src/fake-llm.ts";
 import { expect, restartTest, test, useServerConfig } from "../src/fixtures.ts";
 import { e2eConfig } from "../src/server.ts";
 import type { TestSite } from "../src/test-site.ts";
+import { SITE_HOST } from "../src/tool-fetch.ts";
 import {
 	assistantMessages,
 	chooseRegenerate,
@@ -232,7 +233,7 @@ test("shows the images of a Markdown body as links that open a new tab", async (
 	const body = reply.getByRole("region", { name: "Body" });
 	// Rendered once the body is loaded.
 	await expect(body.getByRole("paragraph").first()).toHaveText(
-		"Citation Marker: turn0url0",
+		`Citation Marker: ${SITE_HOST}`,
 	);
 	await expect(body.getByText(ARTICLE_SENTENCE)).toBeVisible();
 
@@ -271,7 +272,7 @@ test("renders a Markdown body opened in the generation details once it is loaded
 
 	blobs.resolve();
 	await expect(body.getByRole("paragraph").first()).toHaveText(
-		"Citation Marker: turn0url0",
+		`Citation Marker: ${SITE_HOST}`,
 	);
 	await expect(body.getByText(ARTICLE_SENTENCE)).toBeVisible();
 	await expect(body.getByRole("link", { name: IMAGE_ALT })).toBeVisible();
@@ -506,7 +507,7 @@ test.describe("Kagi Search results", () => {
 			const date = "time" in rest ? ["Date: 2026-12-01"] : [];
 			const lines = [
 				title,
-				`Citation Marker: turn0search${index}`,
+				`Citation Marker: ${new URL(url).hostname}`,
 				`URL: ${url}`,
 				...date,
 				snippet,

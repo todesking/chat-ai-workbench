@@ -1,4 +1,9 @@
-import { CITE_FAMILY, findCitationMarkers, type SourcePart } from "@caw/shared";
+import {
+	CITE_FAMILY,
+	findCitationMarkers,
+	type SourcePart,
+	type ToolResultSource,
+} from "@caw/shared";
 import type { ContentPart } from "../../api/types.ts";
 
 export type SourceMap = ReadonlyMap<string, SourcePart>;
@@ -12,6 +17,15 @@ export function messageSources(content: readonly ContentPart[]): SourceMap {
 		}
 	}
 	return sources;
+}
+
+// The sources of a tool result by `sourceId`.
+export function toolResultSources(
+	sources: readonly ToolResultSource[],
+): SourceMap {
+	return new Map(
+		sources.map((source) => [source.sourceId, { type: "source", ...source }]),
+	);
 }
 
 export function hostnameOf(url: string): string | undefined {
