@@ -1,4 +1,4 @@
-import type { Config } from "@caw/shared";
+import { type Config, citeMarker } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TITLE_REQUEST } from "../context/title-request.ts";
 import {
@@ -546,6 +546,15 @@ describe("normalizeTitle", () => {
 		expect(normalizeTitle("# 「旅行の計画」")).toBe("旅行の計画");
 		expect(normalizeTitle("  \n ")).toBeNull();
 		expect(normalizeTitle("x".repeat(200))).toHaveLength(TITLE_MAX_LENGTH);
+	});
+
+	it("removes citation markers", () => {
+		const marker = citeMarker(["turn0search0"]);
+		expect(normalizeTitle(`Trip ${marker} planning ${marker}`)).toBe(
+			"Trip planning",
+		);
+		expect(normalizeTitle(`${marker}\nTrip planning`)).toBe("Trip planning");
+		expect(normalizeTitle(`${marker}${marker}\n`)).toBeNull();
 	});
 });
 
