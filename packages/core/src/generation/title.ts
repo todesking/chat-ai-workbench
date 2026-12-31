@@ -4,6 +4,7 @@ import {
 	findPreset,
 	type GenerationSettings,
 	presetToSettings,
+	stripCitationMarkers,
 } from "@caw/shared";
 import { getConversation, updateConversation } from "../db/conversations.ts";
 import type { Db } from "../db/database.ts";
@@ -63,9 +64,10 @@ export function titleGenerationSettings(
 	return titlePresetSettings(config) ?? inheritedTitleSettings(reply);
 }
 
-// Takes the first non-empty line and strips decorations models tend to add.
+// Takes the first non-empty line and strips decorations models tend to add, and
+// the citation markers that they may copy from the replies.
 export function normalizeTitle(text: string): string | null {
-	const line = text
+	const line = stripCitationMarkers(text)
 		.split("\n")
 		.map((l) => l.trim())
 		.find((l) => l !== "");
