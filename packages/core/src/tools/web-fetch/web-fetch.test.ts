@@ -84,6 +84,16 @@ describe("web_fetch", () => {
 		expect(result.raw?.mediaType).toBe("text/html; charset=utf-8");
 		expect(ctx.blobText(result.raw?.blobHash ?? "")).toBe(page);
 
+		expect(result.sources).toEqual([
+			{
+				sourceId: "turn0url0",
+				url: "https://example.com/posts/a",
+				title: "Example Article",
+				attribution: "Example Site",
+				publishedAt: Date.parse("2026-01-01T00:00:00Z"),
+			},
+		]);
+
 		const init = fetch.mock.calls[0]?.[1];
 		expect(init?.redirect).toBe("manual");
 		expect(init?.headers["user-agent"]).toMatch(/^Mozilla\/5\.0/);
@@ -449,6 +459,7 @@ describe("web_fetch", () => {
 					},
 				});
 				expect(result.body).toBeUndefined();
+				expect(result.sources).toBeUndefined();
 				expect(ctx.blobText(result.raw?.blobHash ?? "")).toBe("abc");
 			}
 		});

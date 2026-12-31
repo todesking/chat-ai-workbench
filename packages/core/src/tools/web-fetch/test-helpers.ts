@@ -1,4 +1,4 @@
-import type { JsonObject } from "@caw/shared";
+import { citeMarker, type JsonObject } from "@caw/shared";
 import { vi } from "vitest";
 import { createToolRegistry } from "../registry.ts";
 import type { TestToolContext } from "../test-helpers.ts";
@@ -53,9 +53,13 @@ export function asObject(value: unknown): JsonObject {
 	return { ...value };
 }
 
+// The body without the line of the citation marker, which it must start with.
 export function bodyText(ctx: TestToolContext, result: ToolResult): string {
 	if (result.body === undefined) throw new Error("No body");
-	return ctx.blobText(result.body.blobHash);
+	const text = ctx.blobText(result.body.blobHash);
+	const markerLine = `Citation Marker: ${citeMarker(["turn0url0"])}\n\n`;
+	if (!text.startsWith(markerLine)) throw new Error("No citation marker");
+	return text.slice(markerLine.length);
 }
 
 export function cacheEntries(ctx: TestToolContext) {

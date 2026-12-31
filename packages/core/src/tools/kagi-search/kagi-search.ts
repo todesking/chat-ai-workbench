@@ -1,4 +1,9 @@
-import type { JsonObject, JsonValue, ToolResultBlob } from "@caw/shared";
+import type {
+	JsonObject,
+	JsonValue,
+	ToolResultBlob,
+	ToolResultSource,
+} from "@caw/shared";
 import * as z from "zod";
 import {
 	type CachedBlob,
@@ -16,6 +21,7 @@ import {
 } from "../kagi.ts";
 import { networkErrorMessage } from "../network-error.ts";
 import { readBodyWithin } from "../response-body.ts";
+import { markerLine, parsePublishedAt } from "../sources.ts";
 import { saveTextBlob } from "../text-blob.ts";
 import { TimeoutError, withTimeout } from "../timeout.ts";
 import {
@@ -146,6 +152,7 @@ const ResultSchema = z.object({
 	time: z.string().nullish(),
 });
 type SearchResult = z.infer<typeof ResultSchema>;
+type CitableResult = SearchResult & { sourceId: string };
 
 const ResponseSchema = z.object({
 	data: z.object({
@@ -388,11 +395,12 @@ function resultDate(time: string): string {
 }
 
 // A numbered item with the title in bold and each field on a line of its own.
-function resultMarkdown(item: SearchResult, number: number): string {
+function resultMarkdown(item: CitableResult, number: number): string {
 	const marker = `${number}. `;
 	const title = escapeInline(oneLine(item.title)) || "(untitled)";
 	const lines = [
 		`${marker}**${title}**`,
+		markerLine(item.sourceId),
 		// In angle brackets the whole URL is the link, whatever it ends with.
 		`URL: <${item.url.replace(/[\s<>]/g, encodeURIComponent)}>`,
 	];
@@ -404,9 +412,22 @@ function resultMarkdown(item: SearchResult, number: number): string {
 	return lines.join(`${HARD_BREAK}${" ".repeat(marker.length)}`);
 }
 
+function resultSource(item: CitableResult): ToolResultSource {
+	const title = oneLine(item.title);
+	const snippet = oneLine(item.snippet ?? "");
+	const publishedAt = parsePublishedAt(item.time);
+	return {
+		sourceId: item.sourceId,
+		url: item.url,
+		...(title === "" ? {} : { title }),
+		...(snippet === "" ? {} : { snippet }),
+		...(publishedAt === undefined ? {} : { publishedAt }),
+	};
+}
+
 function kagiSearchMarkdown(
 	query: string,
-	items: readonly SearchResult[],
+	items: readonly CitableResult[],
 	offset: number,
 	total: number,
 	nextOffset: number | null,
@@ -431,7 +452,9 @@ async function searchResult(
 	listing: Listing,
 	ctx: ToolContext,
 ): Promise<ToolResult> {
-	const items = listing.items.slice(offset, offset + limit);
+	const items = listing.items
+		.slice(offset, offset + limit)
+		.map((item, i) => ({ ...item, sourceId: ctx.sourceId("search", i) }));
 	const end = offset + limit;
 	const nextOffset =
 		items.length < limit || (listing.exhausted && listing.items.length <= end)
@@ -454,7 +477,13 @@ async function searchResult(
 	if (offset === 0 && relatedSearches.length > 0) {
 		output.relatedSearches = relatedSearches;
 	}
-	return { output, body, raw: await listingRaw(listing.pages, ctx) };
+	const result: ToolResult = {
+		output,
+		body,
+		raw: await listingRaw(listing.pages, ctx),
+	};
+	if (items.length > 0) result.sources = items.map(resultSource);
+	return result;
 }
 
 function toFailure(error: unknown): KagiSearchFailure {

@@ -161,7 +161,8 @@ function toolParts(
 }
 
 // A question with the calls and results of `kagi_search` and `web_fetch`, in
-// the form of the real tools' but for the markers. The answer comes next.
+// the form of the real tools' (but for the markers' own form). The answer comes
+// next.
 export function citationConversation(
 	name: TopicName,
 	form: MarkerForm,

@@ -1,4 +1,4 @@
-import type { JsonObject } from "@caw/shared";
+import { citeMarker, type JsonObject } from "@caw/shared";
 import { describe, expect, it, vi } from "vitest";
 import { ApiKeyError, ApiKeyResolver } from "../../config/api-key.ts";
 import { createToolRegistry, optionsJsonSchema } from "../registry.ts";
@@ -130,9 +130,15 @@ function sentPages(fetch: ReturnType<typeof kagi>): number[] {
 
 // The numbers and URLs of the listed results.
 function listed(text: string): string[] {
-	return [...text.matchAll(/^(\d+)\. .* {2}\n +URL: <(\S+)>(?: {2})?$/gm)].map(
-		(match) => `${match[1]} ${match[2]}`,
-	);
+	return [
+		...text.matchAll(
+			/^(\d+)\. .* {2}\n +Citation Marker: .* {2}\n +URL: <(\S+)>(?: {2})?$/gm,
+		),
+	].map((match) => `${match[1]} ${match[2]}`);
+}
+
+function markerLine(index: number): string {
+	return `Citation Marker: ${citeMarker([`turn0search${index}`])}`;
 }
 
 function bodyText(ctx: TestToolContext, result: ToolResult): string {
@@ -268,20 +274,56 @@ describe("kagi_search results", () => {
 		expect(bodyText(ctx, result)).toBe(
 			[
 				"1. **First result**  ",
+				`   ${markerLine(0)}  `,
 				"   URL: <https://example.com/a>  ",
 				"   Date: 2026-01-01  ",
 				"   The first snippet.",
 				"",
 				"2. **Second result**  ",
+				`   ${markerLine(1)}  `,
 				"   URL: <https://example.org/b>",
 				"",
 				"[More results may be available. To read them, call kagi_search again with the same query and offset: 2.]",
 			].join("\n"),
 		);
+		expect(result.sources).toEqual([
+			{
+				sourceId: "turn0search0",
+				url: "https://example.com/a",
+				title: "First result",
+				snippet: "The first snippet.",
+				publishedAt: Date.parse("2026-01-01T09:00:00Z"),
+			},
+			{
+				sourceId: "turn0search1",
+				url: "https://example.org/b",
+				title: "Second result",
+			},
+		]);
 		expect(result.raw?.mediaType).toBe("application/json");
 		expect(JSON.parse(ctx.blobText(result.raw?.blobHash ?? ""))).toEqual(
 			SEARCH_RESPONSE,
 		);
+	});
+
+	it("numbers the sources from 0 in every call", async () => {
+		const ctx = keyedContext({ fetch: kagi(pages(searchPage(items(1, 4)))) });
+		const result = await run(ctx, "q", { limit: 2 }, {}, 2);
+		expect(bodyText(ctx, result)).toContain(
+			`3. **Result 3**  \n   ${markerLine(0)}  \n`,
+		);
+		expect(result.sources).toEqual([
+			{
+				sourceId: "turn0search0",
+				url: "https://example.com/3",
+				title: "Result 3",
+			},
+			{
+				sourceId: "turn0search1",
+				url: "https://example.com/4",
+				title: "Result 4",
+			},
+		]);
 	});
 
 	it("escapes markup in the fields and keeps the lines in their item", async () => {
@@ -295,10 +337,18 @@ describe("kagi_search results", () => {
 			},
 		];
 		const ctx = keyedContext({ fetch: kagi(pages(searchPage(found))) });
-		const text = bodyText(ctx, await run(ctx, "q"));
+		const result = await run(ctx, "q");
+		expect(result.sources?.[9]).toEqual({
+			sourceId: "turn0search9",
+			url: "https://example.com/a b/<c>",
+			title: "Fares [2026] & *discounts*",
+			snippet: "- 35~40 dollars",
+		});
+		const text = bodyText(ctx, result);
 		expect(text.split("\n\n")[9]).toBe(
 			[
 				"10. **Fares [2026] & \\*discounts\\***  ",
+				`    ${markerLine(9)}  `,
 				"    URL: <https://example.com/a%20b/%3Cc%3E>  ",
 				"    Date: about 2 days ago  ",
 				"    \\- 35\\~40 dollars",
@@ -313,6 +363,7 @@ describe("kagi_search results", () => {
 			const result = await run(ctx, "nothing here");
 			expect(fetch).toHaveBeenCalledTimes(1);
 			expect(result.isError).toBeUndefined();
+			expect(result.sources).toBeUndefined();
 			expect(result.output).toEqual({
 				query: "nothing here",
 				offset: 0,

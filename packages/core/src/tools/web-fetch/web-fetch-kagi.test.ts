@@ -151,6 +151,9 @@ describe("web_fetch Kagi Extract fallback", () => {
 				cached: false,
 			});
 			expect(bodyText(ctx, result)).toBe(markdown);
+			expect(result.sources).toEqual([
+				{ sourceId: "turn0url0", url: "https://example.com/a" },
+			]);
 			expect(result.body?.mediaType).toBe("text/markdown; charset=utf-8");
 			expect(result.raw?.mediaType).toBe("application/json");
 			expect(ctx.blobText(result.raw?.blobHash ?? "")).toBe(response);

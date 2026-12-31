@@ -1,3 +1,4 @@
+import { citeMarker } from "@caw/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Db, openMemoryDatabase } from "../../db/database.ts";
 import { createProject } from "../../db/projects.ts";
@@ -9,6 +10,7 @@ import {
 import { projectDocumentReader } from "../../projects/reader.ts";
 import { createToolRegistry } from "../registry.ts";
 import { type TestToolContext, testToolContext } from "../test-helpers.ts";
+import type { ToolResult } from "../types.ts";
 import { pdfBytes } from "../web-fetch/fixtures.ts";
 import {
 	PROJECT_DOCUMENT_READ_MAX_CHARS,
@@ -65,6 +67,14 @@ function read(input: Record<string, string | number>) {
 	);
 }
 
+// The body without the line of the citation marker, which it must start with.
+function bodyText(result: ToolResult): string {
+	const text = ctx.blobText(result.body?.blobHash ?? "");
+	const markerLine = `Citation Marker: ${citeMarker(["turn0file0"])}\n\n`;
+	if (!text.startsWith(markerLine)) throw new Error("No citation marker");
+	return text.slice(markerLine.length);
+}
+
 describe("search_project_documents", () => {
 	it("returns the hits of the project's documents", async () => {
 		const memo = addText("Memo", "first line\nthe answer is 42");
@@ -84,9 +94,40 @@ describe("search_project_documents", () => {
 						name: "Memo",
 						offset: 15,
 						snippet: "first line\nthe answer is 42",
+						citationMarker: citeMarker(["turn0file0"]),
 					},
 				],
 			},
+			sources: [
+				{
+					sourceId: "turn0file0",
+					title: "Memo",
+					snippet: "first line\nthe answer is 42",
+				},
+			],
+		});
+	});
+
+	it("gives each hit a source of its own", async () => {
+		addText("A", "common words");
+		addText("B", "common words");
+		const result = await search("common");
+		expect(result.output).toMatchObject({
+			results: [
+				{ citationMarker: citeMarker(["turn0file0"]) },
+				{ citationMarker: citeMarker(["turn0file1"]) },
+			],
+		});
+		expect(result.sources?.map(({ sourceId }) => sourceId)).toEqual([
+			"turn0file0",
+			"turn0file1",
+		]);
+	});
+
+	it("has no sources without hits", async () => {
+		addText("Memo", "text");
+		expect(await search("absent")).toEqual({
+			output: { query: "absent", results: [] },
 		});
 	});
 
@@ -133,8 +174,9 @@ describe("read_project_document", () => {
 		expect(result).toEqual({
 			output: { documentId: memo.id, name: "Memo", offset: 0, totalChars: 12 },
 			body: { blobHash: expect.any(String), mediaType: "text/markdown" },
+			sources: [{ sourceId: "turn0file0", title: "Memo" }],
 		});
-		expect(ctx.blobText(result.body?.blobHash ?? "")).toBe("# Title\nbody");
+		expect(bodyText(result)).toBe("# Title\nbody");
 	});
 
 	it("returns the text as the media type the document was changed to", async () => {
@@ -156,9 +198,7 @@ describe("read_project_document", () => {
 		});
 		const result = await read({ documentId: paper.id });
 		expect(result.body?.mediaType).toBe("text/plain");
-		expect(ctx.blobText(result.body?.blobHash ?? "")).toBe(
-			"--- Page 1 ---\nPage text",
-		);
+		expect(bodyText(result)).toBe("--- Page 1 ---\nPage text");
 	});
 
 	it("cuts long text and continues from nextOffset", async () => {
@@ -173,8 +213,7 @@ describe("read_project_document", () => {
 			nextOffset: half + 1,
 			totalChars: text.length,
 		});
-		const firstBody = ctx.blobText(first.body?.blobHash ?? "");
-		expect(firstBody).toBe(
+		expect(bodyText(first)).toBe(
 			`${"a".repeat(half)}\n\n\n[Truncated at character ${half + 1} of ${text.length}. To read the rest, call read_project_document again with the same documentId and offset: ${half + 1}.]`,
 		);
 		const second = await read({ documentId: memo.id, offset: half + 1 });
@@ -184,7 +223,7 @@ describe("read_project_document", () => {
 			offset: half + 1,
 			totalChars: text.length,
 		});
-		expect(ctx.blobText(second.body?.blobHash ?? "")).toBe(
+		expect(bodyText(second)).toBe(
 			`[Continued from character ${half + 1} of ${text.length}.]\n\n${"b".repeat(half)}\nrest`,
 		);
 	});

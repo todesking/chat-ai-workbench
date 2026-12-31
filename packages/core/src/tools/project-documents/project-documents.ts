@@ -1,9 +1,10 @@
-import type { JsonObject } from "@caw/shared";
+import { citeMarker, type JsonObject } from "@caw/shared";
 import * as z from "zod";
 import { RepositoryError } from "../../db/errors.ts";
 import { isTextMediaType } from "../../media-type.ts";
 import type { ProjectDocumentReader } from "../../projects/reader.ts";
 import { invalidOffsetMessage, withPartNotes } from "../partial-text.ts";
+import { withMarkerLine } from "../sources.ts";
 import { saveTextBlob } from "../text-blob.ts";
 import {
 	defineTool,
@@ -59,17 +60,32 @@ export const searchProjectDocumentsTool = defineTool({
 				message: error instanceof Error ? error.message : String(error),
 			});
 		}
-		return {
+		const found = hits.map((hit, i) => ({
+			...hit,
+			sourceId: ctx.sourceId("file", i),
+		}));
+		const result: ToolResult = {
 			output: {
 				query: input.query,
-				results: hits.map((hit) => ({
-					documentId: hit.documentId,
-					name: hit.name,
-					offset: hit.offset,
-					snippet: hit.snippet,
-				})),
+				results: found.map(
+					({ documentId, name, offset, snippet, sourceId }) => ({
+						documentId,
+						name,
+						offset,
+						snippet,
+						citationMarker: citeMarker([sourceId]),
+					}),
+				),
 			},
 		};
+		if (found.length > 0) {
+			result.sources = found.map(({ sourceId, name, snippet }) => ({
+				sourceId,
+				title: name,
+				snippet,
+			}));
+		}
+		return result;
 	},
 });
 
@@ -132,9 +148,15 @@ export const readProjectDocumentTool = defineTool({
 			totalChars,
 		};
 		if (nextOffset !== null) output.nextOffset = nextOffset;
+		const sourceId = ctx.sourceId("file", 0);
 		return {
 			output,
-			body: await saveTextBlob(ctx, bodyText, mediaType),
+			body: await saveTextBlob(
+				ctx,
+				withMarkerLine(sourceId, bodyText),
+				mediaType,
+			),
+			sources: [{ sourceId, title: document.name }],
 		};
 	},
 });
