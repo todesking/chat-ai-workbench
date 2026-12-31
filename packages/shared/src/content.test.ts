@@ -79,6 +79,34 @@ describe("ToolResultPartSchema", () => {
 		expect(ContentPartSchema.parse(error)).toEqual(error);
 	});
 
+	it("accepts the sources of a result", () => {
+		const withSources = {
+			...valid,
+			sources: [
+				{
+					sourceId: "turn0url0",
+					url: "https://example.com/a",
+					title: "A",
+					snippet: "About A",
+					attribution: "Example",
+					publishedAt: 1_700_000_000_000,
+				},
+				{ sourceId: "turn0file0", title: "Memo" },
+			],
+		};
+		expect(ContentPartSchema.parse(withSources)).toEqual(withSources);
+	});
+
+	it.each([
+		{ sourceId: "turn0url0" },
+		{ sourceId: "turn 0", title: "A" },
+		{ type: "source", sourceId: "turn0url0", title: "A" },
+	])("rejects the source %j", (source) => {
+		expect(
+			ContentPartSchema.safeParse({ ...valid, sources: [source] }).success,
+		).toBe(false);
+	});
+
 	it.each(["toolCallId", "toolName", "isError", "output"])(
 		"requires %s",
 		(key) => {

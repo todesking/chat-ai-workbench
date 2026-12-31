@@ -334,7 +334,8 @@ describe("inputSizes", () => {
 					a: [
 						{ type: "reasoning", text: "think" },
 						call,
-						result,
+						// The sources are not sent.
+						{ ...result, sources: [{ sourceId: "turn0url0", title: "A" }] },
 						// A second result for the same call is not sent.
 						result,
 						// No result follows it: not sent.
